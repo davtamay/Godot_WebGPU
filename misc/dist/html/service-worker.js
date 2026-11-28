@@ -21,8 +21,34 @@ const CACHEABLE_FILES = ___GODOT_OPT_CACHE___;
 const FULL_CACHE = CACHED_FILES.concat(CACHEABLE_FILES);
 
 self.addEventListener('install', (event) => {
-	event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES)));
+	event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES).then(() => {
+		// The page registers this worker only after it has loaded the heavy
+		// files, so those requests never reached the worker. Fetch them now
+		// (usually from the HTTP cache) so a second visit can start offline.
+		// A failure here leaves them to be cached on demand, as before.
+		return Promise.all(CACHEABLE_FILES.map((file) => cache.add(file).catch(() => {})));
+	})));
 });
+
+/**
+ * The cached page for a navigation to the project's own page: index.html
+ * with any query string, or the directory URL itself. Navigations carry no
+ * useful referrer, so the path is taken relative to the worker's scope.
+ * @param {Cache} cache
+ * @param {string} url
+ * @returns {Promise<Response|undefined>}
+ */
+function matchProjectPage(cache, url) {
+	const scope = self.registration.scope;
+	if (!url.startsWith(scope)) {
+		return Promise.resolve(undefined);
+	}
+	const path = url.slice(scope.length).split(/[?#]/)[0];
+	if (path === '' || path === CACHED_FILES[0]) {
+		return cache.match(CACHED_FILES[0]);
+	}
+	return Promise.resolve(undefined);
+}
 
 self.addEventListener('activate', (event) => {
 	event.waitUntil(caches.keys().then(
@@ -122,6 +148,9 @@ self.addEventListener(
 					}
 				}
 				let cached = await cache.match(event.request);
+				if (cached == null && isNavigate) {
+					cached = await matchProjectPage(cache, url);
+				}
 				if (cached != null) {
 					if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) {
 						cached = ensureCrossOriginIsolationHeaders(cached);
