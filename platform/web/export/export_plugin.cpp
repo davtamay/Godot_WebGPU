@@ -344,10 +344,13 @@ Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_prese
 	cache_files.push_back(name + ".audio.position.worklet.js");
 	replaces["___GODOT_CACHE___"] = Variant(cache_files).to_json_string();
 
-	// Heavy files that are cached on demand.
+	// Heavy files that are cached on demand. With Gzip compression the loader
+	// asks for the .gz copies (see config["compression"]), so those are the
+	// requests the worker must cache.
+	const String heavy_suffix = (int)p_preset->get("compression/mode") == COMPRESSION_GZIP ? ".gz" : "";
 	Array opt_cache_files = {
-		name + ".wasm",
-		name + ".pck"
+		name + ".wasm" + heavy_suffix,
+		name + ".pck" + heavy_suffix
 	};
 	if (extensions) {
 		opt_cache_files.push_back(name + ".side.wasm");
