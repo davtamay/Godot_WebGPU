@@ -495,10 +495,6 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 			}
 		}
 		wgpuQueueSubmit(queue, wgpu_buffers.size(), wgpu_buffers.ptr());
-		// Request the timestamp readback only after submission: mapping a
-		// buffer the queue is still writing is invalid.
-		_resolve_timestamp_pools(nullptr);
-		_map_timestamp_pools();
 		for (uint32_t i = 0; i < p_cmd_buffers.size(); i++) {
 			CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffers[i].id;
 			wgpuCommandBufferRelease(cb_info->command_buffer);
@@ -704,8 +700,17 @@ void RenderingDeviceDriverWebGPU::command_clear_color_texture(CommandBufferID p_
 
 void RenderingDeviceDriverWebGPU::timestamp_query_pool_get_results(QueryPoolID p_pool_id, uint32_t p_query_count, uint64_t *r_results) {
 	const TimestampPoolInfo *pool = (const TimestampPoolInfo *)p_pool_id.id;
+	const bool matching = pool && pool->values_count == p_query_count;
 	for (uint32_t i = 0; i < p_query_count; i++) {
-		r_results[i] = (pool && i < pool->values.size()) ? pool->values[i] : 0;
+		r_results[i] = matching ? pool->values[i] : 0;
+	}
+}
+
+void RenderingDeviceDriverWebGPU::command_timestamp_query_pool_reset(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, uint32_t p_query_count) {
+	TimestampPoolInfo *pool = (TimestampPoolInfo *)p_pool_id.id;
+	if (pool) {
+		pool->written = 0;
+		pool->resolve_pending = false;
 	}
 }
 
@@ -730,62 +735,72 @@ void RenderingDeviceDriverWebGPU::command_timestamp_write(CommandBufferID p_cmd_
 		wgpuComputePassEncoderEnd(pass);
 		wgpuComputePassEncoderRelease(pass);
 		pool->written = MAX(pool->written, p_index + 1);
+		pool->resolve_pending = true;
 	}
 }
 
-// Resolve every pool that was written this frame onto the same encoder that
-// wrote it, then stage it for readback.
-void RenderingDeviceDriverWebGPU::_resolve_timestamp_pools(CommandBufferInfo *p_cb_info) {
-	// Resolving must happen after EVERY write for the frame, and the engine
-	// submits several command buffers per frame - resolving on each one's end
-	// captured queries that had not been written yet, and read back zeros.
-	// One dedicated encoder submitted after the frame's work is unambiguous.
+// Resolve the pools written last frame and start reading them back. Runs at
+// the start of the next frame (begin_segment), when every write of the frame
+// before has been submitted: the engine submits several command buffers per
+// frame, and resolving after any one of them captured queries not yet written.
+// There is no synchronous map on the web, so results land a frame or two
+// later; the engine reads a pool only frame_count frames after writing it.
+void RenderingDeviceDriverWebGPU::_resolve_timestamp_pools() {
 	WGPUCommandEncoder enc = nullptr;
+	LocalVector<TimestampPoolInfo::Readback *> started;
+	LocalVector<TimestampPoolInfo *> started_pools;
 	for (TimestampPoolInfo *pool : timestamp_pools) {
-		if (!pool->query_set || pool->written == 0 || pool->map_in_flight) {
+		if (!pool->query_set || !pool->resolve_pending || pool->written == 0) {
 			continue;
 		}
+		pool->resolve_pending = false;
+		TimestampPoolInfo::Readback *readback = &pool->readbacks[pool->next_readback];
+		if (readback->in_flight) {
+			continue; // Every readback still mapping: this frame goes unmeasured.
+		}
+		pool->next_readback = (pool->next_readback + 1) % TimestampPoolInfo::READBACK_COUNT;
 		if (!enc) {
 			enc = wgpuDeviceCreateCommandEncoder(device, nullptr);
 			ERR_FAIL_NULL(enc);
 		}
 		wgpuCommandEncoderResolveQuerySet(enc, pool->query_set, 0, pool->written, pool->resolve, 0);
-		wgpuCommandEncoderCopyBufferToBuffer(enc, pool->resolve, 0, pool->readback, 0,
-				(uint64_t)pool->written * sizeof(uint64_t));
+		wgpuCommandEncoderCopyBufferToBuffer(enc, pool->resolve, 0, readback->buffer, 0, (uint64_t)pool->written * sizeof(uint64_t));
+		readback->count = pool->written;
+		readback->in_flight = true;
+		started.push_back(readback);
+		started_pools.push_back(pool);
 	}
-	if (enc) {
-		WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
-		wgpuQueueSubmit(queue, 1, &cb);
-		wgpuCommandBufferRelease(cb);
-		wgpuCommandEncoderRelease(enc);
+	if (!enc) {
+		return;
 	}
-}
+	WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
+	wgpuQueueSubmit(queue, 1, &cb);
+	wgpuCommandBufferRelease(cb);
+	wgpuCommandEncoderRelease(enc);
 
-// Kick the async readback after submission. There is no synchronous map on the
-// web, so results land a frame or two later; the engine only displays them.
-void RenderingDeviceDriverWebGPU::_map_timestamp_pools() {
-	for (TimestampPoolInfo *pool : timestamp_pools) {
-		if (!pool->query_set || pool->written == 0 || pool->map_in_flight) {
-			continue;
-		}
-		pool->map_in_flight = true;
-		WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-		cb.mode = WGPUCallbackMode_AllowSpontaneous;
-		cb.userdata1 = pool;
-		cb.callback = [](WGPUMapAsyncStatus p_status, WGPUStringView, void *p_user1, void *) {
-			TimestampPoolInfo *p = (TimestampPoolInfo *)p_user1;
+	// Map only after submission: mapping a buffer the queue is still writing
+	// is invalid.
+	for (uint32_t i = 0; i < started.size(); i++) {
+		WGPUBufferMapCallbackInfo cb_info = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+		cb_info.mode = WGPUCallbackMode_AllowSpontaneous;
+		cb_info.userdata1 = started_pools[i];
+		cb_info.userdata2 = started[i];
+		cb_info.callback = [](WGPUMapAsyncStatus p_status, WGPUStringView, void *p_user1, void *p_user2) {
+			TimestampPoolInfo *pool = (TimestampPoolInfo *)p_user1;
+			TimestampPoolInfo::Readback *readback = (TimestampPoolInfo::Readback *)p_user2;
 			if (p_status == WGPUMapAsyncStatus_Success) {
-				const uint64_t *src = (const uint64_t *)wgpuBufferGetConstMappedRange(p->readback, 0, (size_t)p->written * sizeof(uint64_t));
+				const uint64_t *src = (const uint64_t *)wgpuBufferGetConstMappedRange(readback->buffer, 0, (size_t)readback->count * sizeof(uint64_t));
 				if (src) {
-					for (uint32_t i = 0; i < p->written && i < p->values.size(); i++) {
-						p->values[i] = src[i];
+					for (uint32_t j = 0; j < readback->count && j < pool->values.size(); j++) {
+						pool->values[j] = src[j];
 					}
+					pool->values_count = readback->count;
 				}
-				wgpuBufferUnmap(p->readback);
+				wgpuBufferUnmap(readback->buffer);
 			}
-			p->map_in_flight = false;
+			readback->in_flight = false;
 		};
-		wgpuBufferMapAsync(pool->readback, WGPUMapMode_Read, 0, (size_t)pool->written * sizeof(uint64_t), cb);
+		wgpuBufferMapAsync(started[i]->buffer, WGPUMapMode_Read, 0, (size_t)started[i]->count * sizeof(uint64_t), cb_info);
 	}
 }
 
@@ -2091,7 +2106,9 @@ RenderingDeviceDriver::QueryPoolID RenderingDeviceDriverWebGPU::timestamp_query_
 		WGPUBufferDescriptor mb = WGPU_BUFFER_DESCRIPTOR_INIT;
 		mb.size = rb.size;
 		mb.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
-		pool->readback = wgpuDeviceCreateBuffer(device, &mb);
+		for (TimestampPoolInfo::Readback &readback : pool->readbacks) {
+			readback.buffer = wgpuDeviceCreateBuffer(device, &mb);
+		}
 	}
 	timestamp_pools.push_back(pool);
 	return QueryPoolID(pool);
@@ -2108,10 +2125,10 @@ void RenderingDeviceDriverWebGPU::timestamp_query_pool_free(QueryPoolID p_pool_i
 	if (pool->resolve) {
 		wgpuBufferRelease(pool->resolve);
 	}
-	if (pool->readback) {
-		// A map may still be in flight; releasing is safe, the callback holds
-		// no reference to the pool beyond the id it was given.
-		wgpuBufferRelease(pool->readback);
+	for (TimestampPoolInfo::Readback &readback : pool->readbacks) {
+		if (readback.buffer) {
+			wgpuBufferRelease(readback.buffer);
+		}
 	}
 	memdelete(pool);
 }
@@ -6779,6 +6796,7 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
 	push_constant_overflow_reported = false;
 	segment_count++;
 	_destroy_freed_resources();
+	_resolve_timestamp_pools();
 	if (unlikely(push_constant_grow_pending)) {
 		push_constant_grow_pending = false;
 		if (push_constant_capacity < PUSH_CONSTANT_RING_MAX_SIZE) {
