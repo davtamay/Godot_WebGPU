@@ -414,6 +414,14 @@ const GodotWebGPU = {
 		return window.location.search.indexOf('nopipelinekeys') >= 0 ? 0 : 1;
 	},
 
+	godot_js_webgpu_precompile_max__sig: 'i',
+	godot_js_webgpu_precompile_max: function () {
+		// ?precompilemax=N caps the recorded pipelines compiling at once
+		// (0 = no limit); -1 keeps the driver's default.
+		const match = /[?&]precompilemax=(\d+)/.exec(window.location.search);
+		return match ? parseInt(match[1], 10) : -1;
+	},
+
 	godot_js_webgpu_use_pipeline_hold__sig: 'i',
 	godot_js_webgpu_use_pipeline_hold: function () {
 		// ?nopipelinehold keeps the main loop running while recorded
