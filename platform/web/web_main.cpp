@@ -78,6 +78,15 @@ void cleanup_after_sync() {
 	shutdown_complete = true;
 }
 
+// A display refresh that lands just before the frame target still counts as on
+// time. Without this, callback jitter of a fraction of a millisecond skips the
+// refresh, so a 30 FPS limit on a 60 Hz display alternates 50 ms and 16 ms
+// frames instead of pacing evenly. The target itself still advances by exactly
+// one interval, so the average rate stays at the limit.
+#ifndef PROXY_TO_PTHREAD_ENABLED
+static const uint64_t FRAME_PACING_TOLERANCE_USEC = 2000;
+#endif
+
 void main_loop_callback() {
 #ifndef PROXY_TO_PTHREAD_ENABLED
 	uint64_t current_ticks = os->get_ticks_usec();
@@ -87,7 +96,7 @@ void main_loop_callback() {
 	if (force_draw) {
 		Main::force_redraw();
 #ifndef PROXY_TO_PTHREAD_ENABLED
-	} else if (current_ticks < target_ticks) {
+	} else if (current_ticks + FRAME_PACING_TOLERANCE_USEC < target_ticks) {
 		return; // Skip frame.
 #endif
 	}
