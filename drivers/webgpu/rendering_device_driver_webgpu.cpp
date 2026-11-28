@@ -68,6 +68,8 @@ int godot_js_webgpu_use_pipeline_keys();
 // 0 when the page URL carries ?nopipelinehold (A/B switch for holding frames
 // while recorded pipelines compile).
 int godot_js_webgpu_use_pipeline_hold();
+// ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
+int godot_js_webgpu_precompile_max();
 // Shows (pending > 0) or removes (0) the page note for held frames.
 void godot_js_webgpu_report_frame_hold(int p_pending);
 int godot_js_webgpu_record_pipelines();
@@ -147,6 +149,8 @@ static bool g_pipeline_hold_enabled = false;
 static uint64_t g_hold_started_usec = 0;
 static uint64_t g_hold_spent_usec = 0;
 static uint32_t g_hold_frames = 0;
+// Recorded pipelines queued for a compile slot (see _pump_precompiles).
+static uint32_t g_precompiles_queued = 0;
 
 static uint64_t _fnv64(uint64_t p_hash, const void *p_data, size_t p_size) {
 	const uint8_t *bytes = (const uint8_t *)p_data;
@@ -355,6 +359,13 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	use_diff_flush = godot_js_webgpu_use_diff_flush() != 0;
 	if (!use_diff_flush) {
 		print_line("WebGPU: range-diffed dynamic flushes disabled (?nodiff).");
+	}
+	{
+		const int max = godot_js_webgpu_precompile_max();
+		if (max >= 0) {
+			precompile_max = (uint32_t)max;
+			print_line(vformat("WebGPU: at most %d recorded pipelines compile at once (?precompilemax, 0 = no limit).", max));
+		}
 	}
 	use_write_batching = godot_js_webgpu_use_write_batching() != 0;
 	if (!use_write_batching) {
@@ -4539,6 +4550,14 @@ void RenderingDeviceDriverWebGPU::shader_free(ShaderID p_shader) {
 	WEBGPU_MAIN_THREAD_GUARD(shader_free(p_shader));
 	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
 	ShaderInfo *shader = (ShaderInfo *)p_shader.id;
+	for (uint32_t i = 0; i < precompile_queue.size();) {
+		if (precompile_queue[i].shader == shader) {
+			precompile_queue.remove_at(i);
+		} else {
+			i++;
+		}
+	}
+	g_precompiles_queued = precompile_queue.size();
 	shader_destroy_modules(p_shader);
 	for (WGPUBindGroupLayout layout : shader->bind_group_layouts) {
 		wgpuBindGroupLayoutRelease(layout);
@@ -5863,6 +5882,10 @@ void RenderingDeviceDriverWebGPU::_on_render_pipeline_async(WGPUCreatePipelineAs
 		g_warm_inflight--;
 	}
 	PipelineAsyncTicket *ticket = (PipelineAsyncTicket *)p_userdata1;
+	if (ticket->precompile_key != 0 && ticket->driver != nullptr && ticket->driver->precompiles_in_flight > 0) {
+		ticket->driver->precompiles_in_flight--;
+		ticket->driver->_pump_precompiles();
+	}
 	if (ticket->replay && g_replay_inflight > 0) {
 		g_replay_inflight--;
 	}
@@ -5908,6 +5931,10 @@ void RenderingDeviceDriverWebGPU::_on_compute_pipeline_async(WGPUCreatePipelineA
 		g_warm_inflight--;
 	}
 	PipelineAsyncTicket *ticket = (PipelineAsyncTicket *)p_userdata1;
+	if (ticket->precompile_key != 0 && ticket->driver != nullptr && ticket->driver->precompiles_in_flight > 0) {
+		ticket->driver->precompiles_in_flight--;
+		ticket->driver->_pump_precompiles();
+	}
 	if (ticket->replay && g_replay_inflight > 0) {
 		g_replay_inflight--;
 	}
@@ -5997,7 +6024,7 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 		return false;
 	}
 	bool hold = false;
-	if (g_replay_inflight > 0) {
+	if (g_replay_inflight > 0 || g_precompiles_queued > 0) {
 		const uint64_t now = OS::get_singleton()->get_ticks_usec();
 		const uint64_t episode = g_hold_started_usec ? now - g_hold_started_usec : 0;
 		// Bounded, so a compile that never reports back cannot stop the game.
@@ -6008,7 +6035,7 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 	}
 	if (hold) {
 		g_hold_frames++;
-		godot_js_webgpu_report_frame_hold((int)g_replay_inflight);
+		godot_js_webgpu_report_frame_hold((int)(g_replay_inflight + g_precompiles_queued));
 	} else if (g_hold_started_usec) {
 		godot_js_webgpu_report_frame_hold(0);
 		const uint64_t spent = OS::get_singleton()->get_ticks_usec() - g_hold_started_usec;
@@ -6242,23 +6269,46 @@ void RenderingDeviceDriverWebGPU::_precompile_recorded(const ShaderInfo *p_shade
 	// they use; compiling from the recorded description now gives the
 	// browser that time, across its worker threads.
 	for (const RecordedPipeline &pipeline : *recorded) {
-		if (pipeline_precompiled.has(pipeline.key)) {
-			continue;
+		QueuedPrecompile queued;
+		queued.shader = p_shader;
+		queued.recorded = &pipeline;
+		precompile_queue.push_back(queued);
+	}
+	g_precompiles_queued = precompile_queue.size();
+	_pump_precompiles();
+}
+
+void RenderingDeviceDriverWebGPU::_pump_precompiles() {
+	uint32_t next = 0;
+	while (next < precompile_queue.size() && (precompile_max == 0 || precompiles_in_flight < precompile_max)) {
+		const QueuedPrecompile queued = precompile_queue[next++];
+		const uint64_t key = queued.recorded->key;
+		if (pipeline_precompiled.has(key) || pipeline_claimed_keys.has(key)) {
+			continue; // Already compiled, compiling, or taken by the engine.
 		}
 		PipelineAsyncTicket *ticket = memnew(PipelineAsyncTicket);
 		ticket->replay = true;
-		ticket->precompile_key = pipeline.key;
+		ticket->precompile_key = key;
 		ticket->driver = this;
-		if (!_kick_recorded_pipeline(p_shader, pipeline.description, ticket)) {
+		if (!_kick_recorded_pipeline(queued.shader, queued.recorded->description, ticket)) {
 			memdelete(ticket);
 			continue;
 		}
 		PrecompiledPipeline precompiled;
 		precompiled.ticket = ticket;
-		pipeline_precompiled.insert(pipeline.key, precompiled);
+		pipeline_precompiled.insert(key, precompiled);
+		precompiles_in_flight++;
 		g_warm_inflight++;
 		g_replay_inflight++;
 	}
+	if (next > 0) {
+		LocalVector<QueuedPrecompile> rest;
+		for (uint32_t i = next; i < precompile_queue.size(); i++) {
+			rest.push_back(precompile_queue[i]);
+		}
+		precompile_queue = rest;
+	}
+	g_precompiles_queued = precompile_queue.size();
 }
 
 bool RenderingDeviceDriverWebGPU::_pipeline_key(PipelineInfo *p_pipeline, LocalVector<uint32_t> *r_description) {
@@ -6316,6 +6366,7 @@ void RenderingDeviceDriverWebGPU::_replay_if_recorded(PipelineInfo *p_pipeline) 
 	if (_kick_pipeline_async(p_pipeline)) {
 		p_pipeline->async_ticket->replay = true;
 		g_replay_inflight++;
+		pipeline_claimed_keys.insert(p_pipeline->key);
 	}
 }
 
