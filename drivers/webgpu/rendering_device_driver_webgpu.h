@@ -883,6 +883,25 @@ public:
 	bool device_has_indirect_first_instance = false;
 	uint64_t present_count = 0;
 
+	// Freed textures and buffers are destroyed a few frames later instead
+	// of only released: emdawnwebgpu's release drops the handle without
+	// calling destroy(), so the GPU memory stayed allocated until the
+	// browser's garbage collector ran (170-270 MB held per render-target
+	// reallocation on desktop). The delay keeps anything recorded in the
+	// frames still in flight valid. ?nodestroy releases only, as before.
+	struct PendingDestroy {
+		WGPUTexture texture = nullptr;
+		WGPUBuffer buffer = nullptr;
+		uint64_t frame = 0;
+	};
+	// Counted in begin_segment, once per engine frame (several submissions
+	// can share a frame).
+	uint64_t segment_count = 0;
+	static constexpr uint64_t DESTROY_DELAY_FRAMES = 3;
+	LocalVector<PendingDestroy> pending_destroys;
+	bool use_deferred_destroy = true;
+	void _destroy_freed_resources();
+
 	// Per-frame-window counters, printed every PERF_WINDOW frames when the
 	// page URL carries ?perfcounters. The parseable one-liner is the product
 	// surface every A/B switch reads its verdict from.
