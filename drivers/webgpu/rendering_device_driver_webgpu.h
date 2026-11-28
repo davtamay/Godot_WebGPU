@@ -834,6 +834,8 @@ public:
 	// ?recordpipelines: keys of every pipeline bound this session,
 	// published to the page as the text of a keys file.
 	bool record_pipelines = false;
+	// ?classicmsaa: resolve multisampled color in a pass of its own, as before.
+	bool use_in_pass_msaa_resolve = true;
 	HashSet<uint64_t> pipeline_recorded_keys;
 	HashMap<uint64_t, RecordedPipeline> pipeline_recorded_descriptions;
 	bool pipeline_recorded_keys_dirty = false;
@@ -1041,6 +1043,10 @@ public:
 	// The browser manages presentation; there is no native acquire-semaphore
 	// wait to postpone. Keep all frame passes in the same command buffer.
 	virtual bool prefers_separate_swapchain_command_buffer() const override { return false; }
+	// A resolve outside a render pass is emulated as an extra pass that loads
+	// every sample (command_resolve_texture); on the tile-based GPUs of phones
+	// that is a full read of the multisampled image from memory.
+	virtual bool prefers_in_pass_msaa_resolve() const override { return use_in_pass_msaa_resolve; }
 
 	// Driver-internal (non-RDD) helper: the current acquired texture of a swap
 	// chain, as a native handle for texture_create_from_extension. Used by the
