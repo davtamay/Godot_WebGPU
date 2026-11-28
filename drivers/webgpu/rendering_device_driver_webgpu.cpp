@@ -70,6 +70,9 @@ int godot_js_webgpu_use_pipeline_keys();
 int godot_js_webgpu_use_pipeline_hold();
 // ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
 int godot_js_webgpu_precompile_max();
+// 0 when the page URL carries ?classicmsaa (A/B switch for resolving MSAA
+// inside the last pass that draws to the image).
+int godot_js_webgpu_use_in_pass_msaa_resolve();
 // Shows (pending > 0) or removes (0) the page note for held frames.
 void godot_js_webgpu_report_frame_hold(int p_pending);
 int godot_js_webgpu_record_pipelines();
@@ -360,12 +363,16 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	if (!use_diff_flush) {
 		print_line("WebGPU: range-diffed dynamic flushes disabled (?nodiff).");
 	}
+	use_in_pass_msaa_resolve = godot_js_webgpu_use_in_pass_msaa_resolve() != 0;
 	{
 		const int max = godot_js_webgpu_precompile_max();
 		if (max >= 0) {
 			precompile_max = (uint32_t)max;
 			print_line(vformat("WebGPU: at most %d recorded pipelines compile at once (?precompilemax, 0 = no limit).", max));
 		}
+	}
+	if (!use_in_pass_msaa_resolve) {
+		print_line("WebGPU: MSAA resolved in passes of its own (?classicmsaa).");
 	}
 	use_write_batching = godot_js_webgpu_use_write_batching() != 0;
 	if (!use_write_batching) {

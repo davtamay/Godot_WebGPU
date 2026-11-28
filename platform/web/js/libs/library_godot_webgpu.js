@@ -414,6 +414,12 @@ const GodotWebGPU = {
 		return window.location.search.indexOf('nopipelinekeys') >= 0 ? 0 : 1;
 	},
 
+	godot_js_webgpu_use_in_pass_msaa_resolve__sig: 'i',
+	godot_js_webgpu_use_in_pass_msaa_resolve: function () {
+		// ?classicmsaa resolves multisampled color in a pass of its own.
+		return window.location.search.indexOf('classicmsaa') >= 0 ? 0 : 1;
+	},
+
 	godot_js_webgpu_precompile_max__sig: 'i',
 	godot_js_webgpu_precompile_max: function () {
 		// ?precompilemax=N caps the recorded pipelines compiling at once

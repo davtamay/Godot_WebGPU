@@ -1297,6 +1297,9 @@ public:
 		const RenderPipeline *pipeline = render_pipeline_owner.get_or_null(p_pipeline);
 		return pipeline == nullptr || driver->render_pipeline_is_compiled(pipeline->driver_id);
 	}
+	// True when the driver would rather resolve multisampled images inside the
+	// render pass that last draws to them (see RenderingDeviceDriver).
+	bool prefers_in_pass_msaa_resolve() const { return driver->prefers_in_pass_msaa_resolve(); }
 
 	RID compute_pipeline_create(RID p_shader, const Vector<PipelineSpecializationConstant> &p_specialization_constants = Vector<PipelineSpecializationConstant>());
 	bool compute_pipeline_is_valid(RID p_pipeline);
