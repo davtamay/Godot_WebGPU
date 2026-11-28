@@ -259,6 +259,13 @@ const GodotWebGPU = {
 	 *
 	 * @returns {number} 1 to use render bundles, 0 to encode directly.
 	 */
+	godot_js_webgpu_use_deferred_destroy__sig: 'i',
+	godot_js_webgpu_use_deferred_destroy: function () {
+		// ?nodestroy only releases freed textures and buffers, leaving their
+		// GPU memory to the garbage collector, for A/B of destroying them.
+		return window.location.search.indexOf('nodestroy') >= 0 ? 0 : 1;
+	},
+
 	godot_js_webgpu_use_bundles__sig: 'i',
 	godot_js_webgpu_use_bundles: function () {
 		const search = window.location.search;
