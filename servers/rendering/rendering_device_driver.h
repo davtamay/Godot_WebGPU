@@ -989,6 +989,12 @@ public:
 	// until the final blit. Drivers without that wait can keep one command buffer.
 	virtual bool prefers_separate_swapchain_command_buffer() const { return true; }
 
+	// Resolving a multisampled image in a pass of its own reads every sample
+	// back from memory. On tile-based GPUs, and on APIs whose resolve outside
+	// a render pass is itself an extra pass, resolving as part of the pass
+	// that last draws to the image costs far less.
+	virtual bool prefers_in_pass_msaa_resolve() const { return false; }
+
 	virtual bool is_composite_alpha_supported(CommandQueueID p_queue) const { return false; }
 
 	virtual DriverWorkarounds get_driver_workarounds() const { return DriverWorkarounds(); }
