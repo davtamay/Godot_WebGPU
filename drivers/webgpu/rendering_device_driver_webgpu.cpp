@@ -43,6 +43,8 @@ extern "C" {
 int godot_js_webgpu_preferred_format();
 // 0 when the page URL carries ?nobundles (benchmark A/B switch).
 int godot_js_webgpu_use_bundles();
+// 0 when the page URL carries ?nodestroy (freed resources only released).
+int godot_js_webgpu_use_deferred_destroy();
 // 1 when the browser understands GPUTextureUsage.TRANSIENT_ATTACHMENT
 // (core in Chromium 149+, no adapter feature to request).
 int godot_js_webgpu_has_transient_attachments();
@@ -332,6 +334,10 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	queue = wgpuDeviceGetQueue(device);
 	ERR_FAIL_NULL_V(queue, ERR_CANT_CREATE);
 	use_render_bundles = godot_js_webgpu_use_bundles() != 0;
+	use_deferred_destroy = godot_js_webgpu_use_deferred_destroy() != 0;
+	if (!use_deferred_destroy) {
+		print_line("WebGPU: freed textures and buffers are only released (?nodestroy).");
+	}
 	if (!use_render_bundles) {
 		print_line("WebGPU: render-bundle caching disabled (?nobundles).");
 	}
@@ -2215,7 +2221,14 @@ void RenderingDeviceDriverWebGPU::buffer_free(BufferID p_buffer) {
 		}
 	}
 	BufferInfo *buffer = (BufferInfo *)p_buffer.id;
-	wgpuBufferRelease(buffer->buffer);
+	if (use_deferred_destroy) {
+		PendingDestroy pending;
+		pending.buffer = buffer->buffer;
+		pending.frame = segment_count;
+		pending_destroys.push_back(pending);
+	} else {
+		wgpuBufferRelease(buffer->buffer);
+	}
 	if (buffer->shadow != nullptr) {
 		memfree(buffer->shadow);
 	}
@@ -3063,9 +3076,37 @@ void RenderingDeviceDriverWebGPU::texture_free(TextureID p_texture) {
 		wgpuTextureViewRelease(texture->depth_only_view);
 	}
 	if (texture->owned) {
-		wgpuTextureRelease(texture->texture);
+		if (use_deferred_destroy) {
+			PendingDestroy pending;
+			pending.texture = texture->texture;
+			pending.frame = segment_count;
+			pending_destroys.push_back(pending);
+		} else {
+			wgpuTextureRelease(texture->texture);
+		}
 	}
 	memdelete(texture);
+}
+
+void RenderingDeviceDriverWebGPU::_destroy_freed_resources() {
+	uint32_t kept = 0;
+	for (uint32_t i = 0; i < pending_destroys.size(); i++) {
+		const PendingDestroy &pending = pending_destroys[i];
+		if (segment_count < pending.frame + DESTROY_DELAY_FRAMES) {
+			pending_destroys[kept++] = pending;
+			continue;
+		}
+		// destroy() waits for work already submitted; the delay only covers
+		// commands recorded against the resource but not yet submitted.
+		if (pending.texture != nullptr) {
+			wgpuTextureDestroy(pending.texture);
+			wgpuTextureRelease(pending.texture);
+		} else {
+			wgpuBufferDestroy(pending.buffer);
+			wgpuBufferRelease(pending.buffer);
+		}
+	}
+	pending_destroys.resize(kept);
 }
 
 uint64_t RenderingDeviceDriverWebGPU::texture_get_allocation_size(TextureID p_texture) {
@@ -6736,6 +6777,8 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
 	// call time, so previously submitted frames keep the values they saw.
 	push_constant_used = 0;
 	push_constant_overflow_reported = false;
+	segment_count++;
+	_destroy_freed_resources();
 	if (unlikely(push_constant_grow_pending)) {
 		push_constant_grow_pending = false;
 		if (push_constant_capacity < PUSH_CONSTANT_RING_MAX_SIZE) {
