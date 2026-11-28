@@ -606,19 +606,32 @@ private:
 	struct TimestampPoolInfo {
 		WGPUQuerySet query_set = nullptr;
 		WGPUBuffer resolve = nullptr; // QueryResolve | CopySrc
-		WGPUBuffer readback = nullptr; // MapRead | CopyDst
 		uint32_t count = 0;
-		// Highest index written this frame: only that prefix is resolved, and
-		// only it is meaningful in the results.
+		// Highest index written since the engine last reset the pool: only
+		// that prefix is resolved, and only it is meaningful in the results.
 		uint32_t written = 0;
-		bool map_in_flight = false;
-		// Last completed readback. Served to the engine as-is; a profiling
-		// number one frame late is still a useful profiling number.
+		// Writes not yet resolved (resolved once, at the next frame's start).
+		bool resolve_pending = false;
+		// Readbacks rotate through a few buffers so a map still in flight
+		// does not force a frame's results to be dropped.
+		static constexpr uint32_t READBACK_COUNT = 3;
+		struct Readback {
+			WGPUBuffer buffer = nullptr; // MapRead | CopyDst
+			uint32_t count = 0;
+			bool in_flight = false;
+		};
+		Readback readbacks[READBACK_COUNT];
+		uint32_t next_readback = 0;
+		// Newest completed readback and how many timestamps it holds. The
+		// engine reads a pool a few frames after writing it; if that frame's
+		// map has not landed yet it gets the newest complete frame with the
+		// same number of timestamps (the same passes in steady state) rather
+		// than a mix of frames, and zeros when there is none.
 		LocalVector<uint64_t> values;
+		uint32_t values_count = 0;
 	};
 	LocalVector<TimestampPoolInfo *> timestamp_pools;
-	void _resolve_timestamp_pools(CommandBufferInfo *p_cb_info);
-	void _map_timestamp_pools();
+	void _resolve_timestamp_pools();
 	uint32_t frame_count = 1;
 	WGPUSampler nonfiltering_substitute_sampler = nullptr;
 	HashSet<uint64_t> comparison_samplers;
@@ -1008,7 +1021,7 @@ public:
 	// expects back (the Vulkan driver scales its ticks by timestampPeriod).
 	virtual uint64_t timestamp_query_result_to_time(uint64_t p_result) override { return p_result; }
 	// Nothing to reset: a WebGPU query set is overwritten in place.
-	virtual void command_timestamp_query_pool_reset(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, uint32_t p_query_count) override {}
+	virtual void command_timestamp_query_pool_reset(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, uint32_t p_query_count) override;
 	virtual void command_timestamp_write(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, uint32_t p_index) override;
 	// Debug labels and breadcrumbs are diagnostics, not functionality:
 	// no-ops rather than errors so engine paths that always emit them
