@@ -778,6 +778,7 @@ public:
 	bool _pipeline_key(PipelineInfo *p_pipeline, LocalVector<uint32_t> *r_description = nullptr);
 	bool _kick_recorded_pipeline(const ShaderInfo *p_shader, const LocalVector<uint32_t> &p_description, PipelineAsyncTicket *p_ticket);
 	void _precompile_recorded(const ShaderInfo *p_shader);
+	void _pump_precompiles();
 	void _replay_if_recorded(PipelineInfo *p_pipeline);
 	void _record_pipeline_key(PipelineInfo *p_pipeline);
 	void _load_pipeline_keys();
@@ -817,6 +818,19 @@ public:
 		PipelineAsyncTicket *ticket = nullptr;
 	};
 	HashMap<uint64_t, PrecompiledPipeline> pipeline_precompiled;
+	// Recorded pipelines waiting for a compile slot: starting every one at
+	// once (125 in one game) made a phone's GPU process fail. At most
+	// precompile_max compile at a time (?precompilemax=N, 0 = no limit).
+	struct QueuedPrecompile {
+		const ShaderInfo *shader = nullptr;
+		const RecordedPipeline *recorded = nullptr;
+	};
+	LocalVector<QueuedPrecompile> precompile_queue;
+	uint32_t precompiles_in_flight = 0;
+	uint32_t precompile_max = 8;
+	// Keys the engine created a pipeline for before their queued compile
+	// started; that compile is then skipped.
+	HashSet<uint64_t> pipeline_claimed_keys;
 	// ?recordpipelines: keys of every pipeline bound this session,
 	// published to the page as the text of a keys file.
 	bool record_pipelines = false;
