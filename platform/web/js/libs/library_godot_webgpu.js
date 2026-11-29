@@ -335,6 +335,12 @@ const GodotWebGPU = {
 		started: 0,
 	},
 
+	godot_js_webgpu_report_compiles_pending__sig: 'vi',
+	godot_js_webgpu_report_compiles_pending: function (pending) {
+		// Recorded pipelines still compiling in the background (0 when none).
+		window['__godotWebGPUCompilesPending'] = pending;
+	},
+
 	godot_js_webgpu_report_frame_hold__deps: ['$GodotWebGPUHold'],
 	godot_js_webgpu_report_frame_hold__sig: 'vi',
 	godot_js_webgpu_report_frame_hold: function (pending) {
