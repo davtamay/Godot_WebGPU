@@ -72,6 +72,8 @@ int godot_js_webgpu_use_pipeline_keys();
 int godot_js_webgpu_use_pipeline_hold();
 // 0 when the page URL carries ?nocompileskip.
 int godot_js_webgpu_use_compile_skip();
+// Publishes window.__godotWebGPUCompilesPending.
+void godot_js_webgpu_report_compiles_pending(int p_pending);
 // ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
 int godot_js_webgpu_precompile_max();
 // 0 when the page URL carries ?classicmsaa (A/B switch for resolving MSAA
@@ -6920,6 +6922,18 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
 	push_constant_used = 0;
 	push_constant_overflow_reported = false;
 	segment_count++;
+	{
+		// Recorded pipelines still compiling in the background or waiting for
+		// a slot. A game can wait for 0 before changing graphics settings: on
+		// a Galaxy S25 Ultra a settings change made while these compiles were
+		// running lost the device, and the same change made after they had
+		// finished (or with no recorded list) never did.
+		const int32_t pending = (int32_t)(precompiles_in_flight + precompile_queue.size() + engine_compile_queue.size());
+		if (pending != compiles_pending_reported) {
+			compiles_pending_reported = pending;
+			godot_js_webgpu_report_compiles_pending(pending);
+		}
+	}
 	_destroy_freed_resources();
 	_resolve_timestamp_pools();
 	if (unlikely(push_constant_grow_pending)) {

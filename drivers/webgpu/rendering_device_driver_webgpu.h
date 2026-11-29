@@ -868,6 +868,8 @@ public:
 	// phone's device, as the uncapped start-up list did before patch 262.
 	LocalVector<PipelineInfo *> engine_compile_queue;
 	bool _kick_engine_compile(PipelineInfo *p_pipeline);
+	// Last count published as window.__godotWebGPUCompilesPending.
+	int32_t compiles_pending_reported = -1;
 	// ?recordpipelines: keys of every pipeline bound this session,
 	// published to the page as the text of a keys file.
 	bool record_pipelines = false;
