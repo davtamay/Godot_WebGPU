@@ -629,9 +629,11 @@ void RenderingDeviceDriverWebGPU::command_clear_color_texture(CommandBufferID p_
 	}
 	if ((texture->usage & WGPUTextureUsage_RenderAttachment) == 0 || wgpuTextureGetDimension(texture->texture) == WGPUTextureDimension_3D) {
 		// Non-renderable (e.g. storage-only fog maps) and 3D textures cannot
-		// take the render-pass clear below; zero them through writeTexture
-		// (queue-ordered before this command buffer's later submission --
-		// clears happen at resource init, before any same-buffer writes).
+		// take the render-pass clear below; they are zeroed by copying from
+		// a buffer that is never written. A copy is recorded in order with
+		// the frame's other commands and needs no CPU work: the zero-filled
+		// upload it replaces built and sent 25 MB from the CPU each time the
+		// render targets were recreated (a settings change).
 		if (p_color != Color(0, 0, 0, 0)) {
 			print_verbose("WebGPU: clearing a non-renderable texture to a non-zero color is unsupported; clearing to zero instead.");
 		}
@@ -663,19 +665,22 @@ void RenderingDeviceDriverWebGPU::command_clear_color_texture(CommandBufferID p_
 			const uint32_t w = MAX(1u, wgpuTextureGetWidth(texture->texture) >> mip_level);
 			const uint32_t h = MAX(1u, wgpuTextureGetHeight(texture->texture) >> mip_level);
 			const uint32_t d = is_3d ? MAX(1u, wgpuTextureGetDepthOrArrayLayers(texture->texture) >> mip_level) : p_subresources.layer_count;
-			LocalVector<uint8_t> zeros;
-			zeros.resize(w * h * d * pixel_size);
-			memset(zeros.ptr(), 0, zeros.size());
-			WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-			dst.texture = texture->texture;
-			dst.mipLevel = mip_level;
-			dst.origin = { 0, 0, is_3d ? 0 : p_subresources.base_layer };
-			WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
-			layout.offset = 0;
-			layout.bytesPerRow = w * pixel_size;
-			layout.rowsPerImage = h;
-			WGPUExtent3D extent = { w, h, d };
-			wgpuQueueWriteTexture(queue, &dst, zeros.ptr(), zeros.size(), &layout, &extent);
+			const uint32_t bytes_per_row = STEPIFY(w * pixel_size, 256u);
+			WGPUBuffer zeros = _get_zero_buffer((uint64_t)bytes_per_row * h);
+			ERR_FAIL_NULL(zeros);
+			for (uint32_t z = 0; z < d; z++) {
+				WGPUTexelCopyBufferInfo src = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+				src.buffer = zeros;
+				src.layout.offset = 0;
+				src.layout.bytesPerRow = bytes_per_row;
+				src.layout.rowsPerImage = h;
+				WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+				dst.texture = texture->texture;
+				dst.mipLevel = mip_level;
+				dst.origin = { 0, 0, is_3d ? z : p_subresources.base_layer + z };
+				WGPUExtent3D extent = { w, h, 1 };
+				wgpuCommandEncoderCopyBufferToTexture(cb_info->encoder, &src, &dst, &extent);
+			}
 		}
 		return;
 	}
@@ -3115,6 +3120,25 @@ void RenderingDeviceDriverWebGPU::texture_free(TextureID p_texture) {
 		}
 	}
 	memdelete(texture);
+}
+
+WGPUBuffer RenderingDeviceDriverWebGPU::_get_zero_buffer(uint64_t p_size) {
+	if (zero_buffer != nullptr && zero_buffer_size >= p_size) {
+		return zero_buffer;
+	}
+	if (zero_buffer != nullptr) {
+		// Commands already recorded may still copy from it.
+		PendingDestroy pending;
+		pending.buffer = zero_buffer;
+		pending.frame = segment_count;
+		pending_destroys.push_back(pending);
+	}
+	WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+	desc.usage = WGPUBufferUsage_CopySrc;
+	desc.size = STEPIFY(p_size, 4u);
+	zero_buffer = wgpuDeviceCreateBuffer(device, &desc);
+	zero_buffer_size = zero_buffer != nullptr ? desc.size : 0;
+	return zero_buffer;
 }
 
 void RenderingDeviceDriverWebGPU::_destroy_freed_resources() {
