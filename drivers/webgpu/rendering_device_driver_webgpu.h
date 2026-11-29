@@ -512,6 +512,8 @@ private:
 		// The engine has created the pipeline this compile is for (counted in
 		// the start-up frame hold, see wants_frame_hold).
 		bool engine_wait = false;
+		// Holds one of the precompile_max compile slots (see _pump_precompiles).
+		bool uses_slot = false;
 	};
 
 	struct PipelineInfo {
@@ -550,6 +552,8 @@ private:
 		uint64_t key = 0;
 		bool key_valid = false;
 		bool key_recorded = false;
+		// Waiting in engine_compile_queue for a compile slot.
+		bool compile_queued = false;
 	};
 
 	struct SwapChainInfo {
@@ -858,6 +862,12 @@ public:
 	// Keys the engine created a pipeline for before their queued compile
 	// started; that compile is then skipped.
 	HashSet<uint64_t> pipeline_claimed_keys;
+	// Recorded pipelines the engine has created whose compile waits for a
+	// slot; served before the rest of the recorded list. Starting them all at
+	// once when a settings change replaced a whole set (MSAA to FXAA) lost a
+	// phone's device, as the uncapped start-up list did before patch 262.
+	LocalVector<PipelineInfo *> engine_compile_queue;
+	bool _kick_engine_compile(PipelineInfo *p_pipeline);
 	// ?recordpipelines: keys of every pipeline bound this session,
 	// published to the page as the text of a keys file.
 	bool record_pipelines = false;

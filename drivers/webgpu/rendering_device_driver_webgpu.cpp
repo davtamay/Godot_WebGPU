@@ -5484,7 +5484,7 @@ void RenderingDeviceDriverWebGPU::_end_compute_pass(CommandBufferInfo *p_cb_info
 void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p_cmd_buffer, PipelineID p_pipeline) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	PipelineInfo *pipeline = (PipelineInfo *)p_pipeline.id;
-	if (g_compile_skip_enabled && pipeline->render_pipeline == nullptr && pipeline->async_ticket != nullptr && pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling) {
+	if (g_compile_skip_enabled && pipeline->render_pipeline == nullptr && (pipeline->async_ticket != nullptr || pipeline->compile_queued) && pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling) {
 		// Its background compile has not finished. Creating it here would
 		// compile it a second time, synchronously, and the browser's GPU
 		// thread would stall the frame until done (130-150 ms when an item
@@ -6005,7 +6005,7 @@ void RenderingDeviceDriverWebGPU::_on_render_pipeline_async(WGPUCreatePipelineAs
 		g_warm_inflight--;
 	}
 	PipelineAsyncTicket *ticket = (PipelineAsyncTicket *)p_userdata1;
-	if (ticket->precompile_key != 0 && ticket->driver != nullptr && ticket->driver->precompiles_in_flight > 0) {
+	if (ticket->uses_slot && ticket->driver != nullptr && ticket->driver->precompiles_in_flight > 0) {
 		ticket->driver->precompiles_in_flight--;
 		ticket->driver->_pump_precompiles();
 	}
@@ -6057,7 +6057,7 @@ void RenderingDeviceDriverWebGPU::_on_compute_pipeline_async(WGPUCreatePipelineA
 		g_warm_inflight--;
 	}
 	PipelineAsyncTicket *ticket = (PipelineAsyncTicket *)p_userdata1;
-	if (ticket->precompile_key != 0 && ticket->driver != nullptr && ticket->driver->precompiles_in_flight > 0) {
+	if (ticket->uses_slot && ticket->driver != nullptr && ticket->driver->precompiles_in_flight > 0) {
 		ticket->driver->precompiles_in_flight--;
 		ticket->driver->_pump_precompiles();
 	}
@@ -6421,6 +6421,24 @@ void RenderingDeviceDriverWebGPU::_precompile_recorded(const ShaderInfo *p_shade
 }
 
 void RenderingDeviceDriverWebGPU::_pump_precompiles() {
+	// The engine's own pipelines first: something is waiting to draw them.
+	uint32_t served = 0;
+	while (served < engine_compile_queue.size() && (precompile_max == 0 || precompiles_in_flight < precompile_max)) {
+		PipelineInfo *pipeline = engine_compile_queue[served++];
+		pipeline->compile_queued = false;
+		if (!_kick_engine_compile(pipeline) && g_engine_inflight > 0) {
+			// Built synchronously meanwhile (a shader whose draws cannot
+			// be skipped), or it cannot be built in the background.
+			g_engine_inflight--;
+		}
+	}
+	if (served > 0) {
+		LocalVector<PipelineInfo *> rest;
+		for (uint32_t i = served; i < engine_compile_queue.size(); i++) {
+			rest.push_back(engine_compile_queue[i]);
+		}
+		engine_compile_queue = rest;
+	}
 	uint32_t next = 0;
 	while (next < precompile_queue.size() && (precompile_max == 0 || precompiles_in_flight < precompile_max)) {
 		const QueuedPrecompile queued = precompile_queue[next++];
@@ -6439,6 +6457,7 @@ void RenderingDeviceDriverWebGPU::_pump_precompiles() {
 		PrecompiledPipeline precompiled;
 		precompiled.ticket = ticket;
 		pipeline_precompiled.insert(key, precompiled);
+		ticket->uses_slot = true;
 		precompiles_in_flight++;
 		g_warm_inflight++;
 		g_replay_inflight++;
@@ -6509,13 +6528,30 @@ void RenderingDeviceDriverWebGPU::_replay_if_recorded(PipelineInfo *p_pipeline) 
 		pipeline_precompiled.erase(p_pipeline->key);
 		return;
 	}
-	if (_kick_pipeline_async(p_pipeline)) {
-		p_pipeline->async_ticket->replay = true;
-		p_pipeline->async_ticket->engine_wait = true;
-		g_engine_inflight++;
-		g_replay_inflight++;
-		pipeline_claimed_keys.insert(p_pipeline->key);
+	pipeline_claimed_keys.insert(p_pipeline->key);
+	g_engine_inflight++; // Until its compile finishes (or it is resolved otherwise).
+	if (precompile_max != 0 && precompiles_in_flight >= precompile_max) {
+		p_pipeline->compile_queued = true;
+		engine_compile_queue.push_back(p_pipeline);
+		return;
 	}
+	if (!_kick_engine_compile(p_pipeline)) {
+		g_engine_inflight--;
+	}
+}
+
+bool RenderingDeviceDriverWebGPU::_kick_engine_compile(PipelineInfo *p_pipeline) {
+	if (!_kick_pipeline_async(p_pipeline)) {
+		return false;
+	}
+	PipelineAsyncTicket *ticket = p_pipeline->async_ticket;
+	ticket->replay = true;
+	ticket->engine_wait = true;
+	ticket->uses_slot = true;
+	ticket->driver = this;
+	precompiles_in_flight++;
+	g_replay_inflight++;
+	return true;
 }
 
 void RenderingDeviceDriverWebGPU::_record_pipeline_key(PipelineInfo *p_pipeline) {
@@ -6737,6 +6773,12 @@ void RenderingDeviceDriverWebGPU::pipeline_free(PipelineID p_pipeline) {
 	// Freed before it was warmed: the pump validates entries, but removing
 	// here keeps the queue from holding a dangling pointer.
 	pipeline_warm_queue.erase(pipeline);
+	if (pipeline->compile_queued) {
+		engine_compile_queue.erase(pipeline);
+		if (g_engine_inflight > 0) {
+			g_engine_inflight--;
+		}
+	}
 	if (pipeline->render_pipeline != nullptr) {
 		wgpuRenderPipelineRelease(pipeline->render_pipeline);
 	}
