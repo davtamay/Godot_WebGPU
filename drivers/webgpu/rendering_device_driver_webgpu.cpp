@@ -155,6 +155,8 @@ static uint32_t g_replay_inflight = 0;
 static bool g_pipeline_hold_enabled = false;
 // Draws skipped while their pipeline compiles (see command_bind_render_pipeline).
 static bool g_compile_skip_enabled = true;
+// Compiles of pipelines the engine has created (see wants_frame_hold).
+static uint32_t g_engine_inflight = 0;
 // The start-up hold is over (see wants_frame_hold).
 static bool g_hold_startup_done = false;
 static uint32_t g_hold_checks = 0;
@@ -6007,6 +6009,9 @@ void RenderingDeviceDriverWebGPU::_on_render_pipeline_async(WGPUCreatePipelineAs
 		ticket->driver->precompiles_in_flight--;
 		ticket->driver->_pump_precompiles();
 	}
+	if (ticket->engine_wait && g_engine_inflight > 0) {
+		g_engine_inflight--;
+	}
 	if (ticket->replay && g_replay_inflight > 0) {
 		g_replay_inflight--;
 	}
@@ -6055,6 +6060,9 @@ void RenderingDeviceDriverWebGPU::_on_compute_pipeline_async(WGPUCreatePipelineA
 	if (ticket->precompile_key != 0 && ticket->driver != nullptr && ticket->driver->precompiles_in_flight > 0) {
 		ticket->driver->precompiles_in_flight--;
 		ticket->driver->_pump_precompiles();
+	}
+	if (ticket->engine_wait && g_engine_inflight > 0) {
+		g_engine_inflight--;
 	}
 	if (ticket->replay && g_replay_inflight > 0) {
 		g_replay_inflight--;
@@ -6153,7 +6161,11 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 		return false;
 	}
 	bool hold = false;
-	if (g_replay_inflight > 0 || g_precompiles_queued > 0) {
+	// With draws of still-compiling pipelines skipped, start-up waits only
+	// for the pipelines the engine has created; the rest of the recorded
+	// list keeps compiling in the background while the game runs.
+	const uint32_t pending = g_compile_skip_enabled ? g_engine_inflight : g_replay_inflight + g_precompiles_queued;
+	if (pending > 0) {
 		const uint64_t now = OS::get_singleton()->get_ticks_usec();
 		const uint64_t episode = g_hold_started_usec ? now - g_hold_started_usec : 0;
 		// Bounded, so a compile that never reports back cannot stop the game.
@@ -6164,7 +6176,7 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 	}
 	if (hold) {
 		g_hold_frames++;
-		godot_js_webgpu_report_frame_hold((int)(g_replay_inflight + g_precompiles_queued));
+		godot_js_webgpu_report_frame_hold((int)pending);
 	} else if (g_hold_started_usec) {
 		godot_js_webgpu_report_frame_hold(0);
 		const uint64_t spent = OS::get_singleton()->get_ticks_usec() - g_hold_started_usec;
@@ -6483,6 +6495,10 @@ void RenderingDeviceDriverWebGPU::_replay_if_recorded(PipelineInfo *p_pipeline) 
 		if (precompiled->ticket != nullptr) {
 			precompiled->ticket->pipeline = p_pipeline;
 			p_pipeline->async_ticket = precompiled->ticket;
+			if (!precompiled->ticket->engine_wait) {
+				precompiled->ticket->engine_wait = true;
+				g_engine_inflight++;
+			}
 		} else if (precompiled->render != nullptr) {
 			p_pipeline->render_pipeline = precompiled->render;
 			p_pipeline->render_pending = false;
@@ -6495,6 +6511,8 @@ void RenderingDeviceDriverWebGPU::_replay_if_recorded(PipelineInfo *p_pipeline) 
 	}
 	if (_kick_pipeline_async(p_pipeline)) {
 		p_pipeline->async_ticket->replay = true;
+		p_pipeline->async_ticket->engine_wait = true;
+		g_engine_inflight++;
 		g_replay_inflight++;
 		pipeline_claimed_keys.insert(p_pipeline->key);
 	}
