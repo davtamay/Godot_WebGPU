@@ -435,6 +435,13 @@ const GodotWebGPU = {
 		return match ? parseInt(match[1], 10) : -1;
 	},
 
+	godot_js_webgpu_use_compile_skip__sig: 'i',
+	godot_js_webgpu_use_compile_skip: function () {
+		// ?nocompileskip waits for a pipeline still compiling when it is first
+		// drawn with (and holds frames for any pending compile), as before.
+		return window.location.search.indexOf('nocompileskip') >= 0 ? 0 : 1;
+	},
+
 	godot_js_webgpu_use_pipeline_hold__sig: 'i',
 	godot_js_webgpu_use_pipeline_hold: function () {
 		// ?nopipelinehold keeps the main loop running while recorded
