@@ -279,6 +279,11 @@ private:
 		};
 
 		Vector<Reflection> reflections;
+#ifdef WEBGPU_ENABLED
+		// Layers to allocate next time the atlas texture is created; grows
+		// as probes need slots (see reflection_probe_instance_begin_render).
+		int layers_wanted = 0;
+#endif
 
 		Ref<RenderSceneBuffersRD> render_buffers; // Further render buffers used.
 
