@@ -509,6 +509,9 @@ private:
 		// under this key.
 		uint64_t precompile_key = 0;
 		RenderingDeviceDriverWebGPU *driver = nullptr;
+		// The engine has created the pipeline this compile is for (counted in
+		// the start-up frame hold, see wants_frame_hold).
+		bool engine_wait = false;
 	};
 
 	struct PipelineInfo {
