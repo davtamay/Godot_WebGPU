@@ -1642,6 +1642,9 @@ void LightStorage::reflection_atlas_set_size(RID p_ref_atlas, int p_reflection_s
 
 	ra->size = p_reflection_size;
 	ra->count = p_reflection_count;
+#ifdef WEBGPU_ENABLED
+	ra->layers_wanted = 0;
+#endif
 
 	if (ra->reflection.is_valid()) {
 		_reflection_atlas_clear(ra);
@@ -1780,6 +1783,28 @@ bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_
 		_reflection_atlas_clear(atlas);
 	}
 
+#ifdef WEBGPU_ENABLED
+	// The atlas holds only as many layers as probes have needed so far,
+	// doubling (up to the project's reflection count) when a probe finds no
+	// free layer; growing clears the atlas, so the probes already in it
+	// render again. Allocating every layer up front cost 384 MB of GPU
+	// memory at the default 64 x 256 for a scene with five probes, which a
+	// phone's browser cannot spare.
+	if (rpi->atlas_index == -1 && atlas->reflection.is_valid() && atlas->reflections.size() < atlas->count) {
+		bool has_free_layer = false;
+		for (int i = 0; i < atlas->reflections.size(); i++) {
+			if (atlas->reflections[i].owner.is_null()) {
+				has_free_layer = true;
+				break;
+			}
+		}
+		if (!has_free_layer) {
+			atlas->layers_wanted = MIN(atlas->count, atlas->reflections.size() * 2);
+			_reflection_atlas_clear(atlas);
+		}
+	}
+#endif
+
 	if (atlas->reflection.is_null()) {
 		RendererRD::CopyEffects *copy_effects = RendererRD::CopyEffects::get_singleton();
 		ERR_FAIL_NULL_V_MSG(copy_effects, false, "Effects haven't been initialized");
@@ -1792,10 +1817,16 @@ bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_
 		atlas->reflection_texture_size = atlas->size * 2 + padding_pixels * 2;
 		atlas->uv_border_size = float(padding_pixels) / float(atlas->reflection_texture_size);
 
+		int layers = atlas->count;
+#ifdef WEBGPU_ENABLED
+		const int initial_layers = 4;
+		layers = MIN(atlas->count, MAX(initial_layers, atlas->layers_wanted));
+#endif
+
 		bool use_storage = !copy_effects->get_raster_effects().has_flag(CopyEffects::RASTER_EFFECT_OCTMAP);
 		{
 			RD::TextureFormat tf;
-			tf.array_layers = atlas->count;
+			tf.array_layers = layers;
 			tf.format = get_reflection_probe_color_format();
 			tf.texture_type = RD::TEXTURE_TYPE_2D_ARRAY;
 			tf.mipmaps = mipmaps;
@@ -1822,8 +1853,8 @@ bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_
 			tf.usage_bits = get_reflection_probe_depth_usage_bits();
 			atlas->depth_buffer = RD::get_singleton()->texture_create(tf, RD::TextureView());
 		}
-		atlas->reflections.resize(atlas->count);
-		for (int i = 0; i < atlas->count; i++) {
+		atlas->reflections.resize(layers);
+		for (int i = 0; i < layers; i++) {
 			atlas->reflections.write[i].data.update_reflection_data(atlas->reflection_texture_size, mipmaps, false, atlas->reflection, i, update_always, RendererSceneRenderRD::get_singleton()->get_sky()->roughness_layers, RendererSceneRenderRD::get_singleton()->_render_buffers_get_preferred_color_format(), atlas->uv_border_size);
 		}
 
