@@ -125,6 +125,10 @@ private:
 		// Shader class name, used as the Dawn object label so validation
 		// messages identify the offender.
 		CharString name;
+		// Scene material shader (SceneForward*): its draws are redrawn every
+		// frame, so one may be skipped while its pipeline compiles (see
+		// command_bind_render_pipeline).
+		bool draws_skippable_while_compiling = false;
 		// Hash of every stage's WGSL source: identifies the shader across
 		// page loads, which a recorded pipeline list keys on.
 		uint64_t source_hash = 0;
@@ -299,6 +303,9 @@ private:
 		// RENDER_PASS_DEFERRED and the descriptor waits here.
 		bool render_pass_deferred = false;
 		bool render_pass_has_work = false;
+		// The bound pipeline is still compiling in the background: its draws
+		// are skipped until the next pipeline bind.
+		bool render_skip_draws = false;
 		WGPURenderPassDescriptor deferred_pass_desc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
 		WGPURenderPassColorAttachment deferred_colors[8] = {};
 		WGPURenderPassDepthStencilAttachment deferred_depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
@@ -694,6 +701,10 @@ private:
 public:
 	// Upper bound on the total time frames may be held (see wants_frame_hold).
 	static constexpr uint64_t PIPELINE_HOLD_BUDGET_USEC = 15000000;
+	// Frames are held only while the game starts (until the first hold ends,
+	// or this many iterations pass without one); later compiles skip their
+	// draws instead (?nocompileskip holds for any, as before).
+	static constexpr uint32_t PIPELINE_HOLD_STARTUP_FRAMES = 600;
 	// True when the web main loop should skip this iteration because the
 	// recorded pipelines its next frames bind are still compiling.
 	static bool wants_frame_hold();
