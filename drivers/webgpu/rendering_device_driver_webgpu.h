@@ -925,6 +925,11 @@ public:
 	LocalVector<PendingDestroy> pending_destroys;
 	bool use_deferred_destroy = true;
 	void _destroy_freed_resources();
+	// Never-written buffer (WebGPU zero-initializes buffers) that clears of
+	// non-renderable textures copy from, one slice at a time.
+	WGPUBuffer zero_buffer = nullptr;
+	uint64_t zero_buffer_size = 0;
+	WGPUBuffer _get_zero_buffer(uint64_t p_size);
 
 	// Per-frame-window counters, printed every PERF_WINDOW frames when the
 	// page URL carries ?perfcounters. The parseable one-liner is the product
