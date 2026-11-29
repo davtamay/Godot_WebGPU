@@ -70,6 +70,8 @@ int godot_js_webgpu_use_pipeline_keys();
 // 0 when the page URL carries ?nopipelinehold (A/B switch for holding frames
 // while recorded pipelines compile).
 int godot_js_webgpu_use_pipeline_hold();
+// 0 when the page URL carries ?nocompileskip.
+int godot_js_webgpu_use_compile_skip();
 // ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
 int godot_js_webgpu_precompile_max();
 // 0 when the page URL carries ?classicmsaa (A/B switch for resolving MSAA
@@ -151,6 +153,11 @@ static uint32_t g_warm_inflight = 0;
 static uint32_t g_replay_inflight = 0;
 // Frame hold (see wants_frame_hold): on when the recorded list loaded.
 static bool g_pipeline_hold_enabled = false;
+// Draws skipped while their pipeline compiles (see command_bind_render_pipeline).
+static bool g_compile_skip_enabled = true;
+// The start-up hold is over (see wants_frame_hold).
+static bool g_hold_startup_done = false;
+static uint32_t g_hold_checks = 0;
 static uint64_t g_hold_started_usec = 0;
 static uint64_t g_hold_spent_usec = 0;
 static uint32_t g_hold_frames = 0;
@@ -356,6 +363,10 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	}
 	if (!use_pipeline_warm) {
 		print_line("WebGPU: background pipeline warming disabled (?nowarm).");
+	}
+	g_compile_skip_enabled = godot_js_webgpu_use_compile_skip() != 0;
+	if (!g_compile_skip_enabled) {
+		print_line("WebGPU: draws wait for pipelines still compiling (?nocompileskip).");
 	}
 	use_bundle_fastpath = godot_js_webgpu_use_fastpath() != 0;
 	if (!use_bundle_fastpath) {
@@ -897,6 +908,7 @@ void RenderingDeviceDriverWebGPU::command_begin_render_pass(CommandBufferID p_cm
 		elidable = depth_attachment.depthLoadOp == WGPULoadOp_Load && (depth_attachment.stencilLoadOp == WGPULoadOp_Undefined || depth_attachment.stencilLoadOp == WGPULoadOp_Load);
 	}
 	cb_info->render_pass_has_work = false;
+	cb_info->render_skip_draws = false;
 	if (elidable) {
 		for (uint32_t i = 0; i < color_attachment_count; i++) {
 			cb_info->deferred_colors[i] = color_attachments[i];
@@ -3839,6 +3851,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 
 	ShaderInfo *shader = memnew(ShaderInfo);
 	shader->name = p_shader_container->shader_name;
+	shader->draws_skippable_while_compiling = strncmp(p_shader_container->shader_name.get_data(), "SceneForward", 12) == 0;
 	// These read a depth attachment through a combined sampler, which WebGPU
 	// only admits as an unfilterable binding with a non-filtering sampler.
 	// Downsampling reads the depth attachment directly when MSAA is disabled,
@@ -5445,6 +5458,16 @@ void RenderingDeviceDriverWebGPU::_end_compute_pass(CommandBufferInfo *p_cb_info
 void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p_cmd_buffer, PipelineID p_pipeline) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	PipelineInfo *pipeline = (PipelineInfo *)p_pipeline.id;
+	if (g_compile_skip_enabled && pipeline->render_pipeline == nullptr && pipeline->async_ticket != nullptr && pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling) {
+		// Its background compile has not finished. Creating it here would
+		// compile it a second time, synchronously, and the browser's GPU
+		// thread would stall the frame until done (130-150 ms when an item
+		// first appeared mid-race in Glowline). A scene material's draws come
+		// back every frame, so the object appears a few frames late instead.
+		cb_info->render_skip_draws = true;
+		return;
+	}
+	cb_info->render_skip_draws = false;
 	if (!_ensure_render_pipeline(pipeline)) {
 		return;
 	}
@@ -5495,6 +5518,9 @@ void RenderingDeviceDriverWebGPU::command_bind_render_uniform_sets(CommandBuffer
 void RenderingDeviceDriverWebGPU::command_render_draw(CommandBufferID p_cmd_buffer, uint32_t p_vertex_count, uint32_t p_instance_count, uint32_t p_base_vertex, uint32_t p_first_instance) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
+	if (cb_info->render_skip_draws) {
+		return;
+	}
 	cb_info->render_pass_has_work = true;
 	_flush_bind_groups(cb_info);
 	if (cb_info->render_bundleable) {
@@ -5517,6 +5543,9 @@ void RenderingDeviceDriverWebGPU::command_render_draw(CommandBufferID p_cmd_buff
 void RenderingDeviceDriverWebGPU::command_render_draw_indexed(CommandBufferID p_cmd_buffer, uint32_t p_index_count, uint32_t p_instance_count, uint32_t p_first_index, int32_t p_vertex_offset, uint32_t p_first_instance) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
+	if (cb_info->render_skip_draws) {
+		return;
+	}
 	cb_info->render_pass_has_work = true;
 	_flush_bind_groups(cb_info);
 	if (cb_info->render_bundleable) {
@@ -5540,6 +5569,9 @@ void RenderingDeviceDriverWebGPU::command_render_draw_indexed(CommandBufferID p_
 void RenderingDeviceDriverWebGPU::command_render_draw_indirect(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
+	if (cb_info->render_skip_draws) {
+		return;
+	}
 	cb_info->render_pass_has_work = true;
 	_flush_bind_groups(cb_info);
 	for (uint32_t i = 0; i < p_draw_count; i++) {
@@ -6088,6 +6120,14 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 	if (!g_pipeline_hold_enabled) {
 		return false;
 	}
+	// Mid-game, holding stops the whole game for as long as a compile takes
+	// (1.2-1.5 s when an item first appeared mid-race in Glowline); the
+	// draws of a material still compiling are skipped instead (see
+	// command_bind_render_pipeline), so only start-up is held.
+	if (g_compile_skip_enabled && !g_hold_started_usec && (g_hold_startup_done || ++g_hold_checks > PIPELINE_HOLD_STARTUP_FRAMES)) {
+		g_hold_startup_done = true;
+		return false;
+	}
 	bool hold = false;
 	if (g_replay_inflight > 0 || g_precompiles_queued > 0) {
 		const uint64_t now = OS::get_singleton()->get_ticks_usec();
@@ -6108,6 +6148,7 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 		g_hold_started_usec = 0;
 		print_verbose(vformat("WebGPU: held %d frame(s), %d ms, while recorded pipelines compiled.", g_hold_frames, spent / 1000));
 		g_hold_frames = 0;
+		g_hold_startup_done = true;
 	}
 	return hold;
 }
