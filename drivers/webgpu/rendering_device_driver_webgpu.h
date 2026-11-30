@@ -129,6 +129,9 @@ private:
 		// frame, so one may be skipped while its pipeline compiles (see
 		// command_bind_render_pipeline).
 		bool draws_skippable_while_compiling = false;
+		// Warned once that it compiled synchronously while background
+		// compiles ran (see _note_sync_compile).
+		mutable bool warned_sync_compile = false;
 		// Hash of every stage's WGSL source: identifies the shader across
 		// page loads, which a recorded pipeline list keys on.
 		uint64_t source_hash = 0;
@@ -539,6 +542,9 @@ private:
 		// A background compile of it failed: the next bind compiles it
 		// synchronously, which reports the error once.
 		bool async_failed = false;
+		// Its background compile starts at the end of the frame (see
+		// _request_background_compile).
+		bool kick_deferred = false;
 		VertexFormatID render_vertex_format;
 		RenderPrimitive render_primitive = RENDER_PRIMITIVE_TRIANGLES;
 		PipelineRasterizationState render_rasterization;
@@ -871,6 +877,23 @@ public:
 	// phone's device, as the uncapped start-up list did before patch 262.
 	LocalVector<PipelineInfo *> engine_compile_queue;
 	bool _kick_engine_compile(PipelineInfo *p_pipeline);
+	// Start-up is over: 600 frames presented and no frame hold in progress.
+	bool _past_startup() const;
+	// Starts a background compile, or after start-up queues it for the end of
+	// the frame. False when the pipeline cannot be compiled in the background.
+	bool _request_background_compile(PipelineInfo *p_pipeline);
+	void _flush_frame_end_compiles();
+	void _note_sync_compile(const ShaderInfo *p_shader);
+	LocalVector<PipelineInfo *> frame_end_compiles;
+	// Frame of the last synchronous compile after start-up, and of the oldest
+	// background compile still waiting in frame_end_compiles.
+	uint64_t last_sync_compile_frame = 0;
+	uint64_t frame_end_compiles_since = 0;
+	static constexpr uint32_t BACKGROUND_COMPILE_QUIET_FRAMES = 3;
+	static constexpr uint32_t BACKGROUND_COMPILE_MAX_WAIT_FRAMES = 60;
+	// Total since start: a synchronous compile after start-up while
+	// background compiles ran (published to the page).
+	uint32_t sync_compiles_during_background_total = 0;
 	// Last count published as window.__godotWebGPUCompilesPending.
 	int32_t compiles_pending_reported = -1;
 	// ?recordpipelines: keys of every pipeline bound this session,
@@ -964,6 +987,7 @@ public:
 		uint32_t bind_groups_created = 0;
 		uint32_t pipelines_created = 0;
 		uint32_t native_subgroup_modules = 0;
+		uint32_t sync_compiles_during_background = 0;
 	};
 	PerfCounters perf;
 	bool perf_counters_enabled = false;
