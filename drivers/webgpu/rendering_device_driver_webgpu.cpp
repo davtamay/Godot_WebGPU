@@ -6668,11 +6668,25 @@ void RenderingDeviceDriverWebGPU::_precompile_recorded(const ShaderInfo *p_shade
 	// The engine creates most pipelines 0.5 to 2.5 seconds after the shader
 	// they use; compiling from the recorded description now gives the
 	// browser that time, across its worker threads.
+	// Pipelines whose draws or dispatches cannot be skipped while they
+	// compile (effects, sky, tonemap) go ahead of scene pipelines: if one is
+	// still waiting when the engine first uses it, it compiles synchronously
+	// while the others run in the background, which loses the device on
+	// some phones (see _request_background_compile).
+	uint32_t insert_at = precompile_queue.size();
+	if (!p_shader->draws_skippable_while_compiling) {
+		for (uint32_t i = 0; i < precompile_queue.size(); i++) {
+			if (precompile_queue[i].shader->draws_skippable_while_compiling) {
+				insert_at = i;
+				break;
+			}
+		}
+	}
 	for (const RecordedPipeline &pipeline : *recorded) {
 		QueuedPrecompile queued;
 		queued.shader = p_shader;
 		queued.recorded = &pipeline;
-		precompile_queue.push_back(queued);
+		precompile_queue.insert(insert_at++, queued);
 	}
 	g_precompiles_queued = precompile_queue.size();
 	_pump_precompiles();
