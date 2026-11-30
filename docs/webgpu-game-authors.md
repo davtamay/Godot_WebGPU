@@ -94,6 +94,14 @@ func compiles_pending() -> int:
 A console warning, "compiled synchronously while N background compile(s)
 ran", names any shader that still overlapped.
 
+A game that lets players switch MSAA can set
+`window.__godotWebGPUPrecompileOtherMsaa = true` (or test with
+`?precompilemsaa`). Once nothing has compiled for about 180 frames, the
+engine then compiles each scene pipeline's counterpart for the other sample
+count, two at a time, so the switch finds most of them ready. These optional
+compiles are not counted in `__godotWebGPUCompilesPending`. Shader variants
+that only exist with MSAA off still need recording in the pipeline list.
+
 ## Measuring
 
 - A headed desktop Chrome window that is not focused caps the frame rate at
