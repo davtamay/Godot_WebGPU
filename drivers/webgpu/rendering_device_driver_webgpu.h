@@ -900,6 +900,8 @@ public:
 	void _pump_msaa_twins();
 	LocalVector<PipelineInfo *> msaa_twin_queue;
 	uint32_t msaa_twins_in_flight = 0;
+	// Last frame that had other compile work (see _pump_msaa_twins).
+	uint64_t msaa_twins_busy_frame = 0;
 	bool msaa_twins_enabled = false;
 	// Starts a background compile, or after start-up queues it for the end of
 	// the frame. False when the pipeline cannot be compiled in the background.
