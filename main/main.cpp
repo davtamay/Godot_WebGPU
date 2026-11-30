@@ -2660,6 +2660,13 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "rendering/renderer/rendering_method", PROPERTY_HINT_ENUM, renderer_hints), default_renderer);
 	GLOBAL_DEF_RST_BASIC("rendering/renderer/rendering_method.mobile", default_renderer_mobile);
 	GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "rendering/renderer/rendering_method.web", PROPERTY_HINT_ENUM, "gl_compatibility"), "gl_compatibility"); // This is a bit of a hack until we have WebGPU support.
+#ifdef RD_ENABLED
+	// The upload staging pool grows to its maximum while a scene loads and
+	// is never returned. In a browser each block is a GPU buffer plus a copy
+	// in the page's memory; a WebGPU game that filled the 128 MB default
+	// loaded no faster than with 16 MB.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/rendering_device/staging_buffer/max_size_mb.web", PROPERTY_HINT_RANGE, "1,1024,1,or_greater"), 16);
+#endif
 
 	// Default to ProjectSettings default if nothing set on the command line.
 	if (rendering_method.is_empty()) {
