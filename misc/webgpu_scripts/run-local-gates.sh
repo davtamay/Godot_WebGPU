@@ -362,6 +362,35 @@ export_and_boot() {
 		return 1
 	fi
 	pass "boot ($label)" "clean (zero console errors, $warns warnings, shot: $png)"
+
+	# A runtime settings change: the test project's ?msaaflip=N switches MSAA
+	# N seconds after load and back N seconds later, so every scene material
+	# needs pipelines for a new render target format. Desktop never loses the
+	# device here; an Adreno phone does when a large pipeline compiles
+	# synchronously while background compiles run, so the driver's warning
+	# for exactly that is the verdict.
+	local fpng="$LOGDIR/boot-$label-msaaflip.png"
+	local flog="$fpng.stream.log"
+	( cd "$TESTBED" && BOOT_QUERY="?msaaflip=${MSAAFLIP_S:-15}" "$NODE" boot-noflag.mjs "$OUTDIR" "$fpng" "${MSAAFLIP_WAIT_MS:-45000}" ) > "$LOGDIR/boot-$label-msaaflip.log" 2>&1
+	if [ ! -f "$flog" ]; then
+		fail "msaa switch ($label)" "harness produced no console log"
+		return 1
+	fi
+	local flips syncs ferrs finvalid
+	flips=$(grep -ac 'msaaflip: msaa_3d' "$flog")
+	syncs=$(grep -ac 'compiled synchronously while' "$flog")
+	ferrs=$(grep -a '^\[error\]' "$flog" | grep -vc 'compiled synchronously while')
+	finvalid=$(grep -ac 'Invalid CommandBuffer' "$flog")
+	if [ "$flips" != 2 ]; then
+		fail "msaa switch ($label)" "the test project switched MSAA $flips time(s), expected 2 (log: $flog)"
+		return 1
+	fi
+	if [ "$syncs" != 0 ] || [ "$ferrs" != 0 ] || [ "$finvalid" != 0 ]; then
+		fail "msaa switch ($label)" "sync-compiles-during-background=$syncs errors=$ferrs invalid-command-buffers=$finvalid (log: $flog)"
+		grep -a 'compiled synchronously while\|^\[error\]' "$flog" | head -5 | sed 's/^/           /' >&2
+		return 1
+	fi
+	pass "msaa switch ($label)" "2 runtime switches, no synchronous compile during background compiles"
 }
 
 phase "Bake, export and boot"
