@@ -444,6 +444,15 @@ const GodotWebGPU = {
 		return match ? parseInt(match[1], 10) : -1;
 	},
 
+	godot_js_webgpu_precompile_other_msaa__sig: 'i',
+	godot_js_webgpu_precompile_other_msaa: function () {
+		// A game that lets players switch MSAA sets
+		// window.__godotWebGPUPrecompileOtherMsaa = true (?precompilemsaa
+		// for testing): its scene pipelines for the other sample count then
+		// compile in the background while the game is idle.
+		return (window['__godotWebGPUPrecompileOtherMsaa'] || window.location.search.indexOf('precompilemsaa') >= 0) ? 1 : 0;
+	},
+
 	godot_js_webgpu_use_lazy_modules__sig: 'i',
 	godot_js_webgpu_use_lazy_modules: function () {
 		// ?nolazymodules creates every shader module with its shader instead
