@@ -98,9 +98,23 @@ A game that lets players switch MSAA can set
 `window.__godotWebGPUPrecompileOtherMsaa = true` (or test with
 `?precompilemsaa`). Once nothing has compiled for about 180 frames, the
 engine then compiles each scene pipeline's counterpart for the other sample
-count, two at a time, so the switch finds most of them ready. These optional
-compiles are not counted in `__godotWebGPUCompilesPending`. Shader variants
-that only exist with MSAA off still need recording in the pipeline list.
+count, two at a time, so the switch finds most of them ready. The ones
+running count in `__godotWebGPUCompilesPending`, so before a settings change
+pause them and wait for the last two to finish:
+
+```gdscript
+func apply_graphics_settings(apply: Callable) -> void:
+	JavaScriptBridge.eval("window.__godotWebGPUPrecompileOtherMsaa = false", true)
+	while compiles_pending() > 0:
+		await get_tree().process_frame
+	apply.call()
+	while compiles_pending() > 0:
+		await get_tree().process_frame
+	JavaScriptBridge.eval("window.__godotWebGPUPrecompileOtherMsaa = true", true)
+```
+
+Shader variants that only exist with MSAA off still need recording in the
+pipeline list.
 
 ## Measuring
 
