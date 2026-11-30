@@ -358,7 +358,7 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	if (record_pipelines) {
 		print_line("WebGPU: recording the pipelines this session binds (?recordpipelines); read window.__godotWebGPUPipelineKeys.");
 	}
-	if (use_pipeline_warm && godot_js_webgpu_use_pipeline_keys() != 0) {
+	if (godot_js_webgpu_use_pipeline_keys() != 0) {
 		_load_pipeline_keys();
 		g_pipeline_hold_enabled = !pipeline_replay_keys.is_empty() && godot_js_webgpu_use_pipeline_hold() != 0;
 		if (!pipeline_replay_keys.is_empty() && !g_pipeline_hold_enabled) {
@@ -6140,7 +6140,14 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	// running when the engine compiles a pipeline synchronously can lose
 	// the device (see _request_background_compile).
 	const bool past_startup = g_compile_skip_enabled && _past_startup();
-	while (!past_startup && g_replay_inflight == 0 && kicked < warm_per_frame && pipeline_warm_queue.size() > 0) {
+	// A game that ships a recorded pipeline list already compiles what its
+	// sessions use. Warming every pipeline the renderer creates on top of
+	// that compiled 284 pipelines instead of 121 at a Glowline cold start
+	// (GI, SDFGI, VoxelGI and depth-of-field variants it never uses) and
+	// saved no synchronous compile; on a phone each one costs about a
+	// second of a compile worker.
+	const bool warm = !past_startup && pipeline_replay_keys.is_empty();
+	while (warm && g_replay_inflight == 0 && kicked < warm_per_frame && pipeline_warm_queue.size() > 0) {
 		PipelineInfo *pipeline = pipeline_warm_queue[0];
 		pipeline_warm_queue.remove_at(0);
 		if (_kick_pipeline_async(pipeline)) {
@@ -6152,7 +6159,7 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	}
 	// Publish the backlog only when it changes (one boundary crossing).
 	static int last_reported_pending = -1;
-	const int pending = (int)((past_startup ? 0 : pipeline_warm_queue.size()) + g_warm_inflight);
+	const int pending = (int)((warm ? pipeline_warm_queue.size() : 0) + g_warm_inflight);
 	if (pending != last_reported_pending) {
 		last_reported_pending = pending;
 		godot_js_webgpu_report_warm_pending(pending);
