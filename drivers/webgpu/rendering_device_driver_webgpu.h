@@ -135,7 +135,14 @@ private:
 		// Hash of every stage's WGSL source: identifies the shader across
 		// page loads, which a recorded pipeline list keys on.
 		uint64_t source_hash = 0;
-		LocalVector<WGPUShaderModule> modules;
+		// One entry per stage; created on first use (see
+		// _ensure_shader_modules), so these stay null until a pipeline needs
+		// them.
+		mutable LocalVector<WGPUShaderModule> modules;
+		// The WGSL of each stage, kept to create the modules from.
+		LocalVector<Vector<uint8_t>> stage_wgsl;
+		mutable bool modules_created = false;
+		mutable bool modules_failed = false;
 		LocalVector<ShaderStage> module_stages;
 		LocalVector<WGPUBindGroupLayout> bind_group_layouts;
 		WGPUPipelineLayout pipeline_layout = nullptr;
@@ -879,6 +886,9 @@ public:
 	bool _kick_engine_compile(PipelineInfo *p_pipeline);
 	// Start-up is over: 600 frames presented and no frame hold in progress.
 	bool _past_startup() const;
+	// Creates the shader's modules if nothing has yet. False if that failed.
+	bool _ensure_shader_modules(const ShaderInfo *p_shader);
+	bool use_lazy_modules = true;
 	// Starts a background compile, or after start-up queues it for the end of
 	// the frame. False when the pipeline cannot be compiled in the background.
 	bool _request_background_compile(PipelineInfo *p_pipeline);
