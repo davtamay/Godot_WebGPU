@@ -449,8 +449,13 @@ const GodotWebGPU = {
 		// A game that lets players switch MSAA sets
 		// window.__godotWebGPUPrecompileOtherMsaa = true (?precompilemsaa
 		// for testing): its scene pipelines for the other sample count then
-		// compile in the background while the game is idle.
-		return (window['__godotWebGPUPrecompileOtherMsaa'] || window.location.search.indexOf('precompilemsaa') >= 0) ? 1 : 0;
+		// compile in the background while the game is idle. Setting it to
+		// false pauses new ones, also under ?precompilemsaa.
+		const flag = window['__godotWebGPUPrecompileOtherMsaa'];
+		if (flag === false) {
+			return 0;
+		}
+		return (flag || window.location.search.indexOf('precompilemsaa') >= 0) ? 1 : 0;
 	},
 
 	godot_js_webgpu_use_lazy_modules__sig: 'i',

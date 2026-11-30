@@ -6283,7 +6283,10 @@ static constexpr uint64_t MSAA_TWIN_IDLE_FRAMES = 180;
 static constexpr uint32_t MSAA_TWIN_MAX_IN_FLIGHT = 2;
 
 void RenderingDeviceDriverWebGPU::_pump_msaa_twins() {
-	if ((present_count & 63) == 0) {
+	// Read every frame while twins wait, so a game that clears the flag
+	// before a settings change stops new twins at once (see
+	// docs/webgpu-game-authors.md).
+	if (!msaa_twin_queue.is_empty() || (present_count & 63) == 0) {
 		msaa_twins_enabled = godot_js_webgpu_precompile_other_msaa() != 0;
 	}
 	// Only once nothing else has compiled, in the background or synchronously,
@@ -7182,9 +7185,11 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
 		// finished (or with no recorded list) never did.
 		// Every background compile counts (recorded, scene materials, the
 		// pipeline gate), plus those waiting for a slot or the frame end.
-		// Not the optional other-MSAA twins (see _pump_msaa_twins): a game
-		// waiting for 0 would otherwise also wait for them.
-		const int32_t pending = (int32_t)(g_warm_inflight - MIN(g_warm_inflight, msaa_twins_in_flight) + precompile_queue.size() + engine_compile_queue.size() + frame_end_compiles.size());
+		// Twins in flight count too: a settings change made while they run
+		// compiles effects synchronously next to them. A game pauses new
+		// twins by clearing window.__godotWebGPUPrecompileOtherMsaa (see
+		// _pump_msaa_twins), so the wait is at most the twins in flight.
+		const int32_t pending = (int32_t)(g_warm_inflight + precompile_queue.size() + engine_compile_queue.size() + frame_end_compiles.size());
 		if (pending != compiles_pending_reported) {
 			compiles_pending_reported = pending;
 			godot_js_webgpu_report_compiles_pending(pending);
