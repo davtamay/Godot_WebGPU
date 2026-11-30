@@ -536,6 +536,9 @@ private:
 		// id: the rendering device caches both for the device's lifetime.
 		bool render_pending = false;
 		bool render_failed = false;
+		// A background compile of it failed: the next bind compiles it
+		// synchronously, which reports the error once.
+		bool async_failed = false;
 		VertexFormatID render_vertex_format;
 		RenderPrimitive render_primitive = RENDER_PRIMITIVE_TRIANGLES;
 		PipelineRasterizationState render_rasterization;
