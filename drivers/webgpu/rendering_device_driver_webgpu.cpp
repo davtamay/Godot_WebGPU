@@ -129,7 +129,7 @@ void godot_js_webgpu_pass_ops(void *p_pass, const uint32_t *p_ops, int p_count);
 // 1 when the page URL carries ?perfcounters (periodic driver counter print).
 int godot_js_webgpu_perf_counters();
 // Publishes one window of driver counters to the page (see the JS library).
-void godot_js_webgpu_publish_perf(int p_frames, int p_write_buffer_calls, int p_write_buffer_kb, int p_bundle_fastpath, int p_bundle_hash_hits, int p_bundle_builds, int p_bundle_direct, int p_param_writes, int p_bind_groups, int p_pipelines, int p_subgroup_modules);
+void godot_js_webgpu_publish_perf(int p_frames, int p_write_buffer_calls, int p_write_buffer_kb, int p_bundle_fastpath, int p_bundle_hash_hits, int p_bundle_builds, int p_bundle_direct, int p_param_writes, int p_bind_groups, int p_pipelines, int p_subgroup_modules, int p_sync_compiles_during_background);
 int godot_js_webgpu_use_subgroups();
 // 0 when the page URL carries ?notiers (benchmark A/B switch for the
 // texture-format-tier paths).
@@ -531,6 +531,7 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 		// returns to the event loop, and emdawnwebgpu aborts on the call.
 	}
 
+	_flush_frame_end_compiles();
 	// After the frame's submission, hand a few deferred pipelines to the
 	// browser for background compilation (runs on the main thread, where
 	// the spontaneous completion callbacks also fire).
@@ -546,12 +547,12 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 		// that carries the printed line is unreachable.
 		godot_js_webgpu_publish_perf(perf.frames, perf.write_buffer_calls, (int)(perf.write_buffer_bytes / 1024),
 				perf.bundle_fastpath_hits, perf.bundle_hash_hits, perf.bundle_builds, perf.bundle_direct,
-				perf.indirect_param_writes, perf.bind_groups_created, perf.pipelines_created, perf.native_subgroup_modules);
+				perf.indirect_param_writes, perf.bind_groups_created, perf.pipelines_created, perf.native_subgroup_modules, sync_compiles_during_background_total);
 		if (perf_counters_enabled) {
-			print_line(vformat("WGPUPERF frames=%d wb_calls=%d wb_kb=%d fastpath=%d hash_hit=%d builds=%d direct=%d param_writes=%d bg_new=%d pipe_new=%d sg_new=%d",
+			print_line(vformat("WGPUPERF frames=%d wb_calls=%d wb_kb=%d fastpath=%d hash_hit=%d builds=%d direct=%d param_writes=%d bg_new=%d pipe_new=%d sg_new=%d sync_bg=%d",
 					perf.frames, perf.write_buffer_calls, (int)(perf.write_buffer_bytes / 1024),
 					perf.bundle_fastpath_hits, perf.bundle_hash_hits, perf.bundle_builds, perf.bundle_direct,
-					perf.indirect_param_writes, perf.bind_groups_created, perf.pipelines_created, perf.native_subgroup_modules));
+					perf.indirect_param_writes, perf.bind_groups_created, perf.pipelines_created, perf.native_subgroup_modules, perf.sync_compiles_during_background));
 		}
 		perf = PerfCounters();
 	}
@@ -5486,7 +5487,7 @@ void RenderingDeviceDriverWebGPU::_end_compute_pass(CommandBufferInfo *p_cb_info
 void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p_cmd_buffer, PipelineID p_pipeline) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	PipelineInfo *pipeline = (PipelineInfo *)p_pipeline.id;
-	if (g_compile_skip_enabled && pipeline->render_pipeline == nullptr && (pipeline->async_ticket != nullptr || pipeline->compile_queued) && pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling) {
+	if (g_compile_skip_enabled && pipeline->render_pipeline == nullptr && (pipeline->async_ticket != nullptr || pipeline->compile_queued || pipeline->kick_deferred) && pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling) {
 		// Its background compile has not finished. Creating it here would
 		// compile it a second time, synchronously, and the browser's GPU
 		// thread would stall the frame until done (130-150 ms when an item
@@ -5495,7 +5496,7 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 		cb_info->render_skip_draws = true;
 		return;
 	}
-	if (g_compile_skip_enabled && (g_hold_startup_done || present_count > PIPELINE_HOLD_STARTUP_FRAMES) && pipeline->render_pipeline == nullptr && !pipeline->render_failed && !pipeline->async_failed && pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling && _kick_pipeline_async(pipeline)) {
+	if (g_compile_skip_enabled && _past_startup() && pipeline->render_pipeline == nullptr && !pipeline->render_failed && !pipeline->async_failed && pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling && _request_background_compile(pipeline)) {
 		// After start-up, a scene pipeline nothing has compiled yet (a
 		// settings change switches every scene material to a new render
 		// target format) compiles in the background too. Compiling it here
@@ -6135,7 +6136,11 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	// Recorded pipelines compile first: the general warm would otherwise
 	// fill the browser's compile workers with pipelines this game may never
 	// bind while the ones its first frames need wait behind them.
-	while (g_replay_inflight == 0 && kicked < warm_per_frame && pipeline_warm_queue.size() > 0) {
+	// After start-up nothing is warmed speculatively: a background compile
+	// running when the engine compiles a pipeline synchronously can lose
+	// the device (see _request_background_compile).
+	const bool past_startup = g_compile_skip_enabled && _past_startup();
+	while (!past_startup && g_replay_inflight == 0 && kicked < warm_per_frame && pipeline_warm_queue.size() > 0) {
 		PipelineInfo *pipeline = pipeline_warm_queue[0];
 		pipeline_warm_queue.remove_at(0);
 		if (_kick_pipeline_async(pipeline)) {
@@ -6147,7 +6152,7 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	}
 	// Publish the backlog only when it changes (one boundary crossing).
 	static int last_reported_pending = -1;
-	const int pending = (int)(pipeline_warm_queue.size() + g_warm_inflight);
+	const int pending = (int)((past_startup ? 0 : pipeline_warm_queue.size()) + g_warm_inflight);
 	if (pending != last_reported_pending) {
 		last_reported_pending = pending;
 		godot_js_webgpu_report_warm_pending(pending);
@@ -6203,6 +6208,82 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 		g_hold_startup_done = true;
 	}
 	return hold;
+}
+
+bool RenderingDeviceDriverWebGPU::_past_startup() const {
+	// The first hold can end within a few frames, while the scene is still
+	// loading; start-up also spans the warm's first frames.
+	return present_count > PIPELINE_HOLD_STARTUP_FRAMES && !g_hold_started_usec;
+}
+
+bool RenderingDeviceDriverWebGPU::_request_background_compile(PipelineInfo *p_pipeline) {
+	if (!g_compile_skip_enabled || !_past_startup()) {
+		return _kick_pipeline_async(p_pipeline);
+	}
+	if (p_pipeline->async_ticket != nullptr || p_pipeline->kick_deferred) {
+		return true;
+	}
+	if (p_pipeline->shader == nullptr || p_pipeline->shader->modules.is_empty() || p_pipeline->async_failed) {
+		return false;
+	}
+	if (!(p_pipeline->render_pending && p_pipeline->render_pipeline == nullptr && !p_pipeline->render_failed) &&
+			!(p_pipeline->compute_pending && p_pipeline->compute_pipeline == nullptr && !p_pipeline->compute_failed)) {
+		return false;
+	}
+	// On a Galaxy S25 Ultra (Adreno 830, Chrome 158) a large synchronous
+	// compile made while background compiles run gets the browser's GPU
+	// process killed as hung, whether or not they compile the same shaders
+	// (testbed msaa_repro/pipes). A frame can still compile something
+	// synchronously (an effect pipeline, first used at a settings change),
+	// so background compiles requested while it is recorded start once it
+	// has been submitted, and only after a few frames without one: at a
+	// settings change the sky and its lighting filters compile synchronously
+	// a frame or two after the scene materials ask for theirs.
+	if (frame_end_compiles.is_empty()) {
+		frame_end_compiles_since = present_count;
+	}
+	p_pipeline->kick_deferred = true;
+	frame_end_compiles.push_back(p_pipeline);
+	return true;
+}
+
+void RenderingDeviceDriverWebGPU::_flush_frame_end_compiles() {
+	if (frame_end_compiles.is_empty()) {
+		return;
+	}
+	// Capped, so something compiling synchronously every frame cannot keep
+	// the scene from ever appearing.
+	if (present_count - last_sync_compile_frame < BACKGROUND_COMPILE_QUIET_FRAMES && present_count - frame_end_compiles_since < BACKGROUND_COMPILE_MAX_WAIT_FRAMES) {
+		return;
+	}
+	for (PipelineInfo *pipeline : frame_end_compiles) {
+		pipeline->kick_deferred = false;
+		if (pipeline->render_pipeline != nullptr || pipeline->compute_pipeline != nullptr) {
+			continue;
+		}
+		if (!_kick_pipeline_async(pipeline)) {
+			// Never retried in the background: the next bind compiles it
+			// synchronously, which reports any error once.
+			pipeline->async_failed = true;
+		}
+	}
+	frame_end_compiles.clear();
+}
+
+void RenderingDeviceDriverWebGPU::_note_sync_compile(const ShaderInfo *p_shader) {
+	if (!_past_startup()) {
+		return;
+	}
+	last_sync_compile_frame = present_count;
+	if (g_warm_inflight == 0) {
+		return;
+	}
+	perf.sync_compiles_during_background++;
+	sync_compiles_during_background_total++;
+	if (!p_shader->warned_sync_compile) {
+		p_shader->warned_sync_compile = true;
+		WARN_PRINT(vformat("WebGPU: %s compiled synchronously while %d background compile(s) ran. On some Android phones (Adreno 830, Chrome 158) this loses the device; wait for window.__godotWebGPUCompilesPending to reach 0 before changing graphics settings.", p_shader->name.get_data(), (int)g_warm_inflight));
+	}
 }
 
 bool RenderingDeviceDriverWebGPU::_kick_pipeline_async(PipelineInfo *p_pipeline) {
@@ -6544,6 +6625,12 @@ void RenderingDeviceDriverWebGPU::_replay_if_recorded(PipelineInfo *p_pipeline) 
 		pipeline_precompiled.erase(p_pipeline->key);
 		return;
 	}
+	if (g_compile_skip_enabled && _past_startup()) {
+		// Mid-game the engine binds a new pipeline right after creating it,
+		// often synchronously; a background compile started now would run
+		// alongside that (see _request_background_compile).
+		return;
+	}
 	pipeline_claimed_keys.insert(p_pipeline->key);
 	g_engine_inflight++; // Until its compile finishes (or it is resolved otherwise).
 	if (precompile_max != 0 && precompiles_in_flight >= precompile_max) {
@@ -6658,13 +6745,13 @@ bool RenderingDeviceDriverWebGPU::render_pipeline_is_compiled(PipelineID p_pipel
 	// thread, one pipeline at a time, stalling presentation. Compile it in
 	// the background instead (the browser spreads those across worker
 	// threads) and let the caller draw with its fallback until it is ready.
-	if (pipeline->async_ticket != nullptr) {
+	if (pipeline->async_ticket != nullptr || pipeline->kick_deferred) {
 		return false;
 	}
 	// A pipeline that cannot be compiled in the background (no vertex
 	// stage, or the build failed before reaching the API) keeps the bind-time
 	// path, which reports the error once.
-	return !_kick_pipeline_async(pipeline);
+	return !_request_background_compile(pipeline);
 }
 
 bool RenderingDeviceDriverWebGPU::_ensure_render_pipeline(PipelineInfo *p_pipeline) {
@@ -6676,6 +6763,7 @@ bool RenderingDeviceDriverWebGPU::_ensure_render_pipeline(PipelineInfo *p_pipeli
 	}
 	ERR_FAIL_NULL_V(p_pipeline->shader, false);
 
+	_note_sync_compile(p_pipeline->shader);
 	p_pipeline->render_pipeline = _build_render_pipeline(p_pipeline->shader, p_pipeline->render_vertex_format,
 			p_pipeline->render_primitive, p_pipeline->render_rasterization, p_pipeline->render_multisample,
 			p_pipeline->render_depth_stencil, p_pipeline->render_blend,
@@ -6767,6 +6855,7 @@ bool RenderingDeviceDriverWebGPU::_ensure_compute_pipeline(PipelineInfo *p_pipel
 		ERR_FAIL_V_MSG(false, "Compute pipeline has no shader modules.");
 	}
 
+	_note_sync_compile(shader);
 	p_pipeline->compute_pipeline = _create_compute_pipeline(shader, VectorView<PipelineSpecializationConstant>(p_pipeline->compute_constants.ptr(), p_pipeline->compute_constants.size()));
 	if (p_pipeline->compute_pipeline == nullptr) {
 		p_pipeline->compute_failed = true;
@@ -6789,6 +6878,9 @@ void RenderingDeviceDriverWebGPU::pipeline_free(PipelineID p_pipeline) {
 	// Freed before it was warmed: the pump validates entries, but removing
 	// here keeps the queue from holding a dangling pointer.
 	pipeline_warm_queue.erase(pipeline);
+	if (pipeline->kick_deferred) {
+		frame_end_compiles.erase(pipeline);
+	}
 	if (pipeline->compile_queued) {
 		engine_compile_queue.erase(pipeline);
 		if (g_engine_inflight > 0) {
@@ -6942,7 +7034,9 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
 		// a Galaxy S25 Ultra a settings change made while these compiles were
 		// running lost the device, and the same change made after they had
 		// finished (or with no recorded list) never did.
-		const int32_t pending = (int32_t)(precompiles_in_flight + precompile_queue.size() + engine_compile_queue.size());
+		// Every background compile counts (recorded, scene materials, the
+		// pipeline gate), plus those waiting for a slot or the frame end.
+		const int32_t pending = (int32_t)(g_warm_inflight + precompile_queue.size() + engine_compile_queue.size() + frame_end_compiles.size());
 		if (pending != compiles_pending_reported) {
 			compiles_pending_reported = pending;
 			godot_js_webgpu_report_compiles_pending(pending);
