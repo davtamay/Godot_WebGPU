@@ -524,6 +524,9 @@ private:
 		bool engine_wait = false;
 		// Holds one of the precompile_max compile slots (see _pump_precompiles).
 		bool uses_slot = false;
+		// A pipeline's twin for the other MSAA sample count (see
+		// _pump_msaa_twins).
+		bool msaa_twin = false;
 	};
 
 	struct PipelineInfo {
@@ -552,6 +555,8 @@ private:
 		// Its background compile starts at the end of the frame (see
 		// _request_background_compile).
 		bool kick_deferred = false;
+		// Queued for, or done with, its other-MSAA twin (see _pump_msaa_twins).
+		bool msaa_twin_listed = false;
 		VertexFormatID render_vertex_format;
 		RenderPrimitive render_primitive = RENDER_PRIMITIVE_TRIANGLES;
 		PipelineRasterizationState render_rasterization;
@@ -889,6 +894,13 @@ public:
 	// Creates the shader's modules if nothing has yet. False if that failed.
 	bool _ensure_shader_modules(const ShaderInfo *p_shader);
 	bool use_lazy_modules = true;
+	// Opt-in: compile each scene pipeline's twin for the other MSAA sample
+	// count in the background once the game is idle, so a settings change
+	// that switches MSAA finds its pipelines ready.
+	void _pump_msaa_twins();
+	LocalVector<PipelineInfo *> msaa_twin_queue;
+	uint32_t msaa_twins_in_flight = 0;
+	bool msaa_twins_enabled = false;
 	// Starts a background compile, or after start-up queues it for the end of
 	// the frame. False when the pipeline cannot be compiled in the background.
 	bool _request_background_compile(PipelineInfo *p_pipeline);
