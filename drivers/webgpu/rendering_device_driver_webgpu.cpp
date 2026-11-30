@@ -6196,7 +6196,7 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	}
 	// Publish the backlog only when it changes (one boundary crossing).
 	static int last_reported_pending = -1;
-	const int pending = (int)((warm ? pipeline_warm_queue.size() : 0) + g_warm_inflight);
+	const int pending = (int)((warm ? pipeline_warm_queue.size() : 0) + g_warm_inflight - MIN(g_warm_inflight, msaa_twins_in_flight));
 	if (pending != last_reported_pending) {
 		last_reported_pending = pending;
 		godot_js_webgpu_report_warm_pending(pending);
@@ -6279,21 +6279,27 @@ bool RenderingDeviceDriverWebGPU::_ensure_shader_modules(const ShaderInfo *p_sha
 	return true;
 }
 
+static constexpr uint64_t MSAA_TWIN_IDLE_FRAMES = 180;
+static constexpr uint32_t MSAA_TWIN_MAX_IN_FLIGHT = 2;
+
 void RenderingDeviceDriverWebGPU::_pump_msaa_twins() {
 	if ((present_count & 63) == 0) {
 		msaa_twins_enabled = godot_js_webgpu_precompile_other_msaa() != 0;
 	}
-	if (!msaa_twins_enabled || msaa_twin_queue.is_empty() || !_past_startup()) {
-		return;
-	}
-	// Only while nothing else compiles and nothing has compiled synchronously
-	// for two seconds: a synchronous compile alongside background ones can
-	// lose the device on some phones (see _request_background_compile).
+	// Only once nothing else has compiled, in the background or synchronously,
+	// for MSAA_TWIN_IDLE_FRAMES: a synchronous compile alongside background
+	// ones can lose the device on some phones (see _request_background_compile),
+	// and twins started the moment other work ends would delay what the game
+	// waits for next. At most MSAA_TWIN_MAX_IN_FLIGHT at a time, so a settings
+	// change finds few of them ahead of its own compiles.
 	const uint32_t others = g_warm_inflight - MIN(g_warm_inflight, msaa_twins_in_flight);
-	if (others > 0 || !frame_end_compiles.is_empty() || !precompile_queue.is_empty() || !engine_compile_queue.is_empty() || present_count - last_sync_compile_frame < 120) {
+	if (others > 0 || !frame_end_compiles.is_empty() || !precompile_queue.is_empty() || !engine_compile_queue.is_empty() || last_sync_compile_frame > msaa_twins_busy_frame) {
+		msaa_twins_busy_frame = present_count;
+	}
+	if (!msaa_twins_enabled || msaa_twin_queue.is_empty() || !_past_startup() || present_count - msaa_twins_busy_frame < MSAA_TWIN_IDLE_FRAMES) {
 		return;
 	}
-	const uint32_t limit = precompile_max == 0 ? 8u : (uint32_t)precompile_max;
+	const uint32_t limit = MSAA_TWIN_MAX_IN_FLIGHT;
 	while (msaa_twins_in_flight < limit && !msaa_twin_queue.is_empty()) {
 		PipelineInfo *pipeline = msaa_twin_queue[0];
 		msaa_twin_queue.remove_at(0);
@@ -7176,7 +7182,9 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
 		// finished (or with no recorded list) never did.
 		// Every background compile counts (recorded, scene materials, the
 		// pipeline gate), plus those waiting for a slot or the frame end.
-		const int32_t pending = (int32_t)(g_warm_inflight + precompile_queue.size() + engine_compile_queue.size() + frame_end_compiles.size());
+		// Not the optional other-MSAA twins (see _pump_msaa_twins): a game
+		// waiting for 0 would otherwise also wait for them.
+		const int32_t pending = (int32_t)(g_warm_inflight - MIN(g_warm_inflight, msaa_twins_in_flight) + precompile_queue.size() + engine_compile_queue.size() + frame_end_compiles.size());
 		if (pending != compiles_pending_reported) {
 			compiles_pending_reported = pending;
 			godot_js_webgpu_report_compiles_pending(pending);
