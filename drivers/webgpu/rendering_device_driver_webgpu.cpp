@@ -5999,6 +5999,8 @@ WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const Sha
 			fragment_state.module = shader->modules[i];
 		}
 	}
+	// Set after the key: names the shader in browser errors and traces.
+	pipeline_desc.label = { shader->name.get_data(), WGPU_STRLEN };
 
 	if (p_async_ticket != nullptr) {
 		// Background warm: the descriptor is fully serialized during the
@@ -6568,6 +6570,7 @@ bool RenderingDeviceDriverWebGPU::_kick_recorded_pipeline(const ShaderInfo *p_sh
 	}
 
 	WGPURenderPipelineDescriptor desc = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+	desc.label = { p_shader->name.get_data(), WGPU_STRLEN };
 	desc.layout = p_shader->pipeline_layout;
 	desc.vertex.module = vertex_module;
 	desc.vertex.entryPoint = { SHADER_ENTRY_POINT, WGPU_STRLEN };
