@@ -74,6 +74,9 @@ int godot_js_webgpu_use_pipeline_hold();
 int godot_js_webgpu_use_compile_skip();
 // 0 when the page URL carries ?nolazymodules.
 int godot_js_webgpu_use_lazy_modules();
+// 1 when the page asks for other-MSAA twins (?precompilemsaa or
+// window.__godotWebGPUPrecompileOtherMsaa).
+int godot_js_webgpu_precompile_other_msaa();
 // Publishes window.__godotWebGPUCompilesPending.
 void godot_js_webgpu_report_compiles_pending(int p_pending);
 // ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
@@ -538,6 +541,7 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 	}
 
 	_flush_frame_end_compiles();
+	_pump_msaa_twins();
 	// After the frame's submission, hand a few deferred pipelines to the
 	// browser for background compilation (runs on the main thread, where
 	// the spontaneous completion callbacks also fire).
@@ -5523,6 +5527,12 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 	if (!_ensure_render_pipeline(pipeline)) {
 		return;
 	}
+	// Depth-only passes (shadows) never use MSAA: only pipelines that draw
+	// colour get a twin.
+	if (msaa_twins_enabled && !pipeline->msaa_twin_listed && pipeline->shader->draws_skippable_while_compiling && !pipeline->render_color_attachments.is_empty()) {
+		pipeline->msaa_twin_listed = true;
+		msaa_twin_queue.push_back(pipeline);
+	}
 	if (record_pipelines && !pipeline->key_recorded) {
 		_record_pipeline_key(pipeline);
 	}
@@ -6048,6 +6058,9 @@ void RenderingDeviceDriverWebGPU::_on_render_pipeline_async(WGPUCreatePipelineAs
 		ticket->driver->precompiles_in_flight--;
 		ticket->driver->_pump_precompiles();
 	}
+	if (ticket->msaa_twin && ticket->driver != nullptr && ticket->driver->msaa_twins_in_flight > 0) {
+		ticket->driver->msaa_twins_in_flight--;
+	}
 	if (ticket->engine_wait && g_engine_inflight > 0) {
 		g_engine_inflight--;
 	}
@@ -6264,6 +6277,67 @@ bool RenderingDeviceDriverWebGPU::_ensure_shader_modules(const ShaderInfo *p_sha
 	}
 	p_shader->modules_created = true;
 	return true;
+}
+
+void RenderingDeviceDriverWebGPU::_pump_msaa_twins() {
+	if ((present_count & 63) == 0) {
+		msaa_twins_enabled = godot_js_webgpu_precompile_other_msaa() != 0;
+	}
+	if (!msaa_twins_enabled || msaa_twin_queue.is_empty() || !_past_startup()) {
+		return;
+	}
+	// Only while nothing else compiles and nothing has compiled synchronously
+	// for two seconds: a synchronous compile alongside background ones can
+	// lose the device on some phones (see _request_background_compile).
+	const uint32_t others = g_warm_inflight - MIN(g_warm_inflight, msaa_twins_in_flight);
+	if (others > 0 || !frame_end_compiles.is_empty() || !precompile_queue.is_empty() || !engine_compile_queue.is_empty() || present_count - last_sync_compile_frame < 120) {
+		return;
+	}
+	const uint32_t limit = precompile_max == 0 ? 8u : (uint32_t)precompile_max;
+	while (msaa_twins_in_flight < limit && !msaa_twin_queue.is_empty()) {
+		PipelineInfo *pipeline = msaa_twin_queue[0];
+		msaa_twin_queue.remove_at(0);
+		if (pipeline->shader == nullptr || pipeline->render_pipeline == nullptr) {
+			continue;
+		}
+		// The same pipeline for the other sample count: MSAA 2x and 8x map to
+		// 4x (see _wgpu_sample_count), so the twins are 1x and 4x. Alpha to
+		// coverage only applies with MSAA.
+		PipelineMultisampleState twin = pipeline->render_multisample;
+		if (twin.sample_count == TEXTURE_SAMPLES_1) {
+			twin.sample_count = TEXTURE_SAMPLES_4;
+		} else {
+			twin.sample_count = TEXTURE_SAMPLES_1;
+			twin.enable_alpha_to_coverage = false;
+		}
+		const VectorView<int32_t> attachments(pipeline->render_color_attachments.ptr(), pipeline->render_color_attachments.size());
+		const VectorView<PipelineSpecializationConstant> constants(pipeline->render_constants.ptr(), pipeline->render_constants.size());
+		uint64_t key = 0;
+		_build_render_pipeline(pipeline->shader, pipeline->render_vertex_format, pipeline->render_primitive, pipeline->render_rasterization, twin,
+				pipeline->render_depth_stencil, pipeline->render_blend, attachments, pipeline->render_dynamic_state, pipeline->render_pass, pipeline->render_subpass, constants, nullptr, &key);
+		if (key == 0 || pipeline_precompiled.has(key) || pipeline_claimed_keys.has(key)) {
+			continue;
+		}
+		PipelineAsyncTicket *ticket = memnew(PipelineAsyncTicket);
+		ticket->precompile_key = key;
+		ticket->driver = this;
+		ticket->msaa_twin = true;
+		PrecompiledPipeline entry;
+		entry.ticket = ticket;
+		pipeline_precompiled.insert(key, entry);
+		// Lets the engine's pipeline for that sample count adopt the result
+		// when it creates it (see _replay_if_recorded).
+		pipeline_replay_keys.insert(key);
+		_build_render_pipeline(pipeline->shader, pipeline->render_vertex_format, pipeline->render_primitive, pipeline->render_rasterization, twin,
+				pipeline->render_depth_stencil, pipeline->render_blend, attachments, pipeline->render_dynamic_state, pipeline->render_pass, pipeline->render_subpass, constants, ticket);
+		if (!ticket->kicked) {
+			pipeline_precompiled.erase(key);
+			memdelete(ticket);
+			continue;
+		}
+		msaa_twins_in_flight++;
+		g_warm_inflight++;
+	}
 }
 
 bool RenderingDeviceDriverWebGPU::_past_startup() const {
@@ -6943,6 +7017,9 @@ void RenderingDeviceDriverWebGPU::pipeline_free(PipelineID p_pipeline) {
 	pipeline_warm_queue.erase(pipeline);
 	if (pipeline->kick_deferred) {
 		frame_end_compiles.erase(pipeline);
+	}
+	if (pipeline->msaa_twin_listed) {
+		msaa_twin_queue.erase(pipeline);
 	}
 	if (pipeline->compile_queued) {
 		engine_compile_queue.erase(pipeline);
