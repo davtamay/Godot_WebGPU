@@ -383,8 +383,8 @@ const GodotWebGPU = {
 		window['__godotWebGPUWarmPending'] = pending;
 	},
 
-	godot_js_webgpu_publish_perf__sig: 'viiiiiiiiiii',
-	godot_js_webgpu_publish_perf: function (frames, wbCalls, wbKb, fastpath, hashHit, builds, direct, paramWrites, bgNew, pipeNew, sgNew) {
+	godot_js_webgpu_publish_perf__sig: 'viiiiiiiiiiii',
+	godot_js_webgpu_publish_perf: function (frames, wbCalls, wbKb, fastpath, hashHit, builds, direct, paramWrites, bgNew, pipeNew, sgNew, syncBg) {
 		// One window of the driver's own counters, for a page that wants to
 		// display them: the browser console that carries the ?perfcounters
 		// line is unreachable on a phone, which is where the numbers matter.
@@ -401,6 +401,9 @@ const GodotWebGPU = {
 			'bind_groups_created': bgNew,
 			'pipelines_created': pipeNew,
 			'subgroup_modules': sgNew,
+			// Since start, not per window: synchronous compiles after start-up
+			// while background compiles ran (should stay 0).
+			'sync_compiles_during_background': syncBg,
 		};
 	},
 

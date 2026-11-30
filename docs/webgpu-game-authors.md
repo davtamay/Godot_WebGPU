@@ -70,6 +70,30 @@ func _on_device_lost(_args: Array) -> void:
 
 `?noreload` on the page URL keeps the page up to read the report.
 
+### Graphics settings changed while shaders compile
+
+On some Android phones (seen on a Galaxy S25 Ultra, Adreno 830, Chrome 158)
+the browser kills its GPU process when a large pipeline compiles
+synchronously while background compiles are running. A settings change that
+switches the 3D render targets (MSAA, HDR, render scale) recreates many
+pipelines at once. The engine keeps scene materials out of the way (their
+draws are skipped for a few frames while they compile in the background) and
+starts background compiles only between frames that compile nothing
+synchronously. Shaders keep compiling in the background for a while after
+start-up, though, and effects such as fog, glow or reflections still compile
+synchronously the first time they run. Apply settings changes when
+`window.__godotWebGPUCompilesPending` reads 0:
+
+```gdscript
+func compiles_pending() -> int:
+	if not OS.has_feature("web"):
+		return 0
+	return int(JavaScriptBridge.eval("window.__godotWebGPUCompilesPending || 0", true))
+```
+
+A console warning, "compiled synchronously while N background compile(s)
+ran", names any shader that still overlapped.
+
 ## Measuring
 
 - A headed desktop Chrome window that is not focused caps the frame rate at
