@@ -5495,6 +5495,18 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 		cb_info->render_skip_draws = true;
 		return;
 	}
+	if (g_compile_skip_enabled && (g_hold_startup_done || present_count > PIPELINE_HOLD_STARTUP_FRAMES) && pipeline->render_pipeline == nullptr && !pipeline->render_failed && !pipeline->async_failed && pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling && _kick_pipeline_async(pipeline)) {
+		// After start-up, a scene pipeline nothing has compiled yet (a
+		// settings change switches every scene material to a new render
+		// target format) compiles in the background too. Compiling it here
+		// synchronously while background compiles of the same shaders run
+		// gets Chrome's GPU process killed as hung on a Galaxy S25 Ultra
+		// (Adreno 830, Chrome 158): reproduced with a plain WebGPU page and
+		// Glowline's own shaders, msaa_repro/pipes. The objects reappear
+		// once their pipelines are ready.
+		cb_info->render_skip_draws = true;
+		return;
+	}
 	cb_info->render_skip_draws = false;
 	if (!_ensure_render_pipeline(pipeline)) {
 		return;
@@ -6045,6 +6057,8 @@ void RenderingDeviceDriverWebGPU::_on_render_pipeline_async(WGPUCreatePipelineAs
 	} else if (succeeded) {
 		pipeline->render_pipeline = p_pipeline;
 		pipeline->render_pending = false;
+	} else {
+		pipeline->async_failed = true;
 	}
 	// An async failure is deliberately not latched: if anything ever binds
 	// this pipeline, the sync path reports the error once with full context.
