@@ -5529,7 +5529,10 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 	}
 	// Depth-only passes (shadows) never use MSAA: only pipelines that draw
 	// colour get a twin.
-	if (msaa_twins_enabled && !pipeline->msaa_twin_listed && pipeline->shader->draws_skippable_while_compiling && !pipeline->render_color_attachments.is_empty()) {
+	// Listed whether or not twins run right now: a game that pauses them
+	// (window.__godotWebGPUPrecompileOtherMsaa = false) from start-up still
+	// gets the twins of everything it drew once it resumes them.
+	if (!pipeline->msaa_twin_listed && pipeline->shader->draws_skippable_while_compiling && !pipeline->render_color_attachments.is_empty()) {
 		pipeline->msaa_twin_listed = true;
 		msaa_twin_queue.push_back(pipeline);
 	}
@@ -6046,6 +6049,13 @@ RenderingDeviceDriver::PipelineID RenderingDeviceDriverWebGPU::render_pipeline_c
 	}
 	pipeline_warm_queue.push_back(pipeline);
 	_replay_if_recorded(pipeline);
+	// Listed at creation as well as at bind: the renderer's ubershader
+	// pipelines come from the recorded list but are rarely drawn with, and
+	// without their twins an MSAA switch compiles each one fresh.
+	if (pipeline->shader->draws_skippable_while_compiling && !pipeline->render_color_attachments.is_empty()) {
+		pipeline->msaa_twin_listed = true;
+		msaa_twin_queue.push_back(pipeline);
+	}
 	return PipelineID(pipeline);
 }
 
@@ -6306,7 +6316,13 @@ void RenderingDeviceDriverWebGPU::_pump_msaa_twins() {
 	while (msaa_twins_in_flight < limit && !msaa_twin_queue.is_empty()) {
 		PipelineInfo *pipeline = msaa_twin_queue[0];
 		msaa_twin_queue.remove_at(0);
-		if (pipeline->shader == nullptr || pipeline->render_pipeline == nullptr) {
+		if (pipeline->shader == nullptr) {
+			continue;
+		}
+		if (pipeline->render_pipeline == nullptr) {
+			// Never compiled, so never drawn with or recorded: no twin. Binding
+			// it later lists it again.
+			pipeline->msaa_twin_listed = false;
 			continue;
 		}
 		// The same pipeline for the other sample count: MSAA 2x and 8x map to
