@@ -444,6 +444,13 @@ const GodotWebGPU = {
 		return match ? parseInt(match[1], 10) : -1;
 	},
 
+	godot_js_webgpu_use_lazy_modules__sig: 'i',
+	godot_js_webgpu_use_lazy_modules: function () {
+		// ?nolazymodules creates every shader module with its shader instead
+		// of when a pipeline first needs it (A/B of GPU-process memory).
+		return window.location.search.indexOf('nolazymodules') >= 0 ? 0 : 1;
+	},
+
 	godot_js_webgpu_use_compile_skip__sig: 'i',
 	godot_js_webgpu_use_compile_skip: function () {
 		// ?nocompileskip waits for a pipeline still compiling when it is first

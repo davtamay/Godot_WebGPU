@@ -72,6 +72,8 @@ int godot_js_webgpu_use_pipeline_keys();
 int godot_js_webgpu_use_pipeline_hold();
 // 0 when the page URL carries ?nocompileskip.
 int godot_js_webgpu_use_compile_skip();
+// 0 when the page URL carries ?nolazymodules.
+int godot_js_webgpu_use_lazy_modules();
 // Publishes window.__godotWebGPUCompilesPending.
 void godot_js_webgpu_report_compiles_pending(int p_pending);
 // ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
@@ -369,6 +371,10 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 		print_line("WebGPU: background pipeline warming disabled (?nowarm).");
 	}
 	g_compile_skip_enabled = godot_js_webgpu_use_compile_skip() != 0;
+	use_lazy_modules = godot_js_webgpu_use_lazy_modules() != 0;
+	if (!use_lazy_modules) {
+		print_line("WebGPU: shader modules created with their shaders (?nolazymodules).");
+	}
 	if (!g_compile_skip_enabled) {
 		print_line("WebGPU: draws wait for pipelines still compiling (?nocompileskip).");
 	}
@@ -4185,16 +4191,13 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 			ERR_FAIL_V_MSG(ShaderID(), "Shader requires f16, which the WebGPU device does not have enabled.");
 		}
 
-		WGPUShaderSourceWGSL wgsl_source = WGPU_SHADER_SOURCE_WGSL_INIT;
-		wgsl_source.code = { (const char *)wgsl.ptr(), code_decompressed_size };
-		WGPUShaderModuleDescriptor module_desc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
-		module_desc.nextInChain = &wgsl_source.chain;
-		WGPUShaderModule module = wgpuDeviceCreateShaderModule(device, &module_desc);
-		if (module == nullptr) {
-			shader_free(ShaderID(shader));
-			ERR_FAIL_V_MSG(ShaderID(), vformat("Failed to create a WebGPU shader module for stage #%d.", i));
-		}
-		shader->modules.push_back(module);
+		// The module is created the first time a pipeline needs it: each one
+		// costs the browser's GPU process about 3.4 MB (360 modules of
+		// Glowline's shaders: +1.2 GB), and the engine creates a shader for
+		// every variant whether or not anything draws with it.
+		wgsl.resize(code_decompressed_size);
+		shader->stage_wgsl.push_back(wgsl);
+		shader->modules.push_back(nullptr);
 		shader->module_stages.push_back((ShaderStage)stage.shader_stage);
 		shader->source_hash = _fnv64_value(shader->source_hash == 0 ? 14695981039346656037ULL : shader->source_hash, (uint32_t)stage.shader_stage);
 		shader->source_hash = _fnv64(shader->source_hash, wgsl.ptr(), code_decompressed_size);
@@ -4649,6 +4652,10 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 		shader_free(ShaderID(shader));
 		ERR_FAIL_V_MSG(ShaderID(), "Failed to create the pipeline layout.");
 	}
+	if (!use_lazy_modules && !_ensure_shader_modules(shader)) {
+		shader_free(ShaderID(shader));
+		return ShaderID();
+	}
 	_precompile_recorded(shader);
 	return ShaderID(shader);
 }
@@ -4681,11 +4688,15 @@ void RenderingDeviceDriverWebGPU::shader_free(ShaderID p_shader) {
 void RenderingDeviceDriverWebGPU::shader_destroy_modules(ShaderID p_shader) {
 	WEBGPU_MAIN_THREAD_GUARD(shader_destroy_modules(p_shader));
 	ShaderInfo *shader = (ShaderInfo *)p_shader.id;
-	for (WGPUShaderModule module : shader->modules) {
-		wgpuShaderModuleRelease(module);
+	// Pipelines are built when first bound, which can come after this: the
+	// modules are released and recreated from the kept WGSL if needed.
+	for (WGPUShaderModule &module : shader->modules) {
+		if (module != nullptr) {
+			wgpuShaderModuleRelease(module);
+			module = nullptr;
+		}
 	}
-	shader->modules.clear();
-	shader->module_stages.clear();
+	shader->modules_created = false;
 }
 
 /*******************/
@@ -5785,8 +5796,10 @@ WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const Sha
 	WGPUVertexState vertex_state = WGPU_VERTEX_STATE_INIT;
 	WGPUFragmentState fragment_state = WGPU_FRAGMENT_STATE_INIT;
 	bool has_fragment = false;
+	bool has_vertex = false;
 	for (uint32_t i = 0; i < shader->module_stages.size(); i++) {
 		if (shader->module_stages[i] == SHADER_STAGE_VERTEX) {
+			has_vertex = true;
 			vertex_state.module = shader->modules[i];
 			if (i < shader->module_override_ids.size()) {
 				_specialization_constants_to_wgpu(shader->module_override_ids[i], p_specialization_constants, vertex_constant_keys, vertex_constants);
@@ -5799,7 +5812,8 @@ WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const Sha
 			has_fragment = true;
 		}
 	}
-	ERR_FAIL_NULL_V_MSG(vertex_state.module, nullptr, "Render pipelines require a vertex stage.");
+	// The modules may not exist yet (see _ensure_shader_modules).
+	ERR_FAIL_COND_V_MSG(!has_vertex, nullptr, "Render pipelines require a vertex stage.");
 	vertex_state.entryPoint = { SHADER_ENTRY_POINT, WGPU_STRLEN };
 	vertex_state.constantCount = vertex_constants.size();
 	vertex_state.constants = vertex_constants.ptr();
@@ -5961,6 +5975,16 @@ WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const Sha
 			_describe_render_pipeline(pipeline_desc, *r_description);
 		}
 		return nullptr;
+	}
+	if (!_ensure_shader_modules(shader)) {
+		return nullptr;
+	}
+	for (uint32_t i = 0; i < shader->module_stages.size(); i++) {
+		if (shader->module_stages[i] == SHADER_STAGE_VERTEX) {
+			pipeline_desc.vertex.module = shader->modules[i];
+		} else if (shader->module_stages[i] == SHADER_STAGE_FRAGMENT) {
+			fragment_state.module = shader->modules[i];
+		}
 	}
 
 	if (p_async_ticket != nullptr) {
@@ -6217,6 +6241,31 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 	return hold;
 }
 
+bool RenderingDeviceDriverWebGPU::_ensure_shader_modules(const ShaderInfo *p_shader) {
+	if (p_shader->modules_created) {
+		return true;
+	}
+	if (p_shader->modules_failed) {
+		return false;
+	}
+	for (uint32_t i = 0; i < p_shader->stage_wgsl.size(); i++) {
+		if (p_shader->modules[i] != nullptr) {
+			continue;
+		}
+		WGPUShaderSourceWGSL wgsl_source = WGPU_SHADER_SOURCE_WGSL_INIT;
+		wgsl_source.code = { (const char *)p_shader->stage_wgsl[i].ptr(), (size_t)p_shader->stage_wgsl[i].size() };
+		WGPUShaderModuleDescriptor module_desc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+		module_desc.nextInChain = &wgsl_source.chain;
+		p_shader->modules[i] = wgpuDeviceCreateShaderModule(device, &module_desc);
+		if (p_shader->modules[i] == nullptr) {
+			p_shader->modules_failed = true;
+			ERR_FAIL_V_MSG(false, vformat("Failed to create a WebGPU shader module for %s stage #%d.", p_shader->name.get_data(), i));
+		}
+	}
+	p_shader->modules_created = true;
+	return true;
+}
+
 bool RenderingDeviceDriverWebGPU::_past_startup() const {
 	// The first hold can end within a few frames, while the scene is still
 	// loading; start-up also spans the warm's first frames.
@@ -6342,6 +6391,9 @@ bool RenderingDeviceDriverWebGPU::_kick_pipeline_async(PipelineInfo *p_pipeline)
 }
 
 bool RenderingDeviceDriverWebGPU::_kick_recorded_pipeline(const ShaderInfo *p_shader, const LocalVector<uint32_t> &p_description, PipelineAsyncTicket *p_ticket) {
+	if (!_ensure_shader_modules(p_shader)) {
+		return false;
+	}
 	PipelineDescriptionReader reader{ p_description };
 	const uint32_t kind = reader.u32();
 	if (kind == PIPELINE_DESCRIPTION_COMPUTE) {
@@ -6831,6 +6883,10 @@ WGPUComputePipeline RenderingDeviceDriverWebGPU::_create_compute_pipeline(const 
 		}
 		return nullptr;
 	}
+	if (!_ensure_shader_modules(p_shader)) {
+		return nullptr;
+	}
+	pipeline_desc.compute.module = p_shader->modules[0];
 
 	if (p_async_ticket != nullptr) {
 		// Background warm: the descriptor is serialized during the call.
