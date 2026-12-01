@@ -256,6 +256,7 @@ void LightStorage::light_set_shadow(RID p_light, bool p_enabled) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
 	light->shadow = p_enabled;
+	positional_shadow_types_dirty = true;
 
 	light->version++;
 	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
@@ -572,6 +573,7 @@ RID LightStorage::light_instance_create(RID p_light) {
 	light_instance->self = li;
 	light_instance->light = p_light;
 	light_instance->light_type = light_get_type(p_light);
+	positional_shadow_types_dirty = true;
 	if (light_instance->light_type != RSE::LIGHT_DIRECTIONAL) {
 		ForwardIDType forward_id_type = _light_type_to_forward_id_type(light_instance->light_type);
 		light_instance->forward_id = ForwardIDStorage::get_singleton()->allocate_forward_id(forward_id_type);
@@ -606,6 +608,37 @@ void LightStorage::light_instance_free(RID p_light) {
 		ForwardIDStorage::get_singleton()->free_forward_id(forward_id_type, light_instance->forward_id);
 	}
 	light_instance_owner.free(p_light);
+	positional_shadow_types_dirty = true;
+}
+
+void LightStorage::_update_positional_shadow_types() {
+	if (!positional_shadow_types_dirty) {
+		return;
+	}
+	positional_shadow_types_dirty = false;
+	scene_has_omni_shadows = false;
+	scene_has_spot_shadows = false;
+	scene_has_area_shadows = false;
+	for (const RID &rid : light_instance_owner.get_owned_list()) {
+		const LightInstance *light_instance = light_instance_owner.get_or_null(rid);
+		const Light *light = light_owner.get_or_null(light_instance->light);
+		if (light == nullptr || !light->shadow) {
+			continue;
+		}
+		switch (light_instance->light_type) {
+			case RSE::LIGHT_OMNI:
+				scene_has_omni_shadows = true;
+				break;
+			case RSE::LIGHT_SPOT:
+				scene_has_spot_shadows = true;
+				break;
+			case RSE::LIGHT_AREA:
+				scene_has_area_shadows = true;
+				break;
+			default:
+				break;
+		}
+	}
 }
 
 void LightStorage::light_instance_set_transform(RID p_light_instance, const Transform3D &p_transform) {
@@ -750,9 +783,6 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 	omni_light_count = 0;
 	spot_light_count = 0;
 	area_light_count = 0;
-	omni_shadow_count = 0;
-	spot_shadow_count = 0;
-	area_shadow_count = 0;
 	uint32_t directional_contact_shadows_count = 0;
 
 	r_directional_light_soft_shadows = false;
@@ -1197,13 +1227,6 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			// fill in the shadow information
 
 			light_data.shadow_opacity = light->param[RSE::LIGHT_PARAM_SHADOW_OPACITY] * shadow_opacity_fade;
-			if (type == RSE::LIGHT_OMNI) {
-				omni_shadow_count++;
-			} else if (type == RSE::LIGHT_SPOT) {
-				spot_shadow_count++;
-			} else {
-				area_shadow_count++;
-			}
 
 			float shadow_texel_size = light_instance_get_shadow_texel_size(light_instance->self, p_shadow_atlas);
 			light_data.shadow_normal_bias = light->param[RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS] * shadow_texel_size * 10.0;
