@@ -182,6 +182,10 @@ private:
 	uint32_t omni_light_count = 0;
 	uint32_t spot_light_count = 0;
 	uint32_t area_light_count = 0;
+	// Lights of each type casting a shadow in the last update_light_buffers().
+	uint32_t omni_shadow_count = 0;
+	uint32_t spot_shadow_count = 0;
+	uint32_t area_shadow_count = 0;
 	LightData *omni_lights = nullptr;
 	LightData *spot_lights = nullptr;
 	LightData *area_lights = nullptr;
@@ -868,6 +872,9 @@ public:
 
 		return blend_splits;
 	}
+	bool has_omni_shadows() const { return omni_shadow_count > 0; }
+	bool has_spot_shadows() const { return spot_shadow_count > 0; }
+	bool has_area_shadows() const { return area_shadow_count > 0; }
 	bool has_directional_shadows(const uint32_t p_directional_light_count) {
 		for (uint32_t i = 0; i < p_directional_light_count; i++) {
 			if (directional_lights[i].shadow_opacity > 0.001) {

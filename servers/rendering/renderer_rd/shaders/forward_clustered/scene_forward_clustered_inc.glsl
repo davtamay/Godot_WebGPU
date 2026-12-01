@@ -154,6 +154,21 @@ bool sc_material_feedback() {
 	return ((sc_packed_1() >> 7) & 1U) != 0;
 }
 
+// True when no light of that type in view casts a shadow: its light function
+// then compiles without shadow sampling, which keeps the light loop's register
+// use down.
+bool sc_skip_omni_shadows() {
+	return ((sc_packed_1() >> 8) & 1U) != 0;
+}
+
+bool sc_skip_spot_shadows() {
+	return ((sc_packed_1() >> 9) & 1U) != 0;
+}
+
+bool sc_skip_area_shadows() {
+	return ((sc_packed_1() >> 10) & 1U) != 0;
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;
