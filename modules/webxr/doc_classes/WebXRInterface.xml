@@ -210,6 +210,11 @@
 			This doesn't have any effect on the interface when already initialized.
 			Possible values come from [url=https://developer.mozilla.org/en-US/docs/Web/API/XRSessionMode]WebXR's XRSessionMode[/url], including: [code]"immersive-vr"[/code], [code]"immersive-ar"[/code], and [code]"inline"[/code].
 		</member>
+		<member name="space_warp" type="bool" setter="set_space_warp" getter="get_space_warp">
+			If [code]true[/code], the session asks for the [code]space-warp[/code] feature. When the browser grants it, the engine renders motion vectors and depth for every view, and the browser's compositor can render at half the display rate and synthesize the frames in between.
+			This is read when the session starts, so it doesn't have any effect on the interface when already initialized. Check [member enabled_features] after [signal session_started] to see whether it was granted.
+			[b]Note:[/b] This is only supported on WebGPU sessions with the Mobile renderer, on browsers implementing space warp for WebXR (for example, Meta Quest Browser); it is silently ignored elsewhere. Motion vectors are rendered for opaque objects only.
+		</member>
 		<member name="visibility_state" type="String" setter="" getter="get_visibility_state">
 			Indicates if the WebXR session's imagery is visible to the user.
 			Possible values come from [url=https://developer.mozilla.org/en-US/docs/Web/API/XRVisibilityState]WebXR's XRVisibilityState[/url], including [code]"hidden"[/code], [code]"visible"[/code], and [code]"visible-blurred"[/code].
