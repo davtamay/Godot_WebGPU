@@ -1259,11 +1259,27 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 			breadcrumb = RDD::BreadcrumbMarker::REFLECTION_PROBES;
 		}
 
+		p_render_data->scene_data->directional_light_count = p_render_data->directional_light_count;
+
+		// Shadow pass can change the base uniform set samplers.
+		_update_render_base_uniform_set();
+
+		// Shadow passes upload their own scene data, and a render pass uniform
+		// set binds the latest upload: set up the camera's before the motion
+		// vectors, which would otherwise draw with the last shadow camera.
+		_setup_environment(p_render_data, is_reflection_probe, screen_size, screen_size, p_default_bg_color, p_render_data->render_buffers.is_valid());
+
 		if (rb_data.is_valid() && p_render_data->scene_data->calculate_motion_vectors) {
 			RID mv_fb = rb_data->get_motion_vectors_fb();
 
 			if (mv_fb.is_valid()) {
 				RENDER_TIMESTAMP("Render Motion Vectors");
+
+				// An XR interface that renders one view per pass asks for
+				// velocity too; its motion-vector shaders compile on first use.
+				if (!is_multiview && !scene_shader.is_motion_vectors_shader_group_enabled()) {
+					scene_shader.enable_motion_vectors_shader_group();
+				}
 
 				Vector<Color> mv_pass_clear;
 				mv_pass_clear.push_back(Color(0, 0, 0, 0));
@@ -1271,7 +1287,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 				RD::get_singleton()->draw_command_begin_label("Render Motion Vectors");
 
 				RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, nullptr, is_multiview, RID(), samplers);
-				RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_MOTION_VECTORS, rp_uniform_set, base_specialization);
+				RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_MOTION_VECTORS, rp_uniform_set, base_specialization, false, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count);
 				_render_list_with_draw_list(&render_list_params, mv_fb, RD::DRAW_CLEAR_ALL, mv_pass_clear);
 
 				RD::get_singleton()->draw_command_end_label();
@@ -1280,13 +1296,6 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 
 		// opaque pass
 		RD::get_singleton()->draw_command_begin_label("Render Opaque");
-
-		p_render_data->scene_data->directional_light_count = p_render_data->directional_light_count;
-
-		// Shadow pass can change the base uniform set samplers.
-		_update_render_base_uniform_set();
-
-		_setup_environment(p_render_data, is_reflection_probe, screen_size, screen_size, p_default_bg_color, p_render_data->render_buffers.is_valid());
 
 		if (merge_transparent_pass && using_subpass_post_process) {
 			RENDER_TIMESTAMP("Render Opaque + Transparent + Tonemap");
@@ -2629,7 +2638,7 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 				pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_DEPTH_PASS_WITH_MATERIAL;
 			} break;
 			case PASS_MODE_MOTION_VECTORS: {
-				pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_MOTION_VECTORS_MULTIVIEW;
+				pipeline_key.version = p_params->view_count > 1 ? SceneShaderForwardMobile::SHADER_VERSION_MOTION_VECTORS_MULTIVIEW : SceneShaderForwardMobile::SHADER_VERSION_MOTION_VECTORS;
 			}
 		}
 
