@@ -70,6 +70,24 @@ func _on_device_lost(_args: Array) -> void:
 
 `?noreload` on the page URL keeps the page up to read the report.
 
+### First visits
+
+A browser compiles each pipeline the first time a site uses it. Record the
+pipelines a play-through uses and ship them as `res://webgpu_pipelines.keys`
+(the `godot_webgpu` add-on's README has the steps); a first visit then
+compiles them in the background as soon as their shaders exist. Without a
+list, scene materials compile in the background at start-up while their
+draws are skipped and frames are held, so a first visit takes longer to show
+the scene but does not freeze on a large pipeline.
+
+Recordings add up: one started with `?recordpipelines` adds to the list the
+export shipped with (when that list came from the same engine build), and
+the browser keeps what earlier recordings on the same origin found.
+`?recordpipelines=fresh` starts from nothing. The file names the engine build
+that recorded it; a list from another build is missing every pipeline whose
+shader changed. When start-up ends, the console says how many scene pipelines
+the list was missing.
+
 ### Graphics settings changed while shaders compile
 
 On some Android phones (seen on a Galaxy S25 Ultra, Adreno 830, Chrome 158)

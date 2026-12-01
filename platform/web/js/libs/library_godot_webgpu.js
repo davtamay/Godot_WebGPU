@@ -482,8 +482,14 @@ const GodotWebGPU = {
 	godot_js_webgpu_record_pipelines__sig: 'i',
 	godot_js_webgpu_record_pipelines: function () {
 		// ?recordpipelines publishes the keys of every pipeline the session
-		// binds (see godot_js_webgpu_publish_pipeline_keys).
-		return window.location.search.indexOf('recordpipelines') >= 0 ? 1 : 0;
+		// binds (see godot_js_webgpu_publish_pipeline_keys), added to the
+		// list the game shipped with; ?recordpipelines=fresh returns 2 and
+		// starts from nothing.
+		const search = window.location.search;
+		if (search.indexOf('recordpipelines=fresh') >= 0) {
+			return 2;
+		}
+		return search.indexOf('recordpipelines') >= 0 ? 1 : 0;
 	},
 
 	godot_js_webgpu_publish_pipeline_keys__sig: 'vi',
@@ -491,7 +497,54 @@ const GodotWebGPU = {
 		// The text of a res://webgpu_pipelines.keys file for this game:
 		// copy window.__godotWebGPUPipelineKeys into the project after
 		// playing through the scenes that matter for the first visit.
-		window['__godotWebGPUPipelineKeys'] = GodotRuntime.parseString(p_text);
+		// Recordings made in this browser on the same engine build add up
+		// (kept in localStorage), so several play-throughs can each cover
+		// part of the game.
+		const STORE = 'godot_webgpu_pipeline_keys';
+		const lines = GodotRuntime.parseString(p_text).split('\n').filter((l) => l.length > 0);
+		const engine = lines.find((l) => l.indexOf('# engine ') === 0) || '';
+		const entries = new Map();
+		const add = function (line) {
+			if (line.charAt(0) === '#') {
+				return;
+			}
+			const key = line.split(' ')[0];
+			const known = entries.get(key);
+			// Prefer the line that carries the pipeline description.
+			if (known === undefined || known.length < line.length) {
+				entries.set(key, line);
+			}
+		};
+		lines.forEach(add);
+		// Earlier recordings are read once per page: later publishes in this
+		// page would otherwise read back their own keys.
+		if (window['__godotWebGPUPipelineKeysEarlier'] === undefined) {
+			let earlier = [];
+			try {
+				const stored = window.localStorage.getItem(STORE);
+				const fresh = window.location.search.indexOf('recordpipelines=fresh') >= 0;
+				if (stored && !fresh && engine.length > 0 && stored.split('\n').indexOf(engine) >= 0) {
+					earlier = stored.split('\n');
+				}
+			} catch (e) {
+				// Storage blocked (private window): this session's keys only.
+			}
+			window['__godotWebGPUPipelineKeysEarlier'] = earlier;
+			const before = entries.size;
+			earlier.forEach(add);
+			if (entries.size > before) {
+				GodotRuntime.print(`WebGPU: added ${entries.size - before} pipeline(s) recorded earlier in this browser on this engine build.`);
+			}
+		} else {
+			window['__godotWebGPUPipelineKeysEarlier'].forEach(add);
+		}
+		const text = [lines[0], engine].concat(Array.from(entries.values())).join('\n') + '\n';
+		try {
+			window.localStorage.setItem(STORE, text);
+		} catch (e) {
+			// Storage blocked or full: the page still has the text.
+		}
+		window['__godotWebGPUPipelineKeys'] = text;
 	},
 
 	godot_js_webgpu_use_fastpath__sig: 'i',
