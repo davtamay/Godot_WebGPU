@@ -166,7 +166,8 @@ static bool g_compile_skip_enabled = true;
 static uint32_t g_engine_inflight = 0;
 // The start-up hold is over (see wants_frame_hold).
 static bool g_hold_startup_done = false;
-static uint32_t g_hold_checks = 0;
+// Frames presented, for the static wants_frame_hold.
+static uint64_t g_present_count = 0;
 static uint64_t g_hold_started_usec = 0;
 static uint64_t g_hold_spent_usec = 0;
 static uint32_t g_hold_frames = 0;
@@ -365,10 +366,12 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	}
 	if (godot_js_webgpu_use_pipeline_keys() != 0) {
 		_load_pipeline_keys();
-		g_pipeline_hold_enabled = !pipeline_replay_keys.is_empty() && godot_js_webgpu_use_pipeline_hold() != 0;
-		if (!pipeline_replay_keys.is_empty() && !g_pipeline_hold_enabled) {
-			print_line("WebGPU: frames are not held while recorded pipelines compile (?nopipelinehold).");
-		}
+	}
+	// Held at start-up while the pipelines the engine has created compile,
+	// with or without a recorded list (see wants_frame_hold).
+	g_pipeline_hold_enabled = godot_js_webgpu_use_pipeline_hold() != 0;
+	if (!g_pipeline_hold_enabled) {
+		print_line("WebGPU: frames are not held while pipelines compile at start-up (?nopipelinehold).");
 	}
 	if (!use_pipeline_warm) {
 		print_line("WebGPU: background pipeline warming disabled (?nowarm).");
@@ -541,12 +544,14 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 	}
 
 	_flush_frame_end_compiles();
+	_pump_precompiles();
 	_pump_msaa_twins();
 	// After the frame's submission, hand a few deferred pipelines to the
 	// browser for background compilation (runs on the main thread, where
 	// the spontaneous completion callbacks also fire).
 	_pump_pipeline_warm_queue();
 	present_count++;
+	g_present_count = present_count;
 	perf.frames++;
 	const uint32_t PERF_WINDOW = 120;
 	if (perf.frames >= PERF_WINDOW) {
@@ -5508,6 +5513,27 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 		// thread would stall the frame until done (130-150 ms when an item
 		// first appeared mid-race in Glowline). A scene material's draws come
 		// back every frame, so the object appears a few frames late instead.
+		if (g_compile_skip_enabled && !_past_startup() && pipeline->async_ticket != nullptr && !pipeline->async_ticket->engine_wait) {
+			// Started by the warm: the start-up hold waits for it too.
+			pipeline->async_ticket->engine_wait = true;
+			g_engine_inflight++;
+		}
+		cb_info->render_skip_draws = true;
+		return;
+	}
+	if (g_compile_skip_enabled && !_past_startup() && pipeline->render_pipeline == nullptr && !pipeline->render_failed && !pipeline->async_failed && pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling && _start_engine_compile(pipeline, true)) {
+		// During start-up a scene pipeline the recorded list did not have
+		// (a game without a list, or with a stale one) compiles in the
+		// background with the others and the frame hold waits for it.
+		// Compiling it here synchronously while those run took about 25 s
+		// per pipeline on a Galaxy S25 Ultra (Adreno 830, Chrome 158):
+		// Glowline's first visit with a list missing its menu pipelines
+		// drew one frame every 25 s. It starts once the frame is submitted,
+		// after the effects this frame compiles synchronously, and the hold
+		// keeps the next frame from compiling anything while it runs.
+		if (!pipeline_replay_keys.is_empty()) {
+			startup_unlisted_compiles++;
+		}
 		cb_info->render_skip_draws = true;
 		return;
 	}
@@ -6189,16 +6215,42 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	// running when the engine compiles a pipeline synchronously can lose
 	// the device (see _request_background_compile).
 	const bool past_startup = g_compile_skip_enabled && _past_startup();
+	if (past_startup && !startup_report_done) {
+		startup_report_done = true;
+		if (startup_unlisted_compiles > 0) {
+			// A plain line, not a warning: a settings change made during
+			// start-up binds pipelines no list has either.
+			print_line(vformat("WebGPU: %d scene pipeline(s) bound during start-up were not in res://webgpu_pipelines.keys, so the first frames waited for them. If the game has not just changed graphics settings, re-record the list with ?recordpipelines.", startup_unlisted_compiles));
+		}
+	}
 	// A game that ships a recorded pipeline list already compiles what its
 	// sessions use. Warming every pipeline the renderer creates on top of
 	// that compiled 284 pipelines instead of 121 at a Glowline cold start
 	// (GI, SDFGI, VoxelGI and depth-of-field variants it never uses) and
 	// saved no synchronous compile; on a phone each one costs about a
 	// second of a compile worker.
-	const bool warm = !past_startup && pipeline_replay_keys.is_empty();
-	while (warm && g_replay_inflight == 0 && kicked < warm_per_frame && pipeline_warm_queue.size() > 0) {
-		PipelineInfo *pipeline = pipeline_warm_queue[0];
-		pipeline_warm_queue.remove_at(0);
+	// It also waits for a few frames that compile nothing synchronously: a
+	// game without a list compiles each effect synchronously the first time
+	// it runs, and a background compile running then is the start-up
+	// version of the hazard above (53 such overlaps at a Glowline cold
+	// start without its list).
+	const bool warm = !past_startup && pipeline_replay_keys.is_empty() && present_count - last_sync_compile_frame >= BACKGROUND_COMPILE_QUIET_FRAMES;
+	// At most as many in flight as the recorded list allows, and effect
+	// pipelines first: an effect still compiling when its pass first runs
+	// is compiled again synchronously alongside everything else in flight
+	// (239 warm compiles were pending when Glowline's first 3D frame,
+	// without its list, compiled 38 effects synchronously).
+	while (warm && g_replay_inflight == 0 && kicked < warm_per_frame && pipeline_warm_queue.size() > 0 && (precompile_max == 0 || g_warm_inflight - MIN(g_warm_inflight, msaa_twins_in_flight) < precompile_max)) {
+		uint32_t pick = 0;
+		for (uint32_t i = 0; i < pipeline_warm_queue.size(); i++) {
+			const ShaderInfo *shader = pipeline_warm_queue[i]->shader;
+			if (shader != nullptr && !shader->draws_skippable_while_compiling) {
+				pick = i;
+				break;
+			}
+		}
+		PipelineInfo *pipeline = pipeline_warm_queue[pick];
+		pipeline_warm_queue.remove_at(pick);
 		if (_kick_pipeline_async(pipeline)) {
 			kicked++;
 		}
@@ -6232,8 +6284,11 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 	// Mid-game, holding stops the whole game for as long as a compile takes
 	// (1.2-1.5 s when an item first appeared mid-race in Glowline); the
 	// draws of a material still compiling are skipped instead (see
-	// command_bind_render_pipeline), so only start-up is held.
-	if (g_compile_skip_enabled && !g_hold_started_usec && (g_hold_startup_done || ++g_hold_checks > PIPELINE_HOLD_STARTUP_FRAMES)) {
+	// command_bind_render_pipeline), so only start-up is held. Start-up can
+	// load more than one scene (Glowline's menu, then its track), so each
+	// one is held until the first PIPELINE_HOLD_STARTUP_FRAMES frames have
+	// been presented.
+	if (g_compile_skip_enabled && !g_hold_started_usec && (g_hold_startup_done || g_present_count > PIPELINE_HOLD_STARTUP_FRAMES)) {
 		g_hold_startup_done = true;
 		return false;
 	}
@@ -6261,7 +6316,9 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 		g_hold_started_usec = 0;
 		print_verbose(vformat("WebGPU: held %d frame(s), %d ms, while recorded pipelines compiled.", g_hold_frames, spent / 1000));
 		g_hold_frames = 0;
-		g_hold_startup_done = true;
+		if (!g_compile_skip_enabled) {
+			g_hold_startup_done = true;
+		}
 	}
 	return hold;
 }
@@ -6428,10 +6485,10 @@ void RenderingDeviceDriverWebGPU::_flush_frame_end_compiles() {
 }
 
 void RenderingDeviceDriverWebGPU::_note_sync_compile(const ShaderInfo *p_shader) {
+	last_sync_compile_frame = present_count;
 	if (!_past_startup()) {
 		return;
 	}
-	last_sync_compile_frame = present_count;
 	if (g_warm_inflight == 0) {
 		return;
 	}
@@ -6698,10 +6755,14 @@ void RenderingDeviceDriverWebGPU::_pump_precompiles() {
 	while (served < engine_compile_queue.size() && (precompile_max == 0 || precompiles_in_flight < precompile_max)) {
 		PipelineInfo *pipeline = engine_compile_queue[served++];
 		pipeline->compile_queued = false;
-		if (!_kick_engine_compile(pipeline) && g_engine_inflight > 0) {
+		if (!_kick_engine_compile(pipeline)) {
 			// Built synchronously meanwhile (a shader whose draws cannot
-			// be skipped), or it cannot be built in the background.
-			g_engine_inflight--;
+			// be skipped), or it cannot be built in the background: the
+			// next bind then builds it synchronously instead of waiting.
+			pipeline->async_failed = true;
+			if (g_engine_inflight > 0) {
+				g_engine_inflight--;
+			}
 		}
 	}
 	if (served > 0) {
@@ -6806,16 +6867,24 @@ void RenderingDeviceDriverWebGPU::_replay_if_recorded(PipelineInfo *p_pipeline) 
 		// alongside that (see _request_background_compile).
 		return;
 	}
-	pipeline_claimed_keys.insert(p_pipeline->key);
+	_start_engine_compile(p_pipeline);
+}
+
+bool RenderingDeviceDriverWebGPU::_start_engine_compile(PipelineInfo *p_pipeline, bool p_defer) {
+	if (p_pipeline->key_valid || _pipeline_key(p_pipeline)) {
+		pipeline_claimed_keys.insert(p_pipeline->key);
+	}
 	g_engine_inflight++; // Until its compile finishes (or it is resolved otherwise).
-	if (precompile_max != 0 && precompiles_in_flight >= precompile_max) {
+	if (p_defer || (precompile_max != 0 && precompiles_in_flight >= precompile_max)) {
 		p_pipeline->compile_queued = true;
 		engine_compile_queue.push_back(p_pipeline);
-		return;
+		return true;
 	}
 	if (!_kick_engine_compile(p_pipeline)) {
 		g_engine_inflight--;
+		return false;
 	}
+	return true;
 }
 
 bool RenderingDeviceDriverWebGPU::_kick_engine_compile(PipelineInfo *p_pipeline) {
