@@ -36,6 +36,10 @@
 
 #include "core/templates/rb_map.h"
 
+#ifdef WEBGPU_ENABLED
+#include "servers/rendering/rendering_device.h"
+#endif
+
 /**
 	The WebXR interface is a VR/AR interface that can be used on the web.
 */
@@ -83,6 +87,7 @@ private:
 	RBMap<unsigned int, Vector<RID>> texture_slice_cache;
 	uint32_t layer_generation = 0;
 	void _free_rd_layer_textures();
+	RID _get_rd_layer_texture(unsigned int p_texture_id, RenderingDevice::DataFormat p_format, BitField<RenderingDevice::TextureUsageBits> p_usage, const Size2i &p_size);
 	RID depth_sensing_texture;
 	RID depth_sensing_readback;
 	RID depth_sensing_view0;
@@ -111,6 +116,11 @@ private:
 
 	RID color_texture;
 	RID depth_texture;
+	// Space warp on the RenderingDevice path: this pass's view of the layer's
+	// motion-vector and depth textures, and their size.
+	RID velocity_texture;
+	RID velocity_depth_texture;
+	Size2i velocity_size;
 
 	// Per-frame matrix cache, refreshed once per process(): every
 	// godot_webxr_* call is a synchronous worker-to-main-thread crossing,
@@ -190,6 +200,9 @@ public:
 	virtual float get_render_target_size_multiplier() const override;
 	virtual void set_render_target_size_multiplier(float p_multiplier) override;
 
+	virtual bool get_space_warp() const override;
+	virtual void set_space_warp(bool p_enable) override;
+
 	virtual Array get_supported_environment_blend_modes() override;
 	virtual XRInterface::EnvironmentBlendMode get_environment_blend_mode() const override;
 	virtual bool set_environment_blend_mode(EnvironmentBlendMode p_new_environment_blend_mode) override;
@@ -220,6 +233,8 @@ public:
 	virtual RID get_color_texture() override;
 	virtual RID get_depth_texture() override;
 	virtual RID get_velocity_texture() override;
+	virtual RID get_velocity_depth_texture() override;
+	virtual Size2i get_velocity_target_size() override;
 
 	virtual void process() override;
 	virtual void pre_render() override;
