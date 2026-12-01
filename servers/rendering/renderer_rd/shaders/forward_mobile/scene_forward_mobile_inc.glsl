@@ -85,6 +85,19 @@ bool sc_use_directional_soft_shadows() {
 	return ((sc_packed_0() >> 2) & 1U) != 0;
 }
 
+// The shared light functions ask these; the mobile renderer keeps its shadow paths.
+bool sc_skip_omni_shadows() {
+	return false;
+}
+
+bool sc_skip_spot_shadows() {
+	return false;
+}
+
+bool sc_skip_area_shadows() {
+	return false;
+}
+
 bool sc_decal_use_mipmaps() {
 	return ((sc_packed_0() >> 3) & 1U) != 0;
 }
