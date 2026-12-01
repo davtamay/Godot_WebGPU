@@ -293,6 +293,14 @@ void WebXRInterfaceJS::set_render_target_size_multiplier(float p_multiplier) {
 	godot_webxr_set_render_target_size_multiplier(p_multiplier);
 }
 
+bool WebXRInterfaceJS::get_space_warp() const {
+	return godot_webxr_get_space_warp() != 0;
+}
+
+void WebXRInterfaceJS::set_space_warp(bool p_enable) {
+	godot_webxr_set_space_warp(p_enable ? 1 : 0);
+}
+
 Array WebXRInterfaceJS::get_supported_environment_blend_modes() {
 	Array blend_modes;
 	// The blend mode can't be changed, so return the current blend mode as the only supported one.
@@ -791,7 +799,7 @@ bool WebXRInterfaceJS::pre_draw_viewport(RID p_render_target) {
 		// fetches everything the pass needs: each godot_webxr_* call is a
 		// synchronous worker-to-main-thread crossing, so per-frame calls are
 		// kept to a minimum.
-		unsigned int pass_info[3] = { 0, 0, 0 };
+		unsigned int pass_info[6] = { 0, 0, 0, 0, 0, 0 };
 		if (godot_webxr_get_pass_info(pass_info)) {
 			if (pass_info[0] != layer_generation) {
 				// The layer was recreated (resize / view-count change):
@@ -805,10 +813,27 @@ bool WebXRInterfaceJS::pre_draw_viewport(RID p_render_target) {
 			if (slices != nullptr && current_draw_pass < (uint32_t)slices->get().size()) {
 				color_texture = slices->get()[current_draw_pass];
 			}
-			depth_texture = pass_info[2] != 0 ? _get_texture(pass_info[2]) : RID();
+			// The layer's depth only exists with space warp, at the motion
+			// vectors' size, so it is the motion-vector pass's depth: the
+			// compositor reads that pass's depth, not the scene's.
+			depth_texture = RID();
+			if (pass_info[2] != 0 && pass_info[3] != 0 && pass_info[4] != 0 && pass_info[5] != 0) {
+				velocity_size = Size2i(pass_info[4], pass_info[5]);
+				velocity_texture = _get_rd_layer_texture(pass_info[3], RenderingDevice::DATA_FORMAT_R16G16B16A16_SFLOAT, RenderingDevice::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RenderingDevice::TEXTURE_USAGE_SAMPLING_BIT, velocity_size);
+				velocity_depth_texture = _get_rd_layer_texture(pass_info[2], RenderingDevice::DATA_FORMAT_D32_SFLOAT, RenderingDevice::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, velocity_size);
+				// Reversed depth: the near plane is at 1.0.
+				godot_webxr_set_depth_range(pass_z_far, pass_z_near);
+			} else {
+				velocity_texture = RID();
+				velocity_depth_texture = RID();
+				velocity_size = Size2i();
+			}
 		} else {
 			color_texture = RID();
 			depth_texture = RID();
+			velocity_texture = RID();
+			velocity_depth_texture = RID();
+			velocity_size = Size2i();
 		}
 		return true;
 	}
@@ -877,6 +902,38 @@ void WebXRInterfaceJS::_free_rd_layer_textures() {
 	texture_cache.clear();
 	color_texture = RID();
 	depth_texture = RID();
+	velocity_texture = RID();
+	velocity_depth_texture = RID();
+}
+
+RID WebXRInterfaceJS::_get_rd_layer_texture(unsigned int p_texture_id, RenderingDevice::DataFormat p_format, BitField<RenderingDevice::TextureUsageBits> p_usage, const Size2i &p_size) {
+	// One texture per view (an array) imported from the layer; each pass
+	// renders into its view's slice, like the color texture.
+	RenderingDevice *rd = RenderingDevice::get_singleton();
+	RBMap<unsigned int, RID>::Element *cache = texture_cache.find(p_texture_id);
+	if (cache == nullptr) {
+		const uint32_t view_count = godot_webxr_get_view_count();
+		RID texture = rd->texture_create_from_extension(
+				view_count == 1 ? RenderingDevice::TEXTURE_TYPE_2D : RenderingDevice::TEXTURE_TYPE_2D_ARRAY,
+				p_format, RenderingDevice::TEXTURE_SAMPLES_1, p_usage, (uint64_t)p_texture_id,
+				(uint64_t)p_size.width, (uint64_t)p_size.height, 1, view_count, 1);
+		if (texture.is_null()) {
+			return RID();
+		}
+		cache = texture_cache.insert(p_texture_id, texture);
+		if (view_count > 1) {
+			Vector<RID> slices;
+			for (uint32_t v = 0; v < view_count; v++) {
+				slices.push_back(rd->texture_create_shared_from_slice(RenderingDevice::TextureView(), texture, v, 0));
+			}
+			texture_slice_cache.insert(p_texture_id, slices);
+		}
+	}
+	RBMap<unsigned int, Vector<RID>>::Element *slices = texture_slice_cache.find(p_texture_id);
+	if (slices != nullptr && current_draw_pass < (uint32_t)slices->get().size()) {
+		return slices->get()[current_draw_pass];
+	}
+	return cache->get();
 }
 #endif
 
@@ -1053,12 +1110,33 @@ RID WebXRInterfaceJS::get_depth_texture() {
 }
 
 RID WebXRInterfaceJS::get_velocity_texture() {
+#ifdef WEBGPU_ENABLED
+	if (RenderingDevice::get_singleton() != nullptr) {
+		return velocity_texture;
+	}
+#endif
 	unsigned int texture_id = godot_webxr_get_velocity_texture();
 	if (texture_id == 0) {
 		return RID();
 	}
 
 	return _get_texture(texture_id);
+}
+
+RID WebXRInterfaceJS::get_velocity_depth_texture() {
+#ifdef WEBGPU_ENABLED
+	return velocity_depth_texture;
+#else
+	return RID();
+#endif
+}
+
+Size2i WebXRInterfaceJS::get_velocity_target_size() {
+#ifdef WEBGPU_ENABLED
+	return velocity_size;
+#else
+	return Size2i();
+#endif
 }
 
 void WebXRInterfaceJS::composition_layer_register(WebXRCompositionLayer *p_layer) {
