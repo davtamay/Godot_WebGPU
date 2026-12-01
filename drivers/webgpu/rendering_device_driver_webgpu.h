@@ -889,6 +889,14 @@ public:
 	// phone's device, as the uncapped start-up list did before patch 262.
 	LocalVector<PipelineInfo *> engine_compile_queue;
 	bool _kick_engine_compile(PipelineInfo *p_pipeline);
+	// Starts the background compile of a pipeline the engine has created,
+	// counted by the start-up hold; queued when every slot is busy, or
+	// always when deferred (started after the frame is submitted).
+	bool _start_engine_compile(PipelineInfo *p_pipeline, bool p_defer = false);
+	// Scene pipelines bound during start-up that the recorded list did not
+	// have, reported once when start-up ends.
+	uint32_t startup_unlisted_compiles = 0;
+	bool startup_report_done = false;
 	// Start-up is over: 600 frames presented and no frame hold in progress.
 	bool _past_startup() const;
 	// Creates the shader's modules if nothing has yet. False if that failed.
