@@ -137,6 +137,9 @@ public:
 				uint32_t cluster_has_area_light : 1;
 				uint32_t use_lightmap_specular : 1;
 				uint32_t material_feedback : 1;
+				uint32_t skip_omni_shadows : 1;
+				uint32_t skip_spot_shadows : 1;
+				uint32_t skip_area_shadows : 1;
 			};
 		};
 

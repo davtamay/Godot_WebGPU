@@ -750,6 +750,9 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 	omni_light_count = 0;
 	spot_light_count = 0;
 	area_light_count = 0;
+	omni_shadow_count = 0;
+	spot_shadow_count = 0;
+	area_shadow_count = 0;
 	uint32_t directional_contact_shadows_count = 0;
 
 	r_directional_light_soft_shadows = false;
@@ -1194,6 +1197,13 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			// fill in the shadow information
 
 			light_data.shadow_opacity = light->param[RSE::LIGHT_PARAM_SHADOW_OPACITY] * shadow_opacity_fade;
+			if (type == RSE::LIGHT_OMNI) {
+				omni_shadow_count++;
+			} else if (type == RSE::LIGHT_SPOT) {
+				spot_shadow_count++;
+			} else {
+				area_shadow_count++;
+			}
 
 			float shadow_texel_size = light_instance_get_shadow_texel_size(light_instance->self, p_shadow_atlas);
 			light_data.shadow_normal_bias = light->param[RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS] * shadow_texel_size * 10.0;
