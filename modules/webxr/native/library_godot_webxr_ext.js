@@ -259,14 +259,22 @@ struct Params { uv: mat4x4<f32>, scale: f32, valid: u32, padding: vec2<u32> };
 	godot_webxr_get_pass_info: function (r_info) {
 		// One thread crossing for everything a draw pass needs on the
 		// RenderingDevice path: writes [layer_generation, color_handle,
-		// depth_handle] as 3 u32s to r_info. Returns 1 on success.
+		// depth_handle, motion_vector_handle, motion_vector_width,
+		// motion_vector_height] as 6 u32s to r_info. Returns 1 on success.
+		// Depth and motion vectors exist when space warp was granted; they
+		// share a size that may differ from the color texture's.
 		const subimage = GodotWebXR.getSubImage();
 		if (subimage === null) {
 			return 0;
 		}
+		const depth = subimage.depthStencilTexture;
+		const motion = subimage['motionVectorTexture'];
 		GodotRuntime.setHeapValue(r_info + 0, GodotWebXR.layer_generation, 'i32');
 		GodotRuntime.setHeapValue(r_info + 4, GodotWebXR.getTextureHandle(subimage.colorTexture), 'i32');
-		GodotRuntime.setHeapValue(r_info + 8, subimage.depthStencilTexture ? GodotWebXR.getTextureHandle(subimage.depthStencilTexture) : 0, 'i32');
+		GodotRuntime.setHeapValue(r_info + 8, depth ? GodotWebXR.getTextureHandle(depth) : 0, 'i32');
+		GodotRuntime.setHeapValue(r_info + 12, motion ? GodotWebXR.getTextureHandle(motion) : 0, 'i32');
+		GodotRuntime.setHeapValue(r_info + 16, motion ? motion.width : 0, 'i32');
+		GodotRuntime.setHeapValue(r_info + 20, motion ? motion.height : 0, 'i32');
 		return 1;
 	},
 
@@ -344,6 +352,37 @@ struct Params { uv: mat4x4<f32>, scale: f32, valid: u32, padding: vec2<u32> };
 	godot_webxr_get_render_target_size_multiplier__sig: 'f',
 	godot_webxr_get_render_target_size_multiplier: function () {
 		return GodotWebXR.render_target_size_multiplier;
+	},
+
+	godot_webxr_set_space_warp__proxy: 'sync',
+	godot_webxr_set_space_warp__sig: 'vi',
+	godot_webxr_set_space_warp: function (p_enable) {
+		// Read when the session is requested.
+		GodotWebXR.space_warp = !!p_enable;
+	},
+
+	godot_webxr_get_space_warp__proxy: 'sync',
+	godot_webxr_get_space_warp__sig: 'i',
+	godot_webxr_get_space_warp: function () {
+		return GodotWebXR.space_warp ? 1 : 0;
+	},
+
+	godot_webxr_set_depth_range__proxy: 'sync',
+	godot_webxr_set_depth_range__sig: 'vff',
+	godot_webxr_set_depth_range: function (p_near, p_far) {
+		// The compositor reads the layer's depth with the session's depth
+		// range. The engine's depth is reversed (near is 1.0), which WebXR
+		// describes with depthNear greater than depthFar.
+		if (!GodotWebXR.session || (GodotWebXR.depth_near === p_near && GodotWebXR.depth_far === p_far)) {
+			return;
+		}
+		GodotWebXR.depth_near = p_near;
+		GodotWebXR.depth_far = p_far;
+		try {
+			GodotWebXR.session.updateRenderState({ 'depthNear': p_near, 'depthFar': p_far });
+		} catch (e) {
+			GodotRuntime.print(`WebXR: could not set the depth range for space warp: ${e}`);
+		}
 	},
 
 	// Composition layers (the WebXR Layers module): quad, cylinder and

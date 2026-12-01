@@ -71,6 +71,11 @@ const GodotWebXR = {
 		// Multiplier on the render size the browser recommends, read when a
 		// layer is created (1.0 = the recommended resolution).
 		render_target_size_multiplier: 1.0,
+		// Space warp (WebXR Layers): requested when set before the session
+		// starts; the layer gets depth and motion vectors when granted.
+		space_warp: false,
+		depth_near: 0.0,
+		depth_far: 0.0,
 		// A session granted through navigator.xr.offerSession(), held until
 		// the app's normal start path calls initialize() to consume it.
 		offered_session: null,
@@ -144,6 +149,11 @@ const GodotWebXR = {
 			if (layer && GodotWebXR.fixed_foveation > 0.0 && 'fixedFoveation' in layer) {
 				layer.fixedFoveation = GodotWebXR.fixed_foveation;
 			}
+		},
+
+		spaceWarpGranted: () => {
+			const enabled = GodotWebXR.session && GodotWebXR.session['enabledFeatures'];
+			return !!(GodotWebXR.gpu_binding && enabled && Array.from(enabled).indexOf('space-warp') >= 0);
 		},
 
 		scaledLayerInit: (init, member) => {
@@ -228,9 +238,15 @@ const GodotWebXR = {
 				// The XRGPUBinding default layer shape is a texture array
 				// (one layer per view); passing an explicit textureType has
 				// produced broken sub-images on experimental implementations.
-				layer = GodotWebXR.gpu_binding.createProjectionLayer(GodotWebXR.scaledLayerInit({
+				const gpu_layer_init = {
 					colorFormat: GodotWebXR.gpu_color_format,
-				}, 'scaleFactor'));
+				};
+				if (GodotWebXR.spaceWarpGranted()) {
+					// Space warp needs depth, and gives each view's sub-image a
+					// motion-vector texture of the depth texture's size.
+					gpu_layer_init['depthStencilFormat'] = 'depth32float';
+				}
+				layer = GodotWebXR.gpu_binding.createProjectionLayer(GodotWebXR.scaledLayerInit(gpu_layer_init, 'scaleFactor'));
 				GodotWebXR.applyFixedFoveation(layer);
 				// Composition layers (library_godot_webxr_ext.js) sort themselves
 				// around the projection layer.
@@ -692,6 +708,11 @@ const GodotWebXR = {
 		const use_webgpu_binding = !!(p_use_webgpu_binding && Module['preinitializedWebGPUDevice'] && Module['GodotWebGPUXR']);
 		if (use_webgpu_binding && !required_features.includes('webgpu')) {
 			required_features.push('webgpu');
+		}
+		// Space warp is offered on WebGPU sessions only: the engine renders
+		// the motion vectors and depth it needs on the RenderingDevice path.
+		if (use_webgpu_binding && GodotWebXR.space_warp && !required_features.includes('space-warp') && !optional_features.includes('space-warp')) {
+			optional_features.push('space-warp');
 		}
 		const requested_reference_space_types = GodotRuntime.parseString(p_requested_reference_spaces).split(',').map((s) => s.trim());
 		const onstarted = GodotRuntime.get_func(p_on_session_started);
