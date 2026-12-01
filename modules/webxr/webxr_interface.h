@@ -82,6 +82,8 @@ public:
 	virtual void set_fixed_foveation(float p_level) = 0;
 	virtual float get_render_target_size_multiplier() const = 0;
 	virtual void set_render_target_size_multiplier(float p_multiplier) = 0;
+	virtual bool get_space_warp() const = 0;
+	virtual void set_space_warp(bool p_enable) = 0;
 };
 
 VARIANT_ENUM_CAST(WebXRInterface::TargetRayMode);
