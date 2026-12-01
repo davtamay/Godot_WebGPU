@@ -398,7 +398,7 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 			multisample_state.enable_alpha_to_one = true;
 		}
 
-		if (p_pipeline_key.version == SHADER_VERSION_COLOR_PASS || p_pipeline_key.version == SHADER_VERSION_COLOR_PASS_MULTIVIEW || p_pipeline_key.version == SHADER_VERSION_LIGHTMAP_COLOR_PASS || p_pipeline_key.version == SHADER_VERSION_LIGHTMAP_COLOR_PASS_MULTIVIEW || p_pipeline_key.version == SHADER_VERSION_MOTION_VECTORS_MULTIVIEW) {
+		if (p_pipeline_key.version == SHADER_VERSION_COLOR_PASS || p_pipeline_key.version == SHADER_VERSION_COLOR_PASS_MULTIVIEW || p_pipeline_key.version == SHADER_VERSION_LIGHTMAP_COLOR_PASS || p_pipeline_key.version == SHADER_VERSION_LIGHTMAP_COLOR_PASS_MULTIVIEW || p_pipeline_key.version == SHADER_VERSION_MOTION_VECTORS_MULTIVIEW || p_pipeline_key.version == SHADER_VERSION_MOTION_VECTORS) {
 			blend_state = blend_state_blend;
 			if (depth_draw == DEPTH_DRAW_OPAQUE && !uses_alpha_clip) {
 				// Alpha does not write to depth.
@@ -413,7 +413,7 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 			// Do not use this version (error case).
 		}
 	} else {
-		if (p_pipeline_key.version == SHADER_VERSION_COLOR_PASS || p_pipeline_key.version == SHADER_VERSION_COLOR_PASS_MULTIVIEW || p_pipeline_key.version == SHADER_VERSION_LIGHTMAP_COLOR_PASS || p_pipeline_key.version == SHADER_VERSION_LIGHTMAP_COLOR_PASS_MULTIVIEW || p_pipeline_key.version == SHADER_VERSION_MOTION_VECTORS_MULTIVIEW) {
+		if (p_pipeline_key.version == SHADER_VERSION_COLOR_PASS || p_pipeline_key.version == SHADER_VERSION_COLOR_PASS_MULTIVIEW || p_pipeline_key.version == SHADER_VERSION_LIGHTMAP_COLOR_PASS || p_pipeline_key.version == SHADER_VERSION_LIGHTMAP_COLOR_PASS_MULTIVIEW || p_pipeline_key.version == SHADER_VERSION_MOTION_VECTORS_MULTIVIEW || p_pipeline_key.version == SHADER_VERSION_MOTION_VECTORS) {
 			blend_state = blend_state_opaque;
 		} else if (p_pipeline_key.version == SHADER_VERSION_SHADOW_PASS || p_pipeline_key.version == SHADER_VERSION_SHADOW_PASS_MULTIVIEW || p_pipeline_key.version == SHADER_VERSION_SHADOW_PASS_DP) {
 			// Contains nothing.
@@ -613,6 +613,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 				String base_define = fp16 ? "\n#define EXPLICIT_FP16\n" : "";
 				int shader_group = fp16 ? SHADER_GROUP_FP16 : SHADER_GROUP_FP32;
 				int shader_group_multiview = fp16 ? SHADER_GROUP_FP16_MULTIVIEW : SHADER_GROUP_FP32_MULTIVIEW;
+				int shader_group_motion_vectors = fp16 ? SHADER_GROUP_FP16_MOTION_VECTORS : SHADER_GROUP_FP32_MOTION_VECTORS;
 				base_define += ubershader ? "\n#define UBERSHADER\n" : "";
 
 				bool default_enabled = (uint32_t(use_fp16) == fp16);
@@ -627,6 +628,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 				shader_versions.push_back(ShaderRD::VariantDefine(shader_group_multiview, base_define + "\n#define USE_MULTIVIEW\n#define USE_LIGHTMAP\n", false)); // SHADER_VERSION_LIGHTMAP_COLOR_PASS_MULTIVIEW
 				shader_versions.push_back(ShaderRD::VariantDefine(shader_group_multiview, base_define + "\n#define USE_MULTIVIEW\n#define MODE_RENDER_DEPTH\n#define SHADOW_PASS\n", false)); // SHADER_VERSION_SHADOW_PASS_MULTIVIEW
 				shader_versions.push_back(ShaderRD::VariantDefine(shader_group_multiview, base_define + "\n#define USE_MULTIVIEW\n#define MODE_RENDER_MOTION_VECTORS\n", false)); // SHADER_VERSION_MOTION_VECTORS_MULTIVIEW
+				shader_versions.push_back(ShaderRD::VariantDefine(shader_group_motion_vectors, base_define + "\n#define MODE_RENDER_MOTION_VECTORS\n", false)); // SHADER_VERSION_MOTION_VECTORS
 			}
 		}
 
@@ -1044,6 +1046,9 @@ void SceneShaderForwardMobile::enable_fp32_shader_group() {
 	if (is_multiview_shader_group_enabled()) {
 		enable_multiview_shader_group();
 	}
+	if (is_motion_vectors_shader_group_enabled()) {
+		enable_motion_vectors_shader_group();
+	}
 }
 
 void SceneShaderForwardMobile::enable_fp16_shader_group() {
@@ -1054,6 +1059,9 @@ void SceneShaderForwardMobile::enable_fp16_shader_group() {
 
 	if (is_multiview_shader_group_enabled()) {
 		enable_multiview_shader_group();
+	}
+	if (is_motion_vectors_shader_group_enabled()) {
+		enable_motion_vectors_shader_group();
 	}
 }
 
@@ -1069,6 +1077,20 @@ void SceneShaderForwardMobile::enable_multiview_shader_group() {
 
 bool SceneShaderForwardMobile::is_multiview_shader_group_enabled() const {
 	return shader.is_group_enabled(SHADER_GROUP_FP32_MULTIVIEW + compact_group_offset) || shader.is_group_enabled(SHADER_GROUP_FP16_MULTIVIEW + compact_group_offset);
+}
+
+void SceneShaderForwardMobile::enable_motion_vectors_shader_group() {
+	if (shader.is_group_enabled(SHADER_GROUP_FP32 + compact_group_offset)) {
+		shader.enable_group(SHADER_GROUP_FP32_MOTION_VECTORS + compact_group_offset);
+	}
+
+	if (shader.is_group_enabled(SHADER_GROUP_FP16 + compact_group_offset)) {
+		shader.enable_group(SHADER_GROUP_FP16_MOTION_VECTORS + compact_group_offset);
+	}
+}
+
+bool SceneShaderForwardMobile::is_motion_vectors_shader_group_enabled() const {
+	return shader.is_group_enabled(SHADER_GROUP_FP32_MOTION_VECTORS + compact_group_offset) || shader.is_group_enabled(SHADER_GROUP_FP16_MOTION_VECTORS + compact_group_offset);
 }
 
 RID SceneShaderForwardMobile::get_default_shader_rd(bool p_is_multiview) {

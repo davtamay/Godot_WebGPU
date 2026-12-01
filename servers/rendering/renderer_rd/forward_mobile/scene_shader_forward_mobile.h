@@ -55,6 +55,10 @@ public:
 		SHADER_VERSION_SHADOW_PASS_MULTIVIEW,
 		SHADER_VERSION_MOTION_VECTORS_MULTIVIEW,
 
+		// Motion vectors for one view per pass, when an XR interface asks for
+		// velocity without rendering both eyes in one pass.
+		SHADER_VERSION_MOTION_VECTORS,
+
 		SHADER_VERSION_MAX
 	};
 
@@ -79,12 +83,16 @@ public:
 		SHADER_GROUP_FP32_MULTIVIEW,
 		SHADER_GROUP_FP16,
 		SHADER_GROUP_FP16_MULTIVIEW,
+		SHADER_GROUP_FP32_MOTION_VECTORS,
+		SHADER_GROUP_FP16_MOTION_VECTORS,
 		// Twins of the groups above under the compact binding layout
 		// (LightStorage::uses_compact_scene_bindings); one set is active.
 		SHADER_GROUP_FP32_COMPACT,
 		SHADER_GROUP_FP32_MULTIVIEW_COMPACT,
 		SHADER_GROUP_FP16_COMPACT,
 		SHADER_GROUP_FP16_MULTIVIEW_COMPACT,
+		SHADER_GROUP_FP32_MOTION_VECTORS_COMPACT,
+		SHADER_GROUP_FP16_MOTION_VECTORS_COMPACT,
 		// The compact groups again with fewer lightmap slots, for devices whose
 		// per-stage texture budget cannot hold the standard count. Only the
 		// lightmap versions differ, so only those are baked (see the WebGPU
@@ -93,6 +101,8 @@ public:
 		SHADER_GROUP_FP32_MULTIVIEW_FLOOR,
 		SHADER_GROUP_FP16_FLOOR,
 		SHADER_GROUP_FP16_MULTIVIEW_FLOOR,
+		SHADER_GROUP_FP32_MOTION_VECTORS_FLOOR,
+		SHADER_GROUP_FP16_MOTION_VECTORS_FLOOR,
 	};
 
 	struct ShaderSpecialization {
@@ -434,6 +444,8 @@ public:
 	void enable_fp16_shader_group();
 	void enable_multiview_shader_group();
 	bool is_multiview_shader_group_enabled() const;
+	void enable_motion_vectors_shader_group();
+	bool is_motion_vectors_shader_group_enabled() const;
 	RID get_default_shader_rd(bool p_is_multiview = false);
 };
 
