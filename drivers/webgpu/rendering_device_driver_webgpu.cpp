@@ -36,6 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/os/os.h"
 #include "core/string/print_string.h"
+#include "core/version.h"
 
 // See platform/web/js/libs/library_godot_webgpu.js.
 extern "C" {
@@ -6918,6 +6919,9 @@ static const char *PIPELINE_KEYS_HEADER = "# Godot WebGPU pipeline keys v2";
 // Version 1 files list keys only; their pipelines start compiling when the
 // engine creates them rather than when their shader is created.
 static const char *PIPELINE_KEYS_HEADER_V1 = "# Godot WebGPU pipeline keys v1";
+// Comment line naming the engine build that recorded the list. Keys hash each
+// pipeline's WGSL, so a list from another build misses changed shaders.
+static const char *PIPELINE_KEYS_ENGINE = "# engine ";
 
 void RenderingDeviceDriverWebGPU::_load_pipeline_keys() {
 	// The startup probe initializes a driver before the engine has set up
@@ -6930,6 +6934,17 @@ void RenderingDeviceDriverWebGPU::_load_pipeline_keys() {
 		WARN_PRINT(vformat("WebGPU: ignoring %s: it does not start with \"%s\" (written by another engine version?).", PIPELINE_KEYS_PATH, PIPELINE_KEYS_HEADER));
 		return;
 	}
+	// A recording adds to the list it started from, so one play-through that
+	// skips a scene cannot drop that scene's keys. A list from another engine
+	// build is not carried over: its changed shaders hash to dead keys.
+	// ?recordpipelines=fresh starts from nothing.
+	bool same_build = false;
+	for (int i = 1; i < lines.size() && lines[i].begins_with("#"); i++) {
+		if (lines[i].begins_with(PIPELINE_KEYS_ENGINE)) {
+			same_build = lines[i].substr(String(PIPELINE_KEYS_ENGINE).length()).strip_edges() == GODOT_VERSION_HASH;
+		}
+	}
+	const bool seed_recording = record_pipelines && same_build && godot_js_webgpu_record_pipelines() != 2;
 	for (int i = 1; i < lines.size(); i++) {
 		const String line = lines[i].strip_edges();
 		if (line.is_empty() || line.begins_with("#")) {
@@ -6941,6 +6956,9 @@ void RenderingDeviceDriverWebGPU::_load_pipeline_keys() {
 			continue;
 		}
 		pipeline_replay_keys.insert(key);
+		if (seed_recording && !pipeline_recorded_keys.has(key)) {
+			pipeline_recorded_keys.insert(key);
+		}
 		RecordedPipeline recorded;
 		recorded.key = key;
 		if (fields.size() == 3 && _parse_hex64(fields[1], recorded.shader_source_hash) && fields[2].length() % 8 == 0) {
@@ -6955,15 +6973,24 @@ void RenderingDeviceDriverWebGPU::_load_pipeline_keys() {
 					pipeline_recorded_by_shader.insert(recorded.shader_source_hash, LocalVector<RecordedPipeline>());
 				}
 				pipeline_recorded_by_shader[recorded.shader_source_hash].push_back(recorded);
+				if (seed_recording) {
+					pipeline_recorded_descriptions.insert(key, recorded);
+				}
 			}
 		}
 	}
 	print_line(vformat("WebGPU: %d recorded pipelines compile in the background as soon as their shader exists (?nopipelinekeys to disable).", pipeline_replay_keys.size()));
+	if (seed_recording) {
+		pipeline_recorded_keys_dirty = true;
+		print_line(vformat("WebGPU: this recording adds to the %d pipelines already listed (?recordpipelines=fresh to start over).", pipeline_recorded_keys.size()));
+	} else if (record_pipelines && !same_build) {
+		print_line("WebGPU: this recording starts over: the listed pipelines were recorded on another engine build.");
+	}
 }
 
 void RenderingDeviceDriverWebGPU::_publish_pipeline_keys() {
 	pipeline_recorded_keys_dirty = false;
-	String text = String(PIPELINE_KEYS_HEADER) + "\n";
+	String text = String(PIPELINE_KEYS_HEADER) + "\n" + PIPELINE_KEYS_ENGINE + GODOT_VERSION_HASH + "\n";
 	for (const uint64_t key : pipeline_recorded_keys) {
 		// Key, shader source hash, description words; all hexadecimal.
 		text += String::num_uint64(key, 16);
