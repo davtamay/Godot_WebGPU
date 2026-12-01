@@ -391,6 +391,19 @@ export_and_boot() {
 		return 1
 	fi
 	pass "msaa switch ($label)" "2 runtime switches, no synchronous compile during background compiles"
+
+	# A player's first visit: an empty browser pipeline cache, with the
+	# recorded pipeline list and without one. A scene pipeline compiled
+	# synchronously next to background compiles is what freezes or loses
+	# the device on some phones, so none may appear either way.
+	local clog="$LOGDIR/cold-visit-$label.log"
+	if ( cd "$TESTBED" && "$NODE" "$REPO/misc/webgpu_scripts/cold-visit.mjs" "$OUTDIR" "${COLD_VISIT_S:-25}" ) > "$clog" 2>&1; then
+		pass "cold visit ($label)" "$(grep -a '^cold visit' "$clog" | sed 's/ synchronous pipeline creates during background compiles/ sync/; s/ {.*//' | paste -sd ';' -)"
+	else
+		fail "cold visit ($label)" "(log: $clog)"
+		grep -a '^cold visit\|^  ' "$clog" | head -6 | sed 's/^/           /' >&2
+		return 1
+	fi
 }
 
 phase "Bake, export and boot"
