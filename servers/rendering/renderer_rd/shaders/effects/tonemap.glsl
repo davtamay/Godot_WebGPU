@@ -91,6 +91,7 @@ layout(location = 0) out vec4 frag_color;
 
 #ifdef USE_PLAIN_SDR_SPECIALIZATION
 layout(constant_id = 0) const bool plain_sdr = false;
+layout(constant_id = 1) const bool aces_sdr_additive_glow = false;
 #endif
 
 // Based on Reinhard's extended formula, see equation 4 in https://doi.org/cjbgrt
@@ -855,6 +856,21 @@ vec3 screen_space_dither(vec2 frag_coord, float bit_alignment_diviser) {
 	return (dither.rgb - 0.5) / bit_alignment_diviser;
 }
 
+vec3 adjust_contrast_saturation(vec3 color) {
+	// Apply contrast:
+	// By applying contrast to RGB values that are perceptually uniform (nonlinear),
+	// the darkest values are not hard-clipped as badly, which produces a
+	// higher quality contrast adjustment and maintains compatibility with
+	// existing projects.
+	color = mix(vec3(0.5), color, params.bcs.y);
+
+	// Apply saturation:
+	// By applying saturation adjustment to nonlinear sRGB-encoded values with
+	// even weights the preceived brightness of blues are affected, but this
+	// maintains compatibility with existing projects.
+	return mix(vec3(dot(vec3(1.0), color) * (1.0 / 3.0)), color, params.bcs.z);
+}
+
 void main() {
 #ifdef USE_MULTIVIEW
 	vec4 color = textureLod(source_color, vec3(uv_interp, ViewIndex), 0.0f);
@@ -865,6 +881,15 @@ void main() {
 	if (plain_sdr) {
 		vec3 rgb = color.rgb * params.luminance_multiplier;
 		frag_color = vec4(linear_to_srgb(rgb * params.exposure), color.a);
+		return;
+	}
+	if (aces_sdr_additive_glow) {
+		vec3 rgb = color.rgb * params.luminance_multiplier;
+		rgb *= params.exposure;
+		rgb += gather_glow(source_glow, uv_interp) * params.glow_intensity;
+		rgb = tonemap_aces(max(vec3(0.0), rgb));
+		rgb = linear_to_srgb(rgb * params.bcs.x);
+		frag_color = vec4(adjust_contrast_saturation(rgb), color.a);
 		return;
 	}
 #endif
@@ -928,18 +953,7 @@ void main() {
 
 		color.rgb = linear_to_srgb(color.rgb);
 
-		// Apply contrast:
-		// By applying contrast to RGB values that are perceptually uniform (nonlinear),
-		// the darkest values are not hard-clipped as badly, which produces a
-		// higher quality contrast adjustment and maintains compatibility with
-		// existing projects.
-		color.rgb = mix(vec3(0.5), color.rgb, params.bcs.y);
-
-		// Apply saturation:
-		// By applying saturation adjustment to nonlinear sRGB-encoded values with
-		// even weights the preceived brightness of blues are affected, but this
-		// maintains compatibility with existing projects.
-		color.rgb = mix(vec3(dot(vec3(1.0), color.rgb) * (1.0 / 3.0)), color.rgb, params.bcs.z);
+		color.rgb = adjust_contrast_saturation(color.rgb);
 
 		if (bool(params.flags & FLAG_USE_COLOR_CORRECTION)) {
 			color.rgb = clamp(color.rgb, vec3(0.0), vec3(1.0));
