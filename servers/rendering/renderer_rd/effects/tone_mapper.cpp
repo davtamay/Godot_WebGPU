@@ -226,9 +226,14 @@ void ToneMapper::tonemapper(RID p_source_color, RID p_dst_framebuffer, const Ton
 	RD::DrawListID draw_list = RD::get_singleton()->draw_list_begin(p_dst_framebuffer);
 	uint32_t specialization = 0;
 #ifdef WEBGPU_ENABLED
+	constexpr uint32_t aces_sdr_glow_flags = TONEMAP_FLAG_USE_BCS | TONEMAP_FLAG_USE_GLOW | TONEMAP_FLAG_CONVERT_TO_SRGB;
 	if (tonemap.push_constant.flags == TONEMAP_FLAG_CONVERT_TO_SRGB && p_settings.tonemap_mode == RSE::ENV_TONE_MAPPER_LINEAR) {
 		// Bit 0 selects the shader's plain_sdr specialization constant.
 		specialization = 1u;
+	} else if (tonemap.push_constant.flags == aces_sdr_glow_flags && p_settings.tonemap_mode == RSE::ENV_TONE_MAPPER_ACES &&
+			   p_settings.glow_mode == RSE::ENV_GLOW_BLEND_MODE_ADDITIVE && p_settings.glow_map_strength <= 0.001f) {
+		// Bit 1 selects the shader's aces_sdr_additive_glow specialization constant.
+		specialization = 1u << 1;
 	}
 #endif
 	RD::get_singleton()->draw_list_bind_render_pipeline(draw_list, tonemap.pipelines[mode].get_render_pipeline(RD::INVALID_ID, RD::get_singleton()->framebuffer_get_format(p_dst_framebuffer), false, RD::get_singleton()->draw_list_get_current_pass(), specialization));
