@@ -89,6 +89,10 @@ params;
 
 layout(location = 0) out vec4 frag_color;
 
+#ifdef USE_PLAIN_SDR_SPECIALIZATION
+layout(constant_id = 0) const bool plain_sdr = false;
+#endif
+
 // Based on Reinhard's extended formula, see equation 4 in https://doi.org/cjbgrt
 vec3 tonemap_reinhard(vec3 color) {
 	float white_squared = params.tonemapper_params.x;
@@ -856,6 +860,13 @@ void main() {
 	vec4 color = textureLod(source_color, vec3(uv_interp, ViewIndex), 0.0f);
 #else
 	vec4 color = textureLod(source_color, uv_interp, 0.0f);
+#endif
+#ifdef USE_PLAIN_SDR_SPECIALIZATION
+	if (plain_sdr) {
+		vec3 rgb = color.rgb * params.luminance_multiplier;
+		frag_color = vec4(linear_to_srgb(rgb * params.exposure), color.a);
+		return;
+	}
 #endif
 	color.rgb *= params.luminance_multiplier;
 
