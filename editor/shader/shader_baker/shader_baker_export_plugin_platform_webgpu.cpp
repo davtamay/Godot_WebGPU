@@ -134,6 +134,8 @@ bool ShaderBakerExportPluginPlatformWebGPU::skips_variant(const Vector<String> &
 void ShaderBakerExportPluginPlatformWebGPU::prepare_stage_sources(Vector<String> &r_sources) const {
 	for (int i = 0; i < r_sources.size(); i++) {
 		String source = r_sources[i];
+		// The host driver compiles the scene SPIR-V. Mark the compact scene layout for WebGPU-only shader paths.
+		source = source.replace("#define SCENE_COMPACT_BINDINGS\n", "#define SCENE_COMPACT_BINDINGS\n#define WEBGPU_SCENE_BAKE\n");
 		// FSR's half path also requires Int16, which shader-f16 does not provide.
 		// Use AMD's complete FP32 algorithm under either runtime precision variant.
 		source = source.replace("#define MODE_FSR_UPSCALE_NORMAL", "#define MODE_FSR_UPSCALE_FALLBACK");
