@@ -34,9 +34,11 @@
 
 #include "core/config/engine.h"
 #include "core/io/resource_loader.h"
+#include "core/math/math_funcs.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
 #include "core/profiling/profiling.h"
+#include "core/templates/sort_array.h"
 #include "main/main.h"
 
 #ifdef TOOLS_ENABLED
@@ -54,6 +56,16 @@
 static OS_Web *os = nullptr;
 #ifndef PROXY_TO_PTHREAD_ENABLED
 static uint64_t target_ticks = 0;
+// Display refresh period as the browser delivers animation callbacks: the
+// median interval between callbacks over the last window, so delayed or
+// bunched callbacks don't move it (0 until known).
+static uint64_t refresh_usec = 0;
+static const int REFRESH_WINDOW = 120;
+static uint64_t refresh_window[REFRESH_WINDOW];
+static int refresh_window_count = 0;
+static uint64_t last_callback_ticks = 0;
+// Display refreshes since the last frame Godot ran.
+static int refreshes_since_frame = 0;
 #endif
 
 static bool main_started = false;
@@ -90,19 +102,54 @@ static const uint64_t FRAME_PACING_TOLERANCE_USEC = 2000;
 void main_loop_callback() {
 #ifndef PROXY_TO_PTHREAD_ENABLED
 	uint64_t current_ticks = os->get_ticks_usec();
+	if (last_callback_ticks > 0) {
+		refresh_window[refresh_window_count++] = current_ticks - last_callback_ticks;
+		if (refresh_window_count == REFRESH_WINDOW) {
+			SortArray<uint64_t> sorter;
+			sorter.sort(refresh_window, REFRESH_WINDOW);
+			refresh_usec = refresh_window[REFRESH_WINDOW / 2];
+			refresh_window_count = 0;
+		}
+	}
+	last_callback_ticks = current_ticks;
+	refreshes_since_frame++;
+
+	// When the frame limit is about a whole number of display refreshes
+	// (30 FPS on a 60 Hz display), count refreshes instead of comparing
+	// times: a frame runs on every Nth refresh and never on two in a row.
+	// Comparing times lets a late frame be followed by a catch-up frame on
+	// the next refresh, which refills the GPU queue faster than the GPU
+	// drains it, and the browser then holds the page for several refreshes.
+	int max_fps = Engine::get_singleton()->get_max_fps();
+	int swap_interval = 0;
+	if (max_fps > 0 && refresh_usec > 0) {
+		const int64_t interval = 1000000 / max_fps;
+		const int64_t refresh = (int64_t)refresh_usec;
+		// The fewest refreshes that still respect the limit (a little slack
+		// for timer jitter), used only when that doesn't slow the game by
+		// more than a quarter; otherwise the time-based limit below applies.
+		const int64_t n = (interval - refresh / 16 + refresh - 1) / refresh;
+		if (n >= 1 && n <= 8 && n * refresh * 4 <= interval * 5) {
+			swap_interval = (int)n;
+		}
+	}
 #endif
 
 	bool force_draw = DisplayServerWeb::get_singleton()->check_size_force_redraw();
 	if (force_draw) {
 		Main::force_redraw();
 #ifndef PROXY_TO_PTHREAD_ENABLED
+	} else if (swap_interval > 0) {
+		if (refreshes_since_frame < swap_interval) {
+			return; // Skip frame.
+		}
 	} else if (current_ticks + FRAME_PACING_TOLERANCE_USEC < target_ticks) {
 		return; // Skip frame.
 #endif
 	}
 
 #ifndef PROXY_TO_PTHREAD_ENABLED
-	int max_fps = Engine::get_singleton()->get_max_fps();
+	refreshes_since_frame = 0;
 	if (max_fps > 0) {
 		if (current_ticks - target_ticks > 1000000) {
 			// When the window loses focus, we stop getting updates and accumulate delay.
