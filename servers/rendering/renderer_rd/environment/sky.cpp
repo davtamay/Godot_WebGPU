@@ -147,7 +147,10 @@ void SkyRD::SkyShaderData::set_code(const String &p_code) {
 
 		if (scene_singleton->sky.sky_shader.shader.is_variant_enabled(i)) {
 			RID shader_variant = scene_singleton->sky.sky_shader.shader.version_get_shader(version, i);
-			pipelines[i].setup(shader_variant, RD::RENDER_PRIMITIVE_TRIANGLES, RD::PipelineRasterizationState(), RD::PipelineMultisampleState(), depth_stencil_state, RD::PipelineColorBlendState::create_disabled(), 0);
+			// Forward+ can draw the background in its opaque WebGPU pass,
+			// whose framebuffer includes unused specular and velocity slots.
+			int blend_slots = i == SKY_VERSION_BACKGROUND && RD::get_singleton()->get_device_api_name() == "WebGPU" ? 3 : 1;
+			pipelines[i].setup(shader_variant, RD::RENDER_PRIMITIVE_TRIANGLES, RD::PipelineRasterizationState(), RD::PipelineMultisampleState(), depth_stencil_state, RD::PipelineColorBlendState::create_disabled(blend_slots), 0);
 		} else {
 			pipelines[i].clear();
 		}
