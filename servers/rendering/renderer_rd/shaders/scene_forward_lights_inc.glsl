@@ -355,6 +355,24 @@ half sample_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec3 coord, flo
 
 	float avg = 0.0;
 
+#if defined(WEBGPU_SCENE_BAKE) && !defined(USING_MOBILE_RENDERER) && !defined(UBERSHADER)
+	// The Forward+ spotlight sample count is fixed at pipeline creation.
+	// Issue all four depth comparisons before accumulating them in kernel order.
+	if (sc_soft_shadow_samples() == 4u) {
+#define SPOT_PCF_TAP(i) textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(pos + shadow_pixel_size * (disk_rotation * scene_data_block.data.soft_shadow_kernel[i].xy), depth, 1.0))
+		float tap0 = SPOT_PCF_TAP(0);
+		float tap1 = SPOT_PCF_TAP(1);
+		float tap2 = SPOT_PCF_TAP(2);
+		float tap3 = SPOT_PCF_TAP(3);
+#undef SPOT_PCF_TAP
+		avg += tap0;
+		avg += tap1;
+		avg += tap2;
+		avg += tap3;
+		return half(avg * 0.25);
+	}
+#endif
+
 	SPEC_CONSTANT_LOOP_ANNOTATION
 	for (uint i = 0; i < sc_soft_shadow_samples(); i++) {
 		avg += textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(pos + shadow_pixel_size * (disk_rotation * scene_data_block.data.soft_shadow_kernel[i].xy), depth, 1.0));
