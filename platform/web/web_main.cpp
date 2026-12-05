@@ -64,8 +64,8 @@ static const int REFRESH_WINDOW = 120;
 static uint64_t refresh_window[REFRESH_WINDOW];
 static int refresh_window_count = 0;
 static uint64_t last_callback_ticks = 0;
-// Display refreshes since the last frame Godot ran.
-static int refreshes_since_frame = 0;
+// When the last frame actually ran.
+static uint64_t last_frame_ticks = 0;
 #endif
 
 static bool main_started = false;
@@ -112,16 +112,18 @@ void main_loop_callback() {
 		}
 	}
 	last_callback_ticks = current_ticks;
-	refreshes_since_frame++;
 
 	// When the frame limit is about a whole number of display refreshes
-	// (30 FPS on a 60 Hz display), count refreshes instead of comparing
-	// times: a frame runs on every Nth refresh and never on two in a row.
-	// Comparing times lets a late frame be followed by a catch-up frame on
-	// the next refresh, which refills the GPU queue faster than the GPU
-	// drains it, and the browser then holds the page for several refreshes.
+	// (30 FPS on a 60 Hz or 120 Hz display), time each frame from when the
+	// previous frame actually ran, with half a refresh of slack, instead of
+	// from a target that advances by one interval per frame. With a target,
+	// a late frame is followed by a catch-up frame on the next refresh,
+	// which refills the GPU queue faster than the GPU drains it, and the
+	// browser then holds the page for several refreshes. Timing from the
+	// last frame (rather than counting refreshes) also stays correct when
+	// the browser switches refresh rate.
 	int max_fps = Engine::get_singleton()->get_max_fps();
-	int swap_interval = 0;
+	uint64_t paced_tolerance = 0;
 	if (max_fps > 0 && refresh_usec > 0) {
 		const int64_t interval = 1000000 / max_fps;
 		const int64_t refresh = (int64_t)refresh_usec;
@@ -130,7 +132,7 @@ void main_loop_callback() {
 		// more than a quarter; otherwise the time-based limit below applies.
 		const int64_t n = (interval - refresh / 16 + refresh - 1) / refresh;
 		if (n >= 1 && n <= 8 && n * refresh * 4 <= interval * 5) {
-			swap_interval = (int)n;
+			paced_tolerance = MIN(refresh_usec / 2, (uint64_t)4000);
 		}
 	}
 #endif
@@ -139,8 +141,8 @@ void main_loop_callback() {
 	if (force_draw) {
 		Main::force_redraw();
 #ifndef PROXY_TO_PTHREAD_ENABLED
-	} else if (swap_interval > 0) {
-		if (refreshes_since_frame < swap_interval) {
+	} else if (paced_tolerance > 0) {
+		if (current_ticks + paced_tolerance < last_frame_ticks + (uint64_t)(1000000 / max_fps)) {
 			return; // Skip frame.
 		}
 	} else if (current_ticks + FRAME_PACING_TOLERANCE_USEC < target_ticks) {
@@ -149,7 +151,7 @@ void main_loop_callback() {
 	}
 
 #ifndef PROXY_TO_PTHREAD_ENABLED
-	refreshes_since_frame = 0;
+	last_frame_ticks = current_ticks;
 	if (max_fps > 0) {
 		if (current_ticks - target_ticks > 1000000) {
 			// When the window loses focus, we stop getting updates and accumulate delay.
