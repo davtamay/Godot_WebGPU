@@ -139,8 +139,14 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 			p_viewport->render_buffers.unref();
 		} else {
 			const float EPSILON = 0.0001;
-			float scaling_3d_scale = p_viewport->scaling_3d_scale;
+			float scaling_3d_scale = p_viewport->scaling_3d_scale * p_viewport->dynamic_scaling_3d_factor;
 			RSE::ViewportScaling3DMode scaling_3d_mode = p_viewport->scaling_3d_mode;
+			if (p_viewport->dynamic_scaling_3d_factor < 1.0 && scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR) {
+				// Dynamic resolution upscales with FSR 1.0 (with its sharpening
+				// pass) so the lower resolution is hard to see. Renderers without
+				// it fall back to bilinear below.
+				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_FSR;
+			}
 			bool upscaler_available = p_viewport->fsr_enabled;
 			RSE::ViewportScaling3DType scaling_type = RSE::scaling_3d_mode_type(scaling_3d_mode);
 
@@ -338,8 +344,96 @@ void RendererViewport::_draw_3d(Viewport *p_viewport) {
 #endif // _3D_DISABLED
 }
 
+bool RendererViewport::_uses_dynamic_scaling_3d(const Viewport *p_viewport) const {
+	return p_viewport->viewport_to_screen != DisplayServerEnums::INVALID_WINDOW_ID && !p_viewport->use_xr && GLOBAL_GET_CACHED(bool, "rendering/scaling_3d/dynamic_resolution");
+}
+
+// Lowers the 3D render resolution of an on-screen viewport while its measured
+// GPU time is over the frame budget, and raises it again once there is room.
+// 2D (UI, text) keeps rendering at full resolution. The scale moves one small
+// step at a time against a smoothed GPU time so the change is hard to notice,
+// and holds between steps: every change reallocates the render buffers.
+void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
+	if (!_uses_dynamic_scaling_3d(p_viewport)) {
+		if (p_viewport->dynamic_scaling_3d_factor != 1.0) {
+			p_viewport->dynamic_scaling_3d_factor = 1.0;
+			_configure_3d_render_buffers(p_viewport);
+		}
+		return;
+	}
+
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	if (p_viewport->dynamic_scaling_3d_window_start == 0) {
+		p_viewport->dynamic_scaling_3d_window_start = now;
+	}
+	if (p_viewport->time_gpu_end != p_viewport->dynamic_scaling_3d_last_gpu_end && p_viewport->time_gpu_end > p_viewport->time_gpu_begin) {
+		p_viewport->dynamic_scaling_3d_last_gpu_end = p_viewport->time_gpu_end;
+		p_viewport->dynamic_scaling_3d_gpu_sum += double(p_viewport->time_gpu_end - p_viewport->time_gpu_begin) / 1000000.0;
+		p_viewport->dynamic_scaling_3d_samples++;
+	}
+
+	const uint64_t WINDOW_USEC = 500000;
+	if (now - p_viewport->dynamic_scaling_3d_window_start < WINDOW_USEC) {
+		return;
+	}
+	const uint32_t samples = p_viewport->dynamic_scaling_3d_samples;
+	const double window_ms = samples > 0 ? p_viewport->dynamic_scaling_3d_gpu_sum / samples : 0.0;
+	p_viewport->dynamic_scaling_3d_window_start = now;
+	p_viewport->dynamic_scaling_3d_gpu_sum = 0.0;
+	p_viewport->dynamic_scaling_3d_samples = 0;
+	// The frames right after a change include the reallocation and don't show
+	// the cost of the new resolution yet.
+	const uint64_t SETTLE_USEC = 500000;
+	if (samples == 0 || !p_viewport->render_buffers.is_valid() || now - p_viewport->dynamic_scaling_3d_last_change < SETTLE_USEC) {
+		p_viewport->dynamic_scaling_3d_slow_windows = 0;
+		p_viewport->dynamic_scaling_3d_fast_windows = 0;
+		p_viewport->dynamic_scaling_3d_gpu_ms = 0.0;
+		return;
+	}
+	// Smooth over windows so a single busy moment doesn't move the scale.
+	double &gpu_ms = p_viewport->dynamic_scaling_3d_gpu_ms;
+	gpu_ms = gpu_ms > 0.0 ? gpu_ms * 0.5 + window_ms * 0.5 : window_ms;
+
+	const float STEP = 0.05;
+	const double budget_ms = 1000.0 / CLAMP(GLOBAL_GET_CACHED(int, "rendering/scaling_3d/dynamic_resolution_target_fps"), 1, 1000);
+	const float user_scale = p_viewport->scaling_3d_scale;
+	const float min_scale = MIN(user_scale, GLOBAL_GET_CACHED(float, "rendering/scaling_3d/dynamic_resolution_min_scale"));
+	const float scale = user_scale * p_viewport->dynamic_scaling_3d_factor;
+	// Assume the GPU time follows the pixel count; raise only when the next step
+	// up is predicted to stay 10% under the budget.
+	const float up = MIN(scale + STEP, user_scale);
+	const bool room_up = gpu_ms * (up / scale) * (up / scale) < budget_ms * 0.9;
+	if (gpu_ms > budget_ms && window_ms > budget_ms) {
+		p_viewport->dynamic_scaling_3d_slow_windows++;
+		p_viewport->dynamic_scaling_3d_fast_windows = 0;
+	} else if (room_up && window_ms < budget_ms) {
+		p_viewport->dynamic_scaling_3d_fast_windows++;
+		p_viewport->dynamic_scaling_3d_slow_windows = 0;
+	} else {
+		p_viewport->dynamic_scaling_3d_slow_windows = 0;
+		p_viewport->dynamic_scaling_3d_fast_windows = 0;
+	}
+
+	float new_scale = scale;
+	if (p_viewport->dynamic_scaling_3d_slow_windows >= 2 && scale > min_scale + 0.001f) {
+		new_scale = MAX(scale - STEP, min_scale);
+	} else if (p_viewport->dynamic_scaling_3d_fast_windows >= 4 && scale < user_scale - 0.001f) {
+		new_scale = up;
+	}
+	if (new_scale == scale) {
+		return;
+	}
+
+	print_verbose(vformat("Dynamic resolution: 3D scale %.2f -> %.2f gpu_ms=%.1f budget_ms=%.1f t=%d", scale, new_scale, gpu_ms, budget_ms, int64_t(now / 1000)));
+	p_viewport->dynamic_scaling_3d_factor = new_scale / user_scale;
+	p_viewport->dynamic_scaling_3d_last_change = now;
+	p_viewport->dynamic_scaling_3d_slow_windows = 0;
+	p_viewport->dynamic_scaling_3d_fast_windows = 0;
+	_configure_3d_render_buffers(p_viewport);
+}
+
 void RendererViewport::_draw_viewport(Viewport *p_viewport) {
-	if (p_viewport->measure_render_time) {
+	if (p_viewport->measure_render_time || _uses_dynamic_scaling_3d(p_viewport)) {
 		String rt_id = "vp_begin_" + itos(p_viewport->self.get_id());
 		RSG::utilities->capture_timestamp(rt_id);
 		timestamp_vp_map[rt_id] = p_viewport->self;
@@ -770,7 +864,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
 		RSG::texture_storage->render_target_do_msaa_resolve(p_viewport->render_target);
 	}
 
-	if (p_viewport->measure_render_time) {
+	if (p_viewport->measure_render_time || _uses_dynamic_scaling_3d(p_viewport)) {
 		String rt_id = "vp_end_" + itos(p_viewport->self.get_id());
 		RSG::utilities->capture_timestamp(rt_id);
 		timestamp_vp_map[rt_id] = p_viewport->self;
@@ -975,6 +1069,8 @@ void RendererViewport::draw_viewports(bool p_swap_buffers) {
 #endif // XR_DISABLED
 		{
 			RSG::scene->set_debug_draw_mode(vp->debug_draw);
+
+			_update_dynamic_scaling_3d(vp);
 
 			// render standard mono camera
 			_draw_viewport(vp);
