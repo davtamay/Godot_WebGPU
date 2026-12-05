@@ -31,6 +31,7 @@
 #include "render_forward_clustered.h"
 
 #include "core/config/project_settings.h"
+#include "core/os/os.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
@@ -2316,9 +2317,17 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	base_specialization.skip_spot_shadows = !light_storage->has_spot_shadows();
 	base_specialization.skip_area_shadows = !light_storage->has_area_shadows();
 
-	RENDER_TIMESTAMP("Render Opaque Pass");
+	const bool render_motion_pass = !render_list[RENDER_LIST_MOTION].elements.is_empty();
+	// The plain color pass and the sky share color and depth. Keep intermediate
+	// draws, resolves and compositor callbacks at their original boundaries.
+	const bool merge_sky = prefer_opaque_sky_pass && use_msaa && !is_multiview && !is_reflection_probe &&
+			(draw_sky || draw_sky_fog_only) && !(color_pass_flags & (COLOR_PASS_FLAG_SEPARATE_SPECULAR | COLOR_PASS_FLAG_MOTION_VECTORS)) &&
+			!using_motion_pass && !render_motion_pass && !debug_voxelgis && !debug_sdfgi_probes &&
+			!rb->has_texture(RB_SCOPE_VRS, RB_TEXTURE) && !_has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_OPAQUE, p_render_data);
 
-	RD::get_singleton()->draw_command_begin_label("Render Opaque Pass");
+	RENDER_TIMESTAMP(merge_sky ? "Render Opaque Pass and Sky" : "Render Opaque Pass");
+
+	RD::get_singleton()->draw_command_begin_label(merge_sky ? Span<char>("Render Opaque Pass and Sky") : Span<char>("Render Opaque Pass"));
 
 	p_render_data->scene_data->directional_light_count = p_render_data->directional_light_count;
 	p_render_data->scene_data->opaque_prepass_threshold = 0.0f;
@@ -2331,8 +2340,6 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, p_render_data, is_multiview, radiance_texture, samplers, opaque_pass_uniform_buffer_index, true);
 
 	{
-		bool render_motion_pass = !render_list[RENDER_LIST_MOTION].elements.is_empty();
-
 		{
 			Vector<Color> c;
 			if (!load_color) {
@@ -2351,7 +2358,14 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			uint32_t opaque_color_pass_flags = using_motion_pass ? (color_pass_flags & ~uint32_t(COLOR_PASS_FLAG_MOTION_VECTORS)) : color_pass_flags;
 			RID opaque_framebuffer = using_motion_pass ? rb_data->get_color_pass_fb(opaque_color_pass_flags) : color_framebuffer;
 			RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_COLOR, opaque_color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
-			_render_list_with_draw_list(&render_list_params, opaque_framebuffer, RD::DrawFlags(load_color ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_COLOR_ALL) | (depth_pre_pass ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_DEPTH), c, 0.0f, 0u, p_render_data->render_region);
+			RD::FramebufferFormatID fb_format = RD::get_singleton()->framebuffer_get_format(opaque_framebuffer);
+			render_list_params.framebuffer_format = fb_format;
+			RD::DrawListID draw_list = RD::get_singleton()->draw_list_begin(opaque_framebuffer, RD::DrawFlags(load_color ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_COLOR_ALL) | (depth_pre_pass ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_DEPTH), c, 0.0f, 0u, p_render_data->render_region);
+			_render_list(draw_list, fb_format, &render_list_params, 0, render_list_params.element_count);
+			if (merge_sky) {
+				sky.draw_sky(draw_list, rb, p_render_data->environment, opaque_framebuffer, time, sky_luminance_multiplier, sky_brightness_multiplier);
+			}
+			RD::get_singleton()->draw_list_end();
 		}
 
 		RD::get_singleton()->draw_command_end_label();
@@ -2423,7 +2437,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		_debug_sdfgi_probes(rb, color_only_framebuffer, p_render_data->scene_data->view_count, cms);
 	}
 
-	if (draw_sky || draw_sky_fog_only) {
+	if (!merge_sky && (draw_sky || draw_sky_fog_only)) {
 		RENDER_TIMESTAMP("Render Sky");
 
 		RD::get_singleton()->draw_command_begin_label("Draw Sky");
@@ -5290,6 +5304,7 @@ void RenderForwardClustered::_update_shader_quality_settings() {
 
 RenderForwardClustered::RenderForwardClustered() {
 	singleton = this;
+	prefer_opaque_sky_pass = RD::get_singleton()->get_device_api_name() == "WebGPU" && OS::get_singleton()->has_feature("web_android");
 
 	/* SCENE SHADER */
 
