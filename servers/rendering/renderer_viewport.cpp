@@ -419,7 +419,14 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	}
 
 	float new_scale = scale;
-	if (p_viewport->dynamic_scaling_3d_slow_windows >= 2 && scale > min_scale + 0.001f) {
+	if (window_ms > budget_ms * 1.2 && scale > min_scale + 0.001f) {
+		// Far over budget: paced frames are already missing their slots and
+		// the browser holds the page to drain the GPU queue. Drop at once to
+		// the scale predicted to fit, at least one step; raising stays
+		// gradual.
+		const float fit = Math::floor(scale * Math::sqrt(target_ms / window_ms) / STEP) * STEP;
+		new_scale = MAX(MIN(scale - STEP, fit), min_scale);
+	} else if (p_viewport->dynamic_scaling_3d_slow_windows >= 2 && scale > min_scale + 0.001f) {
 		new_scale = MAX(scale - STEP, min_scale);
 	} else if (p_viewport->dynamic_scaling_3d_fast_windows >= 4 && scale < user_scale - 0.001f) {
 		new_scale = up;
