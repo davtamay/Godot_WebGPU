@@ -3460,6 +3460,17 @@
 			A larger number is more efficient up to a limit, after that it will only waste RAM (maximum efficiency is achieved when there is no more than 1 pool per frame). A small number could end up with one pool per descriptor, which negatively impacts performance.
 			[b]Note:[/b] Changing this property requires a restart to take effect.
 		</member>
+		<member name="rendering/scaling_3d/dynamic_resolution" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], viewports that display on screen lower their 3D render resolution while their measured GPU time is over the budget set by [member rendering/scaling_3d/dynamic_resolution_target_fps], and raise it again up to [member Viewport.scaling_3d_scale] once there is room. Only 3D rendering changes resolution: 2D elements such as the UI and text stay at full resolution. While the resolution is lowered, a viewport set to bilinear scaling upscales with FSR 1.0 (including its sharpening pass) on renderers that support it.
+			The resolution moves in steps of 5%, against a GPU time smoothed over about a second, and holds between steps. Each change reallocates the viewport's 3D render buffers, which can take a frame or two on slow devices. It has no effect on devices that don't report GPU timestamps, or in XR.
+			[b]Note:[/b] This only reacts to GPU time. A game held back by the CPU won't run faster at a lower resolution.
+		</member>
+		<member name="rendering/scaling_3d/dynamic_resolution_min_scale" type="float" setter="" getter="" default="0.7">
+			The lowest 3D resolution scale [member rendering/scaling_3d/dynamic_resolution] may use. It never goes below [member Viewport.scaling_3d_scale] if that is lower.
+		</member>
+		<member name="rendering/scaling_3d/dynamic_resolution_target_fps" type="int" setter="" getter="" default="60">
+			The frame rate [member rendering/scaling_3d/dynamic_resolution] aims for: the 3D resolution goes down while a viewport's GPU time is over [code]1000 / target_fps[/code] milliseconds.
+		</member>
 		<member name="rendering/scaling_3d/fsr_sharpness" type="float" setter="" getter="" default="0.2">
 			Determines how sharp the upscaled image will be when using the FSR upscaling mode. Sharpness halves with every whole number. Values go from 0.0 (sharpest) to 2.0. Values above 2.0 won't make a visible difference.
 		</member>
