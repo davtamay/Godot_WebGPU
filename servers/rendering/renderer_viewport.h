@@ -102,6 +102,18 @@ public:
 		uint64_t time_gpu_begin;
 		uint64_t time_gpu_end;
 
+		// Dynamic 3D resolution: multiplies scaling_3d_scale while the
+		// measured GPU time misses the budget (see _update_dynamic_scaling_3d).
+		float dynamic_scaling_3d_factor = 1.0;
+		uint64_t dynamic_scaling_3d_window_start = 0;
+		uint64_t dynamic_scaling_3d_last_change = 0;
+		uint64_t dynamic_scaling_3d_last_gpu_end = 0;
+		double dynamic_scaling_3d_gpu_sum = 0.0;
+		double dynamic_scaling_3d_gpu_ms = 0.0;
+		uint32_t dynamic_scaling_3d_samples = 0;
+		uint32_t dynamic_scaling_3d_slow_windows = 0;
+		uint32_t dynamic_scaling_3d_fast_windows = 0;
+
 		RID shadow_atlas;
 		int shadow_atlas_size = 2048;
 		bool shadow_atlas_16_bits = true;
@@ -214,6 +226,8 @@ private:
 	void _configure_3d_render_buffers(Viewport *p_viewport);
 	void _draw_3d(Viewport *p_viewport);
 	void _draw_viewport(Viewport *p_viewport);
+	bool _uses_dynamic_scaling_3d(const Viewport *p_viewport) const;
+	void _update_dynamic_scaling_3d(Viewport *p_viewport);
 	DisplayServerEnums::WindowID _get_containing_window(Viewport *p_viewport);
 
 	int occlusion_rays_per_thread = 512;
