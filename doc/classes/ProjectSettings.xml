@@ -3469,7 +3469,7 @@
 			The lowest 3D resolution scale [member rendering/scaling_3d/dynamic_resolution] may use. It never goes below [member Viewport.scaling_3d_scale] if that is lower.
 		</member>
 		<member name="rendering/scaling_3d/dynamic_resolution_target_fps" type="int" setter="" getter="" default="60">
-			The frame rate [member rendering/scaling_3d/dynamic_resolution] aims for: the 3D resolution goes down while a viewport's GPU time is over [code]1000 / target_fps[/code] milliseconds.
+			The frame rate [member rendering/scaling_3d/dynamic_resolution] aims for: the 3D resolution goes down while a viewport's GPU time is over 90% of [code]1000 / target_fps[/code] milliseconds, so frames keep some headroom. Combine it with [member Engine.max_fps] at the same value for evenly paced frames when the device can't reach the display's refresh rate.
 		</member>
 		<member name="rendering/scaling_3d/fsr_sharpness" type="float" setter="" getter="" default="0.2">
 			Determines how sharp the upscaled image will be when using the FSR upscaling mode. Sharpness halves with every whole number. Values go from 0.0 (sharpest) to 2.0. Values above 2.0 won't make a visible difference.

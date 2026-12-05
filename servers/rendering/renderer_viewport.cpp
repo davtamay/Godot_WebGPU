@@ -402,8 +402,12 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	// Assume the GPU time follows the pixel count; raise only when the next step
 	// up is predicted to stay 10% under the budget.
 	const float up = MIN(scale + STEP, user_scale);
-	const bool room_up = gpu_ms * (up / scale) * (up / scale) < budget_ms * 0.9;
-	if (gpu_ms > budget_ms && window_ms > budget_ms) {
+	// Aim GPU time at about 90% of the budget, so a frame paced to the
+	// display (for example every second refresh at 30 FPS on 60 Hz) still
+	// finishes inside its slot when the load varies a little.
+	const double target_ms = budget_ms * 0.9;
+	const bool room_up = gpu_ms * (up / scale) * (up / scale) < budget_ms * 0.8;
+	if (gpu_ms > target_ms && window_ms > target_ms) {
 		p_viewport->dynamic_scaling_3d_slow_windows++;
 		p_viewport->dynamic_scaling_3d_fast_windows = 0;
 	} else if (room_up && window_ms < budget_ms) {
