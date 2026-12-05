@@ -390,6 +390,7 @@ private:
 	};
 
 	struct RenderPassInfo {
+		WGPURenderPipeline regional_depth_clear = nullptr;
 		LocalVector<RenderPassAttachment> attachments;
 		bool from_swap_chain = false;
 		// The engine's attachment-less passes (SDFGI voxelization renders

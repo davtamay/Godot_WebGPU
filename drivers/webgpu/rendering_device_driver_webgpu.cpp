@@ -850,6 +850,38 @@ void RenderingDeviceDriverWebGPU::command_buffer_end(CommandBufferID p_cmd_buffe
 	cb_info->encoder = nullptr;
 }
 
+// WebGPU load operations apply to the whole texture view. For a shadow
+// atlas tile, load its neighbors and rasterize the clear inside the tile.
+static WGPURenderPipeline _create_regional_depth_clear(WGPUDevice p_device, WGPUTextureFormat p_format, uint32_t p_samples) {
+	static constexpr char vertex_source[] = R"(
+@vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+	let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+	return vec4f(uv * 2.0 - 1.0, 0.0, 1.0);
+}
+)";
+	WGPUShaderSourceWGSL source = WGPU_SHADER_SOURCE_WGSL_INIT;
+	source.code = { vertex_source, sizeof(vertex_source) - 1 };
+	WGPUShaderModuleDescriptor module_desc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+	module_desc.nextInChain = &source.chain;
+	WGPUShaderModule module = wgpuDeviceCreateShaderModule(p_device, &module_desc);
+	ERR_FAIL_NULL_V(module, nullptr);
+
+	WGPUDepthStencilState depth = WGPU_DEPTH_STENCIL_STATE_INIT;
+	depth.format = p_format;
+	depth.depthWriteEnabled = WGPUOptionalBool_True;
+	depth.depthCompare = WGPUCompareFunction_Always;
+	WGPURenderPipelineDescriptor desc = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+	desc.label = { "Regional depth clear", WGPU_STRLEN };
+	desc.vertex.module = module;
+	desc.vertex.entryPoint = { "main", WGPU_STRLEN };
+	desc.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+	desc.multisample.count = p_samples;
+	desc.depthStencil = &depth;
+	WGPURenderPipeline pipeline = wgpuDeviceCreateRenderPipeline(p_device, &desc);
+	wgpuShaderModuleRelease(module);
+	return pipeline;
+}
+
 void RenderingDeviceDriverWebGPU::command_begin_render_pass(CommandBufferID p_cmd_buffer, RenderPassID p_render_pass, FramebufferID p_framebuffer, CommandBufferType p_cmd_buffer_type, const Rect2i &p_rect, VectorView<RenderPassClearValue> p_clear_values) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	RenderPassInfo *pass = (RenderPassInfo *)p_render_pass.id;
@@ -919,6 +951,21 @@ void RenderingDeviceDriverWebGPU::command_begin_render_pass(CommandBufferID p_cm
 		}
 	}
 
+	const bool regional_depth_pass = has_depth && pass->attachments.size() == 1 && depth_attachment.stencilLoadOp == WGPULoadOp_Undefined &&
+			!framebuffer->transient[0] && p_rect.has_area() && p_rect != Rect2i(0, 0, framebuffer->width, framebuffer->height);
+	const bool clear_region = regional_depth_pass && depth_attachment.depthLoadOp == WGPULoadOp_Clear;
+	if (regional_depth_pass) {
+		depth_attachment.depthStoreOp = WGPUStoreOp_Store;
+		if (clear_region) {
+			if (!pass->regional_depth_clear) {
+				const RenderPassAttachment &attachment = pass->attachments[0];
+				pass->regional_depth_clear = _create_regional_depth_clear(device, attachment.format, attachment.texture_samples);
+			}
+			ERR_FAIL_NULL(pass->regional_depth_clear);
+			depth_attachment.depthLoadOp = WGPULoadOp_Load;
+		}
+	}
+
 	WGPURenderPassDescriptor pass_desc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
 	pass_desc.colorAttachmentCount = color_attachment_count;
 	pass_desc.colorAttachments = color_attachments;
@@ -926,7 +973,7 @@ void RenderingDeviceDriverWebGPU::command_begin_render_pass(CommandBufferID p_cm
 		pass_desc.depthStencilAttachment = &depth_attachment;
 	}
 
-	bool elidable = use_pass_elide && !pass->from_swap_chain && !pass->attachment_less;
+	bool elidable = use_pass_elide && !clear_region && !pass->from_swap_chain && !pass->attachment_less;
 	for (uint32_t i = 0; i < color_attachment_count && elidable; i++) {
 		elidable = color_attachments[i].loadOp == WGPULoadOp_Load && color_attachments[i].resolveTarget == nullptr;
 	}
@@ -950,6 +997,15 @@ void RenderingDeviceDriverWebGPU::command_begin_render_pass(CommandBufferID p_cm
 		cb_info->render_pass_encoder = wgpuCommandEncoderBeginRenderPass(cb_info->encoder, &pass_desc);
 	}
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
+	if (clear_region) {
+		// Clip-space z=0 maps to the viewport's minimum depth. The viewport
+		// bounds the triangle, so the clear needs no uniforms or bind groups.
+		WGPURenderPassEncoder encoder = cb_info->render_pass_encoder;
+		wgpuRenderPassEncoderSetPipeline(encoder, pass->regional_depth_clear);
+		wgpuRenderPassEncoderSetViewport(encoder, p_rect.position.x, p_rect.position.y, p_rect.size.x, p_rect.size.y, depth_attachment.depthClearValue, 1.0f);
+		wgpuRenderPassEncoderDraw(encoder, 3, 1, 0, 0);
+		wgpuRenderPassEncoderSetViewport(encoder, 0, 0, framebuffer->width, framebuffer->height, 0.0f, 1.0f);
+	}
 	cb_info->reset_bound_state();
 	cb_info->js_ops.clear();
 	cb_info->current_shader = nullptr;
@@ -4980,6 +5036,9 @@ void RenderingDeviceDriverWebGPU::render_pass_free(RenderPassID p_render_pass) {
 	WEBGPU_MAIN_THREAD_GUARD(render_pass_free(p_render_pass));
 	RenderPassInfo *pass = (RenderPassInfo *)p_render_pass.id;
 	ERR_FAIL_COND(pass->from_swap_chain); // Owned by the swap chain.
+	if (pass->regional_depth_clear) {
+		wgpuRenderPipelineRelease(pass->regional_depth_clear);
+	}
 	memdelete(pass);
 }
 
