@@ -6107,6 +6107,22 @@ WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const Sha
 	return render_pipeline;
 }
 
+bool RenderingDeviceDriverWebGPU::_pipeline_draws_scene_view(const PipelineInfo *p_pipeline) const {
+	// A pass that draws the camera's view writes a color target, or (a
+	// depth-only pre-pass) the scene's depth-stencil buffer; shadow maps are
+	// depth-only and have no stencil.
+	const RenderPassInfo *render_pass = (const RenderPassInfo *)p_pipeline->render_pass.id;
+	if (render_pass == nullptr) {
+		return true;
+	}
+	for (const RenderPassAttachment &attachment : render_pass->attachments) {
+		if (!attachment.is_depth_stencil || attachment.format == WGPUTextureFormat_Depth24PlusStencil8 || attachment.format == WGPUTextureFormat_Depth32FloatStencil8) {
+			return true;
+		}
+	}
+	return false;
+}
+
 RenderingDeviceDriver::PipelineID RenderingDeviceDriverWebGPU::render_pipeline_create(ShaderID p_shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants) {
 	WEBGPU_MAIN_THREAD_GUARD(render_pipeline_create(p_shader, p_vertex_format, p_render_primitive, p_rasterization_state, p_multisample_state, p_depth_stencil_state, p_blend_state, p_color_attachments, p_dynamic_state, p_render_pass, p_render_subpass, p_specialization_constants));
 
@@ -6137,6 +6153,20 @@ RenderingDeviceDriver::PipelineID RenderingDeviceDriverWebGPU::render_pipeline_c
 	}
 	pipeline_warm_queue.push_back(pipeline);
 	_replay_if_recorded(pipeline);
+	if (g_compile_skip_enabled && !_past_startup() && pipeline->shader->draws_skippable_while_compiling && pipeline->render_pipeline == nullptr && pipeline->async_ticket == nullptr && _pipeline_draws_scene_view(pipeline)) {
+		// A scene material pipeline created during start-up: the renderer
+		// creates these when an object is added (the ubershader variants it
+		// can always draw the object with). Compile it now and let the
+		// start-up hold wait for it, so objects that come into view later
+		// (karts beside Glowline's menu camera, at the race start) are drawn
+		// with their materials straight away instead of being skipped. Only
+		// the passes that draw the view wait (color, and the depth
+		// pre-pass, whose depth alone would leave a black hole); shadow
+		// variants compile in the background, where a late one only delays
+		// a shadow. On a return visit the browser's shader cache makes these
+		// quick.
+		_start_engine_compile(pipeline, false);
+	}
 	// Listed at creation as well as at bind: the renderer's ubershader
 	// pipelines come from the recorded list but are rarely drawn with, and
 	// without their twins an MSAA switch compiles each one fresh.
@@ -6294,20 +6324,31 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	// it runs, and a background compile running then is the start-up
 	// version of the hazard above (53 such overlaps at a Glowline cold
 	// start without its list).
-	const bool warm = !past_startup && pipeline_replay_keys.is_empty() && present_count - last_sync_compile_frame >= BACKGROUND_COMPILE_QUIET_FRAMES;
+	// With a list, the warm still compiles the scene material pipelines the
+	// renderer creates when objects are added (their ubershader variants),
+	// and nothing else: those are what an object needs to be drawn when it
+	// first comes into view, and a session's list only has the ones it drew.
+	// Karts kept beside Glowline's menu camera came into view at the race
+	// start without one and were skipped (drawn as black depth holes) for
+	// seconds on a phone.
+	const bool warm_scene_only = !pipeline_replay_keys.is_empty();
+	const bool warm = !past_startup && present_count - last_sync_compile_frame >= BACKGROUND_COMPILE_QUIET_FRAMES;
 	// At most as many in flight as the recorded list allows, and effect
 	// pipelines first: an effect still compiling when its pass first runs
 	// is compiled again synchronously alongside everything else in flight
 	// (239 warm compiles were pending when Glowline's first 3D frame,
 	// without its list, compiled 38 effects synchronously).
 	while (warm && g_replay_inflight == 0 && kicked < warm_per_frame && pipeline_warm_queue.size() > 0 && (precompile_max == 0 || g_warm_inflight - MIN(g_warm_inflight, msaa_twins_in_flight) < precompile_max)) {
-		uint32_t pick = 0;
+		int64_t pick = warm_scene_only ? -1 : 0;
 		for (uint32_t i = 0; i < pipeline_warm_queue.size(); i++) {
 			const ShaderInfo *shader = pipeline_warm_queue[i]->shader;
-			if (shader != nullptr && !shader->draws_skippable_while_compiling) {
+			if (shader != nullptr && shader->draws_skippable_while_compiling == warm_scene_only) {
 				pick = i;
 				break;
 			}
+		}
+		if (pick < 0) {
+			break;
 		}
 		PipelineInfo *pipeline = pipeline_warm_queue[pick];
 		pipeline_warm_queue.remove_at(pick);
@@ -6320,7 +6361,14 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	}
 	// Publish the backlog only when it changes (one boundary crossing).
 	static int last_reported_pending = -1;
-	const int pending = (int)((warm ? pipeline_warm_queue.size() : 0) + g_warm_inflight - MIN(g_warm_inflight, msaa_twins_in_flight));
+	uint32_t queued = 0;
+	if (warm) {
+		for (uint32_t i = 0; i < pipeline_warm_queue.size(); i++) {
+			const ShaderInfo *shader = pipeline_warm_queue[i]->shader;
+			queued += (!warm_scene_only || (shader != nullptr && shader->draws_skippable_while_compiling)) ? 1 : 0;
+		}
+	}
+	const int pending = (int)(queued + g_warm_inflight - MIN(g_warm_inflight, msaa_twins_in_flight));
 	if (pending != last_reported_pending) {
 		last_reported_pending = pending;
 		godot_js_webgpu_report_warm_pending(pending);
