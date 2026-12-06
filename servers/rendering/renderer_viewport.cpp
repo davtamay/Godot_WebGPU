@@ -358,6 +358,7 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	if (!_uses_dynamic_scaling_3d(p_viewport)) {
 		p_viewport->dynamic_scaling_3d_last_frame = 0;
 		p_viewport->dynamic_scaling_3d_gpu_ceiling_ms = 0.0;
+		p_viewport->dynamic_scaling_3d_warm = 0;
 		if (p_viewport->dynamic_scaling_3d_factor != 1.0) {
 			p_viewport->dynamic_scaling_3d_factor = 1.0;
 			_configure_3d_render_buffers(p_viewport);
@@ -366,6 +367,29 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	}
 
 	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	// The first 3D frame is drawn once at the minimum scale, and the next at
+	// full scale again. Drawing scaled uses pipelines full scale doesn't
+	// (upscaling and the passes around it); built at the first drop instead,
+	// mid-game, they compile synchronously and stall (139 ms on a phone in
+	// Glowline's menu), and on the web, alongside background compiles, they
+	// can lose the device on some phones. This way they are built while the
+	// game starts, usually behind its loading screen, and a recorded
+	// pipeline list includes them.
+	if (p_viewport->dynamic_scaling_3d_warm < 2 && p_viewport->render_buffers.is_valid()) {
+		const float user_scale = p_viewport->scaling_3d_scale;
+		const float min_scale = MIN(user_scale, GLOBAL_GET_CACHED(float, "rendering/scaling_3d/dynamic_resolution_min_scale"));
+		if (p_viewport->dynamic_scaling_3d_warm == 0 && min_scale < user_scale - 0.001f) {
+			p_viewport->dynamic_scaling_3d_factor = min_scale / user_scale;
+			p_viewport->dynamic_scaling_3d_warm = 1;
+		} else {
+			p_viewport->dynamic_scaling_3d_factor = 1.0;
+			p_viewport->dynamic_scaling_3d_warm = 2;
+		}
+		p_viewport->dynamic_scaling_3d_last_change = now;
+		p_viewport->dynamic_scaling_3d_window_start = now;
+		_configure_3d_render_buffers(p_viewport);
+		return;
+	}
 	if (p_viewport->dynamic_scaling_3d_window_start == 0) {
 		p_viewport->dynamic_scaling_3d_window_start = now;
 	}
