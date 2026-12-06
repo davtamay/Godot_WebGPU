@@ -973,6 +973,9 @@
 			If [code]true[/code], allows HiDPI display on Windows, macOS, Android, iOS and Web. If [code]false[/code], the platform's low-DPI fallback will be used on HiDPI displays, which causes the window to be displayed in a blurry or pixelated manner (and can cause various window management bugs). Therefore, it is recommended to make your project scale to [url=$DOCS_URL/tutorials/rendering/multiple_resolutions.html]multiple resolutions[/url] instead of disabling this setting.
 			[b]Note:[/b] This setting has no effect on Linux as DPI-awareness fallbacks are not supported there.
 		</member>
+		<member name="display/window/dpi/web_max_pixel_ratio" type="float" setter="" getter="" default="2.0">
+			On the Web, the most canvas pixels per CSS pixel. Phones report device pixel ratios of 2.5 to 3.5; rendering every one of those pixels costs the GPU more than most frames can afford, while the difference from 2 is hard to see at that screen size. [code]0[/code] uses the device pixel ratio as is. Has no effect when [member display/window/dpi/allow_hidpi] is [code]false[/code].
+		</member>
 		<member name="display/window/energy_saving/keep_screen_on" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], keeps the screen on (even in case of inactivity), so the screensaver does not take over. Works on desktop and mobile platforms.
 		</member>
