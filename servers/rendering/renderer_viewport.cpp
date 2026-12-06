@@ -349,12 +349,15 @@ bool RendererViewport::_uses_dynamic_scaling_3d(const Viewport *p_viewport) cons
 }
 
 // Lowers the 3D render resolution of an on-screen viewport while its measured
-// GPU time is over the frame budget, and raises it again once there is room.
-// 2D (UI, text) keeps rendering at full resolution. The scale moves one small
-// step at a time against a smoothed GPU time so the change is hard to notice,
-// and holds between steps: every change reallocates the render buffers.
+// GPU time is over the frame budget or its frames arrive late, and raises it
+// again once there is room. 2D (UI, text) keeps rendering at full resolution.
+// The scale moves one small step at a time against a smoothed GPU time so the
+// change is hard to notice (large overloads drop at once), and holds between
+// steps: every change reallocates the render buffers.
 void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	if (!_uses_dynamic_scaling_3d(p_viewport)) {
+		p_viewport->dynamic_scaling_3d_last_frame = 0;
+		p_viewport->dynamic_scaling_3d_gpu_ceiling_ms = 0.0;
 		if (p_viewport->dynamic_scaling_3d_factor != 1.0) {
 			p_viewport->dynamic_scaling_3d_factor = 1.0;
 			_configure_3d_render_buffers(p_viewport);
@@ -366,6 +369,17 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	if (p_viewport->dynamic_scaling_3d_window_start == 0) {
 		p_viewport->dynamic_scaling_3d_window_start = now;
 	}
+	const double budget_ms = 1000.0 / CLAMP(GLOBAL_GET_CACHED(int, "rendering/scaling_3d/dynamic_resolution_target_fps"), 1, 1000);
+	// Late frames: the viewport's GPU time doesn't include what the browser
+	// or compositor spends on the GPU to show the frame, so a frame can miss
+	// its display slot while the measured time looks within budget.
+	if (p_viewport->dynamic_scaling_3d_last_frame > 0) {
+		p_viewport->dynamic_scaling_3d_frames++;
+		if (double(now - p_viewport->dynamic_scaling_3d_last_frame) > budget_ms * 1250.0) {
+			p_viewport->dynamic_scaling_3d_late_frames++;
+		}
+	}
+	p_viewport->dynamic_scaling_3d_last_frame = now;
 	if (p_viewport->time_gpu_end != p_viewport->dynamic_scaling_3d_last_gpu_end && p_viewport->time_gpu_end > p_viewport->time_gpu_begin) {
 		p_viewport->dynamic_scaling_3d_last_gpu_end = p_viewport->time_gpu_end;
 		p_viewport->dynamic_scaling_3d_gpu_sum += double(p_viewport->time_gpu_end - p_viewport->time_gpu_begin) / 1000000.0;
@@ -378,9 +392,13 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	}
 	const uint32_t samples = p_viewport->dynamic_scaling_3d_samples;
 	const double window_ms = samples > 0 ? p_viewport->dynamic_scaling_3d_gpu_sum / samples : 0.0;
+	const uint32_t frames = p_viewport->dynamic_scaling_3d_frames;
+	const uint32_t late_frames = p_viewport->dynamic_scaling_3d_late_frames;
 	p_viewport->dynamic_scaling_3d_window_start = now;
 	p_viewport->dynamic_scaling_3d_gpu_sum = 0.0;
 	p_viewport->dynamic_scaling_3d_samples = 0;
+	p_viewport->dynamic_scaling_3d_frames = 0;
+	p_viewport->dynamic_scaling_3d_late_frames = 0;
 	// The frames right after a change include the reallocation and don't show
 	// the cost of the new resolution yet.
 	const uint64_t SETTLE_USEC = 500000;
@@ -395,7 +413,6 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	gpu_ms = gpu_ms > 0.0 ? gpu_ms * 0.5 + window_ms * 0.5 : window_ms;
 
 	const float STEP = 0.05;
-	const double budget_ms = 1000.0 / CLAMP(GLOBAL_GET_CACHED(int, "rendering/scaling_3d/dynamic_resolution_target_fps"), 1, 1000);
 	const float user_scale = p_viewport->scaling_3d_scale;
 	const float min_scale = MIN(user_scale, GLOBAL_GET_CACHED(float, "rendering/scaling_3d/dynamic_resolution_min_scale"));
 	const float scale = user_scale * p_viewport->dynamic_scaling_3d_factor;
@@ -406,8 +423,24 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	// display (for example every second refresh at 30 FPS on 60 Hz) still
 	// finishes inside its slot when the load varies a little.
 	const double target_ms = budget_ms * 0.9;
-	const bool room_up = gpu_ms * (up / scale) * (up / scale) < budget_ms * 0.8;
-	if (gpu_ms > target_ms && window_ms > target_ms) {
+	// More than one frame in ten missing its slot while the GPU carries a
+	// real load means the full frame doesn't fit. Remember the GPU time at
+	// which that happened and keep under it when raising; the limit relaxes
+	// slowly while frames arrive on time, so a passing load doesn't cap the
+	// resolution for good.
+	double &ceiling_ms = p_viewport->dynamic_scaling_3d_gpu_ceiling_ms;
+	const bool late = frames > 0 && late_frames * 10 > frames && window_ms > budget_ms * 0.5;
+	if (late) {
+		ceiling_ms = ceiling_ms > 0.0 ? MIN(ceiling_ms, gpu_ms * 0.95) : gpu_ms * 0.95;
+	} else if (ceiling_ms > 0.0) {
+		ceiling_ms *= 1.005;
+		if (ceiling_ms >= target_ms) {
+			ceiling_ms = 0.0;
+		}
+	}
+	const double up_limit_ms = ceiling_ms > 0.0 ? MIN(budget_ms * 0.8, ceiling_ms) : budget_ms * 0.8;
+	const bool room_up = !late && gpu_ms * (up / scale) * (up / scale) < up_limit_ms;
+	if (late || (gpu_ms > target_ms && window_ms > target_ms)) {
 		p_viewport->dynamic_scaling_3d_slow_windows++;
 		p_viewport->dynamic_scaling_3d_fast_windows = 0;
 	} else if (room_up && window_ms < budget_ms) {
@@ -428,7 +461,11 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 		new_scale = MAX(MIN(scale - STEP, fit), min_scale);
 	} else if (p_viewport->dynamic_scaling_3d_slow_windows >= 2 && scale > min_scale + 0.001f) {
 		new_scale = MAX(scale - STEP, min_scale);
-	} else if (p_viewport->dynamic_scaling_3d_fast_windows >= 4 && scale < user_scale - 0.001f) {
+	} else if (p_viewport->dynamic_scaling_3d_fast_windows >= 8 && now - p_viewport->dynamic_scaling_3d_last_drop >= 5000000 && scale < user_scale - 0.001f) {
+		// Raise only after 4 s of room and at least 5 s after the last drop:
+		// every change reallocates the render buffers, which costs a long
+		// frame on slow devices and restarts effects that build up over
+		// frames, so the scale must not bounce while the load settles.
 		new_scale = up;
 	}
 	if (new_scale == scale) {
@@ -438,6 +475,9 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	print_verbose(vformat("Dynamic resolution: 3D scale %.2f -> %.2f gpu_ms=%.1f budget_ms=%.1f t=%d", scale, new_scale, gpu_ms, budget_ms, int64_t(now / 1000)));
 	p_viewport->dynamic_scaling_3d_factor = new_scale / user_scale;
 	p_viewport->dynamic_scaling_3d_last_change = now;
+	if (new_scale < scale) {
+		p_viewport->dynamic_scaling_3d_last_drop = now;
+	}
 	p_viewport->dynamic_scaling_3d_slow_windows = 0;
 	p_viewport->dynamic_scaling_3d_fast_windows = 0;
 	_configure_3d_render_buffers(p_viewport);
