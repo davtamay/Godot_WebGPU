@@ -260,6 +260,9 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 * -  Files are delivered with server-side compression on Chromium
 		 * -  Not all file downloads have started yet (usually on servers without multi-threading)
 		 *
+		 * With ``experimentalWebGPU``, ``total`` also counts the shader preparation that follows the download, so a bar
+		 * filled from it ends at 80% when the download finishes; the engine fills the rest on its own loading screen.
+		 *
 		 * @callback EngineConfig.onProgress
 		 * @param {number} current The current amount of downloaded bytes so far.
 		 * @param {number} total The total amount of bytes to be downloaded.

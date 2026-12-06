@@ -207,13 +207,14 @@ const GodotWebGPU = {
 		},
 	},
 
-	godot_js_webgpu_device_import__deps: ['$WebGPU', '$GodotWebGPUXR', '$GodotWebGPULoss'],
+	godot_js_webgpu_device_import__deps: ['$WebGPU', '$GodotWebGPUXR', '$GodotWebGPULoss', '$GodotWebGPUHold'],
 	godot_js_webgpu_device_import__sig: 'p',
 	godot_js_webgpu_device_import: function () {
 		const device = Module['preinitializedWebGPUDevice'];
 		if (!device) {
 			return 0;
 		}
+		GodotWebGPUHold.show();
 		// These are emdawnwebgpu port internals, not standardized API, and
 		// the device key is already deprecated upstream. When an Emscripten
 		// upgrade renames one, the failure otherwise surfaces as "undefined
@@ -232,6 +233,7 @@ const GodotWebGPU = {
 			const orig = context_class.prototype['getCurrentTexture'];
 			context_class.prototype['getCurrentTexture'] = function () {
 				const texture = orig.apply(this, arguments);
+				GodotWebGPUHold.frame();
 				if (!texture) {
 					throw new Error('The canvas has no current texture (suspended during an XR session).');
 				}
@@ -328,51 +330,184 @@ const GodotWebGPU = {
 	// The note shown while frames are held for recorded pipelines (see
 	// godot_js_webgpu_report_frame_hold).
 	$GodotWebGPUHold: {
+		// One loading screen from the moment the device is ready until the
+		// start-up compiles are done. On a first visit, and on a phone, the
+		// engine holds frames while the scene's pipelines compile, and the
+		// frames that do run in between can show the interface over a 3D
+		// scene whose materials are still missing; covering the page keeps
+		// that out of sight and reads as one step after the download bar.
+		// A page with its own loading screen can read
+		// window.__godotWebGPUHoldPending and __godotWebGPUCompilesPending.
 		ID: 'godot-webgpu-preparing',
-		// Holds shorter than this stay silent: on a desktop they rarely
-		// last long enough to notice.
-		SHOW_AFTER_MS: 500,
-		started: 0,
+		// Nothing pending for this long ends it.
+		HIDE_AFTER_MS: 400,
+		// A compile that never reports back can't keep it up forever.
+		MAX_MS: 30000,
+		// How long to wait for the first hold before ending without one.
+		FIRST_HOLD_MS: 2000,
+		// After the hold, it waits for this long without the engine taking
+		// over GAP_MS between two frames. The first frames shown do one-time
+		// GPU work (shadow maps, reflection probes, sky): 40-50 ms of GPU per
+		// frame, which stalled Glowline's menu for 120-140 ms on a phone right
+		// after the loading screen had gone, and made its dynamic resolution
+		// change scale (and build the upscaling pipelines) in the same moment.
+		// At most SMOOTH_MAX_MS, for a device that never runs that fast.
+		SMOOTH_MS: 1000,
+		GAP_MS: 50,
+		SMOOTH_MAX_MS: 5000,
+		last_frame: 0,
+		last_gap: 0,
+		// Each engine frame acquires the canvas texture once.
+		frame: function () {
+			const hold = GodotWebGPUHold;
+			if (!hold.timer) {
+				return;
+			}
+			const time = performance.now();
+			if (hold.last_frame && time - hold.last_frame > hold.GAP_MS) {
+				hold.last_gap = time;
+			}
+			hold.last_frame = time;
+		},
+		// The share of the bar the download left for the preparation is
+		// filled as the held compiles finish: this many at most were pending.
+		peak: 0,
+		share: 0,
+		bar: null,
+		bar_start: 0,
+		seen_hold: false,
+		shown_at: 0,
+		quiet_since: 0,
+		hold: 0,
+		compiles: 0,
+		timer: 0,
+		show: function () {
+			if (GodotWebGPUHold.shown_at || !document.body) {
+				return;
+			}
+			GodotWebGPUHold.shown_at = performance.now();
+			// The default page's loading screen (#status: splash and download
+			// bar) is removed once the engine starts. Keep a copy of it up
+			// instead, with the bar where the download left it (the loader
+			// stops it short of the end, see WEBGPU_DOWNLOAD_SHARE), so loading
+			// reads as one screen with one bar filling once.
+			const status = document.getElementById('status');
+			let box;
+			let bar = null;
+			if (status) {
+				// The page styles it by id: the children keep theirs (the
+				// original is removed shortly), the root gets its look inline.
+				const look = getComputedStyle(status);
+				box = status.cloneNode(true);
+				box.style.display = 'flex';
+				box.style.flexDirection = 'column';
+				box.style.justifyContent = 'center';
+				box.style.alignItems = 'center';
+				box.style.backgroundColor = look.backgroundColor;
+				bar = box.querySelector('progress');
+				if (bar) {
+					bar.style.display = 'block';
+				}
+				box.querySelectorAll('div').forEach(function (node) {
+					node.style.display = 'none'; // Notices from the download.
+				});
+			} else {
+				box = document.createElement('div');
+				box.style.cssText = 'display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:10vh;box-sizing:border-box;background:' + (getComputedStyle(document.body).backgroundColor || '#000') + ';';
+				bar = document.createElement('progress');
+				bar.style.width = '50%';
+				box.appendChild(bar);
+			}
+			if (bar) {
+				GodotWebGPUHold.bar_start = bar.hasAttribute('value') && bar.max > 0 ? Math.min(1, bar.value / bar.max) : 0;
+				bar.max = 1000;
+				bar.value = Math.round(GodotWebGPUHold.bar_start * 1000);
+				GodotWebGPUHold.bar = bar;
+			}
+			box.id = GodotWebGPUHold.ID;
+			box.setAttribute('role', 'status');
+			box.setAttribute('aria-label', 'Preparing graphics for this device');
+			box.style.position = 'fixed';
+			box.style.inset = '0';
+			box.style.zIndex = '2147483646';
+			box.style.visibility = 'visible';
+			document.body.appendChild(box);
+			GodotWebGPUHold.timer = setInterval(GodotWebGPUHold.update, 100);
+			GodotWebGPUHold.last_gap = GodotWebGPUHold.shown_at;
+		},
+		update: function () {
+			const hold = GodotWebGPUHold;
+			const box = document.getElementById(hold.ID);
+			const now = performance.now();
+			// It ends when the start-up hold is over: everything the view
+			// draws is compiled. Compiles the game only might need later
+			// (its recorded list) carry on in the background. Before the
+			// first hold starts the scene is still loading, so it waits for
+			// that unless none comes.
+			if (hold.hold > 0) {
+				hold.seen_hold = true;
+				hold.peak = Math.max(hold.peak, hold.hold);
+			}
+			if (hold.bar) {
+				// Most held compiles finish within a fraction of a second while
+				// the last few take seconds, so the count alone would jump the
+				// bar and then stall it. It follows the count smoothly instead
+				// (about a second behind), keeps creeping with time, and keeps
+				// the last tenth for the end. Forward only: a later hold can
+				// add pipelines.
+				const done = hold.peak > 0 ? 1 - hold.hold / hold.peak : 0;
+				const creep = 1 - Math.exp(-(now - hold.shown_at) / 5000);
+				hold.share += (0.9 * Math.max(done, creep) - hold.share) * 0.1;
+				const value = Math.round(1000 * (hold.bar_start + (1 - hold.bar_start) * hold.share));
+				if (value > hold.bar.value) {
+					hold.bar.value = value;
+				}
+			}
+			const pending = hold.seen_hold || now - hold.shown_at > hold.FIRST_HOLD_MS ? hold.hold : 1;
+			if (pending > 0) {
+				hold.quiet_since = 0;
+			} else if (!hold.quiet_since) {
+				hold.quiet_since = now;
+			}
+			const quiet = hold.quiet_since && now - hold.quiet_since >= hold.HIDE_AFTER_MS;
+			const smooth = now - hold.last_gap >= hold.SMOOTH_MS || now - hold.quiet_since >= hold.SMOOTH_MAX_MS;
+			if (!box || (quiet && smooth) || now - hold.shown_at >= hold.MAX_MS) {
+				clearInterval(hold.timer);
+				hold.timer = 0;
+				if (box) {
+					if (hold.bar) {
+						hold.bar.value = hold.bar.max;
+					}
+					setTimeout(function () {
+						box.remove();
+					}, 150);
+				}
+			}
+		},
 	},
 
+	godot_js_webgpu_loading_shown__deps: ['$GodotWebGPUHold'],
+	godot_js_webgpu_loading_shown__sig: 'i',
+	godot_js_webgpu_loading_shown: function () {
+		// The start-up loading screen is still up (GodotWebGPUHold).
+		return GodotWebGPUHold.timer ? 1 : 0;
+	},
+
+	godot_js_webgpu_report_compiles_pending__deps: ['$GodotWebGPUHold'],
 	godot_js_webgpu_report_compiles_pending__sig: 'vi',
 	godot_js_webgpu_report_compiles_pending: function (pending) {
-		// Recorded pipelines still compiling in the background (0 when none).
+		// Pipelines still compiling in the background (0 when none).
 		window['__godotWebGPUCompilesPending'] = pending;
+		GodotWebGPUHold.compiles = Math.max(0, pending);
 	},
 
 	godot_js_webgpu_report_frame_hold__deps: ['$GodotWebGPUHold'],
 	godot_js_webgpu_report_frame_hold__sig: 'vi',
 	godot_js_webgpu_report_frame_hold: function (pending) {
-		// The engine skips frames while recorded pipelines compile. On a
-		// first visit from a phone that can last ten seconds or more before
-		// anything has been drawn, which looks like a black, broken page, so
-		// say what is happening. A page with its own loading screen can read
-		// window.__godotWebGPUHoldPending instead (0 once frames resume).
+		// The engine skips frames while start-up pipelines compile (0 once
+		// frames resume).
 		window['__godotWebGPUHoldPending'] = pending;
-		let box = document.getElementById(GodotWebGPUHold.ID);
-		if (pending <= 0) {
-			GodotWebGPUHold.started = 0;
-			if (box) {
-				box.remove();
-			}
-			return;
-		}
-		const now = performance.now();
-		if (!GodotWebGPUHold.started) {
-			GodotWebGPUHold.started = now;
-		}
-		if (now - GodotWebGPUHold.started < GodotWebGPUHold.SHOW_AFTER_MS) {
-			return;
-		}
-		if (!box) {
-			box = document.createElement('div');
-			box.id = GodotWebGPUHold.ID;
-			box.setAttribute('role', 'status');
-			box.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483646;padding:12px 20px;border-radius:8px;background:rgba(0,0,0,0.7);color:#fff;font:15px/1.4 sans-serif;text-align:center;pointer-events:none;';
-			document.body.appendChild(box);
-		}
-		box.textContent = 'Preparing graphics for this device\u2026 ' + pending + ' left';
+		GodotWebGPUHold.hold = Math.max(0, pending);
 	},
 
 	godot_js_webgpu_report_warm_pending__sig: 'vi',
