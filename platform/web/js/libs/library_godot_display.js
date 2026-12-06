@@ -234,8 +234,11 @@ const GodotDisplayScreen = {
 	$GodotDisplayScreen: {
 		desired_size: [0, 0],
 		hidpi: true,
+		// display/window/dpi/web_max_pixel_ratio (0 = no limit).
+		max_pixel_ratio: 0,
 		getPixelRatio: function () {
-			return GodotDisplayScreen.hidpi ? window.devicePixelRatio || 1 : 1;
+			const ratio = GodotDisplayScreen.hidpi ? window.devicePixelRatio || 1 : 1;
+			return GodotDisplayScreen.max_pixel_ratio > 0 ? Math.min(ratio, GodotDisplayScreen.max_pixel_ratio) : ratio;
 		},
 		isFullscreen: function () {
 			const elem = document.fullscreenElement || document.mozFullscreenElement
@@ -734,6 +737,12 @@ const GodotDisplay = {
 				func(notif[idx]);
 			}, true);
 		});
+	},
+
+	godot_js_display_max_pixel_ratio_set__proxy: 'sync',
+	godot_js_display_max_pixel_ratio_set__sig: 'vd',
+	godot_js_display_max_pixel_ratio_set: function (p_ratio) {
+		GodotDisplayScreen.max_pixel_ratio = p_ratio;
 	},
 
 	godot_js_display_setup_canvas__proxy: 'sync',
