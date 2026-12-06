@@ -118,6 +118,9 @@ public:
 		uint32_t dynamic_scaling_3d_frames = 0;
 		uint32_t dynamic_scaling_3d_late_frames = 0;
 		double dynamic_scaling_3d_gpu_ceiling_ms = 0.0;
+		// 0 until the first 3D frame, 1 for the frame drawn at the minimum
+		// scale, 2 after (see _update_dynamic_scaling_3d).
+		uint8_t dynamic_scaling_3d_warm = 0;
 
 		RID shadow_atlas;
 		int shadow_atlas_size = 2048;
