@@ -72,6 +72,8 @@ const Engine = (function () {
 	// on browsers with the WebXR-WebGPU Binding (XRGPUBinding); others keep
 	// the WebGL driver so the project's XR path works everywhere.
 	const ENGINE_WEBXR_WEBGPU_SUPPORTED = true;
+	// Share of the loading bar the download fills in a WebGPU build.
+	const WEBGPU_DOWNLOAD_SHARE = 0.8;
 
 	function initWebGPUDevice(config, rtenv) {
 		if (!config.experimentalWebGPU || !navigator['gpu']) {
@@ -288,7 +290,18 @@ const Engine = (function () {
 						});
 					});
 				}
-				preloader.setProgressFunc(this.config.onProgress);
+				let onProgress = this.config.onProgress;
+				if (typeof onProgress === 'function' && this.config.experimentalWebGPU && navigator['gpu']) {
+					// A WebGPU build prepares its shaders after the download,
+					// behind a copy of the same loading screen that fills the
+					// rest of the bar (see GodotWebGPUHold), so the download
+					// reports only the first WEBGPU_DOWNLOAD_SHARE of it.
+					const pageProgress = onProgress;
+					onProgress = function (current, total) {
+						pageProgress(current, total > 0 ? Math.ceil(total / WEBGPU_DOWNLOAD_SHARE) : total);
+					};
+				}
+				preloader.setProgressFunc(onProgress);
 				initPromise = doInit(loadPromise);
 				return initPromise;
 			},
