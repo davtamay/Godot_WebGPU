@@ -838,6 +838,7 @@ public:
 	void _publish_pipeline_keys();
 	bool _ensure_render_pipeline(PipelineInfo *p_pipeline);
 	bool _kick_pipeline_async(PipelineInfo *p_pipeline);
+	bool _pipeline_draws_scene_view(const PipelineInfo *p_pipeline) const;
 	bool _ensure_compute_pipeline(PipelineInfo *p_pipeline);
 	void _pump_pipeline_warm_queue();
 	static void _on_render_pipeline_async(WGPUCreatePipelineAsyncStatus p_status, WGPURenderPipeline p_pipeline, WGPUStringView p_message, void *p_userdata1, void *p_userdata2);
