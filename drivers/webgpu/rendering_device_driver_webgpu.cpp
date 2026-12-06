@@ -82,6 +82,8 @@ int godot_js_webgpu_precompile_other_msaa();
 void godot_js_webgpu_report_compiles_pending(int p_pending);
 // ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
 int godot_js_webgpu_precompile_max();
+// 1 while the page's start-up loading screen is up (GodotWebGPUHold).
+int godot_js_webgpu_loading_shown();
 // 0 when the page URL carries ?classicmsaa (A/B switch for resolving MSAA
 // inside the last pass that draws to the image).
 int godot_js_webgpu_use_in_pass_msaa_resolve();
@@ -167,6 +169,8 @@ static bool g_compile_skip_enabled = true;
 static uint32_t g_engine_inflight = 0;
 // The start-up hold is over (see wants_frame_hold).
 static bool g_hold_startup_done = false;
+// A start-up hold has happened, so the loading screen may be gone.
+static bool g_hold_seen = false;
 // Frames presented, for the static wants_frame_hold.
 static uint64_t g_present_count = 0;
 static uint64_t g_hold_started_usec = 0;
@@ -6396,7 +6400,11 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 	// load more than one scene (Glowline's menu, then its track), so each
 	// one is held until the first PIPELINE_HOLD_STARTUP_FRAMES frames have
 	// been presented.
-	if (g_compile_skip_enabled && !g_hold_started_usec && (g_hold_startup_done || g_present_count > PIPELINE_HOLD_STARTUP_FRAMES)) {
+	// Start-up also ends when the loading screen goes: a hold after that
+	// stops a game the player is watching (Glowline's countdown froze for
+	// three frames of 130-150 ms on a phone while effects it creates there
+	// compiled), and a skipped draw does not.
+	if (g_compile_skip_enabled && !g_hold_started_usec && (g_hold_startup_done || g_present_count > PIPELINE_HOLD_STARTUP_FRAMES || (g_hold_seen && !godot_js_webgpu_loading_shown()))) {
 		g_hold_startup_done = true;
 		return false;
 	}
@@ -6412,6 +6420,7 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 		hold = g_hold_spent_usec + episode < PIPELINE_HOLD_BUDGET_USEC;
 		if (hold && !g_hold_started_usec) {
 			g_hold_started_usec = now;
+			g_hold_seen = true;
 		}
 	}
 	if (hold) {
@@ -6535,7 +6544,7 @@ void RenderingDeviceDriverWebGPU::_pump_msaa_twins() {
 bool RenderingDeviceDriverWebGPU::_past_startup() const {
 	// The first hold can end within a few frames, while the scene is still
 	// loading; start-up also spans the warm's first frames.
-	return present_count > PIPELINE_HOLD_STARTUP_FRAMES && !g_hold_started_usec;
+	return (present_count > PIPELINE_HOLD_STARTUP_FRAMES || (g_compile_skip_enabled && g_hold_startup_done)) && !g_hold_started_usec;
 }
 
 bool RenderingDeviceDriverWebGPU::_request_background_compile(PipelineInfo *p_pipeline) {
