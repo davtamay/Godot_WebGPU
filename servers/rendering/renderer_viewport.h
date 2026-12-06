@@ -107,12 +107,17 @@ public:
 		float dynamic_scaling_3d_factor = 1.0;
 		uint64_t dynamic_scaling_3d_window_start = 0;
 		uint64_t dynamic_scaling_3d_last_change = 0;
+		uint64_t dynamic_scaling_3d_last_drop = 0;
 		uint64_t dynamic_scaling_3d_last_gpu_end = 0;
 		double dynamic_scaling_3d_gpu_sum = 0.0;
 		double dynamic_scaling_3d_gpu_ms = 0.0;
 		uint32_t dynamic_scaling_3d_samples = 0;
 		uint32_t dynamic_scaling_3d_slow_windows = 0;
 		uint32_t dynamic_scaling_3d_fast_windows = 0;
+		uint64_t dynamic_scaling_3d_last_frame = 0;
+		uint32_t dynamic_scaling_3d_frames = 0;
+		uint32_t dynamic_scaling_3d_late_frames = 0;
+		double dynamic_scaling_3d_gpu_ceiling_ms = 0.0;
 
 		RID shadow_atlas;
 		int shadow_atlas_size = 2048;
