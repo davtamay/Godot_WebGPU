@@ -1141,6 +1141,9 @@ DisplayServerWeb::DisplayServerWeb(const String &p_rendering_driver, DisplayServ
 	// Ensure the canvas ID.
 	godot_js_config_canvas_id_get(canvas_id, 256);
 
+	// Phones report pixel ratios of 2.5 and up; see the setting's description.
+	godot_js_display_max_pixel_ratio_set(MAX(0.0, double(GLOBAL_GET("display/window/dpi/web_max_pixel_ratio"))));
+
 	// Handle contextmenu, webglcontextlost
 	godot_js_display_setup_canvas(p_resolution.x, p_resolution.y, (p_window_mode == DisplayServerEnums::WINDOW_MODE_FULLSCREEN || p_window_mode == DisplayServerEnums::WINDOW_MODE_EXCLUSIVE_FULLSCREEN), OS::get_singleton()->is_hidpi_allowed() ? 1 : 0);
 
