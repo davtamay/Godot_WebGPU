@@ -334,6 +334,15 @@ public:
 	static bool is_virtual(const StringName &p_class);
 	static bool is_gdextension(const StringName &p_class);
 	static Object *instantiate(const StringName &p_class);
+	// Records the class of every object created through ClassDB (scenes,
+	// resources, scripts' Foo.new() and ClassDB.instantiate()), so a playtest
+	// can list the classes a build profile must keep (see main.cpp
+	// --record-classes).
+	static void start_recording_instantiated();
+	static bool is_recording_instantiated();
+	static PackedStringArray get_instantiated_classes();
+	// True when the class was left out of this build by its build profile.
+	static bool is_removed_by_build_profile(const StringName &p_class);
 	static Object *instantiate_no_placeholders(const StringName &p_class);
 	static Object *instantiate_without_postinitialization(const StringName &p_class);
 	static Object *instantiate_without_postinitialization_with_refcount(const StringName &p_class);
