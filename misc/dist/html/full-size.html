@@ -76,6 +76,47 @@ body {
 	margin: 0 auto;
 }
 
+#status-progress.labelled {
+	-webkit-appearance: none;
+	appearance: none;
+	height: 1.5rem;
+	border: none;
+	border-radius: 0.75rem;
+	background-color: #2a2d3a;
+	overflow: hidden;
+}
+
+#status-progress.labelled::-webkit-progress-bar {
+	background-color: #2a2d3a;
+}
+
+#status-progress.labelled::-webkit-progress-value {
+	background-color: #3d7fe0;
+}
+
+#status-progress.labelled::-moz-progress-bar {
+	background-color: #3d7fe0;
+}
+
+#status-progress-label {
+	display: none;
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+	height: 1.5rem;
+	line-height: 1.5rem;
+	color: #fff;
+	font: 600 0.8rem 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	text-align: center;
+	text-shadow: 0 0 3px #000, 0 0 3px #000;
+	white-space: nowrap;
+	overflow: hidden;
+	pointer-events: none;
+}
+
 #status-notice {
 	background-color: #5b3943;
 	border-radius: 0.5rem;
@@ -104,6 +145,7 @@ body {
 		<div id="status">
 			<img id="status-splash" class="$GODOT_SPLASH_CLASSES" src="$GODOT_SPLASH" alt="">
 			<progress id="status-progress"></progress>
+			<span id="status-progress-label"></span>
 			<div id="status-notice"></div>
 		</div>
 
@@ -116,6 +158,9 @@ const engine = new Engine(GODOT_CONFIG);
 (function () {
 	const statusOverlay = document.getElementById('status');
 	const statusProgress = document.getElementById('status-progress');
+	// With WebGPU, loading has a second stage after the download (preparing
+	// graphics), so the bar says which one is running.
+	const statusLabel = GODOT_CONFIG['experimentalWebGPU'] ? document.getElementById('status-progress-label') : null;
 	const statusNotice = document.getElementById('status-notice');
 
 	let initializing = true;
@@ -132,6 +177,10 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 		statusOverlay.style.visibility = 'visible';
 		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		if (statusLabel) {
+			statusLabel.style.display = mode === 'progress' ? 'block' : 'none';
+			statusProgress.classList.add('labelled');
+		}
 		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
 		statusMode = mode;
 	}
@@ -199,6 +248,9 @@ const engine = new Engine(GODOT_CONFIG);
 		setStatusMode('progress');
 		engine.startGame({
 			'onProgress': function (current, total) {
+				if (statusLabel) {
+					statusLabel.textContent = 'Downloading';
+				}
 				if (current > 0 && total > 0) {
 					statusProgress.value = current;
 					statusProgress.max = total;
