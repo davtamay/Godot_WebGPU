@@ -279,6 +279,8 @@ static int fixed_fps = -1;
 static MovieWriter *movie_writer = nullptr;
 static bool disable_vsync = false;
 static bool print_fps = false;
+// --record-classes: where to add the classes this run created (see ClassDB::start_recording_instantiated).
+static String record_classes_path;
 #ifdef TOOLS_ENABLED
 static bool editor_pseudolocalization = false;
 static bool dump_gdextension_interface = false;
@@ -632,6 +634,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--fixed-fps <fps>", "Force a fixed number of frames per second. This setting disables real-time synchronization.\n");
 	print_help_option("--delta-smoothing <enable>", "Enable or disable frame delta smoothing [\"enable\", \"disable\"].\n");
 	print_help_option("--print-fps", "Print the frames per second to the stdout.\n");
+	print_help_option("--record-classes <file>", "Add the classes of the objects this run creates to <file> when it exits (one per line), for a build profile's keep list (res://build_profile_keep.txt).\n");
 #ifdef TOOLS_ENABLED
 	print_help_option("--single-threaded-scene", "Force scene tree to run in single-threaded mode. Sub-thread groups are disabled and run on the main thread.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--editor-pseudolocalization", "Enable pseudolocalization for the editor and the project manager.\n", CLI_OPTION_AVAILABILITY_EDITOR);
@@ -1949,6 +1952,15 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			disable_vsync = true;
 		} else if (arg == "--print-fps") {
 			print_fps = true;
+		} else if (arg == "--record-classes") {
+			if (N) {
+				record_classes_path = N->get();
+				N = N->next();
+				ClassDB::start_recording_instantiated();
+			} else {
+				OS::get_singleton()->print("Missing file for --record-classes, aborting.\n");
+				goto error;
+			}
 #ifdef TOOLS_ENABLED
 		} else if (arg == "--editor-pseudolocalization") {
 			editor_pseudolocalization = true;
@@ -5292,6 +5304,33 @@ void Main::cleanup(bool p_force) {
 	if (movie_writer) {
 		movie_writer->end();
 		movie_writer = nullptr;
+	}
+
+	if (!record_classes_path.is_empty()) {
+		// Merged with what the file already lists, so playtests add up.
+		HashSet<String> names;
+		const String existing = FileAccess::exists(record_classes_path) ? FileAccess::get_file_as_string(record_classes_path) : String();
+		for (const String &line : existing.split("\n", false)) {
+			const String name = line.strip_edges();
+			if (!name.is_empty() && !name.begins_with("#")) {
+				names.insert(name);
+			}
+		}
+		for (const String &name : ClassDB::get_instantiated_classes()) {
+			names.insert(name);
+		}
+		Vector<String> sorted;
+		for (const String &name : names) {
+			sorted.push_back(name);
+		}
+		sorted.sort();
+		Ref<FileAccess> file = FileAccess::open(record_classes_path, FileAccess::WRITE);
+		if (file.is_valid()) {
+			file->store_line("# Classes a build profile must keep (written by --record-classes; one per line).");
+			for (const String &name : sorted) {
+				file->store_line(name);
+			}
+		}
 	}
 
 	GDExtensionManager::get_singleton()->shutdown();
