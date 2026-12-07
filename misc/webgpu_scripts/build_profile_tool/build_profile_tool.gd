@@ -74,6 +74,7 @@ func _run() -> void:
 	var kept := 0
 	for entry in _env_list("GODOT_BUILD_PROFILE_KEEP"):
 		kept += _keep_class(profile, entry)
+	_list_removed_subclasses(profile)
 
 	var err: int = profile.save_to_file(_out)
 	if err != OK:
@@ -110,6 +111,17 @@ func _keep_class(p_profile: Object, p_class: String) -> int:
 		p_profile.set_disable_class(walk, false)
 		walk = ClassDB.get_parent_class(walk)
 	return count
+
+
+## Detection lists only the top class of each removed branch; the rest go with
+## it. Listing every one changes nothing in the build and lets the engine name
+## the class when a game asks for one it does not have
+## (ClassDB::is_removed_by_build_profile).
+func _list_removed_subclasses(p_profile: Object) -> void:
+	# is_class_disabled() also answers for classes removed with a parent.
+	for class_name_ in ClassDB.get_class_list():
+		if ClassDB.class_get_api_type(class_name_) == ClassDB.API_CORE and p_profile.is_class_disabled(class_name_):
+			p_profile.set_disable_class(class_name_, true)
 
 
 func _env_list(p_name: String) -> PackedStringArray:
