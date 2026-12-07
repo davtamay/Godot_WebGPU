@@ -104,6 +104,9 @@ int godot_js_webgpu_use_indirect();
 // 0 when the page URL carries ?nodiff (benchmark A/B switch for the
 // range-diffed dynamic slice flush).
 int godot_js_webgpu_use_diff_flush();
+// 0 when the page URL carries ?nozeroskip (uploads zeros into new buffers
+// like any other data).
+int godot_js_webgpu_use_zero_skip();
 // 0 when the page URL carries ?nowritebatch (benchmark A/B switch for
 // uploading staging regions at submission rather than as each copy is recorded).
 int godot_js_webgpu_use_write_batching();
@@ -401,6 +404,10 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 		print_line("WebGPU: indirect bundle draw parameters disabled (?noindirect).");
 	}
 	use_diff_flush = godot_js_webgpu_use_diff_flush() != 0;
+	use_zero_skip = godot_js_webgpu_use_zero_skip() != 0;
+	if (!use_zero_skip) {
+		print_line("WebGPU: uploading zeros into new buffers like any other data (?nozeroskip).");
+	}
 	if (!use_diff_flush) {
 		print_line("WebGPU: range-diffed dynamic flushes disabled (?nodiff).");
 	}
@@ -2450,6 +2457,24 @@ static uint64_t _last_difference_end(const uint8_t *p_a, const uint8_t *p_b, uin
 	return p_from;
 }
 
+// Whether every byte is zero (scanned a word at a time).
+static bool _bytes_are_zero(const uint8_t *p_data, uint64_t p_size) {
+	uint64_t i = 0;
+	for (; i + 8 <= p_size; i += 8) {
+		uint64_t word;
+		memcpy(&word, p_data + i, 8);
+		if (word != 0) {
+			return false;
+		}
+	}
+	for (; i < p_size; i++) {
+		if (p_data[i] != 0) {
+			return false;
+		}
+	}
+	return true;
+}
+
 void RenderingDeviceDriverWebGPU::_flush_dynamic_slice(BufferInfo *p_buffer, uint64_t p_offset, uint64_t p_size) {
 	// The engine writes through the persistent map, so the flush API carries
 	// no range: diff the slice against the bytes last uploaded and write only
@@ -2471,10 +2496,19 @@ void RenderingDeviceDriverWebGPU::_flush_dynamic_slice(BufferInfo *p_buffer, uin
 	const uint32_t slice_bit = 1u << (p_buffer->frame_idx & 31u);
 	if ((p_buffer->slice_inited_mask & slice_bit) == 0) {
 		p_buffer->slice_inited_mask |= slice_bit;
-		_counted_write_buffer(p_buffer->buffer, offset, src, stride);
-		memcpy(last, src, stride);
-		p_buffer->dirty = false;
-		return;
+		if (!use_zero_skip) {
+			_counted_write_buffer(p_buffer->buffer, offset, src, stride);
+			memcpy(last, src, stride);
+			p_buffer->dirty = false;
+			return;
+		}
+		// A WebGPU buffer starts out zeroed and nothing has written this
+		// slice yet, so it is diffed against zeros: only the span holding
+		// data is uploaded (a Forward+ game's first frames uploaded 24 MB of
+		// mostly-zero slices whole).
+		memset(last, 0, stride);
+		p_offset = 0;
+		p_size = stride;
 	}
 	// Trim the unchanged head and tail, then widen to 64-byte boundaries
 	// (wgpuQueueWriteBuffer needs 4-byte alignment; 64 keeps writes whole).
@@ -3478,11 +3512,34 @@ void RenderingDeviceDriverWebGPU::command_copy_buffer(CommandBufferID p_cmd_buff
 		// and fall through to the ordered encoded copy, which works fine
 		// for boot-created destinations on Galaxy XR too.
 		if (src_sync->shadow != nullptr && !src_sync->dynamic && dst->creation_epoch == 0) {
+			// Regions of zeros (the engine initializing a new buffer) become a
+			// clear of the destination: same result, without sending the
+			// zeros to the GPU process (13 MB in a Forward+ game's first
+			// frames). Clears need 4-byte offsets and sizes.
+			uint64_t zero_mask = 0;
 			for (uint32_t i = 0; i < p_regions.size(); i++) {
 				const BufferCopyRegion &region = p_regions[i];
+				if (use_zero_skip && i < 64 && ((region.dst_offset | region.size) & 3u) == 0 && region.src_offset + region.size <= src_sync->size && _bytes_are_zero(src_sync->shadow + region.src_offset, region.size)) {
+					zero_mask |= uint64_t(1) << i;
+					continue;
+				}
 				const uint64_t sync_offset = region.src_offset & ~3ull;
 				const uint64_t sync_size = MIN((((region.src_offset + region.size + 3ull) & ~3ull) - sync_offset), src_sync->size - sync_offset) & ~3ull;
 				_upload_shadow_region(src_sync, sync_offset, sync_size);
+			}
+			if (zero_mask != 0) {
+				CommandBufferInfo *cb_zero = (CommandBufferInfo *)p_cmd_buffer.id;
+				_end_compute_pass(cb_zero);
+				ERR_FAIL_NULL(cb_zero->encoder);
+				for (uint32_t i = 0; i < p_regions.size(); i++) {
+					const BufferCopyRegion &region = p_regions[i];
+					if (i < 64 && (zero_mask & (uint64_t(1) << i)) != 0) {
+						wgpuCommandEncoderClearBuffer(cb_zero->encoder, dst->buffer, region.dst_offset, region.size);
+					} else {
+						_encode_buffer_copy(cb_zero->encoder, src_sync, region.src_offset, dst, region.dst_offset, region.size);
+					}
+				}
+				return;
 			}
 		} else if (src_sync->shadow != nullptr && !src_sync->dynamic) {
 			bool all_direct = true;
