@@ -82,6 +82,9 @@ int godot_js_webgpu_precompile_other_msaa();
 void godot_js_webgpu_report_compiles_pending(int p_pending);
 // ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
 int godot_js_webgpu_precompile_max();
+// 0 when the page URL carries ?noeagermodules (A/B switch for creating the
+// shader modules of recorded pipelines when their shader loads).
+int godot_js_webgpu_eager_modules();
 // 1 while the page's start-up loading screen is up (GodotWebGPUHold).
 int godot_js_webgpu_loading_shown();
 // 0 when the page URL carries ?classicmsaa (A/B switch for resolving MSAA
@@ -402,6 +405,10 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 		print_line("WebGPU: range-diffed dynamic flushes disabled (?nodiff).");
 	}
 	use_in_pass_msaa_resolve = godot_js_webgpu_use_in_pass_msaa_resolve() != 0;
+	eager_modules = godot_js_webgpu_eager_modules() != 0;
+	if (!eager_modules) {
+		print_line("WebGPU: shader modules of recorded pipelines created at their first compile (?noeagermodules).");
+	}
 	{
 		const int max = godot_js_webgpu_precompile_max();
 		if (max >= 0) {
@@ -6838,6 +6845,17 @@ void RenderingDeviceDriverWebGPU::_precompile_recorded(const ShaderInfo *p_shade
 	const LocalVector<RecordedPipeline> *recorded = pipeline_recorded_by_shader.getptr(p_shader->source_hash);
 	if (recorded == nullptr) {
 		return;
+	}
+	// The browser parses a module on the thread that also shows frames
+	// (0.6-1.2 ms per KB of WGSL on a Galaxy S25 Ultra, 3-6 s for Glowline's
+	// 5 MB). Created when the shader loads, behind the loading screen, rather
+	// than when a queued compile starts, the parsing is over by the time the
+	// game is shown: the loading screen, which waits for steady frames, went
+	// 2.4 s sooner on a first visit (3.0 s from the end of the shader wait to
+	// the game instead of 5.2 s). The cost is the modules of pipelines a
+	// session never compiles (a few MB each in the GPU process).
+	if (eager_modules) {
+		_ensure_shader_modules(p_shader);
 	}
 	// The engine creates most pipelines 0.5 to 2.5 seconds after the shader
 	// they use; compiling from the recorded description now gives the
