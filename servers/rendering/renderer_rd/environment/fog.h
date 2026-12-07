@@ -307,6 +307,13 @@ public:
 		uint32_t height = 0;
 		uint32_t depth = 0;
 
+		// The previous light density only blends in when it is from this
+		// frame or the one before: fog kept with render buffers that were
+		// not drawn for a while (dynamic resolution keeps a second set)
+		// would otherwise fade in from the old state.
+		bool has_history = false;
+		uint64_t last_update_frame = 0;
+
 		float length;
 		float spread;
 
