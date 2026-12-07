@@ -233,7 +233,7 @@ phase "Closure"
 CLOSURE_CLI="${EMSDK:-$HOME/emsdk}/upstream/emscripten/node_modules/google-closure-compiler/cli.js"
 if [ -f "$CLOSURE_CLI" ]; then
 	CLOSURE_LOG="$LOGDIR/closure.log"
-	if "$NODE" "$CLOSURE_CLI" --compilation_level ADVANCED_OPTIMIZATIONS 			--externs "$REPO/platform/web/js/engine/engine.externs.js" 			--js "$REPO/platform/web/js/engine/features.js" 			--js "$REPO/platform/web/js/engine/preloader.js" 			--js "$REPO/platform/web/js/engine/config.js" 			--js "$REPO/platform/web/js/engine/engine.js" 			--js_output_file "$LOGDIR/closure-engine.js" > "$CLOSURE_LOG" 2>&1; then
+	if "$NODE" "$CLOSURE_CLI" --compilation_level ADVANCED_OPTIMIZATIONS 			--externs "$REPO/platform/web/js/engine/engine.externs.js" 			--js "$REPO/platform/web/js/engine/features.js" 			--js "$REPO/platform/web/js/engine/preloader.js" 			--js "$REPO/platform/web/js/engine/pipeline_pack.js" 			--js "$REPO/platform/web/js/engine/config.js" 			--js "$REPO/platform/web/js/engine/engine.js" 			--js_output_file "$LOGDIR/closure-engine.js" > "$CLOSURE_LOG" 2>&1; then
 		pass "closure" "(loader sources)"
 	else
 		fail "closure" "see $CLOSURE_LOG"
