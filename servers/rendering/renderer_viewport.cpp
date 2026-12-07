@@ -133,10 +133,32 @@ Vector<RendererViewport::Viewport *> RendererViewport::_sort_active_viewports() 
 	return result;
 }
 
+// Everything the render buffers are configured from except the dynamic
+// resolution factor: a kept set is only reusable while these are unchanged.
+static uint32_t _render_buffers_settings(const RendererViewport::Viewport *p_viewport) {
+	uint32_t h = hash_murmur3_one_32(p_viewport->size.width);
+	h = hash_murmur3_one_32(p_viewport->size.height, h);
+	h = hash_murmur3_one_32(p_viewport->view_count, h);
+	h = hash_murmur3_one_32(p_viewport->scaling_3d_mode, h);
+	h = hash_murmur3_one_float(p_viewport->scaling_3d_scale, h);
+	h = hash_murmur3_one_float(p_viewport->fsr_sharpness, h);
+	h = hash_murmur3_one_float(p_viewport->texture_mipmap_bias, h);
+	h = hash_murmur3_one_32(p_viewport->anisotropic_filtering_level, h);
+	h = hash_murmur3_one_32(p_viewport->fsr_enabled, h);
+	h = hash_murmur3_one_32(p_viewport->msaa_3d, h);
+	h = hash_murmur3_one_32(p_viewport->screen_space_aa, h);
+	h = hash_murmur3_one_32(p_viewport->use_taa, h);
+	h = hash_murmur3_one_32(p_viewport->use_debanding, h);
+	h = hash_murmur3_one_64(p_viewport->render_target.get_id(), h);
+	return hash_fmix32(h);
+}
+
 void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 	if (p_viewport->render_buffers.is_valid()) {
 		if (p_viewport->size.width == 0 || p_viewport->size.height == 0) {
 			p_viewport->render_buffers.unref();
+			p_viewport->dynamic_scaling_3d_spare.unref();
+			p_viewport->render_buffers_size = Size2i();
 		} else {
 			const float EPSILON = 0.0001;
 			float scaling_3d_scale = p_viewport->scaling_3d_scale * p_viewport->dynamic_scaling_3d_factor;
@@ -313,7 +335,46 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 			rb_config.set_use_taa(use_taa);
 			rb_config.set_use_debanding(p_viewport->use_debanding);
 
+			// A dynamic resolution step rebuilds every render texture of the
+			// viewport (about 100 MB at 1280x720 in a Forward+ game with MSAA
+			// and screen-space effects, made in one frame together with 160
+			// bind groups): a 100+ ms frame on a phone. Dynamic resolution
+			// moves between full scale and its minimum, so the set it last
+			// left is kept and swapped back in when it returns, at the cost of
+			// keeping one more set in memory; a kept minimum-scale set is never
+			// given up for another.
+			const Size2i internal_size(render_width, render_height);
+			const uint32_t settings = _render_buffers_settings(p_viewport);
+			if (p_viewport->dynamic_scaling_3d_spare.is_valid() && (p_viewport->dynamic_scaling_3d_spare_settings != settings || !_uses_dynamic_scaling_3d(p_viewport))) {
+				p_viewport->dynamic_scaling_3d_spare.unref();
+			}
+			const float factor = p_viewport->dynamic_scaling_3d_factor;
+			if (p_viewport->dynamic_scaling_3d_spare.is_valid() && p_viewport->dynamic_scaling_3d_spare_size == internal_size) {
+				SWAP(p_viewport->render_buffers, p_viewport->dynamic_scaling_3d_spare);
+				p_viewport->dynamic_scaling_3d_spare_size = p_viewport->render_buffers_size;
+				p_viewport->dynamic_scaling_3d_spare_factor = p_viewport->render_buffers_factor;
+				p_viewport->render_buffers_size = internal_size;
+				p_viewport->render_buffers_factor = factor;
+				return;
+			}
+			if (_uses_dynamic_scaling_3d(p_viewport) && p_viewport->render_buffers_settings == settings && p_viewport->render_buffers_size != internal_size && p_viewport->render_buffers_size != Size2i()) {
+				const float min_factor = MIN(1.0f, GLOBAL_GET_CACHED(float, "rendering/scaling_3d/dynamic_resolution_min_scale") / MAX(p_viewport->scaling_3d_scale, 0.01f));
+				// The minimum-scale set is the one worth keeping: it is where a
+				// drop under load lands (usually straight from full scale), and
+				// the first 3D frames already build it behind the loading screen.
+				if (!p_viewport->dynamic_scaling_3d_spare.is_valid() || p_viewport->dynamic_scaling_3d_spare_factor > min_factor + 0.001f) {
+					p_viewport->dynamic_scaling_3d_spare = p_viewport->render_buffers;
+					p_viewport->dynamic_scaling_3d_spare_size = p_viewport->render_buffers_size;
+					p_viewport->dynamic_scaling_3d_spare_settings = settings;
+					p_viewport->dynamic_scaling_3d_spare_factor = p_viewport->render_buffers_factor;
+					p_viewport->render_buffers = RSG::scene->render_buffers_create();
+				}
+			}
+
 			p_viewport->render_buffers->configure(&rb_config);
+			p_viewport->render_buffers_size = internal_size;
+			p_viewport->render_buffers_settings = settings;
+			p_viewport->render_buffers_factor = factor;
 		}
 	}
 }
@@ -351,14 +412,17 @@ bool RendererViewport::_uses_dynamic_scaling_3d(const Viewport *p_viewport) cons
 // Lowers the 3D render resolution of an on-screen viewport while its measured
 // GPU time is over the frame budget or its frames arrive late, and raises it
 // again once there is room. 2D (UI, text) keeps rendering at full resolution.
-// The scale moves one small step at a time against a smoothed GPU time so the
-// change is hard to notice (large overloads drop at once), and holds between
-// steps: every change reallocates the render buffers.
+// The resolution has two levels, full and the minimum scale, so that every
+// change after the first frames swaps between two kept sets of render buffers
+// instead of rebuilding them (see _configure_3d_render_buffers): a rebuild is
+// a 100+ ms frame on a phone, a swap costs nothing. It changes against a
+// smoothed GPU time and holds between changes.
 void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	if (!_uses_dynamic_scaling_3d(p_viewport)) {
 		p_viewport->dynamic_scaling_3d_last_frame = 0;
 		p_viewport->dynamic_scaling_3d_gpu_ceiling_ms = 0.0;
 		p_viewport->dynamic_scaling_3d_warm = 0;
+		p_viewport->dynamic_scaling_3d_spare.unref();
 		if (p_viewport->dynamic_scaling_3d_factor != 1.0) {
 			p_viewport->dynamic_scaling_3d_factor = 1.0;
 			_configure_3d_render_buffers(p_viewport);
@@ -436,13 +500,12 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	double &gpu_ms = p_viewport->dynamic_scaling_3d_gpu_ms;
 	gpu_ms = gpu_ms > 0.0 ? gpu_ms * 0.5 + window_ms * 0.5 : window_ms;
 
-	const float STEP = 0.05;
 	const float user_scale = p_viewport->scaling_3d_scale;
 	const float min_scale = MIN(user_scale, GLOBAL_GET_CACHED(float, "rendering/scaling_3d/dynamic_resolution_min_scale"));
 	const float scale = user_scale * p_viewport->dynamic_scaling_3d_factor;
-	// Assume the GPU time follows the pixel count; raise only when the next step
-	// up is predicted to stay 10% under the budget.
-	const float up = MIN(scale + STEP, user_scale);
+	// Assume the GPU time follows the pixel count; raise only when full scale
+	// is predicted to stay 20% under the budget.
+	const float up = user_scale;
 	// Aim GPU time at about 90% of the budget, so a frame paced to the
 	// display (for example every second refresh at 30 FPS on 60 Hz) still
 	// finishes inside its slot when the load varies a little.
@@ -476,20 +539,15 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	}
 
 	float new_scale = scale;
-	if (window_ms > budget_ms * 1.2 && scale > min_scale + 0.001f) {
-		// Far over budget: paced frames are already missing their slots and
-		// the browser holds the page to drain the GPU queue. Drop at once to
-		// the scale predicted to fit, at least one step; raising stays
-		// gradual.
-		const float fit = Math::floor(scale * Math::sqrt(target_ms / window_ms) / STEP) * STEP;
-		new_scale = MAX(MIN(scale - STEP, fit), min_scale);
-	} else if (p_viewport->dynamic_scaling_3d_slow_windows >= 2 && scale > min_scale + 0.001f) {
-		new_scale = MAX(scale - STEP, min_scale);
+	if (scale > min_scale + 0.001f && (window_ms > budget_ms * 1.2 || p_viewport->dynamic_scaling_3d_slow_windows >= 2)) {
+		// Far over budget (paced frames are already missing their slots and
+		// the browser holds the page to drain the GPU queue), or over it for
+		// two windows in a row.
+		new_scale = min_scale;
 	} else if (p_viewport->dynamic_scaling_3d_fast_windows >= 8 && now - p_viewport->dynamic_scaling_3d_last_drop >= 5000000 && scale < user_scale - 0.001f) {
 		// Raise only after 4 s of room and at least 5 s after the last drop:
-		// every change reallocates the render buffers, which costs a long
-		// frame on slow devices and restarts effects that build up over
-		// frames, so the scale must not bounce while the load settles.
+		// effects that build up over frames restart at every change, so the
+		// scale must not bounce while the load settles.
 		new_scale = up;
 	}
 	if (new_scale == scale) {
@@ -1893,6 +1951,7 @@ bool RendererViewport::free(RID p_rid) {
 		if (viewport->render_buffers.is_valid()) {
 			viewport->render_buffers.unref();
 		}
+		viewport->dynamic_scaling_3d_spare.unref();
 
 		while (viewport->canvas_map.begin()) {
 			viewport_remove_canvas(p_rid, viewport->canvas_map.begin()->key);
