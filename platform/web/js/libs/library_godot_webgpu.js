@@ -727,6 +727,12 @@ const GodotWebGPU = {
 		return window.location.search.indexOf('noindirect') >= 0 ? 0 : 1;
 	},
 
+	godot_js_webgpu_use_zero_skip__sig: 'i',
+	godot_js_webgpu_use_zero_skip: function () {
+		// ?nozeroskip uploads zeros into new buffers like any other data.
+		return window.location.search.indexOf('nozeroskip') >= 0 ? 0 : 1;
+	},
+
 	godot_js_webgpu_use_diff_flush__sig: 'i',
 	godot_js_webgpu_use_diff_flush: function () {
 		// ?nodiff uploads whole dynamic-buffer slices again (no change
