@@ -336,13 +336,18 @@ const GodotWebGPU = {
 		// frames that do run in between can show the interface over a 3D
 		// scene whose materials are still missing; covering the page keeps
 		// that out of sight and reads as one step after the download bar.
+		// It also waits for the pipelines compiling in the background (the
+		// game's recorded list): the browser compiles them on the thread
+		// that shows frames, so on a phone they stall whatever is on screen
+		// (Glowline's menu: frames held for up to 10 s while 35 compiled
+		// after the screen had gone).
 		// A page with its own loading screen can read
 		// window.__godotWebGPUHoldPending and __godotWebGPUCompilesPending.
 		ID: 'godot-webgpu-preparing',
 		// Nothing pending for this long ends it.
 		HIDE_AFTER_MS: 400,
 		// A compile that never reports back can't keep it up forever.
-		MAX_MS: 30000,
+		MAX_MS: 60000,
 		// How long to wait for the first hold before ending without one.
 		FIRST_HOLD_MS: 2000,
 		// After the hold, it waits for this long without the engine taking
@@ -370,8 +375,9 @@ const GodotWebGPU = {
 			hold.last_frame = time;
 		},
 		// The share of the bar the download left for the preparation is
-		// filled as the held compiles finish: this many at most were pending.
+		// filled as the compiles finish: this many at most were pending.
 		peak: 0,
+		label: null,
 		share: 0,
 		bar: null,
 		bar_start: 0,
@@ -411,6 +417,8 @@ const GodotWebGPU = {
 				box.querySelectorAll('div').forEach(function (node) {
 					node.style.display = 'none'; // Notices from the download.
 				});
+				// The default page's label inside the bar (what is loading).
+				GodotWebGPUHold.label = box.querySelector('#status-progress-label');
 			} else {
 				box = document.createElement('div');
 				box.style.cssText = 'display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:10vh;box-sizing:border-box;background:' + (getComputedStyle(document.body).backgroundColor || '#000') + ';';
@@ -439,14 +447,27 @@ const GodotWebGPU = {
 			const hold = GodotWebGPUHold;
 			const box = document.getElementById(hold.ID);
 			const now = performance.now();
-			// It ends when the start-up hold is over: everything the view
-			// draws is compiled. Compiles the game only might need later
-			// (its recorded list) carry on in the background. Before the
-			// first hold starts the scene is still loading, so it waits for
-			// that unless none comes.
+			// It ends when the start-up hold is over (everything the view
+			// draws is compiled) and the background compiles are done. Before
+			// the first hold starts the scene is still loading, so it waits
+			// for that unless none comes.
 			if (hold.hold > 0) {
 				hold.seen_hold = true;
-				hold.peak = Math.max(hold.peak, hold.hold);
+			}
+			const compiling = hold.hold + hold.compiles;
+			hold.peak = Math.max(hold.peak, compiling);
+			if (hold.label) {
+				// Stage names only: the counts rise as pipelines are queued, so
+				// the bar (which only moves forward) shows the progress.
+				let text = 'Loading the scene';
+				if (compiling > 0) {
+					text = 'Preparing graphics';
+				} else if (hold.seen_hold) {
+					text = 'Starting';
+				}
+				if (hold.label.textContent !== text) {
+					hold.label.textContent = text;
+				}
 			}
 			if (hold.bar) {
 				// Most held compiles finish within a fraction of a second while
@@ -455,7 +476,7 @@ const GodotWebGPU = {
 				// (about a second behind), keeps creeping with time, and keeps
 				// the last tenth for the end. Forward only: a later hold can
 				// add pipelines.
-				const done = hold.peak > 0 ? 1 - hold.hold / hold.peak : 0;
+				const done = hold.peak > 0 ? 1 - compiling / hold.peak : 0;
 				const creep = 1 - Math.exp(-(now - hold.shown_at) / 5000);
 				hold.share += (0.9 * Math.max(done, creep) - hold.share) * 0.1;
 				const value = Math.round(1000 * (hold.bar_start + (1 - hold.bar_start) * hold.share));
@@ -463,7 +484,7 @@ const GodotWebGPU = {
 					hold.bar.value = value;
 				}
 			}
-			const pending = hold.seen_hold || now - hold.shown_at > hold.FIRST_HOLD_MS ? hold.hold : 1;
+			const pending = hold.seen_hold || now - hold.shown_at > hold.FIRST_HOLD_MS ? compiling : 1;
 			if (pending > 0) {
 				hold.quiet_since = 0;
 			} else if (!hold.quiet_since) {
