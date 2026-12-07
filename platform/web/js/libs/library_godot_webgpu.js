@@ -454,7 +454,9 @@ const GodotWebGPU = {
 			if (hold.hold > 0) {
 				hold.seen_hold = true;
 			}
-			const compiling = hold.hold + hold.compiles;
+			// The loader's pipeline pack (WebGPUPipelinePack) may still be
+			// compiling too.
+			const compiling = hold.hold + hold.compiles + Math.max(0, window['__godotWebGPUPackPending'] || 0);
 			hold.peak = Math.max(hold.peak, compiling);
 			if (hold.label) {
 				// Stage names only: the counts rise as pipelines are queued, so
