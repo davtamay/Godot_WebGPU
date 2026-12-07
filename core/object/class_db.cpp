@@ -562,6 +562,47 @@ Object *ClassDB::_instantiate_from_gdextension(ObjectGDExtension *p_object_gd_ex
 	ERR_FAIL_V_MSG(nullptr, vformat("Internal error; ObjectGDExtension of %s has neither create_instance2 nor create_instance3.", p_object_gd_extension->class_name));
 }
 
+static Mutex instantiated_record_mutex;
+static HashSet<StringName> *instantiated_record = nullptr;
+
+void ClassDB::start_recording_instantiated() {
+	MutexLock lock(instantiated_record_mutex);
+	if (instantiated_record == nullptr) {
+		instantiated_record = memnew(HashSet<StringName>);
+	}
+}
+
+bool ClassDB::is_recording_instantiated() {
+	return instantiated_record != nullptr;
+}
+
+PackedStringArray ClassDB::get_instantiated_classes() {
+	MutexLock lock(instantiated_record_mutex);
+	PackedStringArray names;
+	if (instantiated_record != nullptr) {
+		for (const StringName &name : *instantiated_record) {
+			names.push_back(name);
+		}
+	}
+	names.sort();
+	return names;
+}
+
+bool ClassDB::is_removed_by_build_profile(const StringName &p_class) {
+#ifdef GODOT_BUILD_PROFILE_DISABLED_CLASSES
+	static const HashSet<StringName> removed = []() {
+		HashSet<StringName> names;
+		for (const String &name : String(GODOT_BUILD_PROFILE_DISABLED_CLASSES).split(",", false)) {
+			names.insert(name);
+		}
+		return names;
+	}();
+	return removed.has(p_class);
+#else
+	return false;
+#endif
+}
+
 Object *ClassDB::_instantiate_internal(const StringName &p_class, bool p_require_real_class, bool p_notify_postinitialize, bool p_exposed_only, bool p_with_refcount) {
 	ClassInfo *ti;
 	{
@@ -571,6 +612,9 @@ Object *ClassDB::_instantiate_internal(const StringName &p_class, bool p_require
 			if (compat_classes.has(p_class)) {
 				ti = classes.getptr(compat_classes[p_class]);
 			}
+		}
+		if (unlikely(ti == nullptr) && is_removed_by_build_profile(p_class)) {
+			ERR_FAIL_V_MSG(nullptr, vformat("Class '%s' was left out of this build by its build profile. List it in res://build_profile_keep.txt (or record a playtest with --record-classes) and rebuild the export template.", String(p_class)));
 		}
 		ERR_FAIL_NULL_V_MSG(ti, nullptr, vformat("Cannot get class '%s'.", String(p_class)));
 		ERR_FAIL_COND_V_MSG(ti->disabled, nullptr, vformat("Class '%s' is disabled.", String(p_class)));
@@ -584,6 +628,10 @@ Object *ClassDB::_instantiate_internal(const StringName &p_class, bool p_require
 			ERR_FAIL_COND_V_MSG(!ti->exposed, nullptr, vformat("Class '%s' isn't exposed.", String(p_class)));
 		}
 		ERR_FAIL_NULL_V_MSG(ti->creation_func, nullptr, vformat("Class '%s' or its base class cannot be instantiated.", String(p_class)));
+	}
+	if (unlikely(instantiated_record != nullptr)) {
+		MutexLock lock(instantiated_record_mutex);
+		instantiated_record->insert(p_class);
 	}
 
 #ifdef TOOLS_ENABLED
