@@ -9,9 +9,14 @@ import methods
 # Generate disabled classes
 def disabled_class_builder(target, source, env):
     with methods.generated_wrapper(str(target[0])) as file:
+        names = []
         for c in source[0].read():
             if cs := c.strip():
+                names.append(cs)
                 file.write(f"class {cs}; template <> struct is_class_enabled<{cs}> : std::false_type {{}};\n")
+        if names:
+            # Named in the error a request for one of them gives (ClassDB::is_removed_by_build_profile).
+            file.write(f'#define GODOT_BUILD_PROFILE_DISABLED_CLASSES "{",".join(names)}"\n')
 
 
 # Generate version info

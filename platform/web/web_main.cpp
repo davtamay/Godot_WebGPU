@@ -35,11 +35,13 @@
 #include "core/config/engine.h"
 #include "core/io/resource_loader.h"
 #include "core/math/math_funcs.h"
+#include "core/object/class_db.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
 #include "core/profiling/profiling.h"
 #include "core/templates/sort_array.h"
 #include "main/main.h"
+#include "platform/web/api/javascript_bridge_singleton.h"
 
 #ifdef TOOLS_ENABLED
 #include "core/io/file_access.h"
@@ -69,6 +71,9 @@ static uint64_t last_frame_ticks = 0;
 #endif
 
 static bool main_started = false;
+// ?recordclasses on the page URL (see ClassDB::start_recording_instantiated).
+static bool record_classes = false;
+static int recorded_class_count = 0;
 static bool shutdown_complete = false;
 
 void exit_callback() {
@@ -162,6 +167,16 @@ void main_loop_callback() {
 	}
 #endif
 
+	if (record_classes && (Engine::get_singleton()->get_frames_drawn() % 60) == 0) {
+		// The page reads window.__godotRecordedClasses for the keep list
+		// (res://build_profile_keep.txt), as it does __godotWebGPUPipelineKeys.
+		const PackedStringArray names = ClassDB::get_instantiated_classes();
+		if (names.size() != recorded_class_count) {
+			recorded_class_count = names.size();
+			JavaScriptBridge::get_singleton()->eval("window.__godotRecordedClasses = '" + String("\\n").join(names) + "';", true);
+		}
+	}
+
 	if (os->main_loop_iterate()) {
 		emscripten_cancel_main_loop(); // Cancel current loop and set the cleanup one.
 		emscripten_set_main_loop(exit_callback, -1, false);
@@ -220,6 +235,12 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 
 	// Ease up compatibility.
 	ResourceLoader::set_abort_on_missing_resources(false);
+
+	if (JavaScriptBridge::get_singleton() && bool(JavaScriptBridge::get_singleton()->eval("new URLSearchParams(location.search).has('recordclasses')", true))) {
+		record_classes = true;
+		ClassDB::start_recording_instantiated();
+		print_line("Recording the classes this session creates (?recordclasses); read window.__godotRecordedClasses.");
+	}
 
 	int ret = Main::start();
 	os->set_exit_code(ret);

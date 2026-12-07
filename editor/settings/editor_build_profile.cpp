@@ -897,6 +897,66 @@ void EditorBuildProfileManager::_find_files(EditorFileSystemDirectory *p_dir, co
 	}
 }
 
+// Classes a profile must keep whatever detection finds: listed by hand or by
+// a playtest recorded with --record-classes (one per line, # starts a comment).
+static const char *BUILD_PROFILE_KEEP_FILE = "res://build_profile_keep.txt";
+
+static void _add_kept_classes(HashSet<StringName> &r_used, PackedStringArray &r_listed) {
+	if (!FileAccess::exists(BUILD_PROFILE_KEEP_FILE)) {
+		return;
+	}
+	for (const String &line : FileAccess::get_file_as_string(BUILD_PROFILE_KEEP_FILE).split("\n", false)) {
+		const String name = line.strip_edges();
+		if (!name.is_empty() && !name.begins_with("#") && ClassDB::class_exists(name) && !r_used.has(name)) {
+			r_used.insert(name);
+			r_listed.push_back(name);
+		}
+	}
+}
+
+// Detection reads the classes files use by type. A class named only as text
+// (ClassDB.instantiate("Foo"), a type name in a data file) is found here: any
+// quoted word that is exactly a class name counts. A word that happens to
+// match one ("Label" in a line of UI text) keeps that class too, which costs
+// only its size.
+static void _add_classes_named_in_text(EditorFileSystemDirectory *p_dir, HashSet<StringName> &r_used, PackedStringArray &r_named) {
+	static const char *extensions[] = { "gd", "cs", "json", "cfg", "txt", "csv", "tscn", "tres" };
+	for (int i = 0; i < p_dir->get_subdir_count(); i++) {
+		_add_classes_named_in_text(p_dir->get_subdir(i), r_used, r_named);
+	}
+	for (int i = 0; i < p_dir->get_file_count(); i++) {
+		const String path = p_dir->get_file_path(i);
+		const String extension = path.get_extension();
+		bool text = false;
+		for (const char *e : extensions) {
+			text = text || extension == e;
+		}
+		if (!text) {
+			continue;
+		}
+		const String content = FileAccess::get_file_as_string(path);
+		const int length = content.length();
+		for (int from = 0; from < length; from++) {
+			const char32_t quote = content[from];
+			if (quote != '"' && quote != '\'') {
+				continue;
+			}
+			int to = from + 1;
+			while (to < length && to - from <= 64 && is_unicode_identifier_continue(content[to])) {
+				to++;
+			}
+			if (to < length && content[to] == quote && to > from + 1 && is_ascii_upper_case(content[from + 1])) {
+				const StringName name = content.substr(from + 1, to - from - 1);
+				if (!r_used.has(name) && ClassDB::class_exists(name)) {
+					r_used.insert(name);
+					r_named.push_back(name);
+				}
+			}
+			from = to - 1;
+		}
+	}
+}
+
 void EditorBuildProfileManager::_detect_from_project() {
 	EditorNode::get_singleton()->progress_add_task("detect_classes_from_project", TTRC("Scanning Project for Used Classes"), 3, true);
 
@@ -997,6 +1057,17 @@ void EditorBuildProfileManager::_detect_from_project() {
 		if (!class_stripped.is_empty()) {
 			used_classes.insert(class_stripped);
 		}
+	}
+
+	PackedStringArray kept_listed;
+	PackedStringArray kept_named;
+	_add_kept_classes(used_classes, kept_listed);
+	_add_classes_named_in_text(EditorFileSystem::get_singleton()->get_filesystem(), used_classes, kept_named);
+	if (!kept_listed.is_empty()) {
+		print_line(vformat("Build profile: keeping %d class(es) listed in %s: %s", kept_listed.size(), BUILD_PROFILE_KEEP_FILE, String(", ").join(kept_listed)));
+	}
+	if (!kept_named.is_empty()) {
+		print_line(vformat("Build profile: keeping %d class(es) the project names as text: %s", kept_named.size(), String(", ").join(kept_named)));
 	}
 
 	// Filter all classes to discard inherited ones.
