@@ -167,6 +167,16 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		fileSizes: {},
 		/**
+		 * The pipeline pack the export ships next to the game (see
+		 * ``WebGPUPipelinePack``): with ``experimentalWebGPU``, the loader
+		 * compiles its pipelines while the game downloads.
+		 *
+		 * @ignore
+		 * @export
+		 * @type {string}
+		 */
+		pipelinePack: '',
+		/**
 		 * Format of the precompressed copies the export wrote next to the
 		 * payloads, if any: the loader asks for those instead when the browser
 		 * can decode them itself.

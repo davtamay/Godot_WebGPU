@@ -36,8 +36,10 @@
 #include "core/config/project_settings.h"
 #include "core/io/compression.h"
 #include "core/io/dir_access.h"
+#include "core/io/json.h"
 #include "core/io/zip_io.h"
 #include "core/os/os.h"
+#include "core/version.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
 #include "editor/file_system/editor_paths.h"
@@ -225,6 +227,10 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 		} else if (mode == COMPRESSION_BROTLI) {
 			config["compression"] = "brotli";
 		}
+	}
+	if (p_file_sizes.has(p_name + ".pipelines.pack")) {
+		// Compiled by the loader during the download (see export_project).
+		config["pipelinePack"] = p_name + ".pipelines.pack";
 	}
 	config["ensureCrossOriginIsolationHeaders"] = (bool)p_preset->get("progressive_web_app/ensure_cross_origin_isolation_headers");
 
@@ -656,6 +662,29 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		file_sizes[base_name + ".wasm"] = (uint64_t)f->get_length();
 	}
 
+	// A WebGPU export ships the project's pipeline pack (recorded with
+	// ?recordpipelines, see pipeline_pack.js) next to the game, so the
+	// loader can compile it while the rest downloads. A pack from another
+	// engine build would compile shaders this one doesn't use, so it is left
+	// out then.
+	const String pipeline_pack = "res://webgpu_pipelines.pack";
+	if (get_project_setting(p_preset, "rendering/rendering_device/driver.web") == "webgpu" && FileAccess::exists(pipeline_pack)) {
+		Ref<FileAccess> pack = FileAccess::open(pipeline_pack, FileAccess::READ);
+		const Dictionary header = pack.is_valid() ? Dictionary(JSON::parse_string(pack->get_line())) : Dictionary();
+		if (String(header.get("engine", "")) != String(GODOT_VERSION_HASH)) {
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("res://webgpu_pipelines.pack was recorded with another engine build, so it was not exported. Record it again with ?recordpipelines."));
+		} else {
+			const String pack_path = base_path + ".pipelines.pack";
+			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+			error = da->copy(ProjectSettings::get_singleton()->globalize_path(pipeline_pack), pack_path);
+			if (error != OK) {
+				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not write file: \"%s\"."), pack_path.get_file()));
+				return error;
+			}
+			file_sizes[base_name + ".pipelines.pack"] = (uint64_t)pack->get_length();
+		}
+	}
+
 	// Read the HTML shell file (custom or from template).
 	const String html_path = custom_html.is_empty() ? base_path + ".html" : custom_html;
 	Vector<uint8_t> html;
@@ -725,6 +754,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		compress_paths.push_back(base_path + ".js");
 		compress_paths.push_back(base_path + ".audio.worklet.js");
 		compress_paths.push_back(base_path + ".audio.position.worklet.js");
+		compress_paths.push_back(base_path + ".pipelines.pack");
 		uint64_t total_raw = 0;
 		uint64_t total_compressed = 0;
 		for (const String &path : compress_paths) {

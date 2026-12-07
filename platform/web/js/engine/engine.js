@@ -75,7 +75,8 @@ const Engine = (function () {
 	// Share of the loading bar the download fills in a WebGPU build.
 	const WEBGPU_DOWNLOAD_SHARE = 0.8;
 
-	function initWebGPUDevice(config, rtenv) {
+	// Resolves to the WebGPU device the engine will use, or nothing (WebGL).
+	function initWebGPUDevice(config) {
 		if (!config.experimentalWebGPU || !navigator['gpu']) {
 			if (config.experimentalWebGPU) {
 				console.warn('WebGPU is not available in this browser; falling back to WebGL.'); // eslint-disable-line no-console
@@ -111,7 +112,7 @@ const Engine = (function () {
 					console.warn('This browser supports WebXR but cannot render immersive sessions through WebGPU; keeping the WebGL driver (gpu:' + ('gpu' in navigator) + ' xr:' + ('xr' in navigator) + ' XRGPUBinding:' + ('XRGPUBinding' in window) + ').'); // eslint-disable-line no-console
 					return Promise.resolve();
 				}
-				return initWebGPUDevice(config, rtenv);
+				return initWebGPUDevice(config);
 			});
 		}
 		// Ask for the discrete GPU. Without a preference the browser is free
@@ -232,11 +233,10 @@ const Engine = (function () {
 		}).catch(function () {
 			return null;
 		}).then(function (device) {
-			if (device) {
-				rtenv['preinitializedWebGPUDevice'] = device;
-			} else {
+			if (!device) {
 				console.warn('WebGPU adapter or device request failed; falling back to WebGL.'); // eslint-disable-line no-console
 			}
+			return device;
 		});
 	}
 
@@ -268,6 +268,19 @@ const Engine = (function () {
 					Engine.load(basePath, this.config.fileSizes[`${basePath}.wasm`]);
 				}
 				const me = this;
+				// The device is requested now rather than once the engine has
+				// downloaded, so a pipeline pack compiles during the download
+				// (see WebGPUPipelinePack).
+				const devicePromise = initWebGPUDevice(this.config).then(function (device) {
+					if (device) {
+						if (new URLSearchParams(window.location.search).has('recordpipelines')) {
+							WebGPUPipelinePack['record'](device);
+						} else if (me.config.pipelinePack) {
+							WebGPUPipelinePack['compile'](device, me.config.pipelinePack, me.config.compression);
+						}
+					}
+					return device;
+				});
 				function doInit(promise) {
 					// Care! Promise chaining is bogus with old emscripten versions.
 					// This caused a regression with the Mono build (which uses an older emscripten version).
@@ -277,7 +290,10 @@ const Engine = (function () {
 							const cloned = new Response(response.clone().body, { 'headers': [['content-type', 'application/wasm']] });
 							Godot(me.config.getModuleConfig(loadPath, cloned)).then(function (module) {
 								const paths = me.config.persistentPaths;
-								initWebGPUDevice(me.config, module).then(function () {
+								devicePromise.then(function (device) {
+									if (device) {
+										module['preinitializedWebGPUDevice'] = device;
+									}
 									return module['initFS'](paths);
 								}).then(function (err) {
 									me.rtenv = module;
