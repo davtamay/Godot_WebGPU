@@ -971,6 +971,8 @@ public:
 	bool use_bundle_fastpath = true;
 	bool use_indirect_params = true;
 	bool use_diff_flush = true;
+	// Skip uploading zeros into buffers WebGPU already zeroed (?nozeroskip: off).
+	bool use_zero_skip = true;
 	bool use_write_batching = true;
 	bool use_state_skip = true;
 	bool use_capture_gate = true;
