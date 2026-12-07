@@ -121,6 +121,16 @@ public:
 		// 0 until the first 3D frame, 1 for the frame drawn at the minimum
 		// scale, 2 after (see _update_dynamic_scaling_3d).
 		uint8_t dynamic_scaling_3d_warm = 0;
+		// The render buffers dynamic resolution last left, kept so that
+		// moving back to that scale rebuilds nothing (see
+		// _configure_3d_render_buffers).
+		Ref<RenderSceneBuffers> dynamic_scaling_3d_spare;
+		Size2i dynamic_scaling_3d_spare_size;
+		uint32_t dynamic_scaling_3d_spare_settings = 0;
+		float dynamic_scaling_3d_spare_factor = 1.0;
+		Size2i render_buffers_size;
+		uint32_t render_buffers_settings = 0;
+		float render_buffers_factor = 1.0;
 
 		RID shadow_atlas;
 		int shadow_atlas_size = 2048;
