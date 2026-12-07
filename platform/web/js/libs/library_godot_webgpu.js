@@ -579,6 +579,13 @@ const GodotWebGPU = {
 		return match ? parseInt(match[1], 10) : -1;
 	},
 
+	godot_js_webgpu_eager_modules__sig: 'i',
+	godot_js_webgpu_eager_modules: function () {
+		// ?noeagermodules creates shader modules at their first compile, for
+		// A/B of the loading time.
+		return window.location.search.indexOf('noeagermodules') >= 0 ? 0 : 1;
+	},
+
 	godot_js_webgpu_precompile_other_msaa__sig: 'i',
 	godot_js_webgpu_precompile_other_msaa: function () {
 		// A game that lets players switch MSAA sets
