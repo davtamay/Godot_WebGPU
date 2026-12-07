@@ -882,6 +882,9 @@ public:
 	LocalVector<QueuedPrecompile> precompile_queue;
 	uint32_t precompiles_in_flight = 0;
 	uint32_t precompile_max = 8;
+	// Create the shader modules of recorded pipelines when their shader loads
+	// (see _precompile_recorded; ?noeagermodules turns it off).
+	bool eager_modules = true;
 	// Keys the engine created a pipeline for before their queued compile
 	// started; that compile is then skipped.
 	HashSet<uint64_t> pipeline_claimed_keys;
