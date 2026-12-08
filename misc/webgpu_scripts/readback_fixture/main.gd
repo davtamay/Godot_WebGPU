@@ -48,7 +48,45 @@ func _request() -> void:
 	_texture("rgba_mips", 8, 8, 1, 1, 4, false)
 	_texture("rgba_volume", 5, 3, 2, 1, 1, false)
 	_texture("rgba_array", 5, 3, 1, 3, 1, false)
+	_sparse_updates("atlas_zero", 1024, 1024, 12)
+	_sparse_updates("atlas_dense", 1024, 1024, 13)
+	_sparse_updates("atlas_edges", 1025, 257, 7)
 	submitted = true
+
+
+func _sparse_updates(prefix: String, width: int, height: int, count: int) -> void:
+	# Repeated atlas-sized uploads exhaust/reuse staging blocks. Verify the
+	# final dense, zero and partial-tile results after ordered overwrites.
+	# Keep outstanding downloads below the separate readback staging limit.
+	var format := RDTextureFormat.new()
+	format.width = width
+	format.height = height
+	format.format = RenderingDevice.DATA_FORMAT_R8G8_UNORM
+	format.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_CAN_UPDATE_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
+	var texture := rd.texture_create(format, RDTextureView.new())
+	for iteration in range(count):
+		var data := PackedByteArray()
+		data.resize(width * height * 2)
+		data.fill(213 if iteration % 4 == 0 else 0)
+		if iteration % 4 == 0:
+			# A multibyte repeated pattern (like transparent LA8 atlas data).
+			for offset in range(0, data.size() - 3, 4):
+				data.encode_u32(offset, 0x007f00ff)
+		if iteration % 4 == 2:
+			# Bytes on both sides of upload tile and row boundaries.
+			for offset in [0, 511, 512, width * 2 - 1, width * 256 * 2 - 1, data.size() - 1]:
+				data[offset] = 79
+		var error := rd.texture_update(texture, 0, data)
+		if error != OK:
+			expected[prefix] = data
+			_record.call_deferred(prefix, {"state": "request-error", "error": error})
+			break
+		if iteration == count - 1:
+			expected[prefix] = data
+			error = rd.texture_get_data_async(texture, 0, _received.bind(prefix))
+			if error != OK:
+				_record.call_deferred(prefix, {"state": "request-error", "error": error})
+	rd.free_rid(texture)
 
 
 func _texture(test: String, width: int, height: int, depth: int, layers: int, mips: int, single_channel: bool) -> void:
@@ -100,6 +138,14 @@ func _texture(test: String, width: int, height: int, depth: int, layers: int, mi
 
 func _received(data: PackedByteArray, test: String) -> void:
 	var state := "pass" if data == expected[test] else ("empty" if data.is_empty() else "mismatch")
+	if state == "mismatch":
+		var differences: Array = []
+		for i in range(mini(data.size(), expected[test].size())):
+			if data[i] != expected[test][i]:
+				differences.append([i, expected[test][i], data[i]])
+				if differences.size() == 12:
+					break
+		print("READBACK_MISMATCH " + test + " " + JSON.stringify(differences))
 	_record.call_deferred(test, {"state": state, "callback_received": true, "expected_size": expected[test].size(), "actual_size": data.size(), "expected_hash": expected[test].hex_encode().sha256_text(), "actual_hash": data.hex_encode().sha256_text()})
 
 
