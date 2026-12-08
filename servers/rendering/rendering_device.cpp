@@ -35,6 +35,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/profiling/profiling.h"
@@ -1400,6 +1401,44 @@ Vector<uint8_t> RenderingDevice::buffer_get_data(RID p_buffer, uint32_t p_offset
 	return buffer_data;
 }
 
+void RenderingDevice::ReadbackResult::finish_part() {
+	if (--pending_parts == 0) {
+		callback.call(failed ? PackedByteArray() : data);
+	}
+}
+
+void RenderingDevice::_readback_chunk_complete(const PackedByteArray &p_data, const Ref<RefCounted> &p_result, const PackedInt64Array &p_offsets) {
+	ReadbackResult *result = static_cast<ReadbackResult *>(p_result.ptr());
+	uint64_t size = 0;
+	for (int64_t i = 1; i < p_offsets.size(); i += 2) {
+		size += p_offsets[i];
+	}
+	if (uint64_t(p_data.size()) != size) {
+		result->failed = true;
+	} else if (!result->failed) {
+		uint64_t offset = 0;
+		for (int64_t i = 0; i < p_offsets.size(); i += 2) {
+			memcpy(result->data.ptrw() + p_offsets[i], p_data.ptr() + offset, p_offsets[i + 1]);
+			offset += p_offsets[i + 1];
+		}
+	}
+	result->finish_part();
+}
+
+Callable RenderingDevice::_readback_chunk_callback(const Ref<ReadbackResult> &p_result, LocalVector<RDD::BufferReadbackRegion> &r_regions, uint64_t &r_size) {
+	PackedInt64Array offsets;
+	offsets.resize(r_regions.size() * 2);
+	r_size = 0;
+	for (uint32_t i = 0; i < r_regions.size(); i++) {
+		offsets.set(i * 2, r_regions[i].destination_offset);
+		offsets.set(i * 2 + 1, r_regions[i].size);
+		r_regions[i].destination_offset = r_size;
+		r_size += r_regions[i].size;
+	}
+	// The bound Ref owns the assembly state after the frame and RD are gone.
+	return callable_mp_static(&RenderingDevice::_readback_chunk_complete).bind(Ref<RefCounted>(p_result), offsets);
+}
+
 Error RenderingDevice::buffer_get_data_async(RID p_buffer, const Callable &p_callback, uint32_t p_offset, uint32_t p_size) {
 	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
 
@@ -1429,6 +1468,7 @@ Error RenderingDevice::buffer_get_data_async(RID p_buffer, const Callable &p_cal
 	// Some asynchronous APIs require aligned copies even for byte subranges.
 	const uint32_t alignment = driver->buffer_readback_alignment();
 	get_data_request.prefix = p_offset % alignment;
+	const uint32_t source_offset = p_offset - get_data_request.prefix;
 	const uint64_t copy_size = STEPIFY(uint64_t(p_size) + get_data_request.prefix, uint64_t(alignment));
 	ERR_FAIL_COND_V(copy_size > UINT32_MAX, ERR_INVALID_PARAMETER);
 	uint32_t to_submit = copy_size;
@@ -1436,8 +1476,8 @@ Error RenderingDevice::buffer_get_data_async(RID p_buffer, const Callable &p_cal
 	while (to_submit > 0) {
 		RETURN_IF_ERROR(_staging_buffer_allocate(download_staging_buffers, MIN(to_submit, download_staging_buffers.block_size), required_align, block_write_offset, block_write_amount, required_action));
 
-		const bool flush_frames = (get_data_request.frame_local_count > 0) && required_action == STAGING_REQUIRED_ACTION_FLUSH_AND_STALL_ALL;
-		if (flush_frames) {
+		const bool flush_frames = required_action == STAGING_REQUIRED_ACTION_FLUSH_AND_STALL_ALL;
+		if (flush_frames && get_data_request.frame_local_count > 0) {
 			if (_buffer_make_mutable(buffer, p_buffer)) {
 				// The buffer must be mutable to be used as a copy source.
 				draw_graph.add_synchronization();
@@ -1447,6 +1487,15 @@ Error RenderingDevice::buffer_get_data_async(RID p_buffer, const Callable &p_cal
 				uint32_t local_index = get_data_request.frame_local_index + i;
 				draw_graph.add_buffer_get_data(buffer->driver_id, buffer->draw_tracker, frames[frame].download_buffer_staging_buffers[local_index], frames[frame].download_buffer_copy_regions[local_index]);
 			}
+			if (get_data_request.result.is_null()) {
+				get_data_request.result.instantiate();
+				get_data_request.result->data.resize(p_size);
+				get_data_request.result->callback = p_callback;
+			}
+			get_data_request.result->pending_parts++;
+			frames[frame].download_buffer_get_data_requests.push_back(get_data_request);
+			get_data_request.array_offset = submit_from - (p_offset % alignment);
+			get_data_request.prefix = 0;
 		}
 
 		_staging_buffer_execute_required_action(download_staging_buffers, required_action);
@@ -1457,7 +1506,7 @@ Error RenderingDevice::buffer_get_data_async(RID p_buffer, const Callable &p_cal
 		}
 
 		RDD::BufferCopyRegion region;
-		region.src_offset = submit_from + p_offset - get_data_request.prefix;
+		region.src_offset = submit_from + source_offset;
 		region.dst_offset = block_write_offset;
 		region.size = block_write_amount;
 
@@ -1482,7 +1531,13 @@ Error RenderingDevice::buffer_get_data_async(RID p_buffer, const Callable &p_cal
 			draw_graph.add_buffer_get_data(buffer->driver_id, buffer->draw_tracker, frames[frame].download_buffer_staging_buffers[local_index], frames[frame].download_buffer_copy_regions[local_index]);
 		}
 
+		if (get_data_request.result.is_valid()) {
+			get_data_request.result->pending_parts++;
+		}
 		frames[frame].download_buffer_get_data_requests.push_back(get_data_request);
+	}
+	if (get_data_request.result.is_valid()) {
+		get_data_request.result->finish_part();
 	}
 
 	return OK;
@@ -2920,12 +2975,19 @@ Error RenderingDevice::texture_get_data_async(RID p_texture, uint32_t p_layer, c
 					Error err = _staging_buffer_allocate(download_staging_buffers, to_allocate, required_align, block_write_offset, block_write_amount, required_action, false);
 					ERR_FAIL_COND_V(err, ERR_CANT_CREATE);
 
-					const bool flush_frames = (get_data_request.frame_local_count > 0) && required_action == STAGING_REQUIRED_ACTION_FLUSH_AND_STALL_ALL;
-					if (flush_frames) {
+					const bool flush_frames = required_action == STAGING_REQUIRED_ACTION_FLUSH_AND_STALL_ALL;
+					if (flush_frames && get_data_request.frame_local_count > 0) {
 						for (uint32_t j = 0; j < get_data_request.frame_local_count; j++) {
 							uint32_t local_index = get_data_request.frame_local_index + j;
 							draw_graph.add_texture_get_data(tex->driver_id, tex->draw_tracker, frames[frame].download_texture_staging_buffers[local_index], frames[frame].download_buffer_texture_copy_regions[local_index]);
 						}
+						if (get_data_request.result.is_null()) {
+							get_data_request.result.instantiate();
+							get_data_request.result->data.resize(get_image_format_required_size(tex->format, tex->width, tex->height, tex->depth, tex->mipmaps));
+							get_data_request.result->callback = p_callback;
+						}
+						get_data_request.result->pending_parts++;
+						frames[frame].download_texture_get_data_requests.push_back(get_data_request);
 					}
 
 					_staging_buffer_execute_required_action(download_staging_buffers, required_action);
@@ -2964,7 +3026,13 @@ Error RenderingDevice::texture_get_data_async(RID p_texture, uint32_t p_layer, c
 			draw_graph.add_texture_get_data(tex->driver_id, tex->draw_tracker, frames[frame].download_texture_staging_buffers[local_index], frames[frame].download_buffer_texture_copy_regions[local_index]);
 		}
 
+		if (get_data_request.result.is_valid()) {
+			get_data_request.result->pending_parts++;
+		}
 		frames[frame].download_texture_get_data_requests.push_back(get_data_request);
+	}
+	if (get_data_request.result.is_valid()) {
+		get_data_request.result->finish_part();
 	}
 
 	return OK;
@@ -8495,10 +8563,11 @@ void RenderingDevice::_stall_for_frame(uint32_t p_frame) {
 			GodotProfileZoneGrouped(_profile_zone, "flush asynchronous buffer downloads");
 			for (uint32_t i = 0; i < frames[p_frame].download_buffer_get_data_requests.size(); i++) {
 				const BufferGetDataRequest &request = frames[p_frame].download_buffer_get_data_requests[i];
-				packed_byte_array.resize(request.size);
+				PackedByteArray &data = request.result.is_valid() ? request.result->data : packed_byte_array;
+				data.resize(request.size);
 				LocalVector<RDD::BufferReadbackRegion> readback_regions;
 
-				uint32_t array_offset = 0;
+				uint32_t array_offset = request.array_offset;
 				for (uint32_t j = 0; j < request.frame_local_count; j++) {
 					uint32_t local_index = request.frame_local_index + j;
 					const RDD::BufferCopyRegion &region = frames[p_frame].download_buffer_copy_regions[local_index];
@@ -8510,15 +8579,19 @@ void RenderingDevice::_stall_for_frame(uint32_t p_frame) {
 						continue;
 					}
 					uint8_t *buffer_data = driver->buffer_map(frames[p_frame].download_buffer_staging_buffers[local_index]);
-					memcpy(&packed_byte_array.write[array_offset], &buffer_data[region.dst_offset], region.size);
+					memcpy(&data.write[array_offset], &buffer_data[region.dst_offset], region.size);
 					driver->buffer_unmap(frames[p_frame].download_buffer_staging_buffers[local_index]);
 					array_offset += region.size;
 				}
 
 				if (async_readback) {
-					driver->buffer_readback_async(readback_regions, request.size, request.callback);
+					uint64_t size = request.size;
+					Callable callback = request.result.is_valid() ? _readback_chunk_callback(request.result, readback_regions, size) : request.callback;
+					driver->buffer_readback_async(readback_regions, size, callback);
+				} else if (request.result.is_valid()) {
+					request.result->finish_part();
 				} else {
-					request.callback.call(packed_byte_array);
+					request.callback.call(data);
 				}
 			}
 
@@ -8533,7 +8606,8 @@ void RenderingDevice::_stall_for_frame(uint32_t p_frame) {
 			for (uint32_t i = 0; i < frames[p_frame].download_texture_get_data_requests.size(); i++) {
 				const TextureGetDataRequest &request = frames[p_frame].download_texture_get_data_requests[i];
 				uint32_t texture_size = get_image_format_required_size(request.format, request.width, request.height, request.depth, request.mipmaps);
-				packed_byte_array.resize(texture_size);
+				PackedByteArray &data = request.result.is_valid() ? request.result->data : packed_byte_array;
+				data.resize(texture_size);
 				LocalVector<RDD::BufferReadbackRegion> readback_regions;
 
 				// Find the block size of the texture's format.
@@ -8555,7 +8629,7 @@ void RenderingDevice::_stall_for_frame(uint32_t p_frame) {
 
 					uint8_t *buffer_data = async_readback ? nullptr : driver->buffer_map(frames[p_frame].download_texture_staging_buffers[local_index]);
 					uint64_t read_offset = region.buffer_offset;
-					uint8_t *write_ptr = packed_byte_array.ptrw() + frames[p_frame].download_texture_mipmap_offsets[local_index];
+					uint8_t *write_ptr = data.ptrw() + frames[p_frame].download_texture_mipmap_offsets[local_index];
 					uint32_t unit_size = pixel_size;
 					if (block_w != 1 || block_h != 1) {
 						unit_size = block_size;
@@ -8564,7 +8638,7 @@ void RenderingDevice::_stall_for_frame(uint32_t p_frame) {
 					write_ptr += ((region.texture_offset.y / block_h) * (w / block_w) + (region.texture_offset.x / block_w)) * unit_size;
 					for (uint32_t y = region_h / block_h; y > 0; y--) {
 						if (async_readback) {
-							readback_regions.push_back({ frames[p_frame].download_texture_staging_buffers[local_index], read_offset, (region_w / block_w) * unit_size, uint64_t(write_ptr - packed_byte_array.ptrw()) });
+							readback_regions.push_back({ frames[p_frame].download_texture_staging_buffers[local_index], read_offset, (region_w / block_w) * unit_size, uint64_t(write_ptr - data.ptrw()) });
 						} else {
 							memcpy(write_ptr, buffer_data + read_offset, (region_w / block_w) * unit_size);
 						}
@@ -8578,9 +8652,13 @@ void RenderingDevice::_stall_for_frame(uint32_t p_frame) {
 				}
 
 				if (async_readback) {
-					driver->buffer_readback_async(readback_regions, texture_size, request.callback);
+					uint64_t size = texture_size;
+					Callable callback = request.result.is_valid() ? _readback_chunk_callback(request.result, readback_regions, size) : request.callback;
+					driver->buffer_readback_async(readback_regions, size, callback);
+				} else if (request.result.is_valid()) {
+					request.result->finish_part();
 				} else {
-					request.callback.call(packed_byte_array);
+					request.callback.call(data);
 				}
 			}
 
