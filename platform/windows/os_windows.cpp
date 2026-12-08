@@ -122,6 +122,8 @@ __declspec(dllexport) void NoHotPatch() {} // Disable Nahimic code injection.
 static String fix_path(const String &p_path) {
 	String path = p_path;
 	if (p_path.is_relative_path()) {
+		GLOBAL_LOCK_FUNCTION
+
 		Char16String current_dir_name;
 		size_t str_len = GetCurrentDirectoryW(0, nullptr);
 		current_dir_name.resize_uninitialized(str_len + 1);
@@ -1281,6 +1283,30 @@ Dictionary OS_Windows::get_memory_info() const {
 	return meminfo;
 }
 
+static bool _create_process(const String &p_command, bool p_inherit_handles, DWORD p_creation_flags, LPSTARTUPINFOW p_startup_info, LPPROCESS_INFORMATION r_process_info) {
+	// DirAccessWindows temporarily changes the process-wide working directory.
+	// Keep the snapshot and process creation together, but never wait for the child under this lock.
+	GLOBAL_LOCK_FUNCTION
+
+	DWORD str_len = GetCurrentDirectoryW(0, nullptr);
+	ERR_FAIL_COND_V_MSG(str_len == 0, false, "Could not get the current directory.");
+	Char16String current_dir_name;
+	current_dir_name.resize_uninitialized(str_len);
+	str_len = GetCurrentDirectoryW(current_dir_name.size(), (LPWSTR)current_dir_name.ptrw());
+	ERR_FAIL_COND_V_MSG(str_len == 0 || str_len >= uint32_t(current_dir_name.size()), false, "Could not read the current directory.");
+	if (current_dir_name.size() >= MAX_PATH) {
+		str_len = GetShortPathNameW((LPCWSTR)current_dir_name.ptr(), nullptr, 0);
+		ERR_FAIL_COND_V_MSG(str_len == 0, false, "Could not get the current directory's short path.");
+		Char16String current_short_dir_name;
+		current_short_dir_name.resize_uninitialized(str_len);
+		str_len = GetShortPathNameW((LPCWSTR)current_dir_name.ptr(), (LPWSTR)current_short_dir_name.ptrw(), current_short_dir_name.size());
+		ERR_FAIL_COND_V_MSG(str_len == 0 || str_len >= uint32_t(current_short_dir_name.size()), false, "Could not read the current directory's short path.");
+		current_dir_name = current_short_dir_name;
+	}
+
+	return CreateProcessW(nullptr, (LPWSTR)p_command.utf16().ptrw(), nullptr, nullptr, p_inherit_handles, p_creation_flags, nullptr, (LPCWSTR)current_dir_name.ptr(), p_startup_info, r_process_info) != 0;
+}
+
 Dictionary OS_Windows::execute_with_pipe(const String &p_path, const List<String> &p_arguments, bool p_blocking) {
 #define CLEAN_PIPES \
 	if (pipe_in[0] != 0) { \
@@ -1375,19 +1401,7 @@ Dictionary OS_Windows::execute_with_pipe(const String &p_path, const List<String
 	}
 #endif
 
-	Char16String current_dir_name;
-	size_t str_len = GetCurrentDirectoryW(0, nullptr);
-	current_dir_name.resize_uninitialized(str_len + 1);
-	GetCurrentDirectoryW(current_dir_name.size(), (LPWSTR)current_dir_name.ptrw());
-	if (current_dir_name.size() >= MAX_PATH) {
-		Char16String current_short_dir_name;
-		str_len = GetShortPathNameW((LPCWSTR)current_dir_name.ptr(), nullptr, 0);
-		current_short_dir_name.resize_uninitialized(str_len);
-		GetShortPathNameW((LPCWSTR)current_dir_name.ptr(), (LPWSTR)current_short_dir_name.ptrw(), current_short_dir_name.size());
-		current_dir_name = current_short_dir_name;
-	}
-
-	if (!CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, true, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &pi.pi)) {
+	if (!_create_process(command, true, creation_flags, si_w, &pi.pi)) {
 		CLEAN_PIPES
 		DeleteProcThreadAttributeList(pi.si.lpAttributeList);
 		ERR_FAIL_V_MSG(ret, "Could not create child process: " + command);
@@ -1491,19 +1505,7 @@ Error OS_Windows::execute(const String &p_path, const List<String> &p_arguments,
 		creation_flags |= CREATE_NO_WINDOW;
 	}
 
-	Char16String current_dir_name;
-	size_t str_len = GetCurrentDirectoryW(0, nullptr);
-	current_dir_name.resize_uninitialized(str_len + 1);
-	GetCurrentDirectoryW(current_dir_name.size(), (LPWSTR)current_dir_name.ptrw());
-	if (current_dir_name.size() >= MAX_PATH) {
-		Char16String current_short_dir_name;
-		str_len = GetShortPathNameW((LPCWSTR)current_dir_name.ptr(), nullptr, 0);
-		current_short_dir_name.resize_uninitialized(str_len);
-		GetShortPathNameW((LPCWSTR)current_dir_name.ptr(), (LPWSTR)current_short_dir_name.ptrw(), current_short_dir_name.size());
-		current_dir_name = current_short_dir_name;
-	}
-
-	int ret = CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, inherit_handles, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &pi.pi);
+	bool ret = _create_process(command, inherit_handles, creation_flags, si_w, &pi.pi);
 	if (!ret && r_pipe) {
 		CloseHandle(pipe[0]); // Cleanup pipe handles.
 		CloseHandle(pipe[1]);
@@ -1600,19 +1602,7 @@ Error OS_Windows::create_process(const String &p_path, const List<String> &p_arg
 		creation_flags |= CREATE_NO_WINDOW;
 	}
 
-	Char16String current_dir_name;
-	size_t str_len = GetCurrentDirectoryW(0, nullptr);
-	current_dir_name.resize_uninitialized(str_len + 1);
-	GetCurrentDirectoryW(current_dir_name.size(), (LPWSTR)current_dir_name.ptrw());
-	if (current_dir_name.size() >= MAX_PATH) {
-		Char16String current_short_dir_name;
-		str_len = GetShortPathNameW((LPCWSTR)current_dir_name.ptr(), nullptr, 0);
-		current_short_dir_name.resize_uninitialized(str_len);
-		GetShortPathNameW((LPCWSTR)current_dir_name.ptr(), (LPWSTR)current_short_dir_name.ptrw(), current_short_dir_name.size());
-		current_dir_name = current_short_dir_name;
-	}
-
-	int ret = CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, false, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &pi.pi);
+	bool ret = _create_process(command, false, creation_flags, si_w, &pi.pi);
 	ERR_FAIL_COND_V_MSG(ret == 0, ERR_CANT_FORK, "Could not create child process: " + command);
 
 	ProcessID pid = pi.pi.dwProcessId;
@@ -1707,6 +1697,8 @@ int OS_Windows::get_process_exit_code(const ProcessID &p_pid) const {
 }
 
 Error OS_Windows::set_cwd(const String &p_cwd) {
+	GLOBAL_LOCK_FUNCTION
+
 	if (_wchdir((LPCWSTR)(p_cwd.utf16().get_data())) != 0) {
 		return ERR_CANT_OPEN;
 	}
@@ -1715,6 +1707,8 @@ Error OS_Windows::set_cwd(const String &p_cwd) {
 }
 
 String OS_Windows::get_cwd() const {
+	GLOBAL_LOCK_FUNCTION
+
 	Char16String real_current_dir_name;
 	size_t str_len = GetCurrentDirectoryW(0, nullptr);
 	real_current_dir_name.resize_uninitialized(str_len + 1);

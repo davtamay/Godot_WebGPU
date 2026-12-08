@@ -715,6 +715,8 @@ void DisplayServerWindows::_thread_fd_monitor(void *p_ud) {
 			dir = OS::get_singleton()->get_executable_path().get_base_dir();
 		}
 		if (dir.is_relative_path() || dir == ".") {
+			GLOBAL_LOCK_FUNCTION
+
 			Char16String current_dir_name;
 			size_t str_len = GetCurrentDirectoryW(0, nullptr);
 			current_dir_name.resize_uninitialized(str_len + 1);

@@ -554,6 +554,8 @@ Error DirAccessWindows::create_link(String p_source, String p_target) {
 }
 
 DirAccessWindows::DirAccessWindows() {
+	GLOBAL_LOCK_FUNCTION
+
 	p = memnew(DirAccessWindowsPrivate);
 	p->h = INVALID_HANDLE_VALUE;
 
