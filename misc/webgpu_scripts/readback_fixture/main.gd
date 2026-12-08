@@ -42,22 +42,44 @@ func _request() -> void:
 			_record.call_deferred(test, {"state": "request-error", "error": error})
 		rd.free_rid(source)
 	rd.free_rid(destination)
+	_large_buffer()
 	_texture("rgba_odd", 5, 3, 1, 1, 1, false)
 	_texture("r8_odd", 7, 3, 1, 1, 1, true)
 	_texture("rgba_tiled", 257, 129, 1, 1, 1, false)
 	_texture("rgba_mips", 8, 8, 1, 1, 4, false)
 	_texture("rgba_volume", 5, 3, 2, 1, 1, false)
 	_texture("rgba_array", 5, 3, 1, 3, 1, false)
+	_texture("large_mips", 1025, 513, 1, 1, 4, false)
+	_texture("large_volume", 257, 259, 9, 1, 1, false)
+	_texture("large_array", 513, 515, 1, 3, 1, false)
 	_sparse_updates("atlas_zero", 1024, 1024, 12)
 	_sparse_updates("atlas_dense", 1024, 1024, 13)
 	_sparse_updates("atlas_edges", 1025, 257, 7)
+	_sparse_updates("atlas_versions", 1024, 1024, 12, true)
 	submitted = true
 
 
-func _sparse_updates(prefix: String, width: int, height: int, count: int) -> void:
+func _large_buffer() -> void:
+	# More than three complete staging pools, with unaligned ends.
+	var data := PackedByteArray()
+	data.resize(3 * 1024 * 1024 + 37)
+	for i in range(data.size()):
+		data[i] = (i * 17 + int(i / 65536) * 31 + 1) % 256
+	var source := rd.storage_buffer_create(data.size(), data)
+	var destination := rd.storage_buffer_create(data.size())
+	rd.buffer_copy(source, destination, 0, 0, data.size() - 1)
+	expected["large_buffer"] = data.slice(3, data.size() - 4)
+	var error := rd.buffer_get_data_async(destination, _received.bind("large_buffer"), 3, data.size() - 7)
+	if error != OK:
+		_record.call_deferred("large_buffer", {"state": "request-error", "error": error})
+	rd.free_rid(source)
+	rd.free_rid(destination)
+
+
+func _sparse_updates(prefix: String, width: int, height: int, count: int, every_version: bool = false) -> void:
 	# Repeated atlas-sized uploads exhaust/reuse staging blocks. Verify the
 	# final dense, zero and partial-tile results after ordered overwrites.
-	# Keep outstanding downloads below the separate readback staging limit.
+	# The one-MiB staging cap also forces segmented downloads and callbacks.
 	var format := RDTextureFormat.new()
 	format.width = width
 	format.height = height
@@ -81,11 +103,12 @@ func _sparse_updates(prefix: String, width: int, height: int, count: int) -> voi
 			expected[prefix] = data
 			_record.call_deferred(prefix, {"state": "request-error", "error": error})
 			break
-		if iteration == count - 1:
-			expected[prefix] = data
-			error = rd.texture_get_data_async(texture, 0, _received.bind(prefix))
+		if every_version or iteration == count - 1:
+			var test := "%s_%02d" % [prefix, iteration] if every_version else prefix
+			expected[test] = data
+			error = rd.texture_get_data_async(texture, 0, _received.bind(test))
 			if error != OK:
-				_record.call_deferred(prefix, {"state": "request-error", "error": error})
+				_record.call_deferred(test, {"state": "request-error", "error": error})
 	rd.free_rid(texture)
 
 
@@ -118,8 +141,12 @@ func _texture(test: String, width: int, height: int, depth: int, layers: int, mi
 	if depth > 1 or width > 256:
 		# The current driver supports only zero clears on volumes. Use an
 		# actual GPU texture copy to test nonzero volume data independently.
-		var source := rd.texture_create(format, RDTextureView.new(), [data])
-		rd.texture_copy(source, texture, Vector3.ZERO, Vector3.ZERO, Vector3(width, height, depth), 0, 0, 0, 0)
+		var layer_data: Array[PackedByteArray] = []
+		for layer in range(layers):
+			layer_data.append(data)
+		var source := rd.texture_create(format, RDTextureView.new(), layer_data)
+		for mip in range(mips):
+			rd.texture_copy(source, texture, Vector3.ZERO, Vector3.ZERO, Vector3(maxi(1, width >> mip), maxi(1, height >> mip), maxi(1, depth >> mip)), mip, mip, layers - 1, layers - 1)
 		rd.free_rid(source)
 	elif mips > 1:
 		for mip in range(mips):
@@ -163,7 +190,7 @@ func _report() -> void:
 	var passed := true
 	for test in results:
 		passed = passed and results[test].state == "pass" and callback_counts[test] == 1
-	print("READBACK_RESULT=" + JSON.stringify({"passed": passed, "engine": Engine.get_version_info().hash, "frames_seen": frames_seen, "callback_counts": callback_counts, "results": results}))
+	print("READBACK_RESULT=" + JSON.stringify({"passed": passed, "engine": Engine.get_version_info().hash, "staging_max_mb": ProjectSettings.get_setting_with_override("rendering/rendering_device/staging_buffer/max_size_mb"), "frames_seen": frames_seen, "callback_counts": callback_counts, "results": results}))
 	$Status.text = "Async GPU readback: PASS" if passed else "Async GPU readback: FAIL (see JSON report)"
 
 
