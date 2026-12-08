@@ -339,6 +339,7 @@ Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_prese
 	Array cache_files = {
 		name + ".html",
 		name + ".js",
+		name + ".png",
 		name + ".offline.html"
 	};
 	if (p_preset->get("html/export_icon")) {
