@@ -1054,6 +1054,8 @@ public:
 	LocalVector<PendingShadowWrite> pending_shadow_writes;
 	void _upload_shadow_region(BufferInfo *p_buffer, uint64_t p_offset, uint64_t p_size);
 	void _flush_pending_shadow_writes();
+	HashMap<uint32_t, WGPUBuffer> constant_tile_buffers;
+	WGPUBuffer _constant_texture_upload(const uint8_t *p_data, uint32_t p_row_bytes, uint32_t p_row_pitch, uint32_t p_rows);
 
 	virtual void pipeline_free(PipelineID p_pipeline) override;
 	virtual void command_bind_push_constants(CommandBufferID p_cmd_buffer, ShaderID p_shader, uint32_t p_first_index, VectorView<uint32_t> p_data) override;
