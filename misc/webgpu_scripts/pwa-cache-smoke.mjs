@@ -47,7 +47,7 @@ try {
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     const url = `http://127.0.0.1:${server.address().port}/index.html?quality=high&fps=30&dynres=30&menucam=3`;
     await page.goto(url);
-    await page.waitForFunction(() => document.querySelector('canvas') && window.__godotWebGPUHoldPending !== undefined && !document.getElementById('godot-webgpu-preparing'), null, { timeout: 180000 });
+    await page.waitForFunction(() => document.querySelector('canvas') && window.__godotWebGPUCompilesPending === 0 && !document.getElementById('status') && !document.getElementById('godot-webgpu-preparing'), null, { timeout: 180000 });
     await page.evaluate(() => navigator.serviceWorker.ready);
     const stored = await page.evaluate(async ({ cacheName, files }) => {
         const cache = await caches.open(cacheName);
@@ -73,7 +73,7 @@ try {
     await new Promise(resolve => server.close(resolve));
     await context.setOffline(true);
     await page.goto(url + '&cached_repeat');
-    await page.waitForFunction(() => document.querySelector('canvas') && window.__godotWebGPUHoldPending !== undefined && !document.getElementById('godot-webgpu-preparing'), null, { timeout: 180000 });
+    await page.waitForFunction(() => document.querySelector('canvas') && window.__godotWebGPUCompilesPending === 0 && !document.getElementById('status') && !document.getElementById('godot-webgpu-preparing'), null, { timeout: 180000 });
     assert.equal(requests.length, before, 'Offline revisit makes no server requests');
     assert.ok(await page.evaluate(() => crossOriginIsolated && !!navigator.serviceWorker.controller));
     const resources = await page.evaluate(() => performance.getEntriesByType('resource').map(r => ({ name: new URL(r.name).pathname.slice(1), worker: r.workerStart, transfer: r.transferSize })));
