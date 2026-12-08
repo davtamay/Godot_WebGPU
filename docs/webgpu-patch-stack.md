@@ -349,6 +349,7 @@
 | 318 | [shared] webgpu: Record bound pipeline usage | Save pipelines bound by passes or render bundles, excluding unused warmups; compact referenced shader/layout data. Creation, rendering and driver scene warming are unchanged. |
 | 319 | [shared] web: Cache exported pipeline packs in PWAs | Include the actual WebGPU pack in the standard offline cache, using the Gzip request suffix when applicable. No pack is added for absent or rejected recordings. |
 | 320 | [shared] web: Cache the PWA startup splash | Include the exported boot image in the required cache so offline visits retain it. The cache smoke closes its origin before revisiting to exclude service-worker update checks from page offline emulation. |
+| 321 | web: Recognize 2D readiness in cache smoke | Wait for the loader to finish and the compile counter to drain; a 2D fixture does not publish the 3D scene hold counter. Test-only correction, with no engine or template changes. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
