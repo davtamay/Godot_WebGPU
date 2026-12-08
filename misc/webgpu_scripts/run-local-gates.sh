@@ -243,6 +243,13 @@ else
 	skip "closure" "compiler not found beside emsdk - CI is then the only check"
 fi
 
+phase "Pipeline pack recording"
+if "$NODE" misc/webgpu_scripts/test-pipeline-pack.mjs > "$LOGDIR/pipeline-pack.log" 2>&1; then
+	pass "pipeline pack recording"
+else
+	fail "pipeline pack recording" "see $LOGDIR/pipeline-pack.log"
+fi
+
 phase "Idle audio lifecycle"
 if "$NODE" misc/webgpu_scripts/test-audio-idle.mjs > "$LOGDIR/audio-idle.log" 2>&1; then
 	pass "idle audio lifecycle"
@@ -265,6 +272,11 @@ else
 fi
 
 phase "Loader smoke"
+if ( cd "$TESTBED" && "$NODE" "$REPO/misc/webgpu_scripts/pipeline-pack-smoke.mjs" ) > "$LOGDIR/pipeline-pack-smoke.log" 2>&1; then
+	pass "pipeline pack replay"
+else
+	fail "pipeline pack replay" "see $LOGDIR/pipeline-pack-smoke.log"
+fi
 LOADER_LOG="$LOGDIR/loader-smoke.log"
 if ( cd "$TESTBED" && "$NODE" "$REPO/misc/webgpu_scripts/loader-smoke.mjs" "$LOGDIR/probebin-threaded" ) > "$LOADER_LOG" 2>&1; then
 	pass "loader smoke" "(off/on/xr)"
