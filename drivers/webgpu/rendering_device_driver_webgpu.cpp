@@ -3461,6 +3461,55 @@ void RenderingDeviceDriverWebGPU::_flush_pending_shadow_writes() {
 	pending_shadow_writes.clear();
 }
 
+// Reuse immutable constant tiles within a segment. Transparent LA8 font
+// atlas space is usually (255, 0), not all zeros. Uploading that repeated
+// pattern for every tile and glyph sent tens of MB at countdown time.
+WGPUBuffer RenderingDeviceDriverWebGPU::_constant_texture_upload(const uint8_t *p_data, uint32_t p_row_bytes, uint32_t p_row_pitch, uint32_t p_rows) {
+	constexpr uint64_t TILE_SIZE = 65536;
+	const uint64_t size = uint64_t(p_row_pitch) * p_rows;
+	if (size < 4096 || size > TILE_SIZE || p_row_bytes == 0 || (p_row_bytes & 3u) != 0) {
+		return nullptr;
+	}
+	uint32_t pattern;
+	memcpy(&pattern, p_data, sizeof(pattern));
+	// Row padding is not copied into the texture and may be uninitialized.
+	// Comparing it would reject constant image tiles for irrelevant bytes.
+	for (uint32_t row = 0; row < p_rows; row++) {
+		for (uint32_t i = 0; i < p_row_bytes; i += 4) {
+			uint32_t word;
+			memcpy(&word, p_data + uint64_t(row) * p_row_pitch + i, sizeof(word));
+			if (word != pattern) {
+				return nullptr;
+			}
+		}
+	}
+	const WGPUBuffer *cached = constant_tile_buffers.getptr(pattern);
+	if (cached != nullptr) {
+		return *cached;
+	}
+	if (constant_tile_buffers.size() >= 4) {
+		return nullptr; // Bound transient storage to 256 KiB per segment.
+	}
+	WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+	desc.label = { "Godot constant upload tile", WGPU_STRLEN };
+	desc.usage = WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst;
+	desc.size = TILE_SIZE;
+	WGPUBuffer buffer = wgpuDeviceCreateBuffer(device, &desc);
+	if (buffer == nullptr) {
+		return nullptr;
+	}
+	if (pattern != 0) {
+		LocalVector<uint32_t> data;
+		data.resize(TILE_SIZE / sizeof(uint32_t));
+		for (uint32_t &word : data) {
+			word = pattern;
+		}
+		_counted_write_buffer(buffer, 0, data.ptr(), TILE_SIZE);
+	}
+	constant_tile_buffers.insert(pattern, buffer);
+	return buffer;
+}
+
 void RenderingDeviceDriverWebGPU::_mirror_buffer_copy(const BufferInfo *p_src, BufferInfo *p_dst, VectorView<BufferCopyRegion> p_regions) {
 	// Mirrors are updated when the copy is encoded. The render graph keeps
 	// a write and a later read of one buffer in order, so a download encoded
@@ -3750,6 +3799,8 @@ void RenderingDeviceDriverWebGPU::command_copy_buffer_to_texture(CommandBufferID
 	}
 	// See command_copy_buffer: persistently mapped staging never unmaps, so
 	// push each region's source bytes from the shadow before the copy runs.
+	LocalVector<WGPUBuffer> constant_sources;
+	constant_sources.resize_initialized(p_regions.size());
 	{
 		BufferInfo *src_sync = (BufferInfo *)p_src_buffer.id;
 		if (src_sync->shadow != nullptr && !src_sync->dynamic) {
@@ -3763,7 +3814,15 @@ void RenderingDeviceDriverWebGPU::command_copy_buffer_to_texture(CommandBufferID
 				const uint64_t data_size = (uint64_t)sync_bytes_per_row * (uint64_t)sync_rows * (uint64_t)region.texture_region_size.z;
 				const uint64_t write_offset = region.buffer_offset & ~3ull;
 				const uint64_t write_size = MIN((((region.buffer_offset + data_size + 3ull) & ~3ull) - write_offset), src_sync->size - write_offset);
-				_upload_shadow_region(src_sync, write_offset, write_size);
+				if (use_zero_skip && src_sync->copy_only && region.buffer_offset == write_offset) {
+					const uint32_t row_bytes = sync_block_bytes != 0 ? (((uint32_t)region.texture_region_size.x + sync_block_w - 1u) / sync_block_w) * sync_block_bytes : (uint32_t)region.texture_region_size.x * _data_format_texel_size(dst_sync->format);
+					if (data_size <= write_size) {
+						constant_sources[i] = _constant_texture_upload(src_sync->shadow + write_offset, row_bytes, sync_bytes_per_row, sync_rows * (uint32_t)region.texture_region_size.z);
+					}
+				}
+				if (constant_sources[i] == nullptr) {
+					_upload_shadow_region(src_sync, write_offset, write_size);
+				}
 			}
 		}
 	}
@@ -3776,8 +3835,8 @@ void RenderingDeviceDriverWebGPU::command_copy_buffer_to_texture(CommandBufferID
 	for (uint32_t i = 0; i < p_regions.size(); i++) {
 		const BufferTextureCopyRegion &region = p_regions[i];
 		WGPUTexelCopyBufferInfo src = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
-		src.buffer = ((BufferInfo *)p_src_buffer.id)->buffer;
-		src.layout.offset = region.buffer_offset;
+		src.buffer = constant_sources[i] != nullptr ? constant_sources[i] : ((BufferInfo *)p_src_buffer.id)->buffer;
+		src.layout.offset = constant_sources[i] != nullptr ? 0 : region.buffer_offset;
 		// For compressed formats the buffer layout is expressed in block
 		// rows (the extent stays in texels, per WebGPU's copy rules).
 		const uint32_t buffer_rows = block_bytes != 0 ? (((uint32_t)region.texture_region_size.y + block_h - 1u) / block_h) : (uint32_t)region.texture_region_size.y;
@@ -3799,7 +3858,7 @@ void RenderingDeviceDriverWebGPU::command_copy_buffer_to_texture(CommandBufferID
 			WGPUBuffer staging = wgpuDeviceCreateBuffer(device, &staging_desc);
 			ERR_FAIL_NULL(staging);
 			for (uint32_t row = 0; row < rows; row++) {
-				wgpuCommandEncoderCopyBufferToBuffer(cb_info->encoder, src.buffer, region.buffer_offset + (uint64_t)row * bytes_per_row, staging, (uint64_t)row * packed_stride, bytes_per_row);
+				wgpuCommandEncoderCopyBufferToBuffer(cb_info->encoder, src.buffer, src.layout.offset + (uint64_t)row * bytes_per_row, staging, (uint64_t)row * packed_stride, bytes_per_row);
 			}
 			WGPUTexelCopyBufferInfo packed_src = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
 			packed_src.buffer = staging;
@@ -7536,6 +7595,12 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
 }
 
 void RenderingDeviceDriverWebGPU::end_segment() {
+	// Finished command buffers retain the sources they reference. Release
+	// our handles, without destroy(), so queued copies keep their contents.
+	for (const KeyValue<uint32_t, WGPUBuffer> &tile : constant_tile_buffers) {
+		wgpuBufferRelease(tile.value);
+	}
+	constant_tile_buffers.clear();
 }
 
 RenderingDeviceDriverWebGPU::RenderingDeviceDriverWebGPU(RenderingContextDriverWebGPU *p_context) :

@@ -69,12 +69,12 @@ try {
         assert.ok(Object.values(result.results).some(test => test.state === 'mismatch'));
         console.log('CONFIRMED GAP: callbacks arrived but GPU-written data was incorrect.');
     } else if (failMapping) {
-        assert.equal(Object.keys(result.results).length, 30);
+        assert.equal(Object.keys(result.results).length, 33);
         assert.ok(Object.values(result.results).every(test => test.callback_received && test.state === 'empty'));
         assert.ok(Object.values(result.callback_counts).every(count => count === 1));
         console.log('PASS: mapping failures deliver exactly one empty callback per request.');
     } else {
-        assert.equal(Object.keys(result.results).length, 30);
+        assert.equal(Object.keys(result.results).length, 33);
         assert.ok(result.frames_seen > 3);
         assert.equal(result.passed, true, JSON.stringify(result.results));
         console.log('PASS: asynchronous buffer and texture readback match GPU writes.');
