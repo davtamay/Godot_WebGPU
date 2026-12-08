@@ -347,6 +347,7 @@
 | 316 | [shared] rendering: Preserve async readback across staging flushes | Buffer and texture requests crossing the staging cap discarded earlier regions. Register each partial request before flushing, retain result assembly independently of frames, and deliver one complete callback even when map completions arrive out of order. One failed part returns one empty result. Requests fitting one segment retain their existing path. Reset frame-local indices even if a flush precedes the first region. Shared RD implementation necessarily exceeds the usual line guideline; isolated correctness patch for synchronous-map and async-map drivers, with no WebGPU-specific branches. Regression uses a 1 MiB staging cap, oversized unaligned buffers, mip/volume/array textures, repeated atlas snapshots and failure injection (49 cases). |
 | 317 | [shared] windows: Synchronize process working-directory access | Protect runtime current-directory snapshots and native child creation with the existing recursive global mutex. A checked helper replaces three duplicated launch blocks and releases the lock before waiting or reading pipes. Exact five-file shared admission; validated with concurrent launch/API tests, clean shader exports and desktop integration gates. |
 | 318 | [shared] webgpu: Record bound pipeline usage | Save pipelines bound by passes or render bundles, excluding unused warmups; compact referenced shader/layout data. Creation, rendering and driver scene warming are unchanged. |
+| 319 | [shared] web: Cache exported pipeline packs in PWAs | Include the actual WebGPU pack in the standard offline cache, using the Gzip request suffix when applicable. No pack is added for absent or rejected recordings. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
@@ -535,6 +536,20 @@ identical pixels and compute output. Both are part of the local gate runner.
 Full release-template and game regressions remain necessary before promotion.
 The recorder's existing engine-loader file necessarily exceeds the approximate
 shared-file line guideline; its changes are confined to the recording path.
+
+
+## PWA pipeline-pack cache (patch 319)
+
+The standard PWA exporter includes a pipeline pack only when the current export
+actually shipped one. The optional cache uses the same Gzip suffix as the loader;
+Brotli hosts negotiate the ordinary filename. A stale file left in an output
+folder is not evidence that the current export accepted that recording.
+
+`pwa-cache-smoke.mjs` checks a generated manifest, verifies cached payload hashes,
+and boots the ordinary exported page offline with its pipeline pack. Run it on
+Disabled, Gzip and Brotli exports, plus an export without a pack. No game-side
+cache script or custom HTML shell is required. These are cache correctness
+changes; compression already belongs to the engine exporter.
 
 ## Rules
 
