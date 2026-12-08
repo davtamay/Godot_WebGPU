@@ -1,5 +1,5 @@
 /**
- * Pipeline pack: the render and compute pipelines a WebGPU game created in a
+ * Pipeline pack: the render and compute pipelines a WebGPU game bound in a
  * recorded session, with their shader code and layouts, compiled by the
  * loader while the game downloads.
  *
@@ -69,7 +69,9 @@ const WebGPUPipelinePack = (function () {
 		};
 	}
 
-	// Records what the session creates (see the file comment).
+	// Records bound pipelines, including those in render bundles. The engine
+	// may create unused effect variants and alternate-MSAA warmups; recording
+	// those would make the next visit wait for work the scene never needed.
 	function record(device) {
 		const ids = new WeakMap();
 		const modules = [];
@@ -80,6 +82,7 @@ const WebGPUPipelinePack = (function () {
 		const plIndex = new Map();
 		const pipelines = [];
 		const seen = new Set();
+		const pipelineEntries = new WeakMap();
 		const refOf = function (v) {
 			return ids.get(v);
 		};
@@ -114,12 +117,14 @@ const WebGPUPipelinePack = (function () {
 			ids.set(layout, { 'p': i });
 		});
 		const pipeline = function (kind) {
-			return function (desc) {
+			return function (desc, result) {
 				const entry = { 'kind': kind, 'desc': canonical(desc, refOf) };
-				const key = JSON.stringify(entry);
-				if (!seen.has(key)) {
-					seen.add(key);
-					pipelines.push(entry);
+				if (result && typeof result.then === 'function') {
+					result.then(function (p) {
+						pipelineEntries.set(p, entry);
+					}, function () {});
+				} else {
+					pipelineEntries.set(result, entry);
 				}
 			};
 		};
@@ -127,6 +132,30 @@ const WebGPUPipelinePack = (function () {
 		wrapMethod(device, 'createRenderPipelineAsync', pipeline('render'));
 		wrapMethod(device, 'createComputePipeline', pipeline('compute'));
 		wrapMethod(device, 'createComputePipelineAsync', pipeline('compute'));
+		const watchEncoder = function (encoder) {
+			const bind = encoder['setPipeline'].bind(encoder);
+			encoder['setPipeline'] = function (p) {
+				bind(p);
+				const entry = pipelineEntries.get(p);
+				if (entry) {
+					const key = JSON.stringify(entry);
+					if (!seen.has(key)) {
+						seen.add(key);
+						pipelines.push(entry);
+					}
+				}
+			};
+		};
+		wrapMethod(device, 'createCommandEncoder', function (desc, encoder) {
+			['beginRenderPass', 'beginComputePass'].forEach(function (name) {
+				wrapMethod(encoder, name, function (passDesc, pass) {
+					watchEncoder(pass);
+				});
+			});
+		});
+		wrapMethod(device, 'createRenderBundleEncoder', function (desc, encoder) {
+			watchEncoder(encoder);
+		});
 		window['__godotWebGPUSavePipelinePack'] = function () {
 			// The engine build that recorded it, from the pipeline key list.
 			const keys = String(window['__godotWebGPUPipelineKeys'] || '');
@@ -137,7 +166,37 @@ const WebGPUPipelinePack = (function () {
 				'features': shaderFeatures(device),
 				'canvas': navigator['gpu']['getPreferredCanvasFormat'](),
 			};
-			const body = { 'modules': modules, 'bgls': bgls, 'pls': pls, 'pipelines': pipelines };
+			// Keep only objects referenced by the saved pipelines. Remap the
+			// explicit object references, leaving shader constants untouched.
+			const body = { 'modules': [], 'bgls': [], 'pls': [], 'pipelines': [] };
+			const sources = { 'modules': modules, 'bgls': bgls, 'pls': pls };
+			const indices = { 'modules': new Map(), 'bgls': new Map(), 'pls': new Map() };
+			const copy = function (kind, index) {
+				if (!indices[kind].has(index)) {
+					let value = sources[kind][index];
+					if (kind === 'pls') {
+						value = value.map(function (r) {
+							return { 'g': copy('bgls', r['g']) };
+						});
+					}
+					indices[kind].set(index, body[kind].length);
+					body[kind].push(value);
+				}
+				return indices[kind].get(index);
+			};
+			body['pipelines'] = pipelines.map(function (entry) {
+				const saved = JSON.parse(JSON.stringify(entry));
+				const desc = saved['desc'];
+				if (desc['layout'] && desc['layout']['p'] !== undefined) {
+					desc['layout'] = { 'p': copy('pls', desc['layout']['p']) };
+				}
+				['vertex', 'fragment', 'compute'].forEach(function (stage) {
+					if (desc[stage] && desc[stage]['module']['m'] !== undefined) {
+						desc[stage]['module'] = { 'm': copy('modules', desc[stage]['module']['m']) };
+					}
+				});
+				return saved;
+			});
 			const blob = new Blob([JSON.stringify(header), '\n', JSON.stringify(body)], { type: 'application/octet-stream' });
 			const link = /** @type {!HTMLAnchorElement} */ (document.createElement('a'));
 			link.href = URL.createObjectURL(blob);
@@ -145,7 +204,7 @@ const WebGPUPipelinePack = (function () {
 			document.body.appendChild(link);
 			link.click();
 			link.remove();
-			return `${pipelines.length} pipelines, ${modules.length} shaders`;
+			return `${pipelines.length} pipelines, ${body['modules'].length} shaders`;
 		};
 		console.log('WebGPU: recording a pipeline pack; call __godotWebGPUSavePipelinePack() to save it.'); // eslint-disable-line no-console
 	}

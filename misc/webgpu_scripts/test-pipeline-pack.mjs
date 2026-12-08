@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+// Exercise the recorder's WebGPU object relationships without a GPU. Browser
+// replay separately checks that these descriptors still create real pipelines.
+const source = fs.readFileSync(new URL('../../platform/web/js/engine/pipeline_pack.js', import.meta.url), 'utf8');
+let blob;
+const window = { __godotWebGPUPipelineKeys: '# engine test-build\n' };
+const context = {
+    window, Blob, console: { log() {} },
+    navigator: { gpu: { getPreferredCanvasFormat: () => 'bgra8unorm' } },
+    URL: { createObjectURL(value) { blob = value; return 'blob:recording'; } },
+    document: { body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {} }) },
+};
+vm.runInNewContext(source + '\nthis.Pack = WebGPUPipelinePack;', context);
+const calls = [];
+function device() {
+    const d = { features: new Set(['shader-f16']) };
+    const encoder = () => ({
+        setPipeline(p) { assert.equal(p.device, d); calls.push(p); },
+        beginRenderPass() { return encoder(); },
+        beginComputePass() { return encoder(); },
+    });
+    for (const name of ['createShaderModule', 'createBindGroupLayout', 'createPipelineLayout', 'createRenderPipeline', 'createComputePipeline']) {
+        d[name] = function (desc) { assert.equal(this, d); return { device: d, name, desc }; };
+    }
+    for (const name of ['createRenderPipelineAsync', 'createComputePipelineAsync']) {
+        d[name] = function (desc) {
+            assert.equal(this, d);
+            return desc.label === 'reject' ? Promise.reject(new Error('compile failed')) : Promise.resolve({ device: d, name, desc });
+        };
+    }
+    d.createCommandEncoder = d.createRenderBundleEncoder = function () { assert.equal(this, d); return encoder(); };
+    return d;
+}
+const d = device();
+context.Pack.record(d);
+const unusedModule = d.createShaderModule({ code: 'unused shader' });
+const unusedGroup = d.createBindGroupLayout({ entries: [{ binding: 9, visibility: 4, buffer: { type: 'uniform' } }] });
+const unusedLayout = d.createPipelineLayout({ bindGroupLayouts: [unusedGroup] });
+d.createComputePipeline({ layout: unusedLayout, compute: { module: unusedModule, entryPoint: 'unused' } });
+await d.createRenderPipelineAsync({ layout: unusedLayout, vertex: { module: unusedModule, entryPoint: 'unused' } });
+async function save() {
+    const message = window.__godotWebGPUSavePipelinePack();
+    const [header, body] = (await blob.text()).split('\n').map(JSON.parse);
+    assert.equal(header.engine, 'test-build');
+    assert.deepEqual(header.features, ['shader-f16']);
+    return { message, body };
+}
+assert.deepEqual((await save()).body, { modules: [], bgls: [], pls: [], pipelines: [] }, 'Creation without binding does not add startup work');
+
+const computeModule = d.createShaderModule({ code: 'compute shader' });
+const vertexModule = d.createShaderModule({ code: 'vertex shader' });
+const fragmentModule = d.createShaderModule({ code: 'fragment shader' });
+const group = d.createBindGroupLayout({ label: 'ignored', entries: [{ binding: 0, visibility: 4, buffer: { type: 'storage' } }] });
+const groupDuplicate = d.createBindGroupLayout({ entries: [{ visibility: 4, buffer: { type: 'storage' }, binding: 0 }] });
+const layout = d.createPipelineLayout({ bindGroupLayouts: [group] });
+const layoutDuplicate = d.createPipelineLayout({ bindGroupLayouts: [groupDuplicate] });
+const compute = { layout, compute: { module: computeModule, entryPoint: 'main', constants: { m: 7, p: 3 } } };
+const cp = d.createComputePipeline(compute);
+const command = d.createCommandEncoder();
+const pass = command.beginComputePass();
+pass.setPipeline(cp);
+pass.setPipeline(cp);
+const cpDuplicate = await d.createComputePipelineAsync({ ...compute, label: 'duplicate', layout: layoutDuplicate });
+pass.setPipeline(cpDuplicate);
+const render = { layout, vertex: { module: vertexModule, entryPoint: 'main', buffers: [] }, fragment: { module: fragmentModule, entryPoint: 'main', targets: [{ format: 'bgra8unorm' }] } };
+const rp = d.createRenderPipeline(render);
+command.beginRenderPass({}).setPipeline(rp);
+const bundle = d.createRenderBundleEncoder({ colorFormats: ['bgra8unorm'] });
+const bundlePipeline = await d.createRenderPipelineAsync({ ...render, multisample: { count: 4 } });
+bundle.setPipeline(bundlePipeline);
+await assert.rejects(d.createComputePipelineAsync({ ...compute, label: 'reject' }), /compile failed/);
+assert.equal(calls.length, 5, 'Every bind is forwarded unchanged, including duplicates');
+assert.deepEqual(calls, [cp, cp, cpDuplicate, rp, bundlePipeline]);
+
+const first = await save();
+assert.equal(first.message, '3 pipelines, 3 shaders');
+assert.deepEqual(first.body.modules, ['compute shader', 'vertex shader', 'fragment shader']);
+assert.equal(first.body.bgls.length, 1);
+assert.equal(first.body.pls.length, 1);
+assert.deepEqual(first.body.pls, [[{ g: 0 }]]);
+assert.deepEqual(first.body.pipelines[0].desc.compute.module, { m: 0 });
+assert.deepEqual(first.body.pipelines[0].desc.compute.constants, { m: 7, p: 3 }, 'Compaction must not remap user constants');
+assert.deepEqual(first.body.pipelines[1].desc.vertex.module, { m: 1 });
+assert.deepEqual(first.body.pipelines[1].desc.fragment.module, { m: 2 });
+assert.deepEqual(first.body.pipelines[2].desc.multisample, { count: 4 });
+assert.ok(first.body.pipelines.every(p => p.desc.layout.p === 0));
+assert.ok(!JSON.stringify(first.body).includes('unused'));
+
+// Recording retains identities after a save; a later bind is added without
+// changing earlier snapshots or leaking unused resources from another device.
+const other = device();
+const otherModule = other.createShaderModule({ code: 'other device' });
+other.createCommandEncoder().beginComputePass().setPipeline(other.createComputePipeline({ layout: 'auto', compute: { module: otherModule } }));
+const auto = await d.createComputePipelineAsync({ layout: 'auto', compute: { module: computeModule, entryPoint: 'other' } });
+pass.setPipeline(auto);
+const second = await save();
+assert.equal(second.body.pipelines.length, 4);
+assert.equal(second.body.pipelines[3].desc.layout, 'auto');
+assert.equal(first.body.pipelines.length, 3);
+assert.equal(second.body.modules.length, 3);
+assert.deepEqual(second.body, (await save()).body, 'Repeated saves are stable');
+console.log('PASS: bound sync/async compute, render passes, bundles, rejection, deduplication, reference compaction, incremental save and device isolation');
