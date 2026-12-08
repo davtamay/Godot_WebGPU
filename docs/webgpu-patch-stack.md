@@ -345,6 +345,7 @@
 | 314 | webgpu: Bound binding declaration searches | Material creation searched the remainder of large WGSL modules for absent storage qualifiers once per binding. Limit those searches to the declaration; the existing bounded-search helper now returns the matching pointer while retaining truth-value use at its other call sites. No shared Godot source or shader-cache format change. |
 | 315 | webgpu: Reuse constant texture upload tiles | Repeated atlas updates upload constant image tiles through staging. Compare pixel bytes only (row padding is irrelevant), then copy from immutable pattern buffers reused within the command segment. At most four 64 KiB buffers; other sizes/patterns retain the existing upload path. Release handles at segment end without destroying recorded sources. Existing nozeroskip disables the path. Byte-exact GPU regression covers dense multibyte patterns, zero overwrites, odd edges and staging reuse in both modes; no shared Godot source edits. |
 | 316 | [shared] rendering: Preserve async readback across staging flushes | Buffer and texture requests crossing the staging cap discarded earlier regions. Register each partial request before flushing, retain result assembly independently of frames, and deliver one complete callback even when map completions arrive out of order. One failed part returns one empty result. Requests fitting one segment retain their existing path. Reset frame-local indices even if a flush precedes the first region. Shared RD implementation necessarily exceeds the usual line guideline; isolated correctness patch for synchronous-map and async-map drivers, with no WebGPU-specific branches. Regression uses a 1 MiB staging cap, oversized unaligned buffers, mip/volume/array textures, repeated atlas snapshots and failure injection (49 cases). |
+| 317 | [shared] windows: Synchronize process working-directory access | Protect runtime current-directory snapshots and native child creation with the existing recursive global mutex. A checked helper replaces three duplicated launch blocks and releases the lock before waiting or reading pipes. Exact five-file shared admission; validated with concurrent launch/API tests, clean shader exports and desktop integration gates. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
@@ -472,6 +473,49 @@ exclusion fails the build.
 9. **Waiting on the platform.** Multiview, multi-draw-indirect (still
    behind Chrome's unsafe flag), foveation and depth on the WebGPU XR
    binding, texture atomics.
+
+## Windows export-stability candidate (patch 317)
+
+The local candidate on `codex/export-stability-20261208` synchronizes Windows
+current-directory readers and process creation with the existing recursive global
+mutex used by `DirAccessWindows::change_dir`. It addresses a reproduced race in
+parallel shader-tool launches. Patch 317 remains a candidate pending publication
+and promotion checks.
+
+The shared-file allowlist admits exactly these implementation files for this
+repair: `drivers/windows/dir_access_windows.cpp`,
+`drivers/windows/file_access_windows.cpp`, `platform/windows/os_windows.cpp`,
+`platform/windows/display_server_windows.cpp`, and
+`platform/windows/export/export_plugin.cpp`. The implementation commit is tagged
+`[shared]`. This is a Windows correctness fix for every renderer, so it
+intentionally applies without a WebGPU feature flag; it adds no web runtime code.
+The `os_windows.cpp` change exceeds the approximate per-file line guideline
+because one checked process-creation helper replaces three duplicated blocks.
+The other four files each gain a scoped lock.
+
+The helper releases the global mutex before pipe reads and child waits. The
+existing mutex is recursive, including directory construction inside an already
+locked directory operation. Native OS construction resets the initial directory
+before runtime worker activity and remains unchanged.
+
+Local evidence is preserved under
+`C:/Users/davta/work/export-stability-20261208/`: 3,200 launch regressions, 360
+process API checks and three full shader exports passed. Integration validation
+also passed all 23 runtime gates, 294 web readback cases (both thread modes,
+including partial/all mapping failures), and 49 native Vulkan readback cases.
+The runtime gates include 14 device checks and 13 WebXR glue checks. Exact source,
+binary and artifact evidence is in `integration/INTEGRATION_VALIDATION.json`.
+The previously validated builds were reused with their hashes checked; remote CI,
+committed-stack replay, fresh revision-matched artifacts and promotion remain
+subsequent work.
+The native log audit additionally caught test-fixture audio-device setup errors
+and a missing empty `exclude_filter` setting. Fresh isolated fixtures with native
+`--audio-driver Dummy` passed clean Mobile/Forward+ exports and browser boots,
+plus the device export and all 14 device checks. Original diagnostic logs are
+preserved alongside the clean confirmations; browser audio was not disabled.
+The exact link to the earlier allocator-failure dump is not established, and
+project paths rejected by the CLI did not exercise the short-path conversion
+branch. Neither limitation is waived by file admission.
 
 ## Rules
 
