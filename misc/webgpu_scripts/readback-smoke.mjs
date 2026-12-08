@@ -14,6 +14,7 @@ const root = path.resolve(process.argv[2]);
 const reportPath = path.resolve(process.argv[3]);
 const noIsolation = process.argv.includes('--no-isolation');
 const failMapping = process.argv.includes('--expect-map-failure');
+const failOneMapping = process.argv.includes('--expect-partial-map-failure');
 const types = { '.html': 'text/html', '.js': 'application/javascript', '.wasm': 'application/wasm' };
 const server = http.createServer((request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -35,16 +36,20 @@ try {
     const page = await browser.newPage();
     // Delay actual mapping to exercise staging reuse and source destruction.
     // Failure mode rejects only this driver's owned download buffers.
-    await page.addInitScript(({ failMapping }) => {
+    await page.addInitScript(({ failMapping, failOneMapping }) => {
         const original = GPUBuffer.prototype.mapAsync;
+        let ordinal = 0, failed = false;
         GPUBuffer.prototype.mapAsync = function (...args) {
             if (this.label !== 'Godot async readback') return original.apply(this, args);
-            return new Promise(resolve => setTimeout(resolve, 150)).then(() => {
-                if (failMapping) throw new Error('Injected readback mapping failure');
+            const failThis = failMapping || (failOneMapping && !failed && this.size >= 512 * 1024);
+            if (failThis) failed = true;
+            const delay = (++ordinal % 3) * 150 + 150;
+            return new Promise(resolve => setTimeout(resolve, delay)).then(() => {
+                if (failThis) throw new Error('Injected readback mapping failure');
                 return original.apply(this, args);
             });
         };
-    }, { failMapping });
+    }, { failMapping, failOneMapping });
     const completed = new Promise((resolve, reject) => {
         timer = setTimeout(() => reject(Error('No readback report within 60 seconds')), 60000);
         page.on('console', message => {
@@ -58,8 +63,9 @@ try {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await completed;
     const hosting = await page.evaluate(() => ({ isolated: crossOriginIsolated, shared: typeof SharedArrayBuffer !== 'undefined' }));
-    fs.writeFileSync(reportPath, JSON.stringify({ result, hosting, failMapping, mappingDelayMs: 150, errors, messages }, null, 2));
+    fs.writeFileSync(reportPath, JSON.stringify({ result, hosting, failMapping, failOneMapping, mappingDelayMs: [150, 300, 450], errors, messages }, null, 2));
     assert.equal(errors.length, 0);
+    assert.equal(result.staging_max_mb, 1, 'The web feature override must also force the one-MiB staging pool.');
     assert.ok(messages.some(message => message.includes('WebGPU 1.0')));
     if (!noIsolation) assert.deepEqual(hosting, { isolated: true, shared: true });
     assert.ok(!messages.some(message => /Invalid CommandBuffer|GPUValidationError/.test(message)));
@@ -67,14 +73,23 @@ try {
     if (process.argv.includes('--expect-current-gap')) {
         assert.ok(Object.values(result.results).every(test => test.callback_received === true));
         assert.ok(Object.values(result.results).some(test => test.state === 'mismatch'));
+        for (const name of ['large_buffer', 'large_mips', 'large_volume']) {
+            assert.equal(result.results[name].state, 'mismatch', `${name} must expose the split-request regression on the baseline`);
+        }
         console.log('CONFIRMED GAP: callbacks arrived but GPU-written data was incorrect.');
     } else if (failMapping) {
-        assert.equal(Object.keys(result.results).length, 33);
+        assert.equal(Object.keys(result.results).length, 49);
         assert.ok(Object.values(result.results).every(test => test.callback_received && test.state === 'empty'));
         assert.ok(Object.values(result.callback_counts).every(count => count === 1));
         console.log('PASS: mapping failures deliver exactly one empty callback per request.');
+    } else if (failOneMapping) {
+        assert.equal(Object.keys(result.results).length, 49);
+        assert.equal(result.results.large_buffer.state, 'empty');
+        assert.ok(Object.entries(result.results).every(([name, test]) => test.callback_received && test.state === (name === 'large_buffer' ? 'empty' : 'pass')));
+        assert.ok(Object.values(result.callback_counts).every(count => count === 1));
+        console.log('PASS: one failed segment fails only its complete request, exactly once.');
     } else {
-        assert.equal(Object.keys(result.results).length, 33);
+        assert.equal(Object.keys(result.results).length, 49);
         assert.ok(result.frames_seen > 3);
         assert.equal(result.passed, true, JSON.stringify(result.results));
         console.log('PASS: asynchronous buffer and texture readback match GPU writes.');

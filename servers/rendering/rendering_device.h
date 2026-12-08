@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/object/ref_counted.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/os/condition_variable.h"
 #include "core/os/thread_safe.h"
@@ -215,7 +216,21 @@ private:
 	RID_Owner<Buffer, true> storage_buffer_owner;
 	RID_Owner<Buffer, true> texture_buffer_owner;
 
+	// Only allocated when a request crosses a staging flush. Parts can finish
+	// asynchronously and out of order; the caller still receives one result.
+	struct ReadbackResult : public RefCounted {
+		PackedByteArray data;
+		Callable callback;
+		uint32_t pending_parts = 1; // Submission holds one reference until done.
+		bool failed = false;
+		void finish_part();
+	};
+	static void _readback_chunk_complete(const PackedByteArray &p_data, const Ref<RefCounted> &p_result, const PackedInt64Array &p_offsets);
+	static Callable _readback_chunk_callback(const Ref<ReadbackResult> &p_result, LocalVector<RDD::BufferReadbackRegion> &r_regions, uint64_t &r_size);
+
 	struct BufferGetDataRequest {
+		Ref<ReadbackResult> result;
+		uint32_t array_offset = 0;
 		uint32_t prefix = 0; // Padding before the requested bytes in staging.
 		uint32_t frame_local_index = 0;
 		uint32_t frame_local_count = 0;
@@ -439,6 +454,7 @@ public:
 	void _texture_ensure_shareable_format(RID p_texture, const DataFormat &p_shareable_format);
 
 	struct TextureGetDataRequest {
+		Ref<ReadbackResult> result;
 		uint32_t frame_local_index = 0;
 		uint32_t frame_local_count = 0;
 		Callable callback;
