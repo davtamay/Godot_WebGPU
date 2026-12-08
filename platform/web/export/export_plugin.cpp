@@ -318,7 +318,7 @@ Error EditorExportPlatformWeb::_add_manifest_icon(const Ref<EditorExportPreset> 
 	return err;
 }
 
-Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_preset, const String p_path, const Vector<SharedObject> &p_shared_objects) {
+Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_preset, const String p_path, const Vector<SharedObject> &p_shared_objects, bool p_has_pipeline_pack) {
 	String proj_name = get_project_setting(p_preset, "application/config/name");
 	if (proj_name.is_empty()) {
 		proj_name = "Godot Game";
@@ -358,6 +358,9 @@ Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_prese
 		name + ".wasm" + heavy_suffix,
 		name + ".pck" + heavy_suffix
 	};
+	if (p_has_pipeline_pack) {
+		opt_cache_files.push_back(name + ".pipelines.pack" + heavy_suffix);
+	}
 	if (extensions) {
 		opt_cache_files.push_back(name + ".side.wasm");
 		for (int i = 0; i < p_shared_objects.size(); i++) {
@@ -733,7 +736,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 
 	// Generate the PWA worker and manifest
 	if (pwa) {
-		err = _build_pwa(p_preset, p_path, shared_objects);
+		err = _build_pwa(p_preset, p_path, shared_objects, file_sizes.has(base_name + ".pipelines.pack"));
 		if (err != OK) {
 			// Message is supplied by the subroutine method.
 			return err;
