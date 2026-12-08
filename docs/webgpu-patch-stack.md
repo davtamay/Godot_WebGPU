@@ -346,6 +346,7 @@
 | 315 | webgpu: Reuse constant texture upload tiles | Repeated atlas updates upload constant image tiles through staging. Compare pixel bytes only (row padding is irrelevant), then copy from immutable pattern buffers reused within the command segment. At most four 64 KiB buffers; other sizes/patterns retain the existing upload path. Release handles at segment end without destroying recorded sources. Existing nozeroskip disables the path. Byte-exact GPU regression covers dense multibyte patterns, zero overwrites, odd edges and staging reuse in both modes; no shared Godot source edits. |
 | 316 | [shared] rendering: Preserve async readback across staging flushes | Buffer and texture requests crossing the staging cap discarded earlier regions. Register each partial request before flushing, retain result assembly independently of frames, and deliver one complete callback even when map completions arrive out of order. One failed part returns one empty result. Requests fitting one segment retain their existing path. Reset frame-local indices even if a flush precedes the first region. Shared RD implementation necessarily exceeds the usual line guideline; isolated correctness patch for synchronous-map and async-map drivers, with no WebGPU-specific branches. Regression uses a 1 MiB staging cap, oversized unaligned buffers, mip/volume/array textures, repeated atlas snapshots and failure injection (49 cases). |
 | 317 | [shared] windows: Synchronize process working-directory access | Protect runtime current-directory snapshots and native child creation with the existing recursive global mutex. A checked helper replaces three duplicated launch blocks and releases the lock before waiting or reading pipes. Exact five-file shared admission; validated with concurrent launch/API tests, clean shader exports and desktop integration gates. |
+| 318 | [shared] webgpu: Record bound pipeline usage | Save pipelines bound by passes or render bundles, excluding unused warmups; compact referenced shader/layout data. Creation, rendering and driver scene warming are unchanged. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
@@ -516,6 +517,24 @@ preserved alongside the clean confirmations; browser audio was not disabled.
 The exact link to the earlier allocator-failure dump is not established, and
 project paths rejected by the CLI did not exercise the short-path conversion
 branch. Neither limitation is waived by file admission.
+
+
+## Bound pipeline recording (patch 318)
+
+The loader recorder saves pipelines when a compute pass, render pass, or render
+bundle binds them. Creation alone no longer adds unused renderer effects or
+alternate-MSAA warmups to the next visit's startup pack. Saved shader modules
+and layouts are compacted by explicit reference; pipeline state and shader
+constants are preserved. The driver still warms scene pipelines needed for
+first visibility, and ordinary rendering behavior is unchanged.
+
+`test-pipeline-pack.mjs` covers sync/async creation, failed compilation,
+deduplication, bundles, reference remapping, repeated saves and device isolation.
+`pipeline-pack-smoke.mjs` records and replays on actual WebGPU devices, requiring
+identical pixels and compute output. Both are part of the local gate runner.
+Full release-template and game regressions remain necessary before promotion.
+The recorder's existing engine-loader file necessarily exceeds the approximate
+shared-file line guideline; its changes are confined to the recording path.
 
 ## Rules
 
