@@ -12,3 +12,6 @@ window/size/viewport_height=360
 renderer/rendering_method="mobile"
 renderer/rendering_method.web="mobile"
 rendering_device/driver.web="webgpu"
+rendering_device/staging_buffer/block_size_kb=256
+rendering_device/staging_buffer/max_size_mb=1
+rendering_device/staging_buffer/max_size_mb.web=1
