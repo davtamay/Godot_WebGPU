@@ -348,6 +348,7 @@
 | 317 | [shared] windows: Synchronize process working-directory access | Protect runtime current-directory snapshots and native child creation with the existing recursive global mutex. A checked helper replaces three duplicated launch blocks and releases the lock before waiting or reading pipes. Exact five-file shared admission; validated with concurrent launch/API tests, clean shader exports and desktop integration gates. |
 | 318 | [shared] webgpu: Record bound pipeline usage | Save pipelines bound by passes or render bundles, excluding unused warmups; compact referenced shader/layout data. Creation, rendering and driver scene warming are unchanged. |
 | 319 | [shared] web: Cache exported pipeline packs in PWAs | Include the actual WebGPU pack in the standard offline cache, using the Gzip request suffix when applicable. No pack is added for absent or rejected recordings. |
+| 320 | [shared] web: Cache the PWA startup splash | Include the exported boot image in the required cache so offline visits retain it. The cache smoke closes its origin before revisiting to exclude service-worker update checks from page offline emulation. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
@@ -550,6 +551,14 @@ and boots the ordinary exported page offline with its pipeline pack. Run it on
 Disabled, Gzip and Brotli exports, plus an export without a pack. No game-side
 cache script or custom HTML shell is required. These are cache correctness
 changes; compression already belongs to the engine exporter.
+
+## PWA startup splash (patch 320)
+
+Native offline testing exposed a missing required resource: the HTML requests
+the exported startup PNG, but the worker did not cache it. Include that image
+in the standard cache and verify its cached hash. The offline smoke also closes
+its origin before revisiting: browser service-worker update checks can bypass
+page-level offline emulation, so an open server is not a sufficient offline test.
 
 ## Rules
 
