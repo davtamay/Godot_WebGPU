@@ -1694,16 +1694,16 @@ void RenderingDeviceDriverWebGPU::swap_chain_free(SwapChainID p_swap_chain) {
 #endif
 
 
-static bool memmem_compat(const char *p_haystack, size_t p_len, const char *p_needle, size_t p_needle_len) {
+static const char *memmem_compat(const char *p_haystack, size_t p_len, const char *p_needle, size_t p_needle_len) {
 	if (p_needle_len > p_len) {
-		return false;
+		return nullptr;
 	}
 	for (size_t i = 0; i + p_needle_len <= p_len; i++) {
 		if (memcmp(p_haystack + i, p_needle, p_needle_len) == 0) {
-			return true;
+			return p_haystack + i;
 		}
 	}
-	return false;
+	return nullptr;
 }
 
 
@@ -4123,7 +4123,9 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 					if (decl_end != nullptr && decl_end - cursor < 200) {
 						const size_t decl_len = decl_end - cursor;
 						String var_name;
-						const char *var_kw = strstr(cursor, "var");
+						// Search only this declaration. A missing storage qualifier
+						// must not scan the rest of a large scene shader per binding.
+						const char *var_kw = memmem_compat(cursor, decl_len, "var", 3);
 						if (var_kw != nullptr && var_kw < decl_end) {
 							const char *name_start = var_kw + 3;
 							if (*name_start == '<') { // var<...> qualifier.
@@ -4146,7 +4148,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 						if (memmem_compat(cursor, decl_len, "_multisampled_", 14)) {
 							multisampled_texture_bindings.insert(key);
 						}
-						const char *buffer_kw = strstr(cursor, "var<storage");
+						const char *buffer_kw = memmem_compat(cursor, decl_len, "var<storage", 11);
 						if (buffer_kw != nullptr && buffer_kw < decl_end) {
 							const bool rw = memmem_compat(buffer_kw, decl_end - buffer_kw, "read_write", 10);
 							bool *existing = storage_buffer_read_write.getptr(key);
@@ -4156,7 +4158,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 								storage_buffer_read_write.insert(key, rw);
 							}
 						}
-						const char *storage_kw = strstr(cursor, "texture_storage_");
+						const char *storage_kw = memmem_compat(cursor, decl_len, "texture_storage_", 16);
 						if (storage_kw != nullptr && storage_kw < decl_end) {
 							const char *lt = strchr(storage_kw, '<');
 							const char *gt = lt != nullptr ? strchr(lt, '>') : nullptr;
