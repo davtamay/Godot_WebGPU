@@ -14,6 +14,9 @@ const config = JSON.parse(html.match(/const GODOT_CONFIG = (\{[^\n]+\});/)[1]);
 assert.ok(config.serviceWorker, 'PWA must be enabled in the engine export');
 const worker = fs.readFileSync(path.join(root, config.serviceWorker), 'utf8');
 const files = JSON.parse(worker.match(/const CACHEABLE_FILES = (\[[^\n]+\]);/)[1]);
+const required = JSON.parse(worker.match(/const CACHED_FILES = (\[[^\n]+\]);/)[1]);
+assert.equal(required[0], config.executable + '.html', 'The worker navigation fallback uses the first required file');
+assert.ok(required.includes(config.executable + '.png'), 'Cache the exported startup splash for offline visits');
 const suffix = config.compression === 'gzip' ? '.gz' : '';
 const expected = [config.executable + '.wasm' + suffix, config.executable + '.pck' + suffix];
 if (config.pipelinePack) expected.push(config.pipelinePack + suffix);
@@ -57,22 +60,28 @@ try {
             result.push({ name, bytes: bytes.byteLength, sha256: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('') });
         }
         return result;
-    }, { cacheName, files });
+    }, { cacheName, files: files.concat(config.executable + '.png') });
     for (const entry of stored) {
         const bytes = fs.readFileSync(path.join(root, entry.name));
         assert.equal(entry.bytes, bytes.length);
         assert.equal(entry.sha256, crypto.createHash('sha256').update(bytes).digest('hex'));
     }
     const before = requests.length;
+    // Browser service-worker update checks can bypass page offline emulation.
+    // Close the origin as well so a successful revisit proves cache-only boot.
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
     await context.setOffline(true);
     await page.goto(url + '&cached_repeat');
     await page.waitForFunction(() => document.querySelector('canvas') && window.__godotWebGPUHoldPending !== undefined && !document.getElementById('godot-webgpu-preparing'), null, { timeout: 180000 });
     assert.equal(requests.length, before, 'Offline revisit makes no server requests');
     assert.ok(await page.evaluate(() => crossOriginIsolated && !!navigator.serviceWorker.controller));
+    const resources = await page.evaluate(() => performance.getEntriesByType('resource').map(r => ({ name: new URL(r.name).pathname.slice(1), worker: r.workerStart, transfer: r.transferSize })));
+    for (const file of files) assert.ok(resources.some(r => r.name === file && r.worker > 0 && r.transfer === 0), 'Served from the worker cache: ' + file);
     if (config.pipelinePack) assert.equal(await page.evaluate(() => window.__godotWebGPUPackPending), 0);
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ passed: true, compression: config.compression || 'disabled', cached: stored, offline_revisit: true, pipeline_pack: config.pipelinePack || null }));
+    console.log(JSON.stringify({ passed: true, compression: config.compression || 'disabled', cached: stored, offline_revisit: true, origin_stopped: true, pipeline_pack: config.pipelinePack || null }));
 } finally {
     await browser?.close();
-    await new Promise(resolve => server.close(resolve));
+    if (server.listening) await new Promise(resolve => server.close(resolve));
 }
