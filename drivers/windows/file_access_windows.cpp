@@ -84,6 +84,8 @@ String FileAccessWindows::fix_path(const String &p_path) const {
 	String r_path = FileAccess::fix_path(p_path);
 
 	if (r_path.is_relative_path()) {
+		GLOBAL_LOCK_FUNCTION
+
 		Char16String current_dir_name;
 		size_t str_len = GetCurrentDirectoryW(0, nullptr);
 		current_dir_name.resize_uninitialized(str_len + 1);
