@@ -259,6 +259,7 @@ const Engine = (function () {
 				if (initPromise) {
 					return initPromise;
 				}
+				WebGPUStartup['begin'](this.config.experimentalWebGPU);
 				preloader.setCompression(this.config.compression);
 				if (loadPromise == null) {
 					if (!basePath) {
@@ -272,6 +273,7 @@ const Engine = (function () {
 				// downloaded, so a pipeline pack compiles during the download
 				// (see WebGPUPipelinePack).
 				const devicePromise = initWebGPUDevice(this.config).then(function (device) {
+					WebGPUStartup['mark']('device_ready');
 					if (device) {
 						const search = new URLSearchParams(window.location.search);
 						const recording = search.has('recordpipelines');
@@ -396,11 +398,15 @@ const Engine = (function () {
 							+ 'Enable "Extensions Support" for your export preset and/or build your custom template with "dlink_enabled=yes".'));
 					}
 					return new Promise(function (resolve, reject) {
+						WebGPUStartup['mark']('copy_to_fs_start');
 						for (const file of preloader.preloadedFiles) {
 							me.rtenv['copyToFS'](file.path, file.buffer);
 						}
 						preloader.preloadedFiles.length = 0; // Clear memory
+						WebGPUStartup['mark']('copy_to_fs_end');
+						WebGPUStartup['mark']('main_start');
 						me.rtenv['callMain'](me.config.args);
+						WebGPUStartup['mark']('main_returned');
 						initPromise = null;
 						me.installServiceWorker();
 						resolve();
