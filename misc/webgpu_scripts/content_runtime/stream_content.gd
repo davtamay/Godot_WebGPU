@@ -36,12 +36,24 @@ func prioritize(bundle_ids: Array, priority: float) -> void:
 	if _store == null: return
 	for id in bundle_ids: _store.prioritize(id, priority)
 
+func prepare_dependency(id: String, priority: float) -> bool:
+	if _store == null or (_packs.has(id) and _packs[id].state == "ready"): return true
+	return bool(_store.ensure(id, priority))
+
 func progress(id: String) -> Dictionary:
 	return _slots.get(id, {}).get("progress", {})
 
-func progress_text(id: String) -> String:
+func progress_text(id: String, bundle_ids: Array = []) -> String:
 	var data := progress(id)
-	if state(id) == "failed": return "Area download interrupted. Retrying; the current area stays playable."
+	# Transfer-only demand has no scene lease yet. Keep its progress visible
+	# when the movement guard reaches it before resource preparation starts.
+	if data.is_empty() and _store != null:
+		for bundle in bundle_ids:
+			var dependency: Dictionary = JSON.parse_string(_store.progress(bundle))
+			if dependency.get("phase", "idle") not in ["idle", "ready"]:
+				data = dependency
+				break
+	if state(id) == "failed" or data.get("phase", "") == "failed": return "Area download interrupted. Retrying; the current area stays playable."
 	if data.get("phase", "") == "downloading":
 		return "Downloading next area: %d%%  /  %.1f of %.1f MB" % [100.0*data.get("loaded",0)/maxf(1,data.get("total",1)),data.get("loaded",0)/1000000.0,data.get("total",0)/1000000.0]
 	if data.get("phase", "") == "verifying": return "Checking downloaded area..."
