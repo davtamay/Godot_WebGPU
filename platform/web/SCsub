@@ -130,6 +130,7 @@ engine = [
     "js/engine/features.js",
     "js/engine/preloader.js",
     "js/engine/pipeline_pack.js",
+    "js/engine/startup.js",
     "js/engine/config.js",
     "js/engine/engine.js",
 ]
