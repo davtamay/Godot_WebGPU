@@ -366,6 +366,7 @@
 | 335 | web: Preserve native pack data order when splitting content | The directory is name-sorted independently of payload order; retain payload locality so splitting scene content does not worsen shader-cache compression. Regression fixture covers independently sorted directories. |
 | 336 | webgpu: Marshal background transfer commands to the device thread | Resource-loader texture uploads record commands off the main thread. Use the existing synchronous device-thread guard for transfer encoding, submission and pool cleanup; keep transfer submissions out of rendered-frame accounting. |
 | 337 | web: Add bounded benchmark reports and larger-content validation | Reusable phase histograms and engine counters, imported texture partitioning, progress-aware content deadlines, and startup diagnostics/retry for project-download failures outside engine initialization. |
+| 338 | [shared] webgpu: Distinguish prepared pipeline reuse from synchronous compilation | A synchronous binding call can return a cached prepared pipeline without compiling. Count those cache hits separately and exclude only proven reuse from background-overlap warnings and quiet-frame accounting; real misses remain diagnosed. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the

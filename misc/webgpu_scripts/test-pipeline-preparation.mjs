@@ -29,7 +29,9 @@ assert.equal(f.calls.length,1,'A concurrent engine request joins the prepared pr
 f.release();const pipeline=await joined;
 assert.equal(pipeline,f.calls[0].pipeline);assert.equal(f.window.__godotWebGPUPackPending,0);
 assert.equal(await f.device.createComputePipelineAsync(f.descriptor()),pipeline,'A later request reuses the retained pipeline');
+assert.equal(f.window.__godotWebGPUPackStats.sync_reused,0,'Async reuse is separate from synchronous cache hits');
 assert.equal(f.device.createComputePipeline(f.descriptor()),pipeline,'Completed preparation also serves synchronous requests');
+assert.equal(f.window.__godotWebGPUPackStats.sync_reused,1);
 assert.equal(f.calls.length,1);assert.equal(f.window.__godotWebGPUPackStats.reused,3);
 const timing=f.window.__godotWebGPUPipelineTimings[0];
 assert.equal(timing.requests,3);assert.equal(timing.index,0);
@@ -51,6 +53,7 @@ assert.equal(failed.window.__godotWebGPUPipelineTimings[0].requests,1);
 
 const sync=fixture();await sync.context.Pack.compile(sync.device,'pack');
 sync.device.createComputePipeline(sync.descriptor());assert.equal(sync.calls.length,2,'Unfinished preparation cannot block a synchronous API');sync.release();await Promise.resolve();
+assert.equal(sync.window.__godotWebGPUPackStats.sync_reused,0,'A real synchronous compile must not be counted as cache reuse');
 
 const autoBody=structuredClone(body);autoBody.pipelines[0].desc.layout='auto';
 const auto=fixture(autoBody);await auto.context.Pack.compile(auto.device,'pack');auto.release();await Promise.resolve();
