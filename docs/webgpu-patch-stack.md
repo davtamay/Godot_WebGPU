@@ -369,6 +369,7 @@
 | 338 | [shared] webgpu: Distinguish prepared pipeline reuse from synchronous compilation | A synchronous binding call can return a cached prepared pipeline without compiling. Count those cache hits separately and exclude only proven reuse from background-overlap warnings and quiet-frame accounting; real misses remain diagnosed. |
 | 339 | web: Cache streamed startup once and prefetch areas before demand | Partitioned exports install a scoped cache worker before core requests, avoid large offline backfill downloads, schedule declared area prefetch after core startup, and expose verified transfer progress. Add browser fault/offline checks to local gates and CI. |
 | 340 | web: Build bounded scene units with shared dependency packs | Preserve source scenes and shared resource identity, measure authored bounds, partition native resources without byte loss, and report texture/transport payload sizes. |
+| 341 | web: Separate streamed preparation and activation with shared leases | Prioritize two bounded verified transfers, deduplicate demand, retain shared packs until their last consumer, and avoid nested resource-loader fan-out for small units. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
