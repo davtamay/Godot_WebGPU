@@ -85,12 +85,15 @@ def split(entries, profile):
         for name in [scene] + spec.get('private_resources', []):
             if not safe_path(name):
                 raise ValueError('Invalid private resource path')
-            remap = name + '.remap'
-            if remap in entries:
-                targets = re.findall(r'^path="res://([^"\n]+)"$', entries[remap].decode('utf-8'), re.M)
-                if len(targets) != 1:
-                    raise ValueError(f'Unsupported remap: {name}')
-                names = [remap, targets[0]]
+            remap = next((name + suffix for suffix in ('.remap', '.import') if name + suffix in entries), None)
+            if remap:
+                metadata = entries[remap].decode('utf-8')
+                section = re.search(r'^\[remap\]\s*\n(.*?)(?=^\[|\Z)', metadata, re.M | re.S)
+                targets = re.findall(r'^path(?:\.[A-Za-z0-9_]+)?="res://([^"\r\n]+)"\r?$', section[1] if section else '', re.M)
+                if not targets or any(not safe_path(target) for target in targets):
+                    raise ValueError(f'Unsupported remap/import: {name}')
+                names = [remap, *dict.fromkeys(targets)]
+                if name in entries: names.append(name)
             else:
                 names = [name]
             for path in names:

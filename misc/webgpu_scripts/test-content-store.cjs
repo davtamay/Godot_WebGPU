@@ -74,6 +74,25 @@ async function main() {
 	api = createContentStore(catalog, () => {}, 'https://fixture.test/release/game.html', {retries: 1});
 	await api.prefetch('room');
 	assert.equal(attempts, 2);
-	console.log('CONTENT_STORE_TEST passed: dedup, prefetch residency, offline, release isolation, corruption, truncation, oversize, hash, disconnect, timeout, quota, retry');
+	// A progressing body may exceed the idle timeout, while an actual stall
+	// or the absolute deadline still aborts without caching partial bytes.
+	for (const mode of ['progress', 'stall', 'deadline']) {
+		disk = new Map();
+		global.fetch = async (_url, init) => new Response(new ReadableStream({
+			start(controller) {
+				let offset = 0;
+				const timer = setInterval(() => {
+					if (mode === 'stall' && offset > 0) return;
+					controller.enqueue(bytes.subarray(offset, offset + 4));offset += 4;
+					if (offset >= bytes.length) {clearInterval(timer);controller.close();}
+				}, 70);
+				init.signal.addEventListener('abort', () => {clearInterval(timer);controller.error(init.signal.reason);});
+			},
+		}));
+		api = createContentStore(catalog, () => {}, 'https://fixture.test/release/game.html', {retries:0,timeoutMs:200,totalTimeoutMs:mode==='deadline'?250:2000});
+		if (mode === 'progress') {await api.prefetch('room');assert.equal(disk.size,1);}
+		else {await assert.rejects(api.prefetch('room'),mode==='stall'?/stalled/:/deadline/);assert.equal(disk.size,0);}
+	}
+	console.log('CONTENT_STORE_TEST passed: dedup, prefetch residency, offline, release isolation, corruption, truncation, oversize, hash, disconnect, timeout, quota, retry, slow progress, stalled body, absolute deadline');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
