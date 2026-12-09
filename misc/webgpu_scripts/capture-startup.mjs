@@ -1,0 +1,137 @@
+// Browser half of prepare-startup.py. Profiles contain data/actions, never injected game code.
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const [directory, profilePath, mode, destination, dependencyRoot, timeoutSeconds = '240'] = process.argv.slice(2);
+assert.ok(['record', 'prepare', 'verify'].includes(mode));
+const root = fs.realpathSync(directory), timeout = Number(timeoutSeconds) * 1000;
+assert.ok(Number.isFinite(timeout) && timeout > 0);
+const profile = JSON.parse(fs.readFileSync(profilePath, 'utf8'));
+const require = createRequire(path.join(path.resolve(dependencyRoot), 'package.json'));
+const { chromium } = require('playwright');
+const html = fs.readFileSync(path.join(root, 'game.html'), 'utf8');
+const config = JSON.parse(html.match(/const GODOT_CONFIG = (\{[^\n]+\});/)[1]);
+assert.ok(config.experimentalWebGPU, 'The preset must enable WebGPU');
+if (mode !== 'record') assert.ok(config.pipelinePack, 'The export must contain the matching pipeline pack');
+const types = { '.html': 'text/html', '.js': 'application/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png' };
+const server = http.createServer((req, res) => {
+    try {
+        if (req.method !== 'GET') { res.writeHead(405).end(); return; }
+        const pathname = decodeURIComponent(new URL(req.url, 'http://local').pathname);
+        if (pathname === '/favicon.ico') { res.writeHead(204).end(); return; }
+        const file = path.resolve(root, '.' + pathname);
+        if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404).end(); return; }
+        const headers = { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store',
+            'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
+        let served = file;
+        if ((req.headers['accept-encoding'] || '').includes('br') && fs.existsSync(file + '.br')) {
+            served += '.br'; headers['Content-Encoding'] = 'br';
+        }
+        res.writeHead(200, headers); fs.createReadStream(served).pipe(res);
+    } catch { res.writeHead(400).end(); }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const results = [];
+let browser;
+const ready = () => !!document.querySelector('canvas') && window.__godotWebGPUCompilesPending === 0
+    && !document.getElementById('status') && !document.getElementById('godot-webgpu-preparing')
+    && !(window.__godotWebGPUPackPending > 0);
+try {
+    browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome', headless: true });
+    for (const scenario of profile) {
+        assert.ok(scenario && typeof scenario === 'object' && typeof scenario.name === 'string');
+        const query = new URLSearchParams(scenario.query || '');
+        assert.ok(!query.has('recordpipelines'), 'The workflow owns recording mode');
+        if (mode !== 'verify') query.set('recordpipelines', mode === 'prepare' ? 'prepare' : 'fresh');
+        const context = await browser.newContext({ viewport: scenario.viewport || { width: 1280, height: 720 },
+            hasTouch: !!scenario.touch, serviceWorkers: mode === 'verify' ? 'allow' : 'block' });
+        const page = await context.newPage(), errors = [], messages = [];
+        page.setDefaultTimeout(timeout);
+        page.on('pageerror', error => errors.push(String(error)));
+        page.on('console', message => {
+            messages.push({ time: Date.now(), text: message.text() });
+            if (message.type() === 'error' || /GPUValidationError|Invalid CommandBuffer|device was lost|SCRIPT ERROR|^ERROR:/.test(message.text())) errors.push(message.text());
+        });
+        const url = `${origin}/game.html?${query}`;
+        const result = { name: scenario.name, mode, query: query.toString(), errors, messages };
+        results.push(result);
+        let timer;
+        try {
+            await Promise.race([new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Scenario timed out: ${scenario.name}`)), timeout); }), (async () => {
+                await page.goto(url);
+                await page.waitForFunction(ready);
+                result.ready_ms = await page.evaluate(() => performance.now());
+                if (mode !== 'prepare') {
+                    for (const action of scenario.actions || []) {
+                        switch (action.type) {
+                        case 'wait': assert.ok(action.ms >= 0); await page.waitForTimeout(action.ms); break;
+                        case 'key': await page.keyboard.press(action.key); break;
+                        case 'click': await page.mouse.click(action.x, action.y); break;
+                        case 'tap': await page.touchscreen.tap(action.x, action.y); break;
+                        case 'resize': await page.setViewportSize({ width: action.width, height: action.height }); break;
+                        default: throw new Error(`Unsupported coverage action: ${action.type}`);
+                        }
+                    }
+                    await page.waitForTimeout(scenario.duration_ms ?? 1000);
+                    await page.waitForFunction(ready);
+                }
+                result.stats = await page.evaluate(() => window.__godotWebGPUPackStats || null);
+                result.resources = await page.evaluate(() => performance.getEntriesByType('resource').map(r => ({
+                    name: new URL(r.name).pathname.slice(1), end_ms: r.responseEnd, encoded: r.encodedBodySize, decoded: r.decodedBodySize, transfer: r.transferSize,
+                })));
+                if (mode !== 'record') {
+                    assert.ok(result.stats?.compiled > 0, 'Prepared pipelines must compile');
+                    assert.equal(result.stats.failed, 0, 'Preparation must not fail silently');
+                }
+                if (mode !== 'verify') {
+                    result.recording = await page.evaluate(() => window.__godotWebGPUGetPipelineRecording());
+                } else if (config.serviceWorker) {
+                    await page.evaluate(() => navigator.serviceWorker.ready);
+                    const worker = fs.readFileSync(path.join(root, config.serviceWorker), 'utf8');
+                    const files = [...JSON.parse(worker.match(/const CACHEABLE_FILES = (\[[^\n]+\]);/)[1]),
+                        ...JSON.parse(worker.match(/const CACHED_FILES = (\[[^\n]+\]);/)[1])];
+                    const cacheName = worker.match(/const CACHE_PREFIX = '([^']+)';/)[1] + worker.match(/const CACHE_VERSION = '([^']+)';/)[1];
+                    const stored = await page.evaluate(async ({ files, cacheName }) => {
+                        const cache = await caches.open(cacheName), rows = [];
+                        for (const name of files) {
+                            const response = await cache.match(new URL(name, location.href).href);
+                            if (!response) throw new Error('Not cached: ' + name);
+                            const hash = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
+                            rows.push({ name, sha256: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('') });
+                        }
+                        return rows;
+                    }, { files, cacheName });
+                    for (const item of stored) assert.equal(item.sha256, crypto.createHash('sha256').update(fs.readFileSync(path.join(root, item.name))).digest('hex'));
+                    await context.setOffline(true);
+                    await page.goto(url);
+                    await page.waitForFunction(ready);
+                    assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller));
+                    result.cached_ready_ms = await page.evaluate(() => performance.now());
+                    const cachedResources = await page.evaluate(() => performance.getEntriesByType('resource').map(r => ({
+                        name: new URL(r.name).pathname.slice(1), transfer: r.transferSize, worker: r.workerStart,
+                    })));
+                    const suffix = config.compression === 'gzip' ? '.gz' : '';
+                    for (const file of [config.executable + '.wasm', config.executable + '.pck', config.pipelinePack]) {
+                        assert.ok(cachedResources.some(r => r.name === file + suffix && r.transfer === 0 && r.worker > 0), 'Offline asset must come from the worker: ' + file);
+                    }
+                    result.cache_verified = stored;
+                }
+                assert.deepEqual(errors, [], 'Browser diagnostics must be clean');
+            })()]);
+        } finally {
+            clearTimeout(timer);
+            fs.writeFileSync(destination, JSON.stringify(results, null, 2));
+            await context.close();
+        }
+    }
+    console.log(`PASS: ${mode}, ${results.length} scenarios`);
+} finally {
+    await browser?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+}

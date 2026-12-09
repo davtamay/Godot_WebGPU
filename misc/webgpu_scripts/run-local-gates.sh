@@ -250,6 +250,20 @@ else
 	fail "pipeline pack recording" "see $LOGDIR/pipeline-pack.log"
 fi
 
+phase "Startup preparation"
+for test in test-pipeline-preparation test-webgpu-startup; do
+	if "$NODE" "misc/webgpu_scripts/$test.mjs" > "$LOGDIR/$test.log" 2>&1; then
+		pass "$test"
+	else
+		fail "$test" "see $LOGDIR/$test.log"
+	fi
+done
+if python misc/webgpu_scripts/test-prepare-startup.py > "$LOGDIR/prepare-startup.log" 2>&1; then
+	pass "automatic startup tooling"
+else
+	fail "automatic startup tooling" "see $LOGDIR/prepare-startup.log"
+fi
+
 phase "Idle audio lifecycle"
 if "$NODE" misc/webgpu_scripts/test-audio-idle.mjs > "$LOGDIR/audio-idle.log" 2>&1; then
 	pass "idle audio lifecycle"
