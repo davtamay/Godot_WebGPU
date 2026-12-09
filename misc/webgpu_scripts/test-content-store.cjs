@@ -169,6 +169,23 @@ async function main() {
 	for(let i=0;i<100;i++)assert.equal(api.ensure('room'),false);
 	assert.equal(attempts,1,'availability polling must not retry every frame');
 	await until(()=>api.ensure('room'));assert.equal(attempts,2);
+	// Verified local bytes must reach a scene while both network slots are
+	// occupied by healthy slow downloads. Waiting for transport here defeats
+	// the scheduler's dependency-availability admission.
+	const blocked=[];copies=0;
+	global.fetch=async url=>{
+		const {body}=bodies.get(url.split('/').at(-1).slice(0,-4));
+		await new Promise(resolve=>blocked.push(resolve));return new Response(body);
+	};
+	api=createContentStore({...catalog,bundles:{room:catalog.bundles.room,first:priorityCatalog.bundles.first,near:priorityCatalog.bundles.near}},()=>copies++,'https://fixture.test/',{retries:0});
+	const held=[api.prefetch('first'),api.prefetch('near')];
+	await until(()=>blocked.length===2);
+	try {
+		const warm=api.request('room');
+		await until(()=>JSON.parse(api.status(warm)).state!=='pending');
+		assert.equal(JSON.parse(api.status(warm)).state,'ready');assert.equal(copies,1);
+		assert.equal(JSON.parse(api.metrics()).active,2,'cached reads must finish before releasing either download');
+	} finally {blocked.forEach(resolve=>resolve());await Promise.all(held);}
 	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, prioritized bounded transfers, progress, asset-only packs and demand deduplication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
