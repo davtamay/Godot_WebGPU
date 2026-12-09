@@ -21,8 +21,9 @@ The editor must have its normal Tint setup, including `GODOT_TINT_PATH` where
 needed. The project's Web preset selects threading, shader baking and graphics
 settings; supply the matching template. The output directory must not exist and
 must be outside the project. The source project is hashed before/after; only the
-staged copy gets new pack/key files and export preset overrides. External links
-must be staged explicitly. Export diagnostics, recordings, intermediate exports
+staged copy gets new pack/key files and export preset overrides. Linked resources
+are copied into staging and their resolved paths and content hashes recorded;
+cycles are rejected, and no links may remain in staging. Export diagnostics, recordings, intermediate exports
 and SHA-256 provenance remain beside the final `export/game.html`.
 
 A coverage profile is an array of named scenarios. Query parameters and actions
