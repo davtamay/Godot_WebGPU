@@ -94,6 +94,7 @@ protected:
 	virtual uint32_t _to_bytes_shader_extra_data(uint8_t *p_bytes, uint32_t p_index) const override;
 
 private:
+	bool _compress_wgsl(const uint8_t *p_code, uint32_t p_size, uint8_t *r_bytes, uint32_t *r_size, uint32_t *r_flags) const;
 	bool _transform_spirv(Vector<uint8_t> &r_spirv) const;
 	bool _finalize_wgsl(PackedByteArray &r_wgsl) const;
 	bool _bake_native_subgroups(const Vector<uint8_t> &p_spirv, uint32_t p_stage, NativeShader &r_native) const;
