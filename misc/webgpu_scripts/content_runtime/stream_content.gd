@@ -16,6 +16,18 @@ func state(id: String) -> String:
 func scene(id: String) -> Node:
 	return _slots.get(id, {}).get("node")
 
+func progress(id: String) -> Dictionary:
+	return _slots.get(id, {}).get("progress", {})
+
+func progress_text(id: String) -> String:
+	var data := progress(id)
+	if state(id) == "failed": return "Area download interrupted. Retrying; the current area stays playable."
+	if data.get("phase", "") == "downloading":
+		return "Downloading next area: %d%%  /  %.1f of %.1f MB" % [100.0*data.get("loaded",0)/maxf(1,data.get("total",1)),data.get("loaded",0)/1000000.0,data.get("total",0)/1000000.0]
+	if data.get("phase", "") == "verifying": return "Checking downloaded area..."
+	if data.get("phase", "") == "loading": return "Preparing next area: %d%%" % (100.0*data.get("fraction",0))
+	return "Connecting to next area... The current area stays playable."
+
 func snapshot() -> Dictionary:
 	var pack_bytes := 0
 	var resident: Array[String] = []
@@ -55,6 +67,7 @@ func acquire(id: String, resource: String, parent: Node) -> Node:
 		var result: Dictionary
 		while true:
 			result = JSON.parse_string(_store.status(token))
+			slot.progress = result
 			if result.state != "pending": break
 			await get_tree().process_frame
 		_store.forget(token)
@@ -67,7 +80,9 @@ func acquire(id: String, resource: String, parent: Node) -> Node:
 	# Native builds and the pipeline-recording export use the same scenes locally.
 	var error := ResourceLoader.load_threaded_request(resource, "PackedScene", true)
 	if error != OK: return _fail(id, "Resource request failed: %d" % error)
-	while ResourceLoader.load_threaded_get_status(resource) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	var load_progress: Array = []
+	while ResourceLoader.load_threaded_get_status(resource, load_progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		slot.progress = {"phase":"loading", "fraction":load_progress[0] if not load_progress.is_empty() else 0.0}
 		await get_tree().process_frame
 	if ResourceLoader.load_threaded_get_status(resource) != ResourceLoader.THREAD_LOAD_LOADED:
 		return _fail(id, "Resource load failed")

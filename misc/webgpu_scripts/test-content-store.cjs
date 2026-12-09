@@ -93,6 +93,28 @@ async function main() {
 		if (mode === 'progress') {await api.prefetch('room');assert.equal(disk.size,1);}
 		else {await assert.rejects(api.prefetch('room'),mode==='stall'?/stalled/:/deadline/);assert.equal(disk.size,0);}
 	}
-	console.log('CONTENT_STORE_TEST passed: dedup, prefetch residency, offline, release isolation, corruption, truncation, oversize, hash, disconnect, timeout, quota, retry, slow progress, stalled body, absolute deadline');
+	// Menu prefetch and an in-game request must share one transfer, expose
+	// useful progress, and allocate live bytes only for the in-game consumer.
+	disk = new Map();copies = 0;downloads = 0;
+	const planned = {...catalog,prefetch:['room']};
+	global.fetch = async () => {
+		downloads++;
+		return new Response(new ReadableStream({start(controller) {
+			controller.enqueue(bytes.subarray(0,4));
+			setTimeout(()=>{controller.enqueue(bytes.subarray(4));controller.close();},50);
+		}}));
+	};
+	api = createContentStore(planned,()=>copies++,'https://fixture.test/release/game.html');
+	const firstPlan = api.prefetchPlan();assert.equal(firstPlan,api.prefetchPlan());
+	while (JSON.parse(api.progress('room')).loaded===0) await new Promise(r=>setTimeout(r,1));
+	assert.equal(copies,0);
+	const consumer = api.request('room');
+	assert.equal(JSON.parse(api.status(consumer)).loaded,4);
+	await firstPlan;
+	while (JSON.parse(api.status(consumer)).state==='pending') await new Promise(r=>setTimeout(r,1));
+	assert.equal(downloads,1);assert.equal(copies,1);
+	assert.equal(JSON.parse(api.status(consumer)).phase,'ready');
+	for (const prefetch of [['missing'],['room','room'],'room']) assert.throws(()=>createContentStore({...catalog,prefetch},()=>{},'https://fixture.test/'),/prefetch/);
+	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, ordered prefetch, progress and demand deduplication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
