@@ -71,6 +71,9 @@ remaining verified bytes, bounded preparation estimates and a safety margin.
 Queued network work can be reprioritized on direction changes; active transfers
 finish and remain reusable. Two transfers and two preparation tasks are permitted.
 Shared demand joins existing work.
+Disk verification has its own two-reader queue so an available bundle can enter
+the engine while both download slots are occupied. Misses join the prioritized
+network queue; cache checks and transfers retain the same per-bundle deduplication.
 
 Resource preparation is admitted only after the unit's dependencies have been
 verified by the content store. Transfer-only demand does not occupy either of
