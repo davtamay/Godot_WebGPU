@@ -39,6 +39,25 @@
 #include "core/templates/safe_refcount.h"
 #include "core/templates/hash_set.h"
 
+#include <zstd.h>
+
+bool RenderingShaderContainerWebGPU::_compress_wgsl(const uint8_t *p_code, uint32_t p_size, uint8_t *r_bytes, uint32_t *r_size, uint32_t *r_flags) const {
+	// Bake once, download many times. WGSL is text: level 15 saves transfer
+	// bytes without changing shader code or the runtime container format.
+	// Use a per-call context; changing Compression::zstd_level would race
+	// other shader bake workers and alter unrelated compression requests.
+	const size_t size = ZSTD_compress(r_bytes, p_size, p_code, p_size, 15);
+	*r_flags = 0;
+	if (!ZSTD_isError(size) && size < p_size) {
+		*r_size = size;
+		*r_flags = COMPRESSION_FLAG_ZSTD;
+	} else {
+		memcpy(r_bytes, p_code, p_size);
+		*r_size = p_size;
+	}
+	return true;
+}
+
 const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 2;
 
 // SPIR-V constants used by the pre-transform.
@@ -1742,7 +1761,7 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 		shader.code_decompressed_size = wgsl.size();
 		shader.code_compressed_bytes.resize(wgsl.size());
 		uint32_t compressed_size = 0;
-		const bool compressed = compress_code(wgsl.ptr(), wgsl.size(), shader.code_compressed_bytes.ptrw(), &compressed_size, &shader.code_compression_flags);
+		const bool compressed = _compress_wgsl(wgsl.ptr(), wgsl.size(), shader.code_compressed_bytes.ptrw(), &compressed_size, &shader.code_compression_flags);
 		ERR_FAIL_COND_V_MSG(!compressed, false, vformat("Failed to compress WGSL for stage #%d.", i));
 		shader.code_compressed_bytes.resize(compressed_size);
 
@@ -1840,7 +1859,7 @@ bool RenderingShaderContainerWebGPU::_bake_native_subgroups(const Vector<uint8_t
 	r_native.code_decompressed_size = wgsl.size();
 	r_native.code_compressed_bytes.resize(wgsl.size());
 	uint32_t compressed_size = 0;
-	if (!compress_code(wgsl.ptr(), wgsl.size(), r_native.code_compressed_bytes.ptrw(), &compressed_size, &r_native.code_compression_flags)) {
+	if (!_compress_wgsl(wgsl.ptr(), wgsl.size(), r_native.code_compressed_bytes.ptrw(), &compressed_size, &r_native.code_compression_flags)) {
 		r_native = NativeShader();
 		return false;
 	}
