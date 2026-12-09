@@ -119,22 +119,32 @@ def merge_recordings(recordings, engine):
             'keys': '# Godot WebGPU pipeline keys v2\n# engine ' + engine + '\n' + '\n'.join(keys[k] for k in sorted(keys)) + '\n'}
 
 
-def preset_options(text, name, options, include_keys=False):
+def preset_options(text, name, options, include_keys=False, content=None):
     matches = list(re.finditer(r'^\[preset\.(\d+)\]\n(.*?)(?=^\[|\Z)', text, re.M | re.S))
     selected = [m for m in matches if f'name={json.dumps(name)}' in m[2].splitlines() and 'platform="Web"' in m[2].splitlines()]
     if len(selected) != 1:
         raise ValueError(f'Expected one Web preset named {name!r}')
-    if include_keys:
+    if include_keys or content is not None:
         # Keys are plain data, not imported resources. Do not depend on a
         # project's editor addon to include them in the native pack.
         match = selected[0]
         header = match[2]
-        existing = re.search(r'^include_filter=(.*)$', header, re.M)
-        filters = json.loads(existing[1]).split(',') if existing else []
-        if 'webgpu_pipelines.keys' not in filters:
-            filters.append('webgpu_pipelines.keys')
-        line = 'include_filter=' + json.dumps(','.join(filter(None, filters)))
-        header = re.sub(r'^include_filter=.*$', lambda _: line, header, flags=re.M) if existing else header.rstrip() + '\n' + line + '\n'
+        additions = {'include_filter':['webgpu_pipelines.keys'] if include_keys else [],'exclude_filter':[]}
+        if content is not None:
+            for source, target in [('include_runtime','include_filter'),('source_only','exclude_filter')]:
+                values = content.get(source, [])
+                if not isinstance(values,list) or any(not isinstance(p,str) or not p or any(c in p for c in '\\:,*?') or p.startswith('/') or any(x in ('','.','..') for x in p.split('/')) for p in values):
+                    raise ValueError('Content export paths must be explicit project-relative files')
+                additions[target].extend(values)
+            if set(additions['include_filter']) & set(additions['exclude_filter']):
+                raise ValueError('Runtime data cannot also be source-only')
+        for key, values in additions.items():
+            if not values: continue
+            existing = re.search(r'^'+key+r'=(.*)$', header, re.M)
+            filters = json.loads(existing[1]).split(',') if existing else []
+            filters.extend(p for p in values if p not in filters)
+            line = key+'=' + json.dumps(','.join(filter(None, filters)))
+            header = re.sub(r'^'+key+r'=.*$', lambda _: line, header, flags=re.M) if existing else header.rstrip() + '\n' + line + '\n'
         text = text[:match.start(2)] + header + text[match.end(2):]
     section = re.compile(r'(^\[preset\.' + selected[0][1] + r'\.options\]\n)(.*?)(?=^\[|\Z)', re.M | re.S)
     match = section.search(text)
@@ -203,6 +213,7 @@ def main():
     for name in ('project', 'editor', 'template', 'profile', 'output', 'playwright-root'):
         parser.add_argument('--' + name, required=True, type=Path)
     parser.add_argument('--engine', required=True, help='Full 40-character build hash; verified in editor and template')
+    parser.add_argument('--content-profile', type=Path, help='Generated runtime include/source-only export declarations')
     parser.add_argument('--preset', default='Web')
     parser.add_argument('--compression', choices=('disabled', 'gzip', 'brotli'), default='brotli')
     parser.add_argument('--pwa', action='store_true')
@@ -225,6 +236,7 @@ def main():
         if b'__godotWebGPUGetPipelineRecording' not in archive.read('godot.js'):
             raise ValueError('Template lacks automatic recording support')
     profile = json.loads(args.profile.read_text())
+    content = json.loads(args.content_profile.read_text()) if args.content_profile else None
     validate_profile(profile)
     renderer = rendering_method((project / 'project.godot').read_text(encoding='utf-8'))
     source_links = {}
@@ -259,7 +271,7 @@ def main():
             (stage / name).unlink(missing_ok=True)
         presets = stage / 'export_presets.cfg'
         settings = preset_options(presets.read_text(encoding='utf-8'), args.preset,
-                                  {'custom_template/release': template.as_posix(), 'compression/mode': 0, 'progressive_web_app/enabled': False}, include_keys=True)
+                                  {'custom_template/release': template.as_posix(), 'compression/mode': 0, 'progressive_web_app/enabled': False}, include_keys=True, content=content)
         presets.write_text(settings, encoding='utf-8')
         (output / 'profile.json').write_text(json.dumps(profile), encoding='utf-8')
         base = [str(editor), '--audio-driver', 'Dummy', '--path', str(stage)]
