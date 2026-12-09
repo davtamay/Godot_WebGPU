@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+import importlib.util
+import struct
+import unittest
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location('partition', Path(__file__).with_name('partition-content.py'))
+partition = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(partition)
+
+
+class PartitionTest(unittest.TestCase):
+    def setUp(self):
+        self.header = b'GDPC' + struct.pack('<IIIIIQQ', 4, 4, 8, 0, 2, 128, 0) + bytes(64)
+        self.entries = {'project.binary': b'project', 'zones/room.tscn.remap': b'[remap]\npath="res://.godot/exported/room.scn"\n',
+                        '.godot/exported/room.scn': bytes(range(256)), 'materials/shared.res': b'shared',
+                        '.godot/shader_cache/fixture.cache': b'keep shader fidelity'}
+        self.profile = {'bundles': {'room': {'scene': 'res://zones/room.tscn'}}}
+
+    def test_partition_conserves_bytes_and_shared_resources(self):
+        boot, packs = partition.split(self.entries, self.profile)
+        self.assertIn('materials/shared.res', boot)
+        self.assertIn('.godot/shader_cache/fixture.cache', boot)
+        combined = partition.read_pack(partition.write_pack(boot, self.header))
+        for value in packs.values():
+            combined.update(partition.read_pack(partition.write_pack(value, self.header)))
+        self.assertEqual(combined, self.entries)
+
+    def test_overlapping_or_missing_entries_rejected(self):
+        self.profile['bundles']['duplicate'] = self.profile['bundles']['room']
+        with self.assertRaises(ValueError): partition.split(self.entries, self.profile)
+        self.profile['bundles'] = {'missing': {'scene': 'res://missing.tscn'}}
+        with self.assertRaises(ValueError): partition.split(self.entries, self.profile)
+
+    def test_unsafe_path_rejected(self):
+        with self.assertRaises(ValueError): partition.write_pack({'../escape': b'no'}, self.header)
+
+    def test_corrupt_or_unsupported_pack_rejected(self):
+        data = bytearray(partition.write_pack(self.entries, self.header))
+        data[130] ^= 1
+        with self.assertRaises(ValueError): partition.read_pack(data)
+        struct.pack_into('<I', data, 20, 3)
+        with self.assertRaises(ValueError): partition.read_pack(data)
+        with self.assertRaises(ValueError): partition.read_pack(b'GDPC')
+
+
+if __name__ == '__main__': unittest.main()
