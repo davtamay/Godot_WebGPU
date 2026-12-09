@@ -39,6 +39,8 @@ var _memory_cost: Dictionary = {}
 var _reserved_bytes := 0.0
 var _frustum: Array[Plane] = []
 var _last_priorities: Dictionary = {}
+var _graphics_idle_frames := 0
+var _graphics_wait_frames := 0
 
 func configure(manifest: Dictionary, parent: Node) -> void:
 	assert(manifest.get("version") == 1)
@@ -188,6 +190,13 @@ func _process(delta: float) -> void:
 	_tick -= delta
 	var start := Time.get_ticks_usec()
 	var budget: float = settings.get("frame_budget_ms",2.0)
+	var graphics_ready := true
+	var compiling: int = content.graphics_pending()
+	if compiling >= 0:
+		_graphics_idle_frames = _graphics_idle_frames+1 if compiling == 0 else 0
+		# Observe an idle frame after render commands from the previous unit
+		# have run. An immediate zero can precede its deferred pipeline work.
+		graphics_ready = _graphics_idle_frames >= 2
 	if _tick <= 0.0 and not _planning:
 		_tick = 0.15
 		_begin_plan()
@@ -207,6 +216,9 @@ func _process(delta: float) -> void:
 		var elapsed_ms := (Time.get_ticks_usec()-start)/1000.0
 		if elapsed_ms >= budget: break
 		if activating and row.activate and state == "prepared":
+			if not graphics_ready:
+				_graphics_wait_frames += 1
+				break
 			var before := Time.get_ticks_usec()
 			var cell: Dictionary = cells[row.id]
 			var parent: Node = areas[cell.area]
@@ -215,6 +227,7 @@ func _process(delta: float) -> void:
 			cell_activated.emit(row.id,cell.area)
 			_activation_cost = lerpf(_activation_cost,(Time.get_ticks_usec()-before)/1000.0,0.2)
 			_activated += 1
+			_graphics_idle_frames = 0
 			# One authored unit cannot be preempted. The builder caps its node
 			# count; observed overruns remain visible in the benchmark.
 			break
@@ -241,6 +254,7 @@ func _process(delta: float) -> void:
 
 func metrics() -> Dictionary:
 	return {"cells":cells.size(),"preparing":_preparing,"activated":_activated,"retired":_retired,
+		"graphics_wait_frames":_graphics_wait_frames,
 		"peak_frame_work_ms":_peak_frame_work_ms,"budget_overruns":_over_budget,"budget_pressure":_budget_pressure,
 		"residency":content.snapshot()}
 
