@@ -264,6 +264,11 @@ if python misc/webgpu_scripts/test-prepare-startup.py > "$LOGDIR/prepare-startup
 else
 	fail "automatic startup tooling" "see $LOGDIR/prepare-startup.log"
 fi
+if python misc/webgpu_scripts/test-stage-benchmark.py > "$LOGDIR/stage-benchmark.log" 2>&1 && "$NODE" --check misc/webgpu_scripts/capture-benchmark.mjs >> "$LOGDIR/stage-benchmark.log" 2>&1; then
+	pass "benchmark staging provenance"
+else
+	fail "benchmark staging provenance" "see $LOGDIR/stage-benchmark.log"
+fi
 
 phase "Idle audio lifecycle"
 if "$NODE" misc/webgpu_scripts/test-audio-idle.mjs > "$LOGDIR/audio-idle.log" 2>&1; then
