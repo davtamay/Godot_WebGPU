@@ -74,6 +74,11 @@ Shared demand joins existing work. CPU planning is incremental, and activation
 and retirement are limited to one unit of each per frame within a soft time budget.
 The existing prepared pipeline workflow still prepares recorded shader pipelines
 ahead of use; resources/scene work is overlapped during lookahead.
+When the WebGPU compilation signal is available, activation waits for it to
+settle across frames before adding another unit. This prevents later particle
+activation from overlapping synchronous compilation with earlier background
+pipeline work; `graphics_wait_frames` records the delay. Transport and resource
+preparation remain independent of this activation gate.
 
 Retention distance and time prevent rapid release/reload at a boundary. Observed
 texture/buffer and temporary-pack budgets suppress speculative preparation and
