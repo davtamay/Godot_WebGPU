@@ -351,6 +351,7 @@
 | 320 | [shared] web: Cache the PWA startup splash | Include the exported boot image in the required cache so offline visits retain it. The cache smoke closes its origin before revisiting to exclude service-worker update checks from page offline emulation. |
 | 321 | web: Recognize 2D readiness in cache smoke | Wait for the loader to finish and the compile counter to drain; a 2D fixture does not publish the 3D scene hold counter. Test-only correction, with no engine or template changes. |
 | 322 | webgpu: Compress baked WGSL for delivery | Use per-call Zstd level 15 for portable and native-subgroup WGSL; preserve decompressed bytes and format while avoiding global compression state. |
+| 323 | [shared] webgpu: Retain prepared pipeline objects | Reuse matching explicit-layout pipelines during and after early compilation, clear them on device loss and preserve failure fallback. Verify real GPU output with fresh equivalent layouts and constants named m/p. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
