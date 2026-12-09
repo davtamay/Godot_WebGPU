@@ -318,7 +318,17 @@ const Engine = (function () {
 					};
 				}
 				preloader.setProgressFunc(onProgress);
-				initPromise = doInit(loadPromise);
+				initPromise = this.config.experimentalWebGPU
+					? WebGPUStartup['init'](this.config, loadPath, loadPromise, devicePromise).then(function (module) {
+						me.rtenv = module;
+						if (me.config.unloadAfterInit) {
+							Engine.unload();
+						}
+					}).catch(function (error) {
+						Engine.unload();
+						initPromise = null;
+						throw error;
+					}) : doInit(loadPromise);
 				return initPromise;
 			},
 
