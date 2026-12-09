@@ -43,8 +43,11 @@ Vendor `stream_content.gd` as the `StreamContent` autoload and `stream_world.gd`
 as an owned child of the workload. Call `configure(world_manifest, area_parent)`
 and update `source(id, position, velocity)` for each player or actor whose nearby
 content must remain resident. Set `activating` when the workload can start;
-preparation can proceed beforehand. An optional `visibility_camera` prevents
-retirement of active units intersecting its frustum. Use additional actor sources
+preparation can proceed beforehand. An optional `visibility_camera` demands
+preparation and activation of units intersecting its frustum even beyond the
+proximity range, and prevents their retirement. Camera demand takes priority over
+speculation in the travel direction; nearby gameplay demand remains first.
+Use additional actor sources
 for gameplay occupancy, and explicit pins only for workloads that require them.
 
 The game owns collision policy and persistent gameplay state. `blocking_cell`
