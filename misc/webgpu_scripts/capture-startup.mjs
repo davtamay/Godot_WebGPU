@@ -40,7 +40,7 @@ const results = [];
 let browser;
 const ready = () => !!document.querySelector('canvas') && window.__godotWebGPUCompilesPending === 0
     && !document.getElementById('status') && !document.getElementById('godot-webgpu-preparing')
-    && !(window.__godotWebGPUPackPending > 0);
+    && (window.__godotWebGPUPackPending === undefined || window.__godotWebGPUPackPending === 0);
 try {
     browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome', headless: true });
     for (const scenario of profile) {
