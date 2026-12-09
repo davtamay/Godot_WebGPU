@@ -353,6 +353,7 @@
 | 322 | webgpu: Compress baked WGSL for delivery | Use per-call Zstd level 15 for portable and native-subgroup WGSL; preserve decompressed bytes and format while avoiding global compression state. |
 | 323 | [shared] webgpu: Retain prepared pipeline objects | Reuse matching explicit-layout pipelines during and after early compilation, clear them on device loss and preserve failure fallback. Verify real GPU output with fresh equivalent layouts and constants named m/p. |
 | 324 | [shared] web: Stream one-shot WebGPU initialization | Avoid buffering an unread WASM clone by default, overlap persistent storage with device initialization and propagate startup failures; preserve the legacy loader and explicitly reusable response. |
+| 325 | [shared] webgpu: Automate startup pack preparation | Provide an isolated recording/export command with exact build checks, declarative coverage, semantic merge, seeded preparation capture, replay/cache validation and provenance. Original projects stay unchanged. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
