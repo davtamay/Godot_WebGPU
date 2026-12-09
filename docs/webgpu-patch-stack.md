@@ -364,6 +364,7 @@
 | 333 | web: Partition validated exports into immutable scene packs | PCK v4 validation, disjoint exported resource assignments, exact resource-byte conservation, content catalogs and transformed shell/cache provenance. Keep shared shaders and pipeline preparation intact. |
 | 334 | web: Validate nested content exports and cache benchmark entry pages | Bind bundle hashes and partition provenance to gameplay evidence, cache the observer separately from the native app, and document lifetime/quality limits. Add cache and partition checks to local gates. |
 | 335 | web: Preserve native pack data order when splitting content | The directory is name-sorted independently of payload order; retain payload locality so splitting scene content does not worsen shader-cache compression. Regression fixture covers independently sorted directories. |
+| 336 | webgpu: Marshal background transfer commands to the device thread | Resource-loader texture uploads record commands off the main thread. Use the existing synchronous device-thread guard for transfer encoding, submission and pool cleanup; keep transfer submissions out of rendered-frame accounting. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
