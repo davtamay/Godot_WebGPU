@@ -7,7 +7,9 @@ class FakeContent extends Node:
 	var pending := 0
 	var max_pending := 0
 	var compiling := -1
+	var unavailable: Dictionary = {}
 	func graphics_pending() -> int: return compiling
+	func prepare_dependency(id: String,_priority: float) -> bool: return not unavailable.has(id)
 	func state(id: String) -> String: return states.get(id,"absent")
 	func estimate_seconds(_ids: Array) -> float: return slow
 	func prioritize(_ids: Array,_priority: float) -> void: pass
@@ -48,10 +50,14 @@ func run() -> void:
 	var world := load("res://stream_world.gd").new() as Node
 	root.add_child(world)
 	var cells: Dictionary = {}
-	for item in [["ahead",-30.0],["behind",25.0],["distant",-130.0]]:
+	for item in [["ahead",-30.0],["behind",25.0],["distant",-130.0],["late",-60.0]]:
 		cells[item[0]]={"area":"zone","bundle":item[0],"dependencies":[],"scene":"res://root.tscn","parent":".","bounds":[[-1,-1,item[1]],[1,1,item[1]+5]]}
 	world.configure({"version":1,"settings":{"activation_distance":5.0,"retain_distance":10.0,"retention_seconds":0.6,"safety_seconds":0.1,"nominal_speed":5.0,"frame_budget_ms":2.0,"max_prepared_cells":4},"areas":{"zone":{"root":"res://root.tscn","cells":cells.keys()}},"cells":cells},root)
 	world.source("player",Vector3.ZERO,Vector3(0,0,-5))
+	fake.unavailable={"ahead":true,"late":true}
+	await create_timer(0.4).timeout
+	check(fake.state("ahead")=="absent" and fake.state("distant")=="prepared","unavailable nearby dependencies must not block preparation of available content")
+	fake.unavailable.erase("ahead")
 	await create_timer(0.5).timeout
 	check(fake.state("ahead")=="prepared" and fake.state("distant")=="prepared","slow transport should prepare ahead before activation range")
 	check(fake.state("behind")=="absent","direction must prioritize ahead")
@@ -59,9 +65,11 @@ func run() -> void:
 	check(fake.max_pending<=2,"bounded concurrent preparation")
 	world.activating=true
 	fake.compiling=2
+	fake.unavailable.erase("late")
 	world.source("player",Vector3(0,0,-25),Vector3(0,0,-5))
 	await create_timer(0.3).timeout
 	check(fake.state("ahead")=="prepared" and fake.nodes.is_empty(),"outstanding graphics compilation must defer activation")
+	check(fake.state("late")=="prepared","shader compilation must not block preparation of other units")
 	fake.compiling=0
 	await create_timer(0.4).timeout
 	check(fake.state("ahead")=="ready","nearby prepared unit activates")

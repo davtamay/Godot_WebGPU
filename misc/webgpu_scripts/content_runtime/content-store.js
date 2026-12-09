@@ -5,6 +5,7 @@
 		if (catalog.version !== 1 || !/^[a-f0-9]{64}$/.test(catalog.release) || !/^[a-z][a-z0-9_-]*$/.test(catalog.application)) throw Error('Invalid content catalog');
 		const objects = new Map(), requests = new Map(), inFlight = new Map(), progressByID = new Map();
 		const queue = [];
+		const ensureRetryAt = new Map();
 		let active = 0, sequence = 0, throughput = 262144, measuredTransfers = 0;
 		const cacheName = `godot-content-v1-${catalog.application}`;
 		const emit = (event, detail = {}) => console.log('ENGINE_CONTENT', JSON.stringify({event, ...detail}));
@@ -135,6 +136,17 @@
 			progress(id) { return JSON.stringify(progressFor(id)); },
 			forget(token) { requests.delete(token); },
 			async prefetch(id, priority=0) { await getBytes(id,priority); },
+			// Queue transfer without taking a resource-preparation slot or
+			// copying into MEMFS. Callers may prepare other verified bundles.
+			ensure(id, priority=0) {
+				if (!objects.has(id)) throw Error(`Unknown bundle: ${id}`);
+				if (progressFor(id).phase === 'ready') return true;
+				const queued=queue.find(job=>job.id===id);if(queued)queued.priority=priority;
+				if (!inFlight.has(id) && performance.now() >= (ensureRetryAt.get(id)||0)) {
+					getBytes(id,priority).catch(()=>ensureRetryAt.set(id,performance.now()+(options.ensureRetryMs??2000)));
+				}
+				return false;
+			},
 			prioritize(id, priority) { const queued=queue.find(job=>job.id===id);if(queued)queued.priority=priority; },
 			metrics() { return JSON.stringify({bytes_per_second:throughput,measured_transfers:measuredTransfers,active,queued:queue.length}); },
 			bundle(id) { return JSON.stringify(objects.get(id)||{}); },

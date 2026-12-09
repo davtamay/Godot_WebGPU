@@ -70,7 +70,17 @@ The scheduler combines distance, heading, speed, measured transfer throughput,
 remaining verified bytes, bounded preparation estimates and a safety margin.
 Queued network work can be reprioritized on direction changes; active transfers
 finish and remain reusable. Two transfers and two preparation tasks are permitted.
-Shared demand joins existing work. CPU planning is incremental, and activation
+Shared demand joins existing work.
+
+Resource preparation is admitted only after the unit's dependencies have been
+verified by the content store. Transfer-only demand does not occupy either of
+the two resource-preparation slots or allocate a temporary MEMFS pack. Available
+units may proceed while a higher-priority unit awaits a large texture. A later
+cache miss or eviction remains recoverable by the normal verified request path.
+Shader compilation defers activation only: planning and other resource preparation
+continue within the frame-work budget.
+
+CPU planning is incremental, and activation
 and retirement are limited to one unit of each per frame within a soft time budget.
 The existing prepared pipeline workflow still prepares recorded shader pipelines
 ahead of use; resources/scene work is overlapped during lookahead.
