@@ -359,6 +359,7 @@
 | 328 | [shared] web: Recover interrupted WASM response bodies | Confirm read failures before bounded buffered recovery, preserve one runtime initialization and reusable loading, restart progress, and retain failure diagnostics. Browser tests cut real response streams. |
 | 329 | [shared] web: Keep WASM recovery compatible with strict Closure | Guard and quote the untyped compiler-error property; match the local loader Closure gate to CI strictness and accepted documentation tags. |
 | 330 | [shared] web: Measure pipeline preparation in compact release builds | Full-feature compact-inlining local templates; bounded startup summaries and complete per-pipeline timing/request records for first and cached export replay. Preserve parallel compilation and readiness. |
+| 331 | [shared] web: Validate gameplay benchmarks and stage phone diagnostics | Generic route actions, completion assertions, screenshots and frame-acquisition reports; stage hash-verified native exports with a separate bounded phone observer. No game or renderer behavior in the tooling. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
