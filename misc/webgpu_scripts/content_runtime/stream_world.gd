@@ -35,6 +35,7 @@ var _plan_cursor := 0
 var _plan_rows: Array = []
 var _plan_costs: Dictionary = {}
 var _plan_priorities: Dictionary = {}
+var _plan_demand: Dictionary = {}
 var _memory_cost: Dictionary = {}
 var _reserved_bytes := 0.0
 var _frustum: Array[Plane] = []
@@ -111,7 +112,7 @@ func blocking_cell(position: Vector3, movement: Vector3 = Vector3.ZERO) -> Strin
 	return ""
 
 func progress_text(id: String) -> String:
-	return content.progress_text(id)
+	return content.progress_text(id, cells[id].bundles)
 
 func _begin_plan() -> void:
 	_planning = true
@@ -120,6 +121,7 @@ func _begin_plan() -> void:
 	_plan_rows = []
 	_plan_costs = {}
 	_plan_priorities = {}
+	_plan_demand = {}
 	_frustum.clear()
 	if is_instance_valid(visibility_camera): _frustum.append_array(visibility_camera.get_frustum())
 
@@ -158,12 +160,20 @@ func _advance_plan(deadline_usec: int) -> void:
 		if distance <= activation_distance: priority += 10000.0
 		elif visible: priority += 5000.0
 		_plan_rows.append({"id":id,"distance":distance,"needed":needed,"activate":pinned or visible or distance<=activation_distance,"visible":visible,"priority":priority})
-		for bundle in cell.bundles: _plan_priorities[bundle] = maxf(_plan_priorities.get(bundle,-INF),priority)
+		for bundle in cell.bundles:
+			_plan_priorities[bundle] = maxf(_plan_priorities.get(bundle,-INF),priority)
+			if needed: _plan_demand[bundle] = true
 	if _plan_cursor == _plan_ids.size():
+		var available: Dictionary = {}
 		for bundle in _plan_priorities:
 			if absf(float(_plan_priorities[bundle])-float(_last_priorities.get(bundle,-INF))) >= 1.0:
 				content.prioritize([bundle], _plan_priorities[bundle])
 				_last_priorities[bundle] = _plan_priorities[bundle]
+			if _plan_demand.has(bundle): available[bundle] = content.prepare_dependency(bundle,_plan_priorities[bundle])
+		for row in _plan_rows:
+			row.transfer_ready = true
+			for bundle in cells[row.id].bundles:
+				if not available.get(bundle,false): row.transfer_ready = false
 		_plan_rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return a.priority > b.priority)
 		_rows = _plan_rows
 		_planning = false
@@ -204,11 +214,12 @@ func _process(delta: float) -> void:
 	var snapshot: Dictionary = content.snapshot()
 	_budget_pressure = snapshot.gpu_texture_bytes + snapshot.gpu_buffer_bytes > settings.get("gpu_budget_bytes",335544320) or snapshot.pack_bytes > settings.get("pack_budget_bytes",25165824)
 	var live := 0
+	var waiting_graphics := false
 	for row in _rows:
 		if content.state(row.id) in ["prepared","ready","loading"]: live += 1
 	for row in _rows:
 		var state: String = content.state(row.id)
-		if row.needed and state in ["absent","failed"] and _preparing < 2 and _clock >= _retry_at.get(row.id,0.0):
+		if row.needed and row.transfer_ready and state in ["absent","failed"] and _preparing < 2 and _clock >= _retry_at.get(row.id,0.0):
 			var fits: bool = snapshot.gpu_texture_bytes+snapshot.gpu_buffer_bytes+_reserved_bytes+float(_memory_cost.get(row.id,1048576.0)) <= float(settings.get("gpu_budget_bytes",335544320))
 			if live < settings.get("max_prepared_cells",96) and ((not _budget_pressure and fits) or row.activate):
 				_prepare(row.id,row.priority)
@@ -217,8 +228,8 @@ func _process(delta: float) -> void:
 		if elapsed_ms >= budget: break
 		if activating and row.activate and state == "prepared":
 			if not graphics_ready:
-				_graphics_wait_frames += 1
-				break
+				waiting_graphics = true
+				continue
 			var before := Time.get_ticks_usec()
 			var cell: Dictionary = cells[row.id]
 			var parent: Node = areas[cell.area]
@@ -231,6 +242,7 @@ func _process(delta: float) -> void:
 			# One authored unit cannot be preempted. The builder caps its node
 			# count; observed overruns remain visible in the benchmark.
 			break
+	if waiting_graphics: _graphics_wait_frames += 1
 	# Release at most one small unit per frame. Required/nearby content is pinned
 	# even under pressure; the caller can observe an unsatisfied memory budget.
 	if (Time.get_ticks_usec()-start)/1000.0 < budget:

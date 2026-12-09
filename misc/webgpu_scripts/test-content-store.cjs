@@ -142,6 +142,33 @@ async function main() {
 	assert.deepEqual(JSON.parse(api.status(near)).scenes,['res://near.tscn']);
 	assert.equal(api.estimate('near'),0);
 	assert.ok(JSON.parse(api.metrics()).bytes_per_second>0);
+	// Availability probes queue verified transfers without allocating a live
+	// pack or repeatedly starting the same download while a loader waits.
+	const until=async predicate=>{const deadline=Date.now()+2000;while(!predicate()){assert.ok(Date.now()<deadline,'availability timeout');await new Promise(r=>setTimeout(r,1));}};
+	disk=new Map();downloads=0;copies=0;let unblock;
+	global.fetch=async()=>{downloads++;await new Promise(r=>unblock=r);return new Response(bytes);};
+	api=store();assert.equal(api.ensure('room',100),false);
+	await until(()=>downloads===1);
+	for(let i=0;i<100;i++)assert.equal(api.ensure('room',100),false);
+	assert.equal(downloads,1);assert.equal(copies,0);
+	unblock();await until(()=>api.ensure('room',100));
+	assert.equal(copies,0,'verified availability must not allocate MEMFS');
+	const prepared=api.request('room',100);
+	await until(()=>JSON.parse(api.status(prepared)).state!=='pending');
+	assert.equal(JSON.parse(api.status(prepared)).state,'ready');assert.equal(downloads,1);assert.equal(copies,1);
+	disk.clear();global.fetch=async()=>{downloads++;return new Response(bytes);};
+	assert.equal(api.ensure('room'),true,'availability is a scheduling hint, not a retained lease');
+	const evicted=api.request('room');await until(()=>JSON.parse(api.status(evicted)).state!=='pending');
+	assert.equal(JSON.parse(api.status(evicted)).state,'ready');assert.equal(downloads,2,'a later eviction must be recoverable');
+	assert.throws(()=>api.ensure('missing'),/Unknown bundle/);
+	// Polling a failed dependency must back off, then recover automatically.
+	disk=new Map();attempts=0;
+	global.fetch=async()=>{if(++attempts===1)throw Error('temporary disconnect');return new Response(bytes);};
+	api=createContentStore(catalog,()=>assert.fail('availability allocated MEMFS'),'https://fixture.test/',{retries:0,ensureRetryMs:200});
+	api.ensure('room');await until(()=>JSON.parse(api.progress('room')).phase==='failed');
+	for(let i=0;i<100;i++)assert.equal(api.ensure('room'),false);
+	assert.equal(attempts,1,'availability polling must not retry every frame');
+	await until(()=>api.ensure('room'));assert.equal(attempts,2);
 	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, prioritized bounded transfers, progress, asset-only packs and demand deduplication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
