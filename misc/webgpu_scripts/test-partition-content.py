@@ -26,6 +26,23 @@ class PartitionTest(unittest.TestCase):
             combined.update(partition.read_pack(partition.write_pack(value, self.header)))
         self.assertEqual(combined, self.entries)
 
+    def test_native_data_locality_survives_directory_sorting(self):
+        # Real export directories sort names independently of data order.
+        entries = {'z.shader': b'first shader', 'a.scene': b'second scene', 'm.shader': b'last shader'}
+        data = bytearray(partition.write_pack(entries, self.header))
+        at, = struct.unpack_from('<Q', data, 32)
+        start, records = at + 4, []
+        at = start
+        for _ in entries:
+            length, = struct.unpack_from('<I', data, at)
+            end = at + 4 + length + 36
+            records.append(bytes(data[at:end]))
+            at = end
+        data[start:] = b''.join(sorted(records, key=lambda value: value[4:]))
+        decoded = partition.read_pack(data)
+        self.assertEqual(list(decoded), list(entries))
+        self.assertEqual(partition.read_pack(partition.write_pack(decoded, self.header)), entries)
+
     def test_overlapping_or_missing_entries_rejected(self):
         self.profile['bundles']['duplicate'] = self.profile['bundles']['room']
         with self.assertRaises(ValueError): partition.split(self.entries, self.profile)
