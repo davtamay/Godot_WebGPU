@@ -269,6 +269,11 @@ if python misc/webgpu_scripts/test-stage-benchmark.py > "$LOGDIR/stage-benchmark
 else
 	fail "benchmark staging provenance" "see $LOGDIR/stage-benchmark.log"
 fi
+if python misc/webgpu_scripts/test-partition-content.py > "$LOGDIR/content-streaming.log" 2>&1 && "$NODE" misc/webgpu_scripts/test-content-store.cjs >> "$LOGDIR/content-streaming.log" 2>&1; then
+	pass "content transport and partition"
+else
+	fail "content transport and partition" "see $LOGDIR/content-streaming.log"
+fi
 
 phase "Idle audio lifecycle"
 if "$NODE" misc/webgpu_scripts/test-audio-idle.mjs > "$LOGDIR/audio-idle.log" 2>&1; then

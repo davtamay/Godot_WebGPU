@@ -70,10 +70,20 @@ def main():
     parser.add_argument('--title', default='Engine benchmark')
     parser.add_argument('--query', default='')
     parser.add_argument('--forward-prefix', action='append', default=[])
+    parser.add_argument('--content-export', type=Path, help='Partitioned export; requires its adjacent partition report')
     args = parser.parse_args()
     workflow = args.workflow.resolve(strict=True)
     source = workflow / 'export'
     report = json.loads((workflow / 'report.json').read_text(encoding='utf-8'))
+    partitioned = args.content_export is not None
+    if partitioned:
+        source = args.content_export.resolve(strict=True)
+        partition = json.loads((source.parent / (source.name + '-partition.json')).read_text())
+        if (Path(partition['native_workflow']).resolve() != workflow or
+                partition['native_export_sha256'] != report['export_sha256'] or
+                partition['engine'] != report['engine'] or not partition['resource_bytes_preserved']):
+            raise ValueError('Partition provenance does not match the native workflow')
+        report['export_sha256'] = partition['export_sha256']
     benchmark = json.loads(args.benchmark_report.read_text(encoding='utf-8'))
     if report.get('status') != 'passed' or not report.get('source_unchanged') or not benchmark.get('passed'):
         raise ValueError('Both native startup workflow and gameplay benchmark must pass')
@@ -82,7 +92,7 @@ def main():
     if benchmark.get('export_sha256') != report['export_sha256']:
         raise ValueError('Gameplay benchmark must validate these exact export bytes')
     for name, expected in report['export_sha256'].items():
-        if Path(name).name != name or digest(source / name) != expected:
+        if Path(name).is_absolute() or '\\' in name or any(p in ('', '.', '..') for p in name.split('/')) or digest(source / name) != expected:
             raise ValueError('Export changed after validation: ' + name)
     output = args.output.resolve()
     if output.exists() or output.is_relative_to(workflow):
@@ -96,13 +106,31 @@ def main():
     native = output / 'native'
     native.mkdir()
     for name in report['export_sha256']:
+        (native / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source / name, native / name)
-    actual = {p.name: digest(p) for p in native.iterdir()}
+    actual = {p.relative_to(native).as_posix(): digest(p) for p in native.rglob('*') if p.is_file()}
     if actual != report['export_sha256']:
         raise ValueError('Staged bytes differ from validated export')
-    (output / 'index.html').write_text(PAGE.replace('__TITLE__', html.escape(args.title)).replace('__CONFIG__', serialized), encoding='utf-8')
+    page = PAGE.replace('__TITLE__', html.escape(args.title)).replace('__CONFIG__', serialized)
+    if partitioned:
+        # The observer has its own narrow worker; the child keeps its native
+        # app worker and the content store keeps its verified object cache.
+        page = page.replace('</body>', '<script>navigator.serviceWorker.register("observer.worker.js").catch(e=>console.error("Observer cache:",e));</script></body>')
+        worker = '''const CACHE = 'godot-observer-' + self.registration.scope;
+self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['index.html','native/game.icon.png']))));
+self.addEventListener('fetch', event => {
+ const url = new URL(event.request.url), scope = new URL(self.registration.scope);
+ const file = url.pathname === scope.pathname + 'index.html' ? 'index.html' : url.pathname === scope.pathname + 'native/game.icon.png' ? 'native/game.icon.png' : null;
+ if (url.origin === scope.origin && file) {
+  event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(file)) || fetch(event.request)));
+ }
+});
+'''
+        (output / 'observer.worker.js').write_text(worker, encoding='utf-8')
+    (output / 'index.html').write_text(page, encoding='utf-8')
     manifest = {'engine': report['engine'], 'workflow': str(workflow), 'benchmark_report': str(args.benchmark_report.resolve()),
-                'native_files_unmodified': True, 'sha256': actual, 'observer': 'Separate parent page; startup, bounded pipeline chunks, selected console events and frame acquisition intervals. No readiness/quality/cache changes.', 'query': query}
+                'native_files_unmodified': not partitioned, 'resource_bytes_preserved': partitioned,
+                'sha256': actual, 'observer': 'Separate parent page; startup, bounded pipeline chunks, selected console events and frame acquisition intervals. Content exports also cache the observer page for offline restart.', 'query': query}
     (output / 'benchmark-manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
     print(output / 'index.html')
 
