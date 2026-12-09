@@ -229,11 +229,36 @@ const WebGPUPipelinePack = (function () {
 		// referenced only by finished promises can be collected during download.
 		const prepared = new Map();
 		const create = {};
-		const stats = { 'compiled': 0, 'reused': 0, 'failed': 0 };
+		const stats = { 'compiled': 0, 'reused': 0, 'failed': 0, 'started_ms': performance.now(), 'module_call_ms': 0, 'submit_call_ms': 0, 'slowest': [] };
+		const timings = [];
 		window['__godotWebGPUPackStats'] = stats;
+		window['__godotWebGPUPipelineTimings'] = timings;
+		if (window['__godotWebGPUStartup']) {
+			// Keep the phone startup record small. Full per-pipeline records
+			// are captured separately by the automatic export tooling.
+			window['__godotWebGPUStartup']['pipeline_preparation'] = stats;
+		}
 		let pending = 0;
 		const report = function () {
 			window['__godotWebGPUPackPending'] = pending;
+			if (pending === 0) {
+				stats['finished_ms'] = performance.now();
+			}
+		};
+		const finishTiming = function (row, error) {
+			row['end_ms'] = performance.now();
+			row['elapsed_ms'] = row['end_ms'] - row['start_ms'];
+			if (error) {
+				row['error'] = String(error);
+			}
+			stats['slowest'].push(row);
+			stats['slowest'].sort(function (a, b) { return b['elapsed_ms'] - a['elapsed_ms']; });
+			stats['slowest'].length = Math.min(8, stats['slowest'].length);
+		};
+		const requested = function (entry) {
+			if (entry.timing['requests']++ === 0) {
+				entry.timing['first_request_ms'] = performance.now();
+			}
 		};
 
 		// The engine's side: shader code and layouts by object, so its
@@ -276,6 +301,9 @@ const WebGPUPipelinePack = (function () {
 			const kind = name === 'createRenderPipelineAsync' ? 'render' : 'compute';
 			device[name] = function (desc) {
 				const entry = lookup(kind, desc);
+				if (entry) {
+					requested(entry);
+				}
 				return entry ? entry.promise.then(function (pipeline) {
 					if (pipeline) {
 						stats['reused']++;
@@ -290,6 +318,9 @@ const WebGPUPipelinePack = (function () {
 			const kind = name === 'createRenderPipeline' ? 'render' : 'compute';
 			device[name] = function (desc) {
 				const entry = lookup(kind, desc);
+				if (entry) {
+					requested(entry);
+				}
 				if (entry && entry.pipeline) {
 					stats['reused']++;
 					return entry.pipeline;
@@ -317,6 +348,7 @@ const WebGPUPipelinePack = (function () {
 			}
 			return response.text();
 		}).then(function (text) {
+			stats['download_end_ms'] = performance.now();
 			const split = text.indexOf('\n');
 			if (split < 0) {
 				report();
@@ -337,7 +369,12 @@ const WebGPUPipelinePack = (function () {
 			const bgls = [];
 			const pls = [];
 			const module = function (i) {
-				return modules[i] || (modules[i] = device['createShaderModule']({ 'code': pack['modules'][i] }));
+				if (!modules[i]) {
+					const start = performance.now();
+					modules[i] = device['createShaderModule']({ 'code': pack['modules'][i] });
+					stats['module_call_ms'] += performance.now() - start;
+				}
+				return modules[i];
 			};
 			const bgl = function (i) {
 				return bgls[i] || (bgls[i] = device['createBindGroupLayout']({ 'entries': pack['bgls'][i] }));
@@ -361,7 +398,7 @@ const WebGPUPipelinePack = (function () {
 				});
 				return desc;
 			};
-			pack['pipelines'].forEach(function (entry) {
+			pack['pipelines'].forEach(function (entry, index) {
 				// Pipelines drawing to the recording's canvas format are of no
 				// use on a device with another one.
 				const text = JSON.stringify(entry['desc']);
@@ -370,29 +407,38 @@ const WebGPUPipelinePack = (function () {
 				}
 				let promise;
 				let key;
+				const row = { 'index': index, 'kind': entry['kind'], 'start_ms': performance.now(), 'requests': 0 };
 				try {
 					const desc = build(entry['desc']);
 					key = entry['kind'] + JSON.stringify(canonical(desc, engineRef));
 					if (prepared.has(key)) {
 						return;
 					}
+					row['submitted_ms'] = performance.now();
 					promise = entry['kind'] === 'render' ? create['createRenderPipelineAsync'](desc) : create['createComputePipelineAsync'](desc);
+					row['submit_call_ms'] = performance.now() - row['submitted_ms'];
+					stats['submit_call_ms'] += row['submit_call_ms'];
 				} catch (e) {
+					timings.push(row);
+					finishTiming(row, e);
 					stats['failed']++;
 					return;
 				}
+				timings.push(row);
 				pending++;
-				const cached = { pipeline: null, promise: null };
+				const cached = { pipeline: null, promise: null, timing: row };
 				const done = function () {
 					pending--;
 					report();
 				};
 				cached.promise = promise.then(function (pipeline) {
+					finishTiming(row, null);
 					cached.pipeline = pipeline;
 					stats['compiled']++;
 					done();
 					return pipeline;
-				}, function () {
+				}, function (error) {
+					finishTiming(row, error);
 					prepared.delete(key);
 					stats['failed']++;
 					done();
