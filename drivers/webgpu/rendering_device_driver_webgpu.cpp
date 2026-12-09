@@ -38,6 +38,46 @@
 #include "core/string/print_string.h"
 #include "core/version.h"
 
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
+
+#include <type_traits>
+
+// The emdawnwebgpu bindings keep their JS object tables on the thread that
+// imported the device, and WebGPU objects cannot be shared across workers.
+// The engine creates resources from worker threads (ShaderRD variant loads,
+// resource loading), so creation and destruction proxy synchronously to the
+// main thread. The main thread processes the system proxying queue while it
+// is blocked on futexes (e.g. waiting on WorkerThreadPool group tasks), so
+// the queue can run while the main thread waits for those tasks. Texture
+// and buffer uploads also record transfer commands on resource-loader threads;
+// their commands must use the same table as resource creation.
+template <typename F>
+static auto _webgpu_run_on_main(F p_func) -> decltype(p_func()) {
+	using ReturnType = decltype(p_func());
+	if constexpr (std::is_void_v<ReturnType>) {
+		struct Context {
+			F *func;
+		} context = { &p_func };
+		emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(), [](void *p_context) { (*((Context *)p_context)->func)(); }, &context);
+	} else {
+		ReturnType result{};
+		struct Context {
+			F *func;
+			ReturnType *result;
+		} context = { &p_func, &result };
+		emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(), [](void *p_context) { Context *c = (Context *)p_context; *c->result = (*c->func)(); }, &context);
+		return result;
+	}
+}
+
+// Re-enters the same method on the main thread (where the guard passes).
+#define WEBGPU_MAIN_THREAD_GUARD(...)                                 \
+	if (!emscripten_is_main_runtime_thread()) {                       \
+		return _webgpu_run_on_main([&]() { return __VA_ARGS__; });    \
+	}
+
+
 // See platform/web/js/libs/library_godot_webgpu.js.
 extern "C" {
 // Returns 1 for bgra8unorm, 2 for rgba8unorm.
@@ -157,6 +197,7 @@ static uint32_t _data_format_block_info(RenderingDeviceCommons::DataFormat p_for
 // ordering guarantee, and fences/semaphores are recorded but never waited on
 // (a blocking wait on the browser's main thread can never make progress).
 static const uint64_t TOKEN_ID = 1;
+static const uint64_t TRANSFER_QUEUE_TOKEN_ID = 2;
 
 // Placeholder render-pass encoder of a pass whose opening is deferred (see
 // CommandBufferInfo::render_pass_deferred); never handed to the bindings.
@@ -515,10 +556,11 @@ RenderingDeviceDriver::CommandQueueFamilyID RenderingDeviceDriverWebGPU::command
 
 RenderingDeviceDriver::CommandQueueID RenderingDeviceDriverWebGPU::command_queue_create(CommandQueueFamilyID p_cmd_queue_family, bool p_identify_as_main_queue) {
 	ERR_FAIL_COND_V(!p_cmd_queue_family, CommandQueueID());
-	return CommandQueueID(TOKEN_ID);
+	return CommandQueueID(p_identify_as_main_queue ? TOKEN_ID : TRANSFER_QUEUE_TOKEN_ID);
 }
 
 Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueueID p_cmd_queue, VectorView<SemaphoreID> p_wait_semaphores, VectorView<CommandBufferID> p_cmd_buffers, VectorView<SemaphoreID> p_cmd_semaphores, FenceID p_cmd_fence, VectorView<SwapChainID> p_swap_chains) {
+	WEBGPU_MAIN_THREAD_GUARD(command_queue_execute_and_present(p_cmd_queue, p_wait_semaphores, p_cmd_buffers, p_cmd_semaphores, p_cmd_fence, p_swap_chains));
 	if (p_cmd_buffers.size() > 0) {
 		LocalVector<WGPUCommandBuffer> wgpu_buffers;
 		wgpu_buffers.reserve(p_cmd_buffers.size());
@@ -562,6 +604,11 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 		// returns to the event loop, and emdawnwebgpu aborts on the call.
 	}
 
+	// Upload workers share the physical queue, but an upload submission is
+	// not a rendered frame and must not advance presentation/cache ages.
+	if (p_cmd_queue.id == TRANSFER_QUEUE_TOKEN_ID) {
+		return OK;
+	}
 	_flush_frame_end_compiles();
 	_pump_precompiles();
 	_pump_msaa_twins();
@@ -605,6 +652,7 @@ RenderingDeviceDriver::CommandPoolID RenderingDeviceDriverWebGPU::command_pool_c
 }
 
 void RenderingDeviceDriverWebGPU::command_pool_free(CommandPoolID p_cmd_pool) {
+	WEBGPU_MAIN_THREAD_GUARD(command_pool_free(p_cmd_pool));
 	CommandPoolInfo *pool = (CommandPoolInfo *)p_cmd_pool.id;
 	for (CommandBufferInfo *cb_info : pool->command_buffers) {
 		if (cb_info->render_pass_encoder != nullptr && !cb_info->render_pass_deferred) {
@@ -629,6 +677,7 @@ RenderingDeviceDriver::CommandBufferID RenderingDeviceDriverWebGPU::command_buff
 }
 
 bool RenderingDeviceDriverWebGPU::command_buffer_begin(CommandBufferID p_cmd_buffer) {
+	WEBGPU_MAIN_THREAD_GUARD(command_buffer_begin(p_cmd_buffer));
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	if (cb_info->command_buffer != nullptr) {
 		wgpuCommandBufferRelease(cb_info->command_buffer);
@@ -648,6 +697,7 @@ bool RenderingDeviceDriverWebGPU::command_buffer_begin(CommandBufferID p_cmd_buf
 }
 
 void RenderingDeviceDriverWebGPU::command_clear_color_texture(CommandBufferID p_cmd_buffer, TextureID p_texture, TextureLayout p_texture_layout, const Color &p_color, const TextureSubresourceRange &p_subresources) {
+	WEBGPU_MAIN_THREAD_GUARD(command_clear_color_texture(p_cmd_buffer, p_texture, p_texture_layout, p_color, p_subresources));
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	const TextureInfo *texture = (const TextureInfo *)p_texture.id;
 	ERR_FAIL_NULL(cb_info->encoder);
@@ -860,6 +910,7 @@ void RenderingDeviceDriverWebGPU::_resolve_timestamp_pools() {
 }
 
 void RenderingDeviceDriverWebGPU::command_buffer_end(CommandBufferID p_cmd_buffer) {
+	WEBGPU_MAIN_THREAD_GUARD(command_buffer_end(p_cmd_buffer));
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->encoder);
 	_end_compute_pass(cb_info);
@@ -1684,10 +1735,7 @@ void RenderingDeviceDriverWebGPU::swap_chain_free(SwapChainID p_swap_chain) {
 
 // Uncompressed color, packed, and depth/stencil formats plus the BC family.
 // ETC2/EAC and ASTC (mobile-web) are deferred until a consumer exists.
-#include <emscripten/proxying.h>
-#include <emscripten/threading.h>
 
-#include <type_traits>
 
 #ifdef __wasm_simd128__
 #include <wasm_simd128.h>
@@ -1706,39 +1754,6 @@ static const char *memmem_compat(const char *p_haystack, size_t p_len, const cha
 	return nullptr;
 }
 
-
-// The emdawnwebgpu bindings keep their JS object tables on the thread that
-// imported the device, and WebGPU objects cannot be shared across workers.
-// The engine creates resources from worker threads (ShaderRD variant loads,
-// resource loading), so creation and destruction proxy synchronously to the
-// main thread. The main thread processes the system proxying queue while it
-// is blocked on futexes (e.g. waiting on WorkerThreadPool group tasks), so
-// this cannot deadlock. Command recording and submission stay unproxied:
-// they happen on the main thread's render loop.
-template <typename F>
-static auto _webgpu_run_on_main(F p_func) -> decltype(p_func()) {
-	using ReturnType = decltype(p_func());
-	if constexpr (std::is_void_v<ReturnType>) {
-		struct Context {
-			F *func;
-		} context = { &p_func };
-		emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(), [](void *p_context) { (*((Context *)p_context)->func)(); }, &context);
-	} else {
-		ReturnType result{};
-		struct Context {
-			F *func;
-			ReturnType *result;
-		} context = { &p_func, &result };
-		emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(), [](void *p_context) { Context *c = (Context *)p_context; *c->result = (*c->func)(); }, &context);
-		return result;
-	}
-}
-
-// Re-enters the same method on the main thread (where the guard passes).
-#define WEBGPU_MAIN_THREAD_GUARD(...)                                 \
-	if (!emscripten_is_main_runtime_thread()) {                       \
-		return _webgpu_run_on_main([&]() { return __VA_ARGS__; });    \
-	}
 
 static WGPUTextureViewDimension _texture_type_to_wgpu_view_dimension(RenderingDeviceCommons::TextureType p_type);
 static bool _is_depth_stencil_format(RenderingDeviceCommons::DataFormat p_format);
@@ -3409,6 +3424,7 @@ bool RenderingDeviceDriverWebGPU::sampler_is_format_supported_for_filter(DataFor
 /******************/
 
 void RenderingDeviceDriverWebGPU::command_clear_buffer(CommandBufferID p_cmd_buffer, BufferID p_buffer, uint64_t p_offset, uint64_t p_size) {
+	WEBGPU_MAIN_THREAD_GUARD(command_clear_buffer(p_cmd_buffer, p_buffer, p_offset, p_size));
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	_end_compute_pass(cb_info);
 	ERR_FAIL_NULL(cb_info->encoder);
@@ -3536,6 +3552,7 @@ void RenderingDeviceDriverWebGPU::_mirror_buffer_copy(const BufferInfo *p_src, B
 }
 
 void RenderingDeviceDriverWebGPU::command_copy_buffer(CommandBufferID p_cmd_buffer, BufferID p_src_buffer, BufferID p_dst_buffer, VectorView<BufferCopyRegion> p_regions) {
+	WEBGPU_MAIN_THREAD_GUARD(command_copy_buffer(p_cmd_buffer, p_src_buffer, p_dst_buffer, p_regions));
 	_mirror_buffer_copy((const BufferInfo *)p_src_buffer.id, (BufferInfo *)p_dst_buffer.id, p_regions);
 		// The engine keeps staging buffers persistently mapped and never calls
 	// unmap (Vulkan memory is coherent), so the shadow's bytes have not
@@ -3678,6 +3695,7 @@ static WGPUTexelCopyTextureInfo _texel_copy_texture_info(WGPUTexture p_texture, 
 }
 
 void RenderingDeviceDriverWebGPU::command_copy_texture(CommandBufferID p_cmd_buffer, TextureID p_src_texture, TextureLayout p_src_texture_layout, TextureID p_dst_texture, TextureLayout p_dst_texture_layout, VectorView<TextureCopyRegion> p_regions) {
+	WEBGPU_MAIN_THREAD_GUARD(command_copy_texture(p_cmd_buffer, p_src_texture, p_src_texture_layout, p_dst_texture, p_dst_texture_layout, p_regions));
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	_end_compute_pass(cb_info);
 	ERR_FAIL_NULL(cb_info->encoder);
@@ -3743,6 +3761,7 @@ void RenderingDeviceDriverWebGPU::command_resolve_texture(CommandBufferID p_cmd_
 }
 
 void RenderingDeviceDriverWebGPU::command_copy_buffer_to_texture(CommandBufferID p_cmd_buffer, BufferID p_src_buffer, TextureID p_dst_texture, TextureLayout p_dst_texture_layout, VectorView<BufferTextureCopyRegion> p_regions) {
+	WEBGPU_MAIN_THREAD_GUARD(command_copy_buffer_to_texture(p_cmd_buffer, p_src_buffer, p_dst_texture, p_dst_texture_layout, p_regions));
 		{
 		TextureInfo *dst_expand = (TextureInfo *)p_dst_texture.id;
 		if (dst_expand->swizzle_expand != TextureInfo::SWIZZLE_EXPAND_NONE) {
@@ -3874,6 +3893,7 @@ void RenderingDeviceDriverWebGPU::command_copy_buffer_to_texture(CommandBufferID
 }
 
 void RenderingDeviceDriverWebGPU::command_copy_texture_to_buffer(CommandBufferID p_cmd_buffer, TextureID p_src_texture, TextureLayout p_src_texture_layout, BufferID p_dst_buffer, VectorView<BufferTextureCopyRegion> p_regions) {
+	WEBGPU_MAIN_THREAD_GUARD(command_copy_texture_to_buffer(p_cmd_buffer, p_src_texture, p_src_texture_layout, p_dst_buffer, p_regions));
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	_end_compute_pass(cb_info);
 	ERR_FAIL_NULL(cb_info->encoder);
