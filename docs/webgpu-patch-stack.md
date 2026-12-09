@@ -357,6 +357,7 @@
 | 326 | webgpu: Validate project staging for startup preparation | Include and verify native key data without addons, materialize and hash linked resources, select the project Web bake renderer, validate native descriptions and wait for pack fetch completion. |
 | 327 | [shared] web: Preserve WASM response metadata and expose startup phases | Pass fetched responses to streaming compilation, drain progress clones, propagate body errors and record transfer/compile/instantiate/FS/main timing for first and cached replay. |
 | 328 | [shared] web: Recover interrupted WASM response bodies | Confirm read failures before bounded buffered recovery, preserve one runtime initialization and reusable loading, restart progress, and retain failure diagnostics. Browser tests cut real response streams. |
+| 329 | [shared] web: Keep WASM recovery compatible with strict Closure | Guard and quote the untyped compiler-error property; match the local loader Closure gate to CI strictness and accepted documentation tags. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
