@@ -140,3 +140,45 @@ bytes and exposes `wasm_recovery_start`, `wasm_recovery_download_end`,
 `wasm_buffered_compile_start`, `wasm_recovery_mode` and `wasm_recovery_reason` in
 the startup record. Interrupted reads remain visible in `downloads` even after
 successful recovery. Progress restarts for replacement attempts.
+
+## Gameplay benchmark and phone staging
+
+After startup preparation, `capture-benchmark.mjs` runs a declared gameplay
+route against the native export, with required console markers and optional
+screenshots. A successful rendering-only startup does not establish that the
+gameplay route completed. Keep game-specific actions and assertions in the
+project's profile; the runner contains no game logic.
+
+```sh
+node misc/webgpu_scripts/capture-benchmark.mjs \
+  /exports/candidate/export /profiles/mission.json /reports/mission-new /tools/browser-tests
+python misc/webgpu_scripts/stage-benchmark.py \
+  /exports/candidate /reports/mission-new/report.json /served/candidate-new \
+  --title "Engine benchmark" --query touch --forward-prefix GAME_EVENT
+```
+
+The benchmark profile has `duration_ms`, optional `query`, `viewport`, `touch`,
+ordered `steps`, and a nonempty `expect_console` array of regular expressions.
+Steps have `at_ms`, an optional safe `screenshot` basename, and an optional
+`action` (`key`, `click`, or `tap`, with the same arguments as startup profiles).
+Time starts when native engine readiness completes. Screenshots occur before
+the step's input. Missing required markers, browser/GPU errors, request failures
+or a deadline fail the report. Partial evidence is preserved on failure.
+
+The runner observes canvas texture acquisition to report frame interval
+percentiles and hitch counts. These are instrumented CPU-side acquisition
+intervals, not GPU execution time or display presentation measurements. Screenshot
+intervals remain included and are listed in `captures`; use a profile without
+screenshots for performance comparisons. The local run uses a fresh browser
+context with service workers blocked. It does not represent a physical phone.
+
+Phone staging requires both a passed startup workflow and a passed gameplay
+report for that same local export. Export hashes must still match. It writes to
+a new directory and copies every native export file byte-for-byte. A separate
+parent page emits `BENCHMARK_LOAD`, bounded `BENCHMARK_PIPELINES` chunks,
+selected `BENCHMARK_EVENT` console lines, errors, and ten-second
+`BENCHMARK_FRAMES` batches. The observer changes no engine readiness, rendering
+quality, cache policy or game state; frame measurements include observer cost.
+Serve the directory with HTTPS, the export's compression headers, and COOP/COEP.
+The parent prints diagnostics to its console; collecting them remotely requires
+the test host's existing console forwarding. It creates no telemetry endpoint.
