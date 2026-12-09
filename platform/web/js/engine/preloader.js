@@ -1,5 +1,8 @@
 const Preloader = /** @constructor */ function () { // eslint-disable-line no-unused-vars
+	const responseErrors = new WeakMap();
 	function getTrackedResponse(response, load_status, preserve, timing) {
+		let complete;
+		const bodyError = new Promise(function (resolve) { complete = resolve; });
 		// Observe a drained clone for progress, retaining the native Response
 		// for WASM streaming and its browser code-cache metadata. Unlike an
 		// unread reusable clone, this branch does not retain the full download.
@@ -36,16 +39,19 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 				timing['failed_ms'] = performance.now();
 			}
 			reader.releaseLock();
+			complete(error);
 		}
 		if (preserve) {
 			// Errors also reach the original body/streaming compiler. Handle
 			// this observer's rejection so it cannot become unhandled.
-			onloadprogress(reader, null).catch(failed);
+			onloadprogress(reader, null).then(function () { complete(null); }).catch(failed);
+			responseErrors.set(response, bodyError);
 			return response;
 		}
-		return new Response(new ReadableStream({
+		const tracked = new Response(new ReadableStream({
 			start: function (controller) {
 				onloadprogress(reader, controller).then(function () {
+					complete(null);
 					controller.close();
 				}).catch(function (error) {
 					failed(error);
@@ -53,6 +59,8 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 				});
 			},
 		}), { headers: response.headers });
+		responseErrors.set(tracked, bodyError);
+		return tracked;
 	}
 
 	// Extension of the precompressed copies this export carries, if any (see
@@ -97,6 +105,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			loaded: 0,
 			done: false,
 		};
+		queueProgress();
 		return fetchPayload(file).then(function (response) {
 			if (timing) {
 				timing['headers_ms'] = performance.now();
@@ -138,8 +147,17 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	const loadingFiles = {};
 	const lastProgress = { loaded: 0, total: 0 };
 	let progressFunc = null;
+	let progressQueued = false;
+
+	function queueProgress() {
+		if (!progressQueued) {
+			progressQueued = true;
+			requestAnimationFrame(animateProgress);
+		}
+	}
 
 	const animateProgress = function () {
+		progressQueued = false;
 		let loaded = 0;
 		let total = 0;
 		let totalIsValid = true;
@@ -166,11 +184,11 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			}
 		}
 		if (!progressIsFinal) {
-			requestAnimationFrame(animateProgress);
+			queueProgress();
 		}
 	};
 
-	this.animateProgress = animateProgress;
+	this.animateProgress = queueProgress;
 
 	this.setProgressFunc = function (callback) {
 		progressFunc = callback;
@@ -178,6 +196,19 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 
 	this.loadPromise = function (file, fileSize, raw = false) {
 		return retry(loadFetch.bind(null, file, loadingFiles, fileSize, raw), DOWNLOAD_ATTEMPTS_MAX);
+	};
+
+	// A raw response resolves at headers, outside loadPromise's body retry.
+	// Only a confirmed read failure permits recovery. Buffer this replacement
+	// so subsequent interruptions use the existing bounded full-download retry.
+	this.recoverResponse = function (response, error, file, fileSize) {
+		return (responseErrors.get(response) || Promise.resolve(null)).then(function (bodyError) {
+			if (!bodyError) {
+				throw error;
+			}
+			WebGPUStartup['mark']('wasm_recovery_start');
+			return retry(loadFetch.bind(null, file, loadingFiles, fileSize, false), DOWNLOAD_ATTEMPTS_MAX);
+		});
 	};
 
 	this.preloadedFiles = [];

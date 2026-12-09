@@ -325,7 +325,16 @@ const Engine = (function () {
 				}
 				preloader.setProgressFunc(onProgress);
 				initPromise = this.config.experimentalWebGPU
-					? WebGPUStartup['init'](this.config, loadPath, loadPromise, devicePromise).then(function (module) {
+					? WebGPUStartup['init'](this.config, loadPath, loadPromise, devicePromise, function (response, error) {
+						return preloader.recoverResponse(response, error, `${loadPath}.wasm`, me.config.fileSizes[`${loadPath}.wasm`]).then(function (bytes) {
+							if (!me.config.unloadAfterInit) {
+								// Retain recovered bytes, not the interrupted response,
+								// when the caller explicitly requests reusable loading.
+								loadPromise = Promise.resolve(new Response(bytes, { 'headers': [['content-type', 'application/wasm']] }));
+							}
+							return bytes;
+						});
+					}).then(function (module) {
 						me.rtenv = module;
 						if (me.config.unloadAfterInit) {
 							Engine.unload();
