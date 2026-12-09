@@ -29,7 +29,8 @@ asset API. Release before deleting/reloading the owner. Resource references
 must not escape the lease. Shared persistent objects belong in the boot scene.
 Optional scenes must not preload or depend on each other. Shared scripts,
 materials, textures, and shaders stay in boot unless explicitly assigned to a
-single scene's `private_resources`. The tool resolves exported `.remap` targets;
+single scene's `private_resources`. The tool resolves exported `.remap` and
+texture `.import` targets, including platform-specific texture variants;
 it does not infer arbitrary resource dependency closures.
 
 The native editor and unpartitioned recording export load the identical scene
@@ -73,7 +74,9 @@ two benchmark releases do not delete each other's app cache.
 Each session pins one embedded catalog, exact engine hash, boot PCK hash and
 pipeline-pack hash. Bundles have SHA-256 URLs and expected decoded byte sizes.
 They are bounded while reading, then hashed before either caching or mounting.
-One failed request is retried, with a 30-second deadline per attempt. Concurrent
+One failed request is retried. Each attempt has a 30-second idle timeout,
+reset by arriving body bytes, and a five-minute overall transport deadline.
+A slow but progressing large bundle therefore survives beyond 30 seconds. Concurrent
 requests share a download. Partial, oversized and corrupt bytes never enter
 the cache. A corrupt cached object is deleted and fetched again.
 

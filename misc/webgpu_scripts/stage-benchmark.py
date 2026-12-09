@@ -13,6 +13,8 @@ const frame=document.getElementById('game');
 let stopCurrent=()=>{};
 frame.onload=()=>{
  stopCurrent();
+ document.getElementById('load-retry')?.remove();
+ delete window.__benchmarkReady;delete window.__benchmarkError;
  const c=frame.contentWindow;
  const base=()=>({engine:config.engine,page:c.location.pathname,user_agent:c.navigator.userAgent});
  const emit=(kind,data)=>console.log('BENCHMARK_'+kind+' '+JSON.stringify({...base(),...data}));
@@ -39,16 +41,30 @@ frame.onload=()=>{
   emit('FRAMES',{start_ms:start,end_ms:batchStart,samples:values.length,p50_ms:q(.5),p95_ms:q(.95),p99_ms:q(.99),max_ms:values.at(-1),over_50_ms:values.filter(v=>v>50).length,scope:'frame acquisition intervals; includes observer overhead; not GPU execution time'});
  },10000);
  const pipelines=()=>{const rows=c.__godotWebGPUPipelineTimings||[];for(let start=0;start<rows.length;start+=32)emit('PIPELINES',{start,total:rows.length,rows:rows.slice(start,start+32)});};
+ const snapshot=()=>({t:c.performance.now(),online:c.navigator.onLine,isolated:c.crossOriginIsolated,worker:c.navigator.serviceWorker?.controller?.scriptURL||null,startup:c.__godotWebGPUStartup,notice:c.document.getElementById('status-notice')?.innerText.trim()||'',resources:c.performance.getEntriesByType('resource').filter(r=>/\\.(js|wasm|pck|pack)(?:\\.gz)?(?:$|\\?)/.test(r.name)).slice(-32).map(r=>({file:r.name.split('/').pop(),start:r.startTime,end:r.responseEnd,transfer:r.transferSize,decoded:r.decodedBodySize,worker_start:r.workerStart}))});
+ const fail=(kind,data)=>{
+  failed=true;reported=true;window.__benchmarkError=data;emit(kind,data);pipelines();clearInterval(timer);
+  const box=document.createElement('div');box.id='load-retry';box.style.cssText='position:fixed;bottom:20px;left:20px;right:20px;padding:16px;background:#102c38;color:white;font:16px system-ui;z-index:10;border-radius:8px';
+  const files=[...new Set((data.startup?.downloads||[]).filter(d=>d.error).map(d=>d.file))];
+  const message=document.createElement('span');message.textContent=files.length?'Could not load '+files.join(', ')+'. ':data.notice||'Loading did not finish. ';
+  const button=document.createElement('button');button.textContent='Retry loading';button.style.cssText='margin-left:12px;padding:10px 18px;font:inherit';button.onclick=()=>{stopCurrent();box.remove();frame.src='native/game.html'+config.query;};box.append(message,button);document.body.append(box);
+ };
  const started=performance.now();
+ let nextProgress=started+5000;
  const timer=setInterval(()=>{
-  if(c.__godotWebGPUStartup?.error){failed=true;reported=true;window.__benchmarkError=c.__godotWebGPUStartup;emit('LOAD_ERROR',{startup:c.__godotWebGPUStartup});pipelines();clearInterval(timer);return;}
+  // startGame also awaits the project PCK. Its failure is outside init(),
+  // and the engine may have bound console.error before this observer loaded.
+  // Read the native notice as well so this failure cannot disappear silently.
+  const notice=c.document.getElementById('status-notice');
+  if(c.__godotWebGPUStartup?.error||(notice?.innerText.trim()&&c.getComputedStyle(notice).display!=='none')){fail('LOAD_ERROR',snapshot());return;}
   const ready=c.__godotWebGPUCompilesPending===0&&(c.__godotWebGPUPackPending===undefined||c.__godotWebGPUPackPending===0)&&c.document.querySelector('canvas')&&!c.document.getElementById('status')&&!c.document.getElementById('godot-webgpu-preparing');
   if(ready){
    reported=true;
    const resources=c.performance.getEntriesByType('resource').filter(r=>/\\.(wasm|pck|pack)(?:\\.gz)?(?:$|\\?)/.test(r.name)).map(r=>({name:r.name.split('/').pop(),start:r.startTime,end:r.responseEnd,encoded:r.encodedBodySize,decoded:r.decodedBodySize,transfer:r.transferSize,worker_start:r.workerStart}));
    window.__benchmarkReady={ready_ms:c.performance.now(),startup:c.__godotWebGPUStartup,pack_stats:c.__godotWebGPUPackStats,resources,worker_controlled:!!c.navigator.serviceWorker.controller,isolated:c.crossOriginIsolated};
    emit('LOAD',window.__benchmarkReady);pipelines();clearInterval(timer);
-  }else if(performance.now()-started>180000){failed=true;emit('LOAD_TIMEOUT',{startup:c.__godotWebGPUStartup});clearInterval(timer);}
+  }else if(performance.now()-started>180000){fail('LOAD_TIMEOUT',snapshot());}
+  else if(performance.now()>=nextProgress){emit('LOAD_PROGRESS',snapshot());nextProgress=performance.now()+5000;}
  },100);
  c.navigator.serviceWorker?.ready.then(reg=>emit('CACHE_READY',{scope:reg.scope,t:c.performance.now()}));
  stopCurrent=()=>{clearInterval(timer);clearInterval(frameTimer);};
