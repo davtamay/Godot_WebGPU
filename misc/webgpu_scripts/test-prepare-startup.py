@@ -23,6 +23,16 @@ def recording(swap=False):
 
 
 class Workflow(unittest.TestCase):
+    def test_content_export_declarations_preserve_other_presets(self):
+        text='[preset.0]\nname="Web"\nplatform="Web"\ninclude_filter="keep.txt"\nexclude_filter="tools/*"\n[preset.0.options]\ncompression/mode=0\n'
+        content={'include_runtime':['generated/world.json'],'source_only':['zones/source.tscn']}
+        changed=startup.preset_options(text,'Web',{},include_keys=True,content=content)
+        self.assertIn('include_filter="keep.txt,webgpu_pipelines.keys,generated/world.json"',changed)
+        self.assertIn('exclude_filter="tools/*,zones/source.tscn"',changed)
+        self.assertEqual(changed,startup.preset_options(changed,'Web',{},include_keys=True,content=content))
+        for path in ['../escape','C:/file','*','safe,other']:
+            with self.assertRaises(ValueError):startup.preset_options(text,'Web',{},content={'source_only':[path]})
+
     def test_bake_renderer_matches_web(self):
         self.assertEqual(startup.rendering_method('[rendering]\nrenderer/rendering_method="forward_plus"\nrenderer/rendering_method.web="mobile"\n'), 'mobile')
         self.assertEqual(startup.rendering_method('[rendering]\nrenderer/rendering_method="mobile"\n'), 'mobile')
