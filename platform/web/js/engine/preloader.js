@@ -1,26 +1,55 @@
 const Preloader = /** @constructor */ function () { // eslint-disable-line no-unused-vars
-	function getTrackedResponse(response, load_status) {
+	function getTrackedResponse(response, load_status, preserve, timing) {
+		// Observe a drained clone for progress, retaining the native Response
+		// for WASM streaming and its browser code-cache metadata. Unlike an
+		// unread reusable clone, this branch does not retain the full download.
+		const reader = (preserve ? response.clone() : response).body.getReader();
 		function onloadprogress(reader, controller) {
 			return reader.read().then(function (result) {
 				if (load_status.done) {
 					return Promise.resolve();
 				}
 				if (result.value) {
-					controller.enqueue(result.value);
+					if (controller) {
+						controller.enqueue(result.value);
+					}
 					load_status.loaded += result.value.length;
+					if (timing) {
+						timing['decoded_bytes'] = load_status.loaded;
+					}
 				}
 				if (!result.done) {
 					return onloadprogress(reader, controller);
 				}
 				load_status.done = true;
+				if (timing) {
+					timing['body_end_ms'] = performance.now();
+				}
+				reader.releaseLock();
 				return Promise.resolve();
 			});
 		}
-		const reader = response.body.getReader();
+		function failed(error) {
+			load_status.done = true;
+			if (timing) {
+				timing['error'] = String(error);
+				timing['failed_ms'] = performance.now();
+			}
+			reader.releaseLock();
+		}
+		if (preserve) {
+			// Errors also reach the original body/streaming compiler. Handle
+			// this observer's rejection so it cannot become unhandled.
+			onloadprogress(reader, null).catch(failed);
+			return response;
+		}
 		return new Response(new ReadableStream({
 			start: function (controller) {
 				onloadprogress(reader, controller).then(function () {
 					controller.close();
+				}).catch(function (error) {
+					failed(error);
+					controller.error(error);
 				});
 			},
 		}), { headers: response.headers });
@@ -62,20 +91,32 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	};
 
 	function loadFetch(file, tracker, fileSize, raw) {
+		const timing = WebGPUStartup['download'](file);
 		tracker[file] = {
 			total: fileSize || 0,
 			loaded: 0,
 			done: false,
 		};
 		return fetchPayload(file).then(function (response) {
+			if (timing) {
+				timing['headers_ms'] = performance.now();
+				timing['url'] = response.url;
+			}
 			if (!response.ok) {
 				return Promise.reject(new Error(`Failed loading file '${file}'`));
 			}
-			const tr = getTrackedResponse(response, tracker[file]);
+			const tr = getTrackedResponse(response, tracker[file], raw && !!timing, timing);
 			if (raw) {
 				return Promise.resolve(tr);
 			}
 			return tr.arrayBuffer();
+		}).catch(function (error) {
+			tracker[file].done = true;
+			if (timing) {
+				timing['error'] = String(error);
+				timing['failed_ms'] = performance.now();
+			}
+			throw error;
 		});
 	}
 
