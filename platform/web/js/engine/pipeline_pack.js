@@ -72,7 +72,7 @@ const WebGPUPipelinePack = (function () {
 	// Records bound pipelines, including those in render bundles. The engine
 	// may create unused effect variants and alternate-MSAA warmups; recording
 	// those would make the next visit wait for work the scene never needed.
-	function record(device) {
+	function record(device, includeCreated) {
 		const ids = new WeakMap();
 		const modules = [];
 		const moduleIndex = new Map();
@@ -83,6 +83,13 @@ const WebGPUPipelinePack = (function () {
 		const pipelines = [];
 		const seen = new Set();
 		const pipelineEntries = new WeakMap();
+		const remember = function (entry) {
+			const key = JSON.stringify(entry);
+			if (!seen.has(key)) {
+				seen.add(key);
+				pipelines.push(entry);
+			}
+		};
 		const refOf = function (v) {
 			return ids.get(v);
 		};
@@ -122,9 +129,15 @@ const WebGPUPipelinePack = (function () {
 				if (result && typeof result.then === 'function') {
 					result.then(function (p) {
 						pipelineEntries.set(p, entry);
+						if (includeCreated) {
+							remember(entry);
+						}
 					}, function () {});
 				} else {
 					pipelineEntries.set(result, entry);
+					if (includeCreated) {
+						remember(entry);
+					}
 				}
 			};
 		};
@@ -138,11 +151,7 @@ const WebGPUPipelinePack = (function () {
 				bind(p);
 				const entry = pipelineEntries.get(p);
 				if (entry) {
-					const key = JSON.stringify(entry);
-					if (!seen.has(key)) {
-						seen.add(key);
-						pipelines.push(entry);
-					}
+					remember(entry);
 				}
 			};
 		};
@@ -156,7 +165,7 @@ const WebGPUPipelinePack = (function () {
 		wrapMethod(device, 'createRenderBundleEncoder', function (desc, encoder) {
 			watchEncoder(encoder);
 		});
-		window['__godotWebGPUSavePipelinePack'] = function () {
+		window['__godotWebGPUGetPipelineRecording'] = function () {
 			// The engine build that recorded it, from the pipeline key list.
 			const keys = String(window['__godotWebGPUPipelineKeys'] || '');
 			const match = keys.match(/^# engine (\S+)/m);
@@ -197,14 +206,18 @@ const WebGPUPipelinePack = (function () {
 				});
 				return saved;
 			});
-			const blob = new Blob([JSON.stringify(header), '\n', JSON.stringify(body)], { type: 'application/octet-stream' });
+			return { 'pack': `${JSON.stringify(header)}\n${JSON.stringify(body)}`, 'keys': keys };
+		};
+		window['__godotWebGPUSavePipelinePack'] = function () {
+			const recording = window['__godotWebGPUGetPipelineRecording']();
+			const blob = new Blob([recording['pack']], { type: 'application/octet-stream' });
 			const link = /** @type {!HTMLAnchorElement} */ (document.createElement('a'));
 			link.href = URL.createObjectURL(blob);
 			link.download = 'webgpu_pipelines.pack';
 			document.body.appendChild(link);
 			link.click();
 			link.remove();
-			return `${pipelines.length} pipelines, ${body['modules'].length} shaders`;
+			return `${pipelines.length} pipelines, ${JSON.parse(recording['pack'].split('\n')[1])['modules'].length} shaders`;
 		};
 		console.log('WebGPU: recording a pipeline pack; call __godotWebGPUSavePipelinePack() to save it.'); // eslint-disable-line no-console
 	}

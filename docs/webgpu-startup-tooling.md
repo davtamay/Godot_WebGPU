@@ -1,0 +1,88 @@
+# Automatic startup preparation
+
+Run `misc/webgpu_scripts/prepare-startup.py` after building a matching editor
+and WebGPU release template. It stages the project, records actual pipeline
+usage, merges recordings, captures additional startup preparation dependencies,
+exports again, and checks replay. Games remain benchmark inputs: no script,
+scene, shader, resolution or quality change is required.
+
+```sh
+python misc/webgpu_scripts/prepare-startup.py \
+  --project /projects/example --preset Web \
+  --editor /build/godot.console.exe --template /build/web-release.zip \
+  --engine FULL_40_CHARACTER_BUILD_HASH \
+  --profile /profiles/example.json --output /exports/example-new \
+  --playwright-root /tools/browser-tests --compression brotli --pwa
+```
+
+`--playwright-root` points to a directory with `package.json` and an installed
+`playwright` package. Chrome must be installed (or select `CHROME_CHANNEL`).
+The editor must have its normal Tint setup, including `GODOT_TINT_PATH` where
+needed. The project's Web preset selects threading, shader baking and graphics
+settings; supply the matching template. The output directory must not exist and
+must be outside the project. The source project is hashed before/after; only the
+staged copy gets new pack/key files and export preset overrides. External links
+must be staged explicitly. Export diagnostics, recordings, intermediate exports
+and SHA-256 provenance remain beside the final `export/game.html`.
+
+A coverage profile is an array of named scenarios. Query parameters and actions
+are project-specific test data supplied by the project owner. The tool contains
+no game logic and does not inject observers into project scripts:
+
+```json
+[
+  {
+    "name": "default",
+    "query": "",
+    "viewport": {"width": 1280, "height": 720},
+    "duration_ms": 5000,
+    "actions": [
+      {"type": "key", "key": "Enter"},
+      {"type": "wait", "ms": 1500}
+    ]
+  }
+]
+```
+
+Supported actions are `key` (Playwright key name), `click`/`tap` (viewport pixel
+coordinates), `resize` (width/height), and `wait` (ms). Set `touch: true` for taps.
+Actions start after engine preparation finishes; `duration_ms` then captures
+additional usage. Include each quality, scene and interaction needed at startup.
+This is declared coverage, not automatic exploration: unvisited paths cannot be
+inferred. `--timeout` bounds each complete browser scenario (default 240 seconds).
+
+The first pass records pipelines actually bound by render/compute passes or
+render bundles. The second pass uses those native keys and the merged pack, then
+records successful pipeline creation only until startup completes. This includes
+preparation dependencies without recording the initial unseeded warmup set.
+The tool collects complete serialized recordings directly through
+`__godotWebGPUGetPipelineRecording()`; console copying and manual downloads are
+unnecessary. Manual `__godotWebGPUSavePipelinePack()` remains available.
+
+Merging validates engine hashes, device features, canvas formats and object
+references. It deduplicates shader/layout/pipeline content and preserves shader
+constants, including constants named `m`, `p` or `g`. Incompatible device families
+need separate runs/exports. A pack is useful only for its exact engine build;
+rebuilds require fresh recording. The editor and template hashes are checked
+before exporting, and exported packs must actually replay without errors.
+
+With `--pwa`, verification checks every cache entry against exported bytes and
+loads again with the browser context offline. Deploy the normal exported files;
+Brotli requires a host that serves `.br` assets with `Content-Encoding: br`.
+Gzip uses the loader's supported decompression path. The workflow does not deploy
+or overwrite an existing export. A failed/timed-out phase leaves `report.json`
+marked `failed`; only a completed replay sets `status: passed`.
+
+The engine retains prepared explicit-layout pipelines for the device lifetime
+and reuses matching objects, including requests arriving after early compilation
+finishes. Pending asynchronous requests join that compile; failed preparations
+fall back to the engine request. Synchronous pending requests cannot wait.
+Auto-layout pipelines remain private because their layouts are pipeline-exclusive.
+Rendering/readback tests verify reuse with separately created equivalent layouts.
+
+The WebGPU loader consumes the original WASM response in its default one-shot
+mode, retaining a clone only for `unloadAfterInit: false`. Persistent filesystem
+initialization overlaps the device request, and initialization failures reject
+instead of leaving the loader pending. The legacy WebGL/Mono path is unchanged.
+WGSL bake compression uses a local Zstd level-15 call, preserving shader bytes and
+the existing container format; no global compression settings are changed.
