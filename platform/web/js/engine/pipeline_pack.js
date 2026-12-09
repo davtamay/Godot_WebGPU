@@ -9,8 +9,8 @@
  * device asks for an identical one while an object for it exists, so the
  * loader creates the device early, compiles the pack during the download,
  * keeps the pipelines, and hands the device to the engine. A request the
- * engine makes while the pack is still compiling the same pipeline waits for
- * that compile: an identical request still running is compiled again.
+ * engine makes for the same explicit-layout pipeline reuses the prepared
+ * object, waiting for its compile if necessary. Auto layouts remain private.
  *
  * Recording: open the export with ?recordpipelines, play through what should
  * be ready at start, then call __godotWebGPUSavePipelinePack() in the
@@ -210,19 +210,22 @@ const WebGPUPipelinePack = (function () {
 	}
 
 	// Compiles the pack at `url` on `device` and makes the engine's identical
-	// requests wait for those compiles (see the file comment).
+	// requests reuse the prepared objects (see the file comment).
 	function compile(device, url, compression) {
-		const inflight = new Map();
-		const keep = [];
+		// The wrappers retain this map for the device's lifetime. A local array
+		// referenced only by finished promises can be collected during download.
+		const prepared = new Map();
+		const create = {};
+		const stats = { 'compiled': 0, 'reused': 0, 'failed': 0 };
+		window['__godotWebGPUPackStats'] = stats;
 		let pending = 0;
-		let active = true;
 		const report = function () {
 			window['__godotWebGPUPackPending'] = pending;
 		};
 
 		// The engine's side: shader code and layouts by object, so its
-		// pipeline requests can be keyed like the pack's. Only while the pack
-		// is compiling.
+		// pipeline requests can be keyed like the pack's, including requests
+		// after the download finishes and the pack has already compiled.
 		const codes = new WeakMap();
 		const layouts = new WeakMap();
 		const bglEntries = new WeakMap();
@@ -236,35 +239,57 @@ const WebGPUPipelinePack = (function () {
 			return layouts.get(v);
 		};
 		wrapMethod(device, 'createShaderModule', function (desc, module) {
-			if (active) {
-				codes.set(module, desc['code']);
-			}
+			codes.set(module, desc['code']);
 		});
 		wrapMethod(device, 'createBindGroupLayout', function (desc, layout) {
-			if (active) {
-				bglEntries.set(layout, canonical(desc['entries'], engineRef));
-			}
+			bglEntries.set(layout, canonical(desc['entries'], engineRef));
 		});
 		wrapMethod(device, 'createPipelineLayout', function (desc, layout) {
-			if (active) {
-				layouts.set(layout, `l${JSON.stringify(desc['bindGroupLayouts'].map(function (g) {
-					return bglEntries.get(g);
-				}))}`);
-			}
+			layouts.set(layout, `l${JSON.stringify(desc['bindGroupLayouts'].map(function (g) {
+				return bglEntries.get(g);
+			}))}`);
 		});
+		const lookup = function (kind, desc) {
+			// Auto layouts are exclusive to their pipeline. Only explicitly
+			// described, group-equivalent layouts can share prepared objects.
+			if (!desc['layout'] || desc['layout'] === 'auto') {
+				return undefined;
+			}
+			return prepared.get(kind + JSON.stringify(canonical(desc, engineRef)));
+		};
 		['createRenderPipelineAsync', 'createComputePipelineAsync'].forEach(function (name) {
 			const orig = device[name].bind(device);
+			create[name] = orig;
 			const kind = name === 'createRenderPipelineAsync' ? 'render' : 'compute';
 			device[name] = function (desc) {
-				if (inflight.size === 0) {
-					return orig(desc);
-				}
-				const wait = inflight.get(kind + JSON.stringify(canonical(desc, engineRef)));
-				return wait ? wait.then(function () {
-					return orig(desc);
+				const entry = lookup(kind, desc);
+				return entry ? entry.promise.then(function (pipeline) {
+					if (pipeline) {
+						stats['reused']++;
+						return pipeline;
+					}
+					return orig(desc); // A failed preparation must not suppress the engine request.
 				}) : orig(desc);
 			};
 		});
+		['createRenderPipeline', 'createComputePipeline'].forEach(function (name) {
+			const orig = device[name].bind(device);
+			const kind = name === 'createRenderPipeline' ? 'render' : 'compute';
+			device[name] = function (desc) {
+				const entry = lookup(kind, desc);
+				if (entry && entry.pipeline) {
+					stats['reused']++;
+					return entry.pipeline;
+				}
+				return orig(desc); // A synchronous request cannot wait for a pending compile.
+			};
+		});
+		if (device['lost']) {
+			device['lost'].then(function () {
+				prepared.clear();
+				codeIndex.clear();
+			});
+		}
 
 		window['__godotWebGPUPackPending'] = -1;
 		// The gzip copy the export wrote, decoded here (as the preloader does
@@ -281,12 +306,14 @@ const WebGPUPipelinePack = (function () {
 		}).then(function (text) {
 			const split = text.indexOf('\n');
 			if (split < 0) {
+				report();
 				return;
 			}
 			const header = JSON.parse(text.slice(0, split));
 			const pack = JSON.parse(text.slice(split + 1));
 			if (header['features'].join() !== shaderFeatures(device).join()) {
 				console.log('WebGPU: the pipeline pack was recorded on a device with other features; compiling as the game needs instead.'); // eslint-disable-line no-console
+				report();
 				return;
 			}
 			const canvas = navigator['gpu']['getPreferredCanvasFormat']();
@@ -307,37 +334,19 @@ const WebGPUPipelinePack = (function () {
 					return bgl(r['g']);
 				}) }));
 			};
-			// Pack references to objects for creating, and to keys for
-			// matching the engine's requests.
-			const build = function (v) {
-				if (v === null || typeof v !== 'object') {
-					return v;
+			// Only layout and stage-module members are object references.
+			// Shader constants named "m" or "p" are ordinary user values.
+			const build = function (source) {
+				const desc = JSON.parse(JSON.stringify(source));
+				if (desc['layout'] && desc['layout']['p'] !== undefined) {
+					desc['layout'] = pl(desc['layout']['p']);
 				}
-				if (Array.isArray(v)) {
-					return v.map(build);
-				}
-				if (v['m'] !== undefined) {
-					return module(v['m']);
-				}
-				if (v['p'] !== undefined) {
-					return pl(v['p']);
-				}
-				const out = {};
-				Object.keys(v).forEach(function (k) {
-					out[k] = build(v[k]);
+				['vertex', 'fragment', 'compute'].forEach(function (stage) {
+					if (desc[stage]) {
+						desc[stage]['module'] = module(desc[stage]['module']['m']);
+					}
 				});
-				return out;
-			};
-			const packRef = function (v) {
-				if (v['m'] !== undefined) {
-					return `m${v['m']}`;
-				}
-				if (v['p'] !== undefined) {
-					return `l${JSON.stringify(pack['pls'][v['p']].map(function (r) {
-						return pack['bgls'][r['g']];
-					}))}`;
-				}
-				return undefined;
+				return desc;
 			};
 			pack['pipelines'].forEach(function (entry) {
 				// Pipelines drawing to the recording's canvas format are of no
@@ -347,35 +356,39 @@ const WebGPUPipelinePack = (function () {
 					return;
 				}
 				let promise;
+				let key;
 				try {
 					const desc = build(entry['desc']);
-					promise = entry['kind'] === 'render' ? device['createRenderPipelineAsync'](desc) : device['createComputePipelineAsync'](desc);
+					key = entry['kind'] + JSON.stringify(canonical(desc, engineRef));
+					if (prepared.has(key)) {
+						return;
+					}
+					promise = entry['kind'] === 'render' ? create['createRenderPipelineAsync'](desc) : create['createComputePipelineAsync'](desc);
 				} catch (e) {
+					stats['failed']++;
 					return;
 				}
-				const key = entry['kind'] + JSON.stringify(canonical(entry['desc'], packRef));
 				pending++;
+				const cached = { pipeline: null, promise: null };
 				const done = function () {
-					inflight.delete(key);
 					pending--;
 					report();
-					if (pending === 0) {
-						active = false;
-					}
 				};
-				// The browser reuses a compiled pipeline only while an object
-				// for it exists, so the pack keeps its own.
-				inflight.set(key, promise.then(function (p) {
-					keep.push(p);
+				cached.promise = promise.then(function (pipeline) {
+					cached.pipeline = pipeline;
+					stats['compiled']++;
 					done();
-				}, done));
+					return pipeline;
+				}, function () {
+					prepared.delete(key);
+					stats['failed']++;
+					done();
+					return null;
+				});
+				prepared.set(key, cached);
 			});
 			report();
-			if (pending === 0) {
-				active = false;
-			}
 		}).catch(function (err) {
-			active = false;
 			pending = 0;
 			report();
 			console.warn(`WebGPU: could not use the pipeline pack: ${err}`); // eslint-disable-line no-console
