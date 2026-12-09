@@ -73,6 +73,21 @@ func run() -> void:
 	world.source("player",Vector3(0,0,25),Vector3(0,0,5))
 	await create_timer(1.0).timeout
 	check(fake.state("behind")=="ready" and fake.state("ahead")=="absent","reversal reprioritizes and distant units retire")
+	var camera := Camera3D.new()
+	world.area("zone").add_child(camera)
+	camera.position=Vector3(0,0,25)
+	camera.far=200
+	camera.make_current()
+	world.visibility_camera=camera
+	fake.slow=0.0
+	await create_timer(1.0).timeout
+	check(fake.state("ahead")=="ready" and fake.state("distant")=="ready","visible units activate beyond proximity range, opposite travel direction")
+	world.settings.gpu_budget_bytes=1048576
+	await create_timer(0.4).timeout
+	check(fake.state("distant")=="ready","memory pressure must retain visible distant content")
+	camera.rotation.y=PI
+	await create_timer(1.0).timeout
+	check(fake.state("distant")=="absent","turning away permits distant content to retire")
 	await world.release_all()
 	check(fake.states.is_empty(),"shutdown releases all leases")
 	var shared := root.get_node("SharedContent")

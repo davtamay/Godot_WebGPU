@@ -145,11 +145,17 @@ func _advance_plan(deadline_usec: int) -> void:
 		var preparation := _prepare_seconds + float(settings.get("safety_seconds",3.0))
 		for bundle in cell.bundles: preparation += float(_plan_costs[bundle])
 		var pinned: bool = pinned_areas.has(cell.area)
-		var needed := pinned or arrival <= minf(preparation, settings.get("lookahead_seconds",60.0))
+		var visible := _visible(cell.box)
+		# Visibility is immediate demand, including when the camera looks away
+		# from travel direction. Prepared distant content must not pop in only
+		# when the player crosses the proximity activation radius.
+		if visible: arrival = 0.0
+		var needed := pinned or visible or arrival <= minf(preparation, settings.get("lookahead_seconds",60.0))
 		if needed: _last_needed[id] = _clock
 		var priority := 10000.0 - minf(arrival, 1000.0)*100.0 - distance
 		if distance <= activation_distance: priority += 10000.0
-		_plan_rows.append({"id":id,"distance":distance,"needed":needed,"activate":pinned or distance<=activation_distance,"visible":_visible(cell.box),"priority":priority})
+		elif visible: priority += 5000.0
+		_plan_rows.append({"id":id,"distance":distance,"needed":needed,"activate":pinned or visible or distance<=activation_distance,"visible":visible,"priority":priority})
 		for bundle in cell.bundles: _plan_priorities[bundle] = maxf(_plan_priorities.get(bundle,-INF),priority)
 	if _plan_cursor == _plan_ids.size():
 		for bundle in _plan_priorities:
