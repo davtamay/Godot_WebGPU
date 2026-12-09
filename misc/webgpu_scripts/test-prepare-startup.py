@@ -1,0 +1,88 @@
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+spec = importlib.util.spec_from_file_location('startup', Path(__file__).with_name('prepare-startup.py'))
+startup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(startup)
+ENGINE = '1' * 40
+
+
+def recording(swap=False):
+    modules = ['shader A', 'shader B']
+    if swap:
+        modules.reverse()
+    body = {'modules': modules, 'bgls': [[{'binding': 0, 'visibility': 4, 'buffer': {'type': 'storage'}}]],
+            'pls': [[{'g': 0}]], 'pipelines': [{'kind': 'compute', 'desc': {
+                'layout': {'p': 0}, 'compute': {'module': {'m': int(swap)}, 'constants': {'m': 7, 'p': 3, 'g': 8}}}}]}
+    header = {'version': 1, 'engine': ENGINE, 'features': ['shader-f16'], 'canvas': 'bgra8unorm'}
+    return {'pack': json.dumps(header) + '\n' + json.dumps(body), 'keys': '# engine ' + ENGINE + '\n0123 compute\n'}
+
+
+class Workflow(unittest.TestCase):
+    def test_invalid_profiles(self):
+        for profile in [[], [{'name': 'same'}, {'name': 'same'}], [{'name': 'x', 'actions': [{'type': 'eval'}]}],
+                        [{'name': 'x', 'actions': [{'type': 'tap', 'x': 1, 'y': 2}]}]]:
+            with self.assertRaises(ValueError):
+                startup.validate_profile(profile)
+        startup.validate_profile([{'name': 'x', 'touch': True, 'actions': [{'type': 'tap', 'x': 1, 'y': 2}]}])
+
+    def test_semantic_merge(self):
+        merged = startup.merge_recordings([recording(), recording(True)], ENGINE)
+        body = json.loads(merged['pack'].split('\n')[1])
+        self.assertEqual(len(body['pipelines']), 1)
+        self.assertEqual(body['pipelines'][0]['desc']['compute']['constants'], {'m': 7, 'p': 3, 'g': 8})
+        self.assertEqual(merged['keys'].count('0123'), 1)
+        self.assertEqual(startup.merge_recordings([merged, merged], ENGINE), merged)
+
+    def test_reject_incompatible_and_broken(self):
+        original = recording()
+        for key, value in [('engine', '2' * 40), ('version', 2), ('canvas', 'rgba8unorm'), ('features', [])]:
+            broken = copy.deepcopy(original)
+            header, body = broken['pack'].split('\n')
+            header = json.loads(header)
+            header[key] = value
+            broken['pack'] = json.dumps(header) + '\n' + body
+            with self.assertRaises(ValueError):
+                startup.merge_recordings([original, broken], ENGINE)
+        for reference in [-1, 2, True, '0']:
+            broken = copy.deepcopy(original)
+            header, body = broken['pack'].split('\n')
+            body = json.loads(body)
+            body['pipelines'][0]['desc']['compute']['module']['m'] = reference
+            broken['pack'] = header + '\n' + json.dumps(body)
+            with self.assertRaises(ValueError):
+                startup.merge_recordings([broken], ENGINE)
+        broken = copy.deepcopy(original)
+        broken['keys'] = '# engine ' + '2' * 40 + '\n0123\n'
+        with self.assertRaises(ValueError):
+            startup.merge_recordings([broken], ENGINE)
+        with self.assertRaises(ValueError):
+            startup.merge_recordings([], ENGINE)
+
+    def test_preset_isolation(self):
+        text = '[preset.0]\nname="Native"\nplatform="Windows Desktop"\n[preset.0.options]\nx=true\n[preset.1]\nname="Web"\nplatform="Web"\n[preset.1.options]\ncompression/mode=0\nother=true\n'
+        changed = startup.preset_options(text, 'Web', {'compression/mode': 2, 'progressive_web_app/enabled': True})
+        self.assertEqual(text.split('[preset.1.options]')[0], changed.split('[preset.1.options]')[0])
+        self.assertIn('compression/mode=2\nother=true', changed)
+        self.assertIn('progressive_web_app/enabled=true', changed)
+        with self.assertRaises(ValueError):
+            startup.preset_options(text, 'Native', {})
+
+    def test_source_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'game.gd').write_text('original')
+            (root / '.godot').mkdir()
+            (root / '.godot' / 'cache').write_text('ignored')
+            before = startup.inventory(root)
+            self.assertEqual(set(before), {'game.gd'})
+            (root / 'game.gd').write_text('changed')
+            self.assertNotEqual(startup.inventory(root), before)
+
+
+if __name__ == '__main__':
+    unittest.main()

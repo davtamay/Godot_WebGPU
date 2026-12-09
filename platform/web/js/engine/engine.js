@@ -273,9 +273,13 @@ const Engine = (function () {
 				// (see WebGPUPipelinePack).
 				const devicePromise = initWebGPUDevice(this.config).then(function (device) {
 					if (device) {
-						if (new URLSearchParams(window.location.search).has('recordpipelines')) {
-							WebGPUPipelinePack['record'](device);
-						} else if (me.config.pipelinePack) {
+						const search = new URLSearchParams(window.location.search);
+						const recording = search.has('recordpipelines');
+						const preparing = search.get('recordpipelines') === 'prepare' && !!me.config.pipelinePack;
+						if (recording) {
+							WebGPUPipelinePack['record'](device, preparing);
+						}
+						if (me.config.pipelinePack && (!recording || preparing)) {
 							WebGPUPipelinePack['compile'](device, me.config.pipelinePack, me.config.compression);
 						}
 					}
