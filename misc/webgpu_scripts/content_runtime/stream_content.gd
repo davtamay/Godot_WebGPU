@@ -20,6 +20,11 @@ func scene(id: String) -> Node:
 func is_prepared(id: String) -> bool:
 	return state(id) in ["prepared", "ready"]
 
+func graphics_pending() -> int:
+	# -1 means this renderer does not expose the WebGPU compilation signal.
+	if not OS.has_feature("web"): return -1
+	return int(JavaScriptBridge.eval("typeof window.__godotWebGPUCompilesPending === 'number' ? window.__godotWebGPUCompilesPending : -1", true))
+
 func estimate_seconds(bundle_ids: Array) -> float:
 	if _store == null: return 0.1
 	var seconds := 0.0
