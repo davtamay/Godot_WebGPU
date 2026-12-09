@@ -10,6 +10,15 @@ spec.loader.exec_module(partition)
 
 
 class PartitionTest(unittest.TestCase):
+    def test_shared_resource_pack_and_multiple_scene_entries(self):
+        entries={'project.binary':b'boot','a.tscn':b'a','b.tscn':b'b','shared.tres':b'shared'}
+        profile={'bundles':{'scenes':{'resources':['a.tscn','b.tscn'],'scenes':['res://a.tscn','res://b.tscn']},'assets':{'resources':['shared.tres']}}}
+        boot,packs=partition.split(entries,profile)
+        self.assertEqual(boot,{'project.binary':b'boot'})
+        self.assertEqual(packs['assets'],{'shared.tres':b'shared'})
+        profile['bundles']['scenes']['scenes'].append('res://outside.tscn')
+        with self.assertRaises(ValueError):partition.split(entries,profile)
+
     def setUp(self):
         self.header = b'GDPC' + struct.pack('<IIIIIQQ', 4, 4, 8, 0, 2, 128, 0) + bytes(64)
         self.entries = {'project.binary': b'project', 'zones/room.tscn.remap': b'[remap]\npath="res://.godot/exported/room.scn"\n',
