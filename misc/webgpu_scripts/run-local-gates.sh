@@ -269,7 +269,7 @@ if python misc/webgpu_scripts/test-stage-benchmark.py > "$LOGDIR/stage-benchmark
 else
 	fail "benchmark staging provenance" "see $LOGDIR/stage-benchmark.log"
 fi
-if python misc/webgpu_scripts/test-partition-content.py > "$LOGDIR/content-streaming.log" 2>&1 && "$NODE" misc/webgpu_scripts/test-content-store.cjs >> "$LOGDIR/content-streaming.log" 2>&1; then
+if python misc/webgpu_scripts/test-partition-content.py > "$LOGDIR/content-streaming.log" 2>&1 && python misc/webgpu_scripts/test-stream-builder.py >> "$LOGDIR/content-streaming.log" 2>&1 && python misc/webgpu_scripts/test-stream-world.py "$EDITOR_EXE" >> "$LOGDIR/content-streaming.log" 2>&1 && "$NODE" misc/webgpu_scripts/test-content-store.cjs >> "$LOGDIR/content-streaming.log" 2>&1; then
 	pass "content transport and partition"
 else
 	fail "content transport and partition" "see $LOGDIR/content-streaming.log"
