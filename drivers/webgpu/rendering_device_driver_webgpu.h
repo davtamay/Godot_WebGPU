@@ -920,7 +920,7 @@ public:
 	// the frame. False when the pipeline cannot be compiled in the background.
 	bool _request_background_compile(PipelineInfo *p_pipeline);
 	void _flush_frame_end_compiles();
-	void _note_sync_compile(const ShaderInfo *p_shader);
+	void _note_sync_compile(const ShaderInfo *p_shader, uint32_t p_cache_reuses_before);
 	LocalVector<PipelineInfo *> frame_end_compiles;
 	// Frame of the last synchronous compile after start-up, and of the oldest
 	// background compile still waiting in frame_end_compiles.

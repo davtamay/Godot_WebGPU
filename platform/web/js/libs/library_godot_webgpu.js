@@ -541,6 +541,12 @@ const GodotWebGPU = {
 		window['__godotWebGPUWarmPending'] = pending;
 	},
 
+	godot_js_webgpu_sync_pipeline_reuse_count__sig: 'i',
+	godot_js_webgpu_sync_pipeline_reuse_count: function () {
+		const stats = window['__godotWebGPUPackStats'];
+		return stats ? stats['sync_reused'] || 0 : 0;
+	},
+
 	godot_js_webgpu_publish_perf__sig: 'viiiiiiiiiiii',
 	godot_js_webgpu_publish_perf: function (frames, wbCalls, wbKb, fastpath, hashHit, builds, direct, paramWrites, bgNew, pipeNew, sgNew, syncBg) {
 		// One window of the driver's own counters, for a page that wants to
