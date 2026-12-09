@@ -6,6 +6,14 @@ usage, merges recordings, captures additional startup preparation dependencies,
 exports again, and checks replay. Games remain benchmark inputs: no script,
 scene, shader, resolution or quality change is required.
 
+The local release gate builds full-feature templates with
+`production=yes optimize=size_extra lto=none use_closure_compiler=yes`.
+`size_extra` reduces forced inlining; it does not remove engine classes,
+renderers or effects. In the measured Emscripten 6.0.12 build, ThinLTO and full
+LTO increased the Brotli download size. Measure compressed bytes and runtime
+performance when changing this recipe. The CI size baseline keeps its existing
+flags; its historical size deltas are not production-template comparisons.
+
 ```sh
 python misc/webgpu_scripts/prepare-startup.py \
   --project /projects/example --preset Web \
@@ -108,6 +116,18 @@ time pure network time. Instantiation is measured separately. `main_returned`
 does not mean graphics preparation has finished. A nonempty `wasm_response_url`
 confirms response provenance, not a compiled-code cache hit. Compare first visits
 and reloads under the same network conditions before reporting a speedup.
+
+`pipeline_preparation` in the startup record includes pack fetch/finish times,
+synchronous shader-module and pipeline API call times, and the eight slowest
+pipeline preparations. `window.__godotWebGPUPipelineTimings` retains all rows;
+the automatic workflow saves them for initial and cached replay. Each row names
+the pipeline index in the exported pack, records submission/completion, and
+counts matching engine requests with their first request time. Requests include
+engine warmups; they are not proof that a pipeline was drawn. Elapsed preparation
+includes browser/driver queueing, not just compiler CPU time. Summaries retain
+row references so requests made after early compilation remain visible.
+These diagnostics preserve parallel submission, descriptors and readiness gates.
+Small compile queues regressed the desktop benchmark, so no queue cap is enabled.
 
 If a WASM body is interrupted after its headers arrive, the loader confirms the
 read failure through the progress observer and downloads a fresh buffered copy.
