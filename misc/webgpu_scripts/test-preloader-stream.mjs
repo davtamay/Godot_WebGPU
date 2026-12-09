@@ -7,7 +7,8 @@ const source = read('startup.js') + '\n' + read('preloader.js') + '\nthis.Startu
 async function test({ gpu = true, raw = true, failure = false } = {}) {
     let controller;
     const response = new Response(new ReadableStream({ start(c) { controller = c; } }), { headers: { 'Content-Type': 'application/wasm' } });
-    const context = { window: {}, performance, Response, ReadableStream, ArrayBuffer, fetch: async () => response, requestAnimationFrame() {}, setTimeout: f => setTimeout(f, 0) };
+    const frames = [];
+    const context = { window: {}, performance, Response, ReadableStream, ArrayBuffer, fetch: async () => response, requestAnimationFrame: f => frames.push(f), setTimeout: f => setTimeout(f, 0) };
     vm.runInNewContext(source, context);
     context.Startup.begin(gpu);
     const loader = new context.Preload();
@@ -26,7 +27,11 @@ async function test({ gpu = true, raw = true, failure = false } = {}) {
     await new Promise(r => setTimeout(r, 10));
     if (!failure) {
         assert.deepEqual([...new Uint8Array(bytes)], [0, 97, 115, 109]);
-        loader.animateProgress(); assert.deepEqual(progress, { loaded: 4, total: 4 });
+        loader.animateProgress();
+        assert.equal(frames.length, 1, 'Progress requests must coalesce');
+        frames.shift()();
+        assert.deepEqual(progress, { loaded: 4, total: 4 });
+        assert.equal(frames.length, 0, 'Progress stops when all bodies finish');
     }
     if (gpu) {
         const rows = context.window.__godotWebGPUStartup.downloads;

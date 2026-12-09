@@ -108,3 +108,15 @@ time pure network time. Instantiation is measured separately. `main_returned`
 does not mean graphics preparation has finished. A nonempty `wasm_response_url`
 confirms response provenance, not a compiled-code cache hit. Compare first visits
 and reloads under the same network conditions before reporting a speedup.
+
+If a WASM body is interrupted after its headers arrive, the loader confirms the
+read failure through the progress observer and downloads a fresh buffered copy.
+The replacement uses the existing four-attempt full-download retry budget; it
+does not restart Emscripten, the WebGPU device, or pipeline preparation. Only a
+successful compilation reaches instantiation. Invalid WASM, complete-body
+compiler errors and instantiation errors are not retried. Normal loads continue
+streaming without a buffered copy. Recovery adds temporary memory for the WASM
+bytes and exposes `wasm_recovery_start`, `wasm_recovery_download_end`,
+`wasm_buffered_compile_start`, `wasm_recovery_mode` and `wasm_recovery_reason` in
+the startup record. Interrupted reads remain visible in `downloads` even after
+successful recovery. Progress restarts for replacement attempts.
