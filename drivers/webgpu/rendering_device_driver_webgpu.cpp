@@ -188,6 +188,7 @@ int godot_js_webgpu_use_subgroups();
 // 0 when the page URL carries ?notiers (benchmark A/B switch for the
 // texture-format-tier paths).
 int godot_js_webgpu_use_tiers();
+int godot_js_webgpu_sync_pipeline_reuse_count();
 }
 
 static uint32_t _data_format_block_info(RenderingDeviceCommons::DataFormat p_format, uint32_t &r_block_w, uint32_t &r_block_h);
@@ -6746,7 +6747,12 @@ void RenderingDeviceDriverWebGPU::_flush_frame_end_compiles() {
 	frame_end_compiles.clear();
 }
 
-void RenderingDeviceDriverWebGPU::_note_sync_compile(const ShaderInfo *p_shader) {
+void RenderingDeviceDriverWebGPU::_note_sync_compile(const ShaderInfo *p_shader, uint32_t p_cache_reuses_before) {
+	// The synchronous binding API may return an already prepared JS pipeline.
+	// Only a cache miss actually compiles, and needs the quiet-frame accounting.
+	if ((uint32_t)godot_js_webgpu_sync_pipeline_reuse_count() != p_cache_reuses_before) {
+		return;
+	}
 	last_sync_compile_frame = present_count;
 	if (!_past_startup()) {
 		return;
@@ -7306,13 +7312,14 @@ bool RenderingDeviceDriverWebGPU::_ensure_render_pipeline(PipelineInfo *p_pipeli
 	}
 	ERR_FAIL_NULL_V(p_pipeline->shader, false);
 
-	_note_sync_compile(p_pipeline->shader);
+	const uint32_t cache_reuses_before = godot_js_webgpu_sync_pipeline_reuse_count();
 	p_pipeline->render_pipeline = _build_render_pipeline(p_pipeline->shader, p_pipeline->render_vertex_format,
 			p_pipeline->render_primitive, p_pipeline->render_rasterization, p_pipeline->render_multisample,
 			p_pipeline->render_depth_stencil, p_pipeline->render_blend,
 			VectorView<int32_t>(p_pipeline->render_color_attachments.ptr(), p_pipeline->render_color_attachments.size()),
 			p_pipeline->render_dynamic_state, p_pipeline->render_pass, p_pipeline->render_subpass,
 			VectorView<PipelineSpecializationConstant>(p_pipeline->render_constants.ptr(), p_pipeline->render_constants.size()));
+	_note_sync_compile(p_pipeline->shader, cache_reuses_before);
 	if (p_pipeline->render_pipeline == nullptr) {
 		p_pipeline->render_failed = true;
 		return false;
@@ -7402,8 +7409,9 @@ bool RenderingDeviceDriverWebGPU::_ensure_compute_pipeline(PipelineInfo *p_pipel
 		ERR_FAIL_V_MSG(false, "Compute pipeline has no shader modules.");
 	}
 
-	_note_sync_compile(shader);
+	const uint32_t cache_reuses_before = godot_js_webgpu_sync_pipeline_reuse_count();
 	p_pipeline->compute_pipeline = _create_compute_pipeline(shader, VectorView<PipelineSpecializationConstant>(p_pipeline->compute_constants.ptr(), p_pipeline->compute_constants.size()));
+	_note_sync_compile(shader, cache_reuses_before);
 	if (p_pipeline->compute_pipeline == nullptr) {
 		p_pipeline->compute_failed = true;
 		ERR_FAIL_V_MSG(false, "Failed to create a WebGPU compute pipeline.");
