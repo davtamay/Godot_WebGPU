@@ -4,6 +4,8 @@
 	function createContentStore(catalog, copyToFS, base = location.href, options = {}) {
 		if (catalog.version !== 1 || !/^[a-f0-9]{64}$/.test(catalog.release) || !/^[a-z][a-z0-9_-]*$/.test(catalog.application)) throw Error('Invalid content catalog');
 		const objects = new Map(), requests = new Map(), inFlight = new Map(), progressByID = new Map();
+		const queue = [];
+		let active = 0, sequence = 0, throughput = 262144, measuredTransfers = 0;
 		const cacheName = `godot-content-v1-${catalog.application}`;
 		const emit = (event, detail = {}) => console.log('ENGINE_CONTENT', JSON.stringify({event, ...detail}));
 		const urlFor = (item) => new URL(item.url, base).href;
@@ -11,7 +13,8 @@
 		for (const [id, item] of Object.entries(catalog.bundles)) {
 			if (!/^[a-z][a-z0-9_-]*$/.test(id) || !/^[a-f0-9]{64}$/.test(item.sha256) ||
 				!Number.isSafeInteger(item.bytes) || item.bytes < 1 || item.bytes > 268435456 ||
-				item.url !== `objects/${item.sha256}.pck` || !item.scene.startsWith('res://')) throw Error('Invalid bundle');
+				item.url !== `objects/${item.sha256}.pck` || typeof item.scene !== 'string' || (item.scene && !item.scene.startsWith('res://')) ||
+				(item.scenes && (!Array.isArray(item.scenes) || item.scenes.some(path => typeof path !== 'string' || !path.startsWith('res://'))))) throw Error('Invalid bundle');
 			objects.set(id, item);
 		}
 		const plan = catalog.prefetch || [];
@@ -33,10 +36,7 @@
 			} catch (error) { emit('cache_unavailable', {error: String(error)}); }
 			return null;
 		}
-		async function getBytes(id) {
-			if (!objects.has(id)) throw Error(`Unknown bundle: ${id}`);
-			if (inFlight.has(id)) return inFlight.get(id);
-			const task = (async () => {
+		async function fetchBytes(id) {
 				update(id,{phase:'checking',loaded:0,total:objects.get(id).bytes,error:null,persisted:false,milliseconds:0});
 				const item = objects.get(id), hit = await cached(item);
 				if (hit) { update(id,{phase:'ready',loaded:item.bytes,persisted:true});emit('cache_hit', {id, bytes: item.bytes}); return hit; }
@@ -86,6 +86,8 @@
 							persisted = true;
 						} catch (error) { emit('cache_write_failed', {id, error: String(error)}); }
 						emit('download_verified', {id, bytes: size, persisted, milliseconds: performance.now() - started});
+						const sample = size / Math.max(.001,(performance.now()-started)/1000);
+						throughput = measuredTransfers++ ? throughput*.7 + sample*.3 : sample;
 						update(id,{phase:'ready',loaded:size,persisted});
 						return bytes;
 					} catch (error) {
@@ -94,20 +96,35 @@
 						if (attempt >= (options.retries ?? 1)) throw error;
 					} finally { clearTimeout(idle); clearTimeout(deadline); }
 				}
-			})();
-			inFlight.set(id, task);
-			try { return await task; } finally { inFlight.delete(id); }
+		}
+		function pump() {
+			queue.sort((a,b)=>b.priority-a.priority || a.sequence-b.sequence);
+			while (active < (options.concurrency || 2) && queue.length) {
+				const job = queue.shift();active++;
+				fetchBytes(job.id).then(job.resolve,job.reject).finally(()=>{active--;inFlight.delete(job.id);pump();});
+			}
+		}
+		function getBytes(id, priority=0) {
+			if (!objects.has(id)) return Promise.reject(Error(`Unknown bundle: ${id}`));
+			if (inFlight.has(id)) {
+				const queued = queue.find(job=>job.id===id);
+				if (queued) queued.priority=Math.max(queued.priority,priority);
+				return inFlight.get(id);
+			}
+			let resolve,reject;const task=new Promise((yes,no)=>{resolve=yes;reject=no;});
+			inFlight.set(id,task);queue.push({id,priority,sequence:sequence++,resolve,reject});pump();
+			return task;
 		}
 		let next = 0, planPromise;
 		const api = {
 			// A request has one consumer. GDScript owns the node and the temporary pack.
-			request(id) {
+			request(id, priority=100000) {
 				const token = ++next;
 				requests.set(token, {id, state: 'pending'});
-				getBytes(id).then(bytes => {
+				getBytes(id, priority).then(bytes => {
 					const item = objects.get(id), path = `/tmp/content-${item.sha256}.pck`;
 					copyToFS(path, bytes);
-					requests.set(token, {id, state: 'ready', path, scene: item.scene, bytes: item.bytes});
+					requests.set(token, {id, state: 'ready', path, scene: item.scene, scenes:item.scenes||[], bytes: item.bytes});
 				}).catch(error => {
 					requests.set(token, {id, state: 'failed', error: String(error)});
 					emit('request_failed', {id, error: String(error)});
@@ -117,13 +134,13 @@
 			status(token) { const request=requests.get(token);return JSON.stringify(request ? {...progressFor(request.id),...request} : {state:'failed',error:'Expired request'}); },
 			progress(id) { return JSON.stringify(progressFor(id)); },
 			forget(token) { requests.delete(token); },
-			async prefetch(id) { await getBytes(id); },
+			async prefetch(id, priority=0) { await getBytes(id,priority); },
+			prioritize(id, priority) { const queued=queue.find(job=>job.id===id);if(queued)queued.priority=priority; },
+			metrics() { return JSON.stringify({bytes_per_second:throughput,measured_transfers:measuredTransfers,active,queued:queue.length}); },
+			bundle(id) { return JSON.stringify(objects.get(id)||{}); },
+			estimate(id) { const p=progressFor(id);return p.persisted ? 0 : Math.max(0,p.total-p.loaded)/Math.max(16384,throughput); },
 			prefetchPlan() {
-				if (!planPromise) planPromise = (async () => {
-					for (const id of plan) {
-						try { await api.prefetch(id); } catch (error) { emit('prefetch_failed',{id,error:String(error)}); }
-					}
-				})();
+				if (!planPromise) planPromise = Promise.all(plan.map((id,index)=>api.prefetch(id,-1000-index).catch(error=>emit('prefetch_failed',{id,error:String(error)}))));
 				return planPromise;
 			},
 			async coverage() {

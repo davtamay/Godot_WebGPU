@@ -115,6 +115,33 @@ async function main() {
 	assert.equal(downloads,1);assert.equal(copies,1);
 	assert.equal(JSON.parse(api.status(consumer)).phase,'ready');
 	for (const prefetch of [['missing'],['room','room'],'room']) assert.throws(()=>createContentStore({...catalog,prefetch},()=>{},'https://fixture.test/'),/prefetch/);
-	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, ordered prefetch, progress and demand deduplication');
+	// A direction change must move queued work ahead without restarting an
+	// active verified transfer. Resource-only packs and shared demand are valid.
+	disk = new Map();
+	const bodies = new Map(), order = [], release = [];
+	const priorityCatalog = {...catalog,prefetch:['first','far','near'],bundles:{}};
+	for(const id of priorityCatalog.prefetch) {
+		const body=Buffer.from(id.repeat(8)),sha=createHash('sha256').update(body).digest('hex');
+		priorityCatalog.bundles[id]={url:`objects/${sha}.pck`,sha256:sha,bytes:body.length,scene:'',scenes:id==='near'?['res://near.tscn']:[]};
+		bodies.set(sha,{id,body});
+	}
+	global.fetch=async url=>{
+		const {id,body}=bodies.get(url.split('/').at(-1).slice(0,-4));order.push(id);
+		if(id==='first')await new Promise(r=>release.push(r));
+		return new Response(body);
+	};
+	api=createContentStore(priorityCatalog,()=>{},'https://fixture.test/',{concurrency:1});
+	const plan=api.prefetchPlan();
+	while(release.length===0)await new Promise(r=>setTimeout(r,1));
+	assert.equal(JSON.parse(api.metrics()).active,1);
+	api.prioritize('near',1000);
+	const near=api.request('near',1000);
+	release[0]();await plan;
+	while(JSON.parse(api.status(near)).state==='pending')await new Promise(r=>setTimeout(r,1));
+	assert.deepEqual(order,['first','near','far']);
+	assert.deepEqual(JSON.parse(api.status(near)).scenes,['res://near.tscn']);
+	assert.equal(api.estimate('near'),0);
+	assert.ok(JSON.parse(api.metrics()).bytes_per_second>0);
+	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, prioritized bounded transfers, progress, asset-only packs and demand deduplication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

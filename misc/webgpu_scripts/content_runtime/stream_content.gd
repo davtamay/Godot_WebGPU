@@ -4,6 +4,7 @@ extends Node
 
 signal changed(id: String, state: String)
 var _slots: Dictionary = {}
+var _packs: Dictionary = {}
 var _store: JavaScriptObject
 
 func _ready() -> void:
@@ -15,6 +16,20 @@ func state(id: String) -> String:
 
 func scene(id: String) -> Node:
 	return _slots.get(id, {}).get("node")
+
+func is_prepared(id: String) -> bool:
+	return state(id) in ["prepared", "ready"]
+
+func estimate_seconds(bundle_ids: Array) -> float:
+	if _store == null: return 0.1
+	var seconds := 0.0
+	for id in bundle_ids:
+		if not _packs.has(id): seconds += float(_store.estimate(id))
+	return seconds
+
+func prioritize(bundle_ids: Array, priority: float) -> void:
+	if _store == null: return
+	for id in bundle_ids: _store.prioritize(id, priority)
 
 func progress(id: String) -> Dictionary:
 	return _slots.get(id, {}).get("progress", {})
@@ -31,10 +46,10 @@ func progress_text(id: String) -> String:
 func snapshot() -> Dictionary:
 	var pack_bytes := 0
 	var resident: Array[String] = []
+	for id in _packs: pack_bytes += int(_packs[id].get("bytes", 0))
 	for id in _slots:
-		pack_bytes += int(_slots[id].get("bytes", 0))
 		if state(id) == "ready": resident.append(id)
-	return {"resident":resident,"pack_bytes":pack_bytes,
+	return {"resident":resident,"leases":_slots.size(),"packs":_packs.size(),"pack_bytes":pack_bytes,
 		"resources":Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT),
 		"nodes":Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
 		"static_bytes":Performance.get_monitor(Performance.MEMORY_STATIC) if OS.is_debug_build() else null,
@@ -49,21 +64,15 @@ func _event(id: String, value: String, extra: Dictionary = {}) -> void:
 	print("ENGINE_RESIDENCY ", JSON.stringify(data))
 	changed.emit(id, value)
 
-func acquire(id: String, resource: String, parent: Node) -> Node:
-	# Each ID owns exactly one instance. A second owner is an API error.
-	while state(id) in ["loading", "releasing"]:
-		await get_tree().process_frame
-	if state(id) == "ready":
-		if scene(id).get_parent() != parent:
-			push_error("Content lease already has another owner: " + id)
-			return null
-		return scene(id)
-	var slot := {"state":"loading", "path":"", "bytes":0, "node":null}
-	_slots[id] = slot
-	var started := Time.get_ticks_usec()
-	_event(id, "loading")
+func _retain_pack(id: String, slot: Dictionary, priority: float) -> bool:
+	while _packs.has(id) and _packs[id].state == "loading": await get_tree().process_frame
+	if _packs.has(id):
+		_packs[id].refs += 1
+		return true
+	var pack := {"state":"loading", "refs":1, "path":"", "bytes":0, "scenes":[]}
+	_packs[id] = pack
 	if _store != null:
-		var token: int = _store.request(id)
+		var token: int = _store.request(id, priority)
 		var result: Dictionary
 		while true:
 			result = JSON.parse_string(_store.status(token))
@@ -72,56 +81,137 @@ func acquire(id: String, resource: String, parent: Node) -> Node:
 			await get_tree().process_frame
 		_store.forget(token)
 		if result.state != "ready":
-			return _fail(id, result.get("error", "Content request failed"))
-		slot.path = result.path
-		slot.bytes = result.bytes
-		if result.scene != resource or not ProjectSettings.load_resource_pack(slot.path, true):
-			return _fail(id, "Content mount or entry mismatch")
+			_packs.erase(id)
+			return false
+		pack.path = result.path
+		pack.bytes = result.bytes
+		pack.scenes = result.get("scenes", [])
+		if not result.get("scene", "").is_empty(): pack.scenes.append(result.scene)
+		if not ProjectSettings.load_resource_pack(pack.path, true):
+			DirAccess.remove_absolute(pack.path)
+			_packs.erase(id)
+			return false
+	pack.state = "ready"
+	return true
+
+func _drop_pack(id: String) -> void:
+	if not _packs.has(id): return
+	var pack: Dictionary = _packs[id]
+	pack.refs -= 1
+	if pack.refs > 0: return
+	if not pack.path.is_empty():
+		var error := DirAccess.remove_absolute(pack.path)
+		if error != OK:
+			push_error("Temporary content pack removal failed: " + id)
+			return
+	_packs.erase(id)
+
+func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
+	while state(id) in ["loading", "releasing"]:
+		await get_tree().process_frame
+	if is_prepared(id): return true
+	var slot := {"state":"loading", "node":null, "roots":[], "packed":null, "packs":[], "owner":null, "progress":{}}
+	_slots[id] = slot
+	var started := Time.get_ticks_usec()
+	_event(id, "loading")
+	var bundle_ids: Array = [spec.bundle]
+	for dependency in spec.get("dependencies", []):
+		if dependency not in bundle_ids: bundle_ids.append(dependency)
+	for bundle in bundle_ids:
+		if not await _retain_pack(bundle, slot, priority):
+			_fail(id, "Content transfer or mount failed: " + bundle)
+			return false
+		slot.packs.append(bundle)
+	var resource: String = spec.scene
+	if _store != null and resource not in _packs[spec.bundle].scenes:
+		_fail(id, "Scene does not belong to its pinned bundle")
+		return false
 	# Native builds and the pipeline-recording export use the same scenes locally.
-	var error := ResourceLoader.load_threaded_request(resource, "PackedScene", true)
-	if error != OK: return _fail(id, "Resource request failed: %d" % error)
+	# The scheduler already overlaps bounded units. Nested fan-out for every
+	# small shared-resource graph adds work and complicates dependency lifetime.
+	var error := ResourceLoader.load_threaded_request(resource, "PackedScene", false)
+	if error != OK:
+		_fail(id, "Resource request failed: %d" % error)
+		return false
 	var load_progress: Array = []
 	while ResourceLoader.load_threaded_get_status(resource, load_progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		slot.progress = {"phase":"loading", "fraction":load_progress[0] if not load_progress.is_empty() else 0.0}
 		await get_tree().process_frame
 	if ResourceLoader.load_threaded_get_status(resource) != ResourceLoader.THREAD_LOAD_LOADED:
-		return _fail(id, "Resource load failed")
+		_fail(id, "Resource load failed")
+		return false
 	var packed := ResourceLoader.load_threaded_get(resource) as PackedScene
-	if packed == null: return _fail(id, "Content is not a scene")
-	var instance := packed.instantiate()
-	packed = null
+	if packed == null:
+		_fail(id, "Content is not a scene")
+		return false
+	slot.packed = packed
+	slot.state = "prepared"
+	_event(id, "prepared", {"milliseconds":(Time.get_ticks_usec()-started)/1000.0})
+	return true
+
+func _clear_owners(node: Node) -> void:
+	node.owner = null
+	for child in node.get_children(): _clear_owners(child)
+
+func activate(id: String, parent: Node, unwrap: bool = false, accept: Callable = Callable()) -> Node:
+	if state(id) == "ready":
+		if _slots[id].owner != parent:
+			push_error("Content lease has another owner: " + id)
+			return null
+		return scene(id)
+	if state(id) != "prepared": return null
+	var slot: Dictionary = _slots[id]
 	if not is_instance_valid(parent):
-		instance.free()
 		return _fail(id, "Content owner no longer exists")
-	parent.add_child(instance)
-	slot.node = instance
+	var started := Time.get_ticks_usec()
+	var instance: Node = slot.packed.instantiate()
+	slot.packed = null
+	slot.owner = parent
+	if unwrap:
+		for child in instance.get_children():
+			_clear_owners(child)
+			instance.remove_child(child)
+			if accept.is_valid() and not accept.call(child):
+				child.free()
+				continue
+			parent.add_child(child)
+			slot.roots.append(child)
+		instance.free()
+		slot.node = slot.roots[0] if not slot.roots.is_empty() else null
+	else:
+		parent.add_child(instance)
+		slot.roots = [instance]
+		slot.node = instance
 	slot.state = "ready"
-	_event(id, "ready", {"milliseconds":(Time.get_ticks_usec()-started)/1000.0})
-	return instance
+	_event(id, "ready", {"activation_ms":(Time.get_ticks_usec()-started)/1000.0})
+	return slot.node
+
+func acquire(id: String, resource: String, parent: Node) -> Node:
+	if not await prepare(id, {"bundle":id, "scene":resource}, 100000): return null
+	return activate(id, parent)
 
 func _fail(id: String, reason: String) -> Node:
 	var slot: Dictionary = _slots[id]
-	if not slot.path.is_empty(): DirAccess.remove_absolute(slot.path)
+	slot.packed = null
+	for bundle in slot.packs: _drop_pack(bundle)
+	slot.packs.clear()
 	slot.state = "failed"
-	slot.bytes = 0
 	_event(id, "failed", {"reason":reason})
 	return null
 
 func release(id: String) -> void:
 	while state(id) == "loading": await get_tree().process_frame
-	if state(id) != "ready": return
+	if state(id) not in ["ready", "prepared", "failed"]: return
 	var slot: Dictionary = _slots[id]
 	slot.state = "releasing"
-	slot.node.queue_free()
+	for node in slot.roots:
+		if is_instance_valid(node): node.queue_free()
+	slot.roots.clear()
 	slot.node = null
+	slot.packed = null
 	# Node deletion and renderer command submission finish on subsequent frames.
 	await get_tree().process_frame
 	await get_tree().process_frame
-	if not slot.path.is_empty():
-		var error := DirAccess.remove_absolute(slot.path)
-		if error != OK:
-			slot.state = "release_failed"
-			_event(id, "release_failed", {"reason":"Temporary pack removal failed: %d" % error})
-			return
+	for bundle in slot.packs: _drop_pack(bundle)
 	_slots.erase(id)
 	_event(id, "released")
