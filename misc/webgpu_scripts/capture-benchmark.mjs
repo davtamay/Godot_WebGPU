@@ -32,8 +32,19 @@ fs.writeFileSync(path.join(output, 'profile.json'), JSON.stringify(profile, null
 const require = createRequire(path.join(path.resolve(dependencyRoot), 'package.json'));
 const { chromium } = require('playwright');
 let server, browser, url, localRoot, exportHashes;
-const hashExport = root => Object.fromEntries(fs.readdirSync(root).filter(name => fs.statSync(path.join(root, name)).isFile())
-    .map(name => [name, crypto.createHash('sha256').update(fs.readFileSync(path.join(root, name))).digest('hex')]));
+const hashExport = root => {
+    const hashes = {};
+    const visit = directory => {
+        for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+            const file = path.join(directory, entry.name);
+            assert.ok(!entry.isSymbolicLink(), 'Export inventory must not contain links');
+            if (entry.isDirectory()) visit(file);
+            else if (entry.isFile()) hashes[path.relative(root, file).split(path.sep).join('/')] = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+        }
+    };
+    visit(root);
+    return hashes;
+};
 if (/^https?:\/\//.test(source)) {
     url = new URL(source);
 } else {
