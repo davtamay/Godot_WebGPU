@@ -50,7 +50,7 @@ python misc/webgpu_scripts/stage-benchmark.py WORKFLOW NEW_REPORT/report.json NE
 Example `content.json`:
 
 ```json
-{"application":"sample","bundles":{"lab":{"scene":"res://zones/lab.tscn"}}}
+{"application":"sample","prefetch":["lab"],"bundles":{"lab":{"scene":"res://zones/lab.tscn"}}}
 ```
 
 Only non-sparse, unencrypted PCK v4 exports are supported. The partitioner
@@ -65,9 +65,13 @@ native export, and staging reports that distinction.
 The gameplay runner inventories nested object files before/after a test. The
 stager refuses missing, failed or stale gameplay evidence, including changed
 bundle bytes. For content exports, a narrow parent worker also caches the
-diagnostic entry page; the child's existing native PWA worker handles app-shell
-and boot assets. Each native worker cache is scoped to its release folder so
-two benchmark releases do not delete each other's app cache.
+diagnostic entry page. Partitioned exports use the engine tooling's scoped
+content worker for app-shell and boot assets. It takes control before the first
+core requests and caches their original responses, avoiding a second WASM/PCK/
+pipeline download just to prepare offline use. Only small shell files loaded
+before worker control are backfilled. Worker setup is bounded to three seconds;
+unsupported/blocked workers still allow online startup, without claiming full
+offline availability. Each cache is scoped to its release folder.
 
 ## Download, cache and release behavior
 
@@ -86,6 +90,16 @@ caches without creating live MEMFS files or nodes. `downloadAll()` verifies
 all objects; `coverage()` reports `contentComplete`, present and missing IDs.
 Content completeness alone is **not** an assertion that the app shell is cached.
 An actual offline restart must also pass before claiming offline play.
+
+The optional `prefetch` list declares ordered area downloads. They begin after
+core startup, during graphics preparation/menu time, so they do not compete
+with the initial engine/PCK downloads. An in-game acquisition joins an active
+prefetch. The list does not mount packs or instantiate scenes. Transfer progress
+is exposed through `GodotContentStore.progress(id)` and the vendored autoload's
+`progress(id)`/`progress_text(id)`, with bounded once-per-second download logs.
+These distinguish downloading, verification, scene preparation, and failure.
+Prefetch reduces waits; it cannot guarantee an uncached area arrives before a
+player on every connection. Report real gate-wait duration alongside performance.
 
 Quota/write failures permit verified content to play online but do not claim
 offline retention. Browser eviction can remove previously cached content;
@@ -123,7 +137,8 @@ checkpoint establishes content transport and residency correctness, not a
 large-world throughput or first-load speed record. Future pipeline scheduling
 and larger real asset workloads need separate measurements.
 
-Checks: `test-partition-content.py`, `test-content-store.cjs`, and
+Checks: `test-partition-content.py`, `test-content-store.cjs`,
+`test-content-bootstrap.mjs PLAYWRIGHT_ROOT [chromium]`, and
 `test-stage-benchmark.py`; project/native lease cycles; actual Chrome route,
 delayed/missing content, recovery and offline entry tests. Phone results remain
 distinct from desktop Chrome with touch emulation.

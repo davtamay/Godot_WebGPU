@@ -274,6 +274,11 @@ if python misc/webgpu_scripts/test-partition-content.py > "$LOGDIR/content-strea
 else
 	fail "content transport and partition" "see $LOGDIR/content-streaming.log"
 fi
+if "$NODE" misc/webgpu_scripts/test-content-bootstrap.mjs "$TESTBED" > "$LOGDIR/content-bootstrap.log" 2>&1; then
+	pass "content startup cache"
+else
+	fail "content startup cache" "see $LOGDIR/content-bootstrap.log"
+fi
 
 phase "Idle audio lifecycle"
 if "$NODE" misc/webgpu_scripts/test-audio-idle.mjs > "$LOGDIR/audio-idle.log" 2>&1; then

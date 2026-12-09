@@ -3,7 +3,7 @@
 (function (root) {
 	function createContentStore(catalog, copyToFS, base = location.href, options = {}) {
 		if (catalog.version !== 1 || !/^[a-f0-9]{64}$/.test(catalog.release) || !/^[a-z][a-z0-9_-]*$/.test(catalog.application)) throw Error('Invalid content catalog');
-		const objects = new Map(), requests = new Map(), inFlight = new Map();
+		const objects = new Map(), requests = new Map(), inFlight = new Map(), progressByID = new Map();
 		const cacheName = `godot-content-v1-${catalog.application}`;
 		const emit = (event, detail = {}) => console.log('ENGINE_CONTENT', JSON.stringify({event, ...detail}));
 		const urlFor = (item) => new URL(item.url, base).href;
@@ -14,6 +14,10 @@
 				item.url !== `objects/${item.sha256}.pck` || !item.scene.startsWith('res://')) throw Error('Invalid bundle');
 			objects.set(id, item);
 		}
+		const plan = catalog.prefetch || [];
+		if (!Array.isArray(plan) || new Set(plan).size !== plan.length || plan.some(id => !objects.has(id))) throw Error('Invalid prefetch plan');
+		const update = (id, values) => progressByID.set(id, {...progressByID.get(id), ...values});
+		const progressFor = id => ({phase:'idle',loaded:0,total:objects.get(id)?.bytes||0,...progressByID.get(id)});
 		async function verified(bytes, item) {
 			if (bytes.byteLength !== item.bytes) throw Error('Content size mismatch');
 			const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), x => x.toString(16).padStart(2, '0')).join('');
@@ -33,8 +37,9 @@
 			if (!objects.has(id)) throw Error(`Unknown bundle: ${id}`);
 			if (inFlight.has(id)) return inFlight.get(id);
 			const task = (async () => {
+				update(id,{phase:'checking',loaded:0,total:objects.get(id).bytes,error:null,persisted:false,milliseconds:0});
 				const item = objects.get(id), hit = await cached(item);
-				if (hit) { emit('cache_hit', {id, bytes: item.bytes}); return hit; }
+				if (hit) { update(id,{phase:'ready',loaded:item.bytes,persisted:true});emit('cache_hit', {id, bytes: item.bytes}); return hit; }
 				const started = performance.now();
 				for (let attempt = 0; ; attempt++) {
 					const controller = new AbortController();
@@ -48,21 +53,28 @@
 					const deadline = setTimeout(() => controller.abort(Error('Content download deadline exceeded')), options.totalTimeoutMs || 300000);
 					progress();
 					try {
+						update(id,{phase:'downloading',loaded:0,attempt,error:null});
 						emit('download_start', {id, attempt});
 						const response = await fetch(urlFor(item), {signal: controller.signal, cache: 'no-store'});
 						if (!response.ok) throw Error(`Content HTTP ${response.status}`);
 						progress();
 						// Bound the decoded body before assembling it. Never cache a partial response.
 						const reader = response.body.getReader(), chunks = [];
-						let size = 0;
+						let size = 0, nextReport = performance.now();
 						for (;;) {
 							const {value, done} = await reader.read();
 							if (done) break;
 							if ((size += value.byteLength) > item.bytes) { await reader.cancel(); throw Error('Content exceeds catalog size'); }
 							if (value.byteLength) progress();
+							update(id,{loaded:size,milliseconds:performance.now()-started});
+							if (performance.now() >= nextReport) {
+								emit('download_progress',{id,...progressFor(id)});
+								nextReport = performance.now()+1000;
+							}
 							chunks.push(value);
 						}
 						clearTimeout(idle);clearTimeout(deadline);
+						update(id,{phase:'verifying'});
 						const bytes = new Uint8Array(size);
 						let at = 0;
 						for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.byteLength; }
@@ -74,8 +86,11 @@
 							persisted = true;
 						} catch (error) { emit('cache_write_failed', {id, error: String(error)}); }
 						emit('download_verified', {id, bytes: size, persisted, milliseconds: performance.now() - started});
+						update(id,{phase:'ready',loaded:size,persisted});
 						return bytes;
 					} catch (error) {
+						update(id,{phase:'failed',error:String(error)});
+						emit('download_failed',{id,attempt,error:String(error)});
 						if (attempt >= (options.retries ?? 1)) throw error;
 					} finally { clearTimeout(idle); clearTimeout(deadline); }
 				}
@@ -83,25 +98,34 @@
 			inFlight.set(id, task);
 			try { return await task; } finally { inFlight.delete(id); }
 		}
-		let next = 0;
+		let next = 0, planPromise;
 		const api = {
 			// A request has one consumer. GDScript owns the node and the temporary pack.
 			request(id) {
 				const token = ++next;
-				requests.set(token, {state: 'pending'});
+				requests.set(token, {id, state: 'pending'});
 				getBytes(id).then(bytes => {
 					const item = objects.get(id), path = `/tmp/content-${item.sha256}.pck`;
 					copyToFS(path, bytes);
-					requests.set(token, {state: 'ready', path, scene: item.scene, bytes: item.bytes});
+					requests.set(token, {id, state: 'ready', path, scene: item.scene, bytes: item.bytes});
 				}).catch(error => {
-					requests.set(token, {state: 'failed', error: String(error)});
+					requests.set(token, {id, state: 'failed', error: String(error)});
 					emit('request_failed', {id, error: String(error)});
 				});
 				return token;
 			},
-			status(token) { return JSON.stringify(requests.get(token) || {state: 'failed', error: 'Expired request'}); },
+			status(token) { const request=requests.get(token);return JSON.stringify(request ? {...progressFor(request.id),...request} : {state:'failed',error:'Expired request'}); },
+			progress(id) { return JSON.stringify(progressFor(id)); },
 			forget(token) { requests.delete(token); },
 			async prefetch(id) { await getBytes(id); },
+			prefetchPlan() {
+				if (!planPromise) planPromise = (async () => {
+					for (const id of plan) {
+						try { await api.prefetch(id); } catch (error) { emit('prefetch_failed',{id,error:String(error)}); }
+					}
+				})();
+				return planPromise;
+			},
 			async coverage() {
 				const present = [], missing = [];
 				for (const [id, item] of objects) ((await cached(item)) ? present : missing).push(id);

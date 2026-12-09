@@ -302,6 +302,26 @@ jobs:
           npx playwright install --with-deps chromium
           node ../../misc/webgpu_scripts/glue-smoke.mjs "$RUNNER_TEMP/template" "$RUNNER_TEMP/artifacts/glue.pck"
 
+  content-tooling:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Validate content integrity and startup caching
+        run: |
+          python -m venv "$RUNNER_TEMP/content-python"
+          "$RUNNER_TEMP/content-python/bin/python" -m pip install brotli
+          "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-partition-content.py
+          "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-stage-benchmark.py
+          node --experimental-global-webcrypto misc/webgpu_scripts/test-content-store.cjs
+          mkdir -p "$RUNNER_TEMP/content-browser"
+          cd "$RUNNER_TEMP/content-browser"
+          npm init -y
+          npm install playwright
+          npx playwright install --with-deps chromium
+          node "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-content-bootstrap.mjs" "$RUNNER_TEMP/content-browser" chromium
+
   # The checks the upstream-sync workflow runs after a replay, run on every
   # push instead, so a commit that would block the next Monday replay is
   # reported within minutes of landing (one blocked two syncs in a row in
