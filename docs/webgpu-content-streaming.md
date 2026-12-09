@@ -6,6 +6,11 @@ and immutable scene PCKs. It uses the existing `Engine.copyToFS`,
 renderer or quality setting changes are involved; this is an export/runtime
 tooling layer, not a new built-in C++ streaming API.
 
+For smaller units, shared dependency packs, predictive preparation and staged
+activation/retirement, see `webgpu-predictive-streaming.md`. The simple `acquire`
+API below remains supported; the world scheduler uses `prepare` and `activate`
+separately. Single-owner scene instances can share reference-counted asset packs.
+
 ## Project contract
 
 Copy `misc/webgpu_scripts/content_runtime/stream_content.gd` into the project
@@ -91,10 +96,11 @@ all objects; `coverage()` reports `contentComplete`, present and missing IDs.
 Content completeness alone is **not** an assertion that the app shell is cached.
 An actual offline restart must also pass before claiming offline play.
 
-The optional `prefetch` list declares ordered area downloads. They begin after
+The optional `prefetch` list declares initial download priorities. They begin after
 core startup, during graphics preparation/menu time, so they do not compete
 with the initial engine/PCK downloads. An in-game acquisition joins an active
-prefetch. The list does not mount packs or instantiate scenes. Transfer progress
+prefetch. The bounded two-transfer queue permits runtime reprioritization. The
+list does not mount packs or instantiate scenes. Transfer progress
 is exposed through `GodotContentStore.progress(id)` and the vendored autoload's
 `progress(id)`/`progress_text(id)`, with bounded once-per-second download logs.
 These distinguish downloading, verification, scene preparation, and failure.

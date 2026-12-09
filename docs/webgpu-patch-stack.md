@@ -371,6 +371,7 @@
 | 340 | web: Build bounded scene units with shared dependency packs | Preserve source scenes and shared resource identity, measure authored bounds, partition native resources without byte loss, and report texture/transport payload sizes. |
 | 341 | web: Separate streamed preparation and activation with shared leases | Prioritize two bounded verified transfers, deduplicate demand, retain shared packs until their last consumer, and avoid nested resource-loader fan-out for small units. |
 | 342 | web: Schedule predictive scene residency within measured budgets | Incremental spatial planning, preparation/activation separation, actor and visibility protection, retained nearby units, learned memory reservations and staged retirement with deterministic policy/lifetime tests. |
+| 343 | web: Automate streaming export declarations and regression gates | Include generated runtime data and omit redundant authoring scenes only in staged exports; document the streaming contract and run builder/policy/lease checks in CI and local gates. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
