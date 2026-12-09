@@ -76,13 +76,19 @@ def split(entries, profile):
     for bundle_id, spec in profile['bundles'].items():
         if not re.fullmatch('[a-z][a-z0-9_-]*', bundle_id):
             raise ValueError('Invalid bundle ID')
-        scene = spec['scene'].removeprefix('res://')
-        if not spec['scene'].startswith('res://') or not safe_path(scene):
+        scene = spec.get('scene', '').removeprefix('res://')
+        if scene and (not spec['scene'].startswith('res://') or not safe_path(scene)):
             raise ValueError('Invalid scene path')
+        selected_names = ([scene] if scene else []) + spec.get('private_resources', []) + spec.get('resources', [])
+        if not selected_names or len(selected_names) != len(set(selected_names)):
+            raise ValueError('A bundle requires distinct resources')
+        for entry in spec.get('scenes', []):
+            if not entry.startswith('res://') or entry[6:] not in selected_names:
+                raise ValueError('Scene entry must belong to its bundle')
         # Shared materials/scripts/textures stay in boot. Scene packs must not
         # reference each other. Additional private resources are explicit.
         selected = {}
-        for name in [scene] + spec.get('private_resources', []):
+        for name in selected_names:
             if not safe_path(name):
                 raise ValueError('Invalid private resource path')
             remap = next((name + suffix for suffix in ('.remap', '.import') if name + suffix in entries), None)
@@ -125,6 +131,9 @@ def main():
         raise ValueError('Application and at least one bundle are required')
     raw = (source / 'game.pck').read_bytes()
     entries = read_pack(raw)
+    for path in profile.get('source_only', []):
+        if any(name in entries for name in (path,path+'.remap',path+'.import')):
+            raise ValueError('Authoring-only content was shipped; prepare with --content-profile: '+path)
     boot_entries, selections = split(entries, profile)
     boot = write_pack(boot_entries, raw)
     packs = {key: write_pack(value, raw) for key, value in selections.items()}
@@ -142,7 +151,8 @@ def main():
     for key, data in packs.items():
         digest = sha(data)
         catalog['bundles'][key] = {'url': f'objects/{digest}.pck', 'sha256': digest,
-                                   'bytes': len(data), 'scene': profile['bundles'][key]['scene']}
+                                   'bytes': len(data), 'scene': profile['bundles'][key].get('scene', ''),
+                                   'scenes': profile['bundles'][key].get('scenes', [])}
     catalog['release'] = sha(canonical(catalog).encode())
     shutil.copytree(source, output)
     (output / 'objects').mkdir()
@@ -192,6 +202,9 @@ def main():
               'original_pck_brotli_bytes': (source / 'game.pck.br').stat().st_size,
               'boot_pck_brotli_bytes': (output / 'game.pck.br').stat().st_size,
               'bundles': catalog['bundles'], 'native_export_sha256': inventory,
+              'bundle_delivery': {key: {'decoded_bytes':len(data),'brotli_bytes':(output/catalog['bundles'][key]['url']).with_suffix('.pck.br').stat().st_size,
+                                       'resource_count':len(selections[key]),'texture_bytes':sum(len(value) for name,value in selections[key].items() if name.endswith('.ctex'))}
+                                  for key,data in packs.items()},
               'export_sha256': {p.relative_to(output).as_posix(): sha(p.read_bytes()) for p in output.rglob('*') if p.is_file()}}
     (output.parent / (output.name + '-partition.json')).write_text(json.dumps(result, indent=2))
     print(json.dumps({key: result[key] for key in ['status', 'release', 'original_pck_bytes', 'boot_pck_bytes', 'original_pck_brotli_bytes', 'boot_pck_brotli_bytes', 'bundles']}, indent=2))
