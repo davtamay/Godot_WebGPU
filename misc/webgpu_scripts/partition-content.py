@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Partition a validated PCK into boot + immutable scene packs, preserving every resource byte."""
+import argparse
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import struct
+import brotli
+
+HERE = Path(__file__).resolve().parent
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'))
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def safe_path(name):
+    return bool(name) and '\\' not in name and ':' not in name and not name.startswith('/') and all(p not in ('', '.', '..') for p in name.split('/'))
+
+
+def read_pack(data):
+    if len(data) < 108 or data[:4] != b'GDPC' or struct.unpack_from('<I', data, 4)[0] != 4 or struct.unpack_from('<I', data, 20)[0] != 2:
+        raise ValueError('Only unencrypted, non-sparse, relative-base PCK v4 is supported')
+    base, directory = struct.unpack_from('<QQ', data, 24)
+    if not 104 <= base <= directory <= len(data) - 4:
+        raise ValueError('Invalid PCK bounds')
+    count, = struct.unpack_from('<I', data, directory)
+    at, entries = directory + 4, {}
+    for _ in range(count):
+        length, = struct.unpack_from('<I', data, at)
+        at += 4
+        if not 0 < length <= 16384 or at + length + 36 > len(data):
+            raise ValueError('Invalid directory entry')
+        name = data[at:at + length].rstrip(b'\0').decode('utf-8')
+        at += length
+        offset, size, checksum, flags = struct.unpack_from('<QQ16sI', data, at)
+        at += 36
+        if flags or not safe_path(name) or name in entries or offset + base + size > directory:
+            raise ValueError('Unsupported or invalid PCK entry')
+        content = data[base + offset:base + offset + size]
+        if hashlib.md5(content).digest() != checksum:
+            raise ValueError(f'PCK checksum mismatch: {name}')
+        entries[name] = content
+    return entries
+
+
+def write_pack(entries, source_header):
+    data = bytearray(source_header[:104])
+    data += bytes(128 - len(data))
+    struct.pack_into('<Q', data, 24, 128)
+    directory = bytearray(struct.pack('<I', len(entries)))
+    for name, content in sorted(entries.items()):
+        if not safe_path(name):
+            raise ValueError('Unsafe PCK path')
+        encoded = name.encode('utf-8')
+        encoded += bytes(-len(encoded) % 4)
+        directory += struct.pack('<I', len(encoded)) + encoded
+        directory += struct.pack('<QQ16sI', len(data) - 128, len(content), hashlib.md5(content).digest(), 0)
+        data += content
+        data += bytes(-len(data) % 32)
+    struct.pack_into('<Q', data, 32, len(data))
+    return bytes(data + directory)
+
+
+def split(entries, profile):
+    boot, packs = dict(entries), {}
+    for bundle_id, spec in profile['bundles'].items():
+        if not re.fullmatch('[a-z][a-z0-9_-]*', bundle_id):
+            raise ValueError('Invalid bundle ID')
+        scene = spec['scene'].removeprefix('res://')
+        if not spec['scene'].startswith('res://') or not safe_path(scene):
+            raise ValueError('Invalid scene path')
+        # Shared materials/scripts/textures stay in boot. Scene packs must not
+        # reference each other. Additional private resources are explicit.
+        selected = {}
+        for name in [scene] + spec.get('private_resources', []):
+            if not safe_path(name):
+                raise ValueError('Invalid private resource path')
+            remap = name + '.remap'
+            if remap in entries:
+                targets = re.findall(r'^path="res://([^"\n]+)"$', entries[remap].decode('utf-8'), re.M)
+                if len(targets) != 1:
+                    raise ValueError(f'Unsupported remap: {name}')
+                names = [remap, targets[0]]
+            else:
+                names = [name]
+            for path in names:
+                if path not in boot:
+                    raise ValueError(f'Missing or overlapping resource: {path}')
+                selected[path] = boot.pop(path)
+        packs[bundle_id] = selected
+    return boot, packs
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('workflow', type=Path)
+    parser.add_argument('profile', type=Path)
+    parser.add_argument('output', type=Path)
+    args = parser.parse_args()
+    workflow, output = args.workflow.resolve(strict=True), args.output.resolve()
+    report = json.loads((workflow / 'report.json').read_text())
+    profile = json.loads(args.profile.read_text())
+    if output.exists() or output.is_relative_to(workflow):
+        raise ValueError('Output must be a new directory outside the workflow')
+    if report.get('status') != 'passed' or not report.get('source_unchanged'):
+        raise ValueError('Native preparation must pass first')
+    source = workflow / 'export'
+    inventory = {p.name: sha(p.read_bytes()) for p in source.iterdir() if p.is_file()}
+    if inventory != report['export_sha256']:
+        raise ValueError('Native export changed after verification')
+    if not re.fullmatch('[a-z][a-z0-9_-]*', profile['application']) or not profile['bundles']:
+        raise ValueError('Application and at least one bundle are required')
+    raw = (source / 'game.pck').read_bytes()
+    entries = read_pack(raw)
+    boot_entries, selections = split(entries, profile)
+    boot = write_pack(boot_entries, raw)
+    packs = {key: write_pack(value, raw) for key, value in selections.items()}
+    # Byte conservation, including all shader caches and scene/material payloads.
+    reconstructed = read_pack(boot)
+    for data in packs.values():
+        reconstructed.update(read_pack(data))
+    if reconstructed != entries:
+        raise ValueError('Resource byte conservation failed')
+    catalog = {'version': 1, 'application': profile['application'], 'engine': report['engine'],
+               'boot_sha256': sha(boot), 'pipeline_sha256': inventory['game.pipelines.pack'], 'bundles': {}}
+    for key, data in packs.items():
+        digest = sha(data)
+        catalog['bundles'][key] = {'url': f'objects/{digest}.pck', 'sha256': digest,
+                                   'bytes': len(data), 'scene': profile['bundles'][key]['scene']}
+    catalog['release'] = sha(canonical(catalog).encode())
+    shutil.copytree(source, output)
+    (output / 'objects').mkdir()
+    for key, data in packs.items():
+        target = output / catalog['bundles'][key]['url']
+        target.write_bytes(data)
+        target.with_suffix('.pck.br').write_bytes(brotli.compress(data, quality=11))
+    (output / 'game.pck').write_bytes(boot)
+    (output / 'game.pck.br').write_bytes(brotli.compress(boot, quality=11))
+    for suffix in ['.gz']:
+        (output / ('game.pck' + suffix)).unlink(missing_ok=True)
+    (output / 'content-catalog.json').write_text(canonical(catalog), encoding='utf-8')
+    shutil.copy2(HERE / 'content_runtime/content-store.js', output / 'content-store.js')
+    page = (output / 'game.html').read_text(encoding='utf-8')
+    match = re.search(r'const GODOT_CONFIG = (.*);', page)
+    if not match:
+        raise ValueError('Unsupported HTML shell')
+    config = json.loads(match[1])
+    config['fileSizes']['game.pck'] = len(boot)
+    page = page[:match.start(1)] + canonical(config) + page[match.end(1):]
+    anchor = 'const engine = new Engine(GODOT_CONFIG);'
+    if page.count(anchor) != 1:
+        raise ValueError('Unsupported engine bootstrap')
+    # Embed the pinned catalog: no extra request or mutable "latest" pointer.
+    page = page.replace('<script src="game.js">', '<script src="content-store.js"></script>\n<script src="game.js">')
+    page = page.replace(anchor, anchor + '\nwindow.GodotContentStore = createGodotContentStore(' + canonical(catalog).replace('<', '\\u003c') + ', (path, bytes) => engine.copyToFS(path, bytes));')
+    (output / 'game.html').write_text(page, encoding='utf-8')
+    worker = (output / 'game.service.worker.js').read_text()
+    worker = re.sub(r"const CACHE_VERSION = '[^']*';", f"const CACHE_VERSION = 'content-{catalog['release']}';", worker)
+    # Isolate releases even when two benchmark folders are open on one origin.
+    worker = re.sub(r"const CACHE_PREFIX = '[^']*';", "const CACHE_PREFIX = 'godot-app-' + self.registration.scope + '-';", worker)
+    match = re.search(r'const CACHED_FILES = (.*);', worker)
+    cached_files = json.loads(match[1]) + ['content-store.js', 'content-catalog.json']
+    worker = worker[:match.start(1)] + canonical(cached_files) + worker[match.end(1):]
+    (output / 'game.service.worker.js').write_text(worker)
+    # No stale negotiated compressed variants after transforming the shell.
+    for name in ('game.html', 'game.service.worker.js', 'content-store.js', 'content-catalog.json'):
+        for suffix in ('.br', '.gz'):
+            (output / (name + suffix)).unlink(missing_ok=True)
+    result = {'status': 'partitioned; browser validation required', 'native_workflow': str(workflow),
+              'resource_bytes_preserved': True, 'release': catalog['release'], 'engine': report['engine'],
+              'original_pck_bytes': len(raw), 'boot_pck_bytes': len(boot),
+              'original_pck_brotli_bytes': (source / 'game.pck.br').stat().st_size,
+              'boot_pck_brotli_bytes': (output / 'game.pck.br').stat().st_size,
+              'bundles': catalog['bundles'], 'native_export_sha256': inventory,
+              'export_sha256': {p.relative_to(output).as_posix(): sha(p.read_bytes()) for p in output.rglob('*') if p.is_file()}}
+    (output.parent / (output.name + '-partition.json')).write_text(json.dumps(result, indent=2))
+    print(json.dumps({key: result[key] for key in ['status', 'release', 'original_pck_bytes', 'boot_pck_bytes', 'original_pck_brotli_bytes', 'boot_pck_brotli_bytes', 'bundles']}, indent=2))
+
+
+if __name__ == '__main__':
+    main()
