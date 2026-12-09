@@ -373,6 +373,7 @@
 | 342 | web: Schedule predictive scene residency within measured budgets | Incremental spatial planning, preparation/activation separation, actor and visibility protection, retained nearby units, learned memory reservations and staged retirement with deterministic policy/lifetime tests. |
 | 343 | web: Automate streaming export declarations and regression gates | Include generated runtime data and omit redundant authoring scenes only in staged exports; document the streaming contract and run builder/policy/lease checks in CI and local gates. |
 | 344 | web: Activate visible streamed units before proximity boundaries | Treat camera visibility as immediate preparation and activation demand, retain visible units under pressure, and test turning away and looking opposite travel direction. |
+| 345 | web: Settle graphics compilation before streamed activation | Wait across idle compilation frames between scene units, retain asynchronous preparation, and test and report deferred activation. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
