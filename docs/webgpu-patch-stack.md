@@ -362,6 +362,7 @@
 | 331 | [shared] web: Validate gameplay benchmarks and stage phone diagnostics | Generic route actions, completion assertions, screenshots and frame-acquisition reports; stage hash-verified native exports with a separate bounded phone observer. No game or renderer behavior in the tooling. |
 | 332 | web: Add verified content cache and scene lease tooling | Hash-verified bounded downloads, offline object reuse, retry and quota behavior; separate cached bytes from temporary packs and owned scene resources. Native recording fallback and residency accounting. |
 | 333 | web: Partition validated exports into immutable scene packs | PCK v4 validation, disjoint exported resource assignments, exact resource-byte conservation, content catalogs and transformed shell/cache provenance. Keep shared shaders and pipeline preparation intact. |
+| 334 | web: Validate nested content exports and cache benchmark entry pages | Bind bundle hashes and partition provenance to gameplay evidence, cache the observer separately from the native app, and document lifetime/quality limits. Add cache and partition checks to local gates. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
