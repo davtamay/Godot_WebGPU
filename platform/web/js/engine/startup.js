@@ -52,7 +52,7 @@ const WebGPUStartup = {
 				}).catch(function (error) {
 					// Invalid WASM is not a transport failure. Instantiation and
 					// runtime failures are downstream and never enter this catch.
-					if (!recoverResponse || error.name === 'CompileError') {
+					if (!recoverResponse || (error && error['name'] === 'CompileError')) {
 						throw error;
 					}
 					return recoverResponse(response, error).then(function (bytes) {
