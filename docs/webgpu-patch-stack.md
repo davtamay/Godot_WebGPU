@@ -375,6 +375,7 @@
 | 344 | web: Activate visible streamed units before proximity boundaries | Treat camera visibility as immediate preparation and activation demand, retain visible units under pressure, and test turning away and looking opposite travel direction. |
 | 345 | web: Settle graphics compilation before streamed activation | Wait across idle compilation frames between scene units, retain asynchronous preparation, and test and report deferred activation. |
 | 346 | web: Unblock streaming resource preparation | Probe verified dependency availability before taking load slots, preserve transfer progress and retry backoff, and continue preparation while activation waits for graphics. |
+| 347 | web: Read cached content independently of network transfers | Separate bounded cache verification from the prioritized download queue; keep shared demand and promotion across both queues. Test warm scene access while both transfer slots remain occupied. |
 
 (Upstream already compiles RenderingDevice + renderer_rd unconditionally
 on all platforms including web; the per-platform RD_ENABLED define is the
