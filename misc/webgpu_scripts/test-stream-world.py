@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Exercise the real scheduler with deterministic transfer/residency costs."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+here=Path(__file__).resolve().parent
+with tempfile.TemporaryDirectory(prefix='godot-stream-policy-') as directory:
+    project=Path(directory)
+    (project/'project.godot').write_text('config_version=5\n[application]\nconfig/name="Streaming policy fixture"\n[autoload]\nSharedContent="*res://stream_content.gd"\n')
+    (project/'root.tscn').write_text('[gd_scene format=3]\n[node name="Area" type="Node3D"]\n')
+    (project/'unit.tscn').write_text('[gd_scene format=3]\n[sub_resource type="BoxMesh" id="mesh"]\nsize=Vector3(1,2,3)\n[node name="Unit" type="Node3D"]\n[node name="Box" type="MeshInstance3D" parent="."]\nmesh=SubResource("mesh")\n')
+    shutil.copy2(here/'content_runtime/stream_world.gd',project/'stream_world.gd')
+    shutil.copy2(here/'content_runtime/stream_content.gd',project/'stream_content.gd')
+    shutil.copy2(here/'streaming_fixture/test_policy.gd',project/'test_policy.gd')
+    result=subprocess.run([sys.argv[1],'--headless','--path',str(project),'--script','res://test_policy.gd'],capture_output=True,text=True,timeout=30)
+    print(result.stdout,end='');print(result.stderr,end='')
+    assert result.returncode==0 and '"passed":true' in result.stdout and 'SCRIPT ERROR' not in result.stderr and 'ERROR:' not in result.stderr
