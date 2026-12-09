@@ -38,11 +38,20 @@
 				const started = performance.now();
 				for (let attempt = 0; ; attempt++) {
 					const controller = new AbortController();
-					const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 30000);
+					// Large bundles can take longer than 30 seconds on a phone.
+					// Cancel stalled transport, not a download still making progress.
+					let idle;
+					const progress = () => {
+						clearTimeout(idle);
+						idle = setTimeout(() => controller.abort(Error('Content download stalled')), options.timeoutMs || 30000);
+					};
+					const deadline = setTimeout(() => controller.abort(Error('Content download deadline exceeded')), options.totalTimeoutMs || 300000);
+					progress();
 					try {
 						emit('download_start', {id, attempt});
 						const response = await fetch(urlFor(item), {signal: controller.signal, cache: 'no-store'});
 						if (!response.ok) throw Error(`Content HTTP ${response.status}`);
+						progress();
 						// Bound the decoded body before assembling it. Never cache a partial response.
 						const reader = response.body.getReader(), chunks = [];
 						let size = 0;
@@ -50,8 +59,10 @@
 							const {value, done} = await reader.read();
 							if (done) break;
 							if ((size += value.byteLength) > item.bytes) { await reader.cancel(); throw Error('Content exceeds catalog size'); }
+							if (value.byteLength) progress();
 							chunks.push(value);
 						}
+						clearTimeout(idle);clearTimeout(deadline);
 						const bytes = new Uint8Array(size);
 						let at = 0;
 						for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.byteLength; }
@@ -66,7 +77,7 @@
 						return bytes;
 					} catch (error) {
 						if (attempt >= (options.retries ?? 1)) throw error;
-					} finally { clearTimeout(timeout); }
+					} finally { clearTimeout(idle); clearTimeout(deadline); }
 				}
 			})();
 			inFlight.set(id, task);
