@@ -81,6 +81,7 @@ try {
                     await page.waitForFunction(ready);
                 }
                 result.stats = await page.evaluate(() => window.__godotWebGPUPackStats || null);
+                result.startup = await page.evaluate(() => window.__godotWebGPUStartup || null);
                 result.resources = await page.evaluate(() => performance.getEntriesByType('resource').map(r => ({
                     name: new URL(r.name).pathname.slice(1), end_ms: r.responseEnd, encoded: r.encodedBodySize, decoded: r.decodedBodySize, transfer: r.transferSize,
                 })));
@@ -112,6 +113,7 @@ try {
                     await page.waitForFunction(ready);
                     assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller));
                     result.cached_ready_ms = await page.evaluate(() => performance.now());
+                    result.cached_startup = await page.evaluate(() => window.__godotWebGPUStartup || null);
                     const cachedResources = await page.evaluate(() => performance.getEntriesByType('resource').map(r => ({
                         name: new URL(r.name).pathname.slice(1), transfer: r.transferSize, worker: r.workerStart,
                     })));
