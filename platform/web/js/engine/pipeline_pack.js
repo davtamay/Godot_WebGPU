@@ -229,7 +229,7 @@ const WebGPUPipelinePack = (function () {
 		// referenced only by finished promises can be collected during download.
 		const prepared = new Map();
 		const create = {};
-		const stats = { 'compiled': 0, 'reused': 0, 'failed': 0, 'started_ms': performance.now(), 'module_call_ms': 0, 'submit_call_ms': 0, 'slowest': [] };
+		const stats = { 'compiled': 0, 'reused': 0, 'sync_reused': 0, 'failed': 0, 'started_ms': performance.now(), 'module_call_ms': 0, 'submit_call_ms': 0, 'slowest': [] };
 		const timings = [];
 		window['__godotWebGPUPackStats'] = stats;
 		window['__godotWebGPUPipelineTimings'] = timings;
@@ -323,6 +323,7 @@ const WebGPUPipelinePack = (function () {
 				}
 				if (entry && entry.pipeline) {
 					stats['reused']++;
+					stats['sync_reused']++;
 					return entry.pipeline;
 				}
 				return orig(desc); // A synchronous request cannot wait for a pending compile.
