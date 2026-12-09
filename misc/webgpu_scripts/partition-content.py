@@ -3,7 +3,7 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import shutil
 import struct
@@ -31,7 +31,7 @@ def read_pack(data):
     if not 104 <= base <= directory <= len(data) - 4:
         raise ValueError('Invalid PCK bounds')
     count, = struct.unpack_from('<I', data, directory)
-    at, entries = directory + 4, {}
+    at, entries, offsets = directory + 4, {}, {}
     for _ in range(count):
         length, = struct.unpack_from('<I', data, at)
         at += 4
@@ -47,7 +47,10 @@ def read_pack(data):
         if hashlib.md5(content).digest() != checksum:
             raise ValueError(f'PCK checksum mismatch: {name}')
         entries[name] = content
-    return entries
+        offsets[name] = offset
+    # The native directory is sorted by name, but its data is grouped by export
+    # order. Keep that locality: re-sorting shader blobs worsens Brotli ratio.
+    return {name: entries[name] for name in sorted(entries, key=offsets.get)}
 
 
 def write_pack(entries, source_header):
@@ -55,7 +58,7 @@ def write_pack(entries, source_header):
     data += bytes(128 - len(data))
     struct.pack_into('<Q', data, 24, 128)
     directory = bytearray(struct.pack('<I', len(entries)))
-    for name, content in sorted(entries.items()):
+    for name, content in entries.items():
         if not safe_path(name):
             raise ValueError('Unsafe PCK path')
         encoded = name.encode('utf-8')
