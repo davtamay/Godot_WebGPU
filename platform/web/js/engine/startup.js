@@ -22,7 +22,7 @@ const WebGPUStartup = {
 		WebGPUStartup.metrics['downloads'].push(row);
 		return row;
 	},
-	'init': function (config, path, responsePromise, devicePromise) {
+	'init': function (config, path, responsePromise, devicePromise, recoverResponse) {
 		const metrics = WebGPUStartup.metrics;
 		const mark = WebGPUStartup['mark'];
 		const modulePromise = responsePromise.then(function (response) {
@@ -49,6 +49,21 @@ const WebGPUStartup = {
 					return typeof WebAssembly.compileStreaming === 'function'
 						? WebAssembly.compileStreaming(wasm)
 						: wasm.arrayBuffer().then(function (bytes) { return WebAssembly.compile(bytes); });
+				}).catch(function (error) {
+					// Invalid WASM is not a transport failure. Instantiation and
+					// runtime failures are downstream and never enter this catch.
+					if (!recoverResponse || error.name === 'CompileError') {
+						throw error;
+					}
+					return recoverResponse(response, error).then(function (bytes) {
+						mark('wasm_recovery_download_end');
+						if (metrics) {
+							metrics['wasm_recovery_mode'] = 'buffered';
+							metrics['wasm_recovery_reason'] = String(error);
+						}
+						mark('wasm_buffered_compile_start');
+						return WebAssembly.compile(bytes);
+					});
 				}).then(function (compiled) {
 					mark('wasm_compile_end');
 					mark('wasm_instantiate_start');

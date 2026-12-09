@@ -286,6 +286,11 @@ else
 fi
 
 phase "Loader smoke"
+if ( cd "$TESTBED" && "$NODE" "$REPO/misc/webgpu_scripts/test-wasm-recovery.mjs" "$LOGDIR/wasm-recovery.json" ) > "$LOGDIR/wasm-recovery.log" 2>&1; then
+	pass "WASM body recovery"
+else
+	fail "WASM body recovery" "see $LOGDIR/wasm-recovery.log"
+fi
 if ( cd "$TESTBED" && "$NODE" "$REPO/misc/webgpu_scripts/pipeline-pack-smoke.mjs" ) > "$LOGDIR/pipeline-pack-smoke.log" 2>&1; then
 	pass "pipeline pack replay"
 else

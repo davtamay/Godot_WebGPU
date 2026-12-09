@@ -125,6 +125,11 @@ try {
                 }
                 assert.deepEqual(errors, [], 'Browser diagnostics must be clean');
             })()]);
+        } catch (error) {
+            // Keep partial transfer/initialization evidence when readiness
+            // fails, not only after a successful startup.
+            try { result.failure_startup = await page.evaluate(() => window.__godotWebGPUStartup || null); } catch { /* Page may already be closed. */ }
+            throw error;
         } finally {
             clearTimeout(timer);
             fs.writeFileSync(destination, JSON.stringify(results, null, 2));
