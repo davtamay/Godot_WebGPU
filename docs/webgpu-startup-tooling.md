@@ -81,9 +81,30 @@ fall back to the engine request. Synchronous pending requests cannot wait.
 Auto-layout pipelines remain private because their layouts are pipeline-exclusive.
 Rendering/readback tests verify reuse with separately created equivalent layouts.
 
-The WebGPU loader consumes the original WASM response in its default one-shot
-mode, retaining a clone only for `unloadAfterInit: false`. Persistent filesystem
+The WebGPU loader passes the fetched WASM Response to the streaming compiler,
+preserving browser response metadata used for compiled-code caching. A progress
+clone is drained immediately; only `unloadAfterInit: false` retains an unread
+reusable branch. Hosts should send `Content-Type: application/wasm`; a wrong MIME
+type or client-side Gzip decoding requires a synthetic response and cannot retain
+that metadata. Browser caching remains subject to its own policy and host headers.
+Persistent filesystem
 initialization overlaps the device request, and initialization failures reject
 instead of leaving the loader pending. The legacy WebGL/Mono path is unchanged.
 WGSL bake compression uses a local Zstd level-15 call, preserving shader bytes and
 the existing container format; no global compression settings are changed.
+
+WebGPU startup exposes a small diagnostic record at
+`window.__godotWebGPUStartup`; the preparation tool automatically saves it for
+both initial and offline replay. `marks` uses milliseconds from `performance.now()`
+for compilation start/end, instantiation start/end, module readiness, filesystem
+initialization, device readiness, pack copying and the main call. `downloads`
+records each fetch attempt's start, headers, decoded byte count, body completion
+or failure. No per-frame recording or game instrumentation is required.
+
+Compilation starts during download, so its interval includes waiting for bytes.
+Compare its end with `downloads[].body_end_ms` and browser Resource Timing
+`responseEnd`; do not add these overlapping intervals or call body-consumption
+time pure network time. Instantiation is measured separately. `main_returned`
+does not mean graphics preparation has finished. A nonempty `wasm_response_url`
+confirms response provenance, not a compiled-code cache hit. Compare first visits
+and reloads under the same network conditions before reporting a speedup.
