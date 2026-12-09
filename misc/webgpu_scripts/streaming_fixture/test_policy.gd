@@ -6,6 +6,8 @@ class FakeContent extends Node:
 	var slow := 30.0
 	var pending := 0
 	var max_pending := 0
+	var compiling := -1
+	func graphics_pending() -> int: return compiling
 	func state(id: String) -> String: return states.get(id,"absent")
 	func estimate_seconds(_ids: Array) -> float: return slow
 	func prioritize(_ids: Array,_priority: float) -> void: pass
@@ -56,9 +58,15 @@ func run() -> void:
 	check(fake.nodes.is_empty(),"preparation must not activate scenes")
 	check(fake.max_pending<=2,"bounded concurrent preparation")
 	world.activating=true
+	fake.compiling=2
 	world.source("player",Vector3(0,0,-25),Vector3(0,0,-5))
+	await create_timer(0.3).timeout
+	check(fake.state("ahead")=="prepared" and fake.nodes.is_empty(),"outstanding graphics compilation must defer activation")
+	fake.compiling=0
 	await create_timer(0.4).timeout
 	check(fake.state("ahead")=="ready","nearby prepared unit activates")
+	check(world.metrics().graphics_wait_frames>0,"graphics activation waits are measured")
+	fake.compiling=-1
 	var retired: int = world.metrics().retired
 	world.source("player",Vector3(0,0,-45),Vector3(0,0,-5))
 	await create_timer(0.2).timeout
