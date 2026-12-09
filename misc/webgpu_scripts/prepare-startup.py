@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -22,18 +21,29 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def inventory(root):
+def inventory(root, links=None):
     result = {}
-    for base, dirs, files in os.walk(root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if d not in EXCLUDED)
-        for name in dirs + files:
-            path = Path(base) / name
+    if links is None:
+        links = {}
+
+    def visit(directory, ancestors):
+        resolved = directory.resolve(strict=True)
+        if resolved in ancestors:
+            raise ValueError(f'Cyclic project link: {directory}')
+        for path in sorted(directory.iterdir()):
+            if path.name in EXCLUDED:
+                continue
+            relative = path.relative_to(root).as_posix()
             if path.is_symlink() or (hasattr(path, 'is_junction') and path.is_junction()):
-                raise ValueError(f'External/linked resources must be staged explicitly: {path}')
-        for name in sorted(files):
-            if name not in EXCLUDED:
-                path = Path(base) / name
-                result[path.relative_to(root).as_posix()] = sha(path)
+                links[relative] = str(path.resolve(strict=True))
+            if path.is_dir():
+                visit(path, ancestors | {resolved})
+            elif path.is_file():
+                result[relative] = sha(path)
+            else:
+                raise ValueError(f'Unsupported project entry: {path}')
+
+    visit(root, set())
     return result
 
 
@@ -92,9 +102,13 @@ def merge_recordings(recordings, engine):
         for line in text.splitlines():
             if not line or line.startswith('#'):
                 continue
-            key = line.split()[0]
-            if not re.fullmatch(r'[0-9a-fA-F]+', key):
+            fields = line.split()
+            key = fields[0]
+            if len(fields) not in (1, 3) or not re.fullmatch(r'[0-9a-fA-F]{1,16}', key):
                 raise ValueError('Invalid native pipeline key')
+            if len(fields) == 3 and (not re.fullmatch(r'[0-9a-fA-F]{1,16}', fields[1]) or
+                                     not re.fullmatch(r'(?:[0-9a-fA-F]{8})+', fields[2])):
+                raise ValueError('Invalid native pipeline description')
             if key in keys and keys[key] != line and len(keys[key].split()) > 1 and len(line.split()) > 1:
                 raise ValueError(f'Conflicting pipeline key: {key}')
             if len(line) >= len(keys.get(key, '')):
@@ -105,11 +119,23 @@ def merge_recordings(recordings, engine):
             'keys': '# Godot WebGPU pipeline keys v2\n# engine ' + engine + '\n' + '\n'.join(keys[k] for k in sorted(keys)) + '\n'}
 
 
-def preset_options(text, name, options):
+def preset_options(text, name, options, include_keys=False):
     matches = list(re.finditer(r'^\[preset\.(\d+)\]\n(.*?)(?=^\[|\Z)', text, re.M | re.S))
     selected = [m for m in matches if f'name={json.dumps(name)}' in m[2].splitlines() and 'platform="Web"' in m[2].splitlines()]
     if len(selected) != 1:
         raise ValueError(f'Expected one Web preset named {name!r}')
+    if include_keys:
+        # Keys are plain data, not imported resources. Do not depend on a
+        # project's editor addon to include them in the native pack.
+        match = selected[0]
+        header = match[2]
+        existing = re.search(r'^include_filter=(.*)$', header, re.M)
+        filters = json.loads(existing[1]).split(',') if existing else []
+        if 'webgpu_pipelines.keys' not in filters:
+            filters.append('webgpu_pipelines.keys')
+        line = 'include_filter=' + json.dumps(','.join(filter(None, filters)))
+        header = re.sub(r'^include_filter=.*$', lambda _: line, header, flags=re.M) if existing else header.rstrip() + '\n' + line + '\n'
+        text = text[:match.start(2)] + header + text[match.end(2):]
     section = re.compile(r'(^\[preset\.' + selected[0][1] + r'\.options\]\n)(.*?)(?=^\[|\Z)', re.M | re.S)
     match = section.search(text)
     if not match:
@@ -120,6 +146,27 @@ def preset_options(text, name, options):
         pattern = r'^' + re.escape(key) + r'=.*$'
         body = re.sub(pattern, lambda _: line, body, flags=re.M) if re.search(pattern, body, re.M) else body.rstrip() + '\n' + line + '\n'
     return text[:match.start(2)] + body + text[match.end(2):]
+
+
+def packed_file(path, wanted):
+    data = path.read_bytes()
+    integer = lambda at, size=4: int.from_bytes(data[at:at + size], 'little')
+    if data[:4] != b'GDPC' or integer(4) not in (2, 3, 4) or integer(20) & 1:
+        raise ValueError('Expected an unencrypted native PCK for startup validation')
+    base = integer(24, 8)
+    at = integer(32, 8) if integer(4) >= 3 else 96
+    count = integer(at)
+    at += 4
+    for _ in range(count):
+        length = integer(at)
+        at += 4
+        name = data[at:at + length].rstrip(b'\0').decode('utf-8').removeprefix('res://')
+        at += length
+        offset, size = base + integer(at, 8), integer(at + 8, 8)
+        at += 36
+        if name == wanted:
+            return data[offset:offset + size]
+    raise ValueError(f'Export omitted required startup data: {wanted}')
 
 
 def validate_profile(profile):
@@ -140,6 +187,15 @@ def validate_profile(profile):
                 raise ValueError('Unsupported or incomplete coverage action')
             if action['type'] == 'tap' and not scenario.get('touch'):
                 raise ValueError('Tap actions require touch: true')
+
+
+def rendering_method(project_text):
+    section = re.search(r'^\[rendering\]\n(.*?)(?=^\[|\Z)', project_text, re.M | re.S)
+    settings = dict(re.findall(r'^(renderer/rendering_method(?:\.web)?)=(.*)$', section[1], re.M)) if section else {}
+    method = json.loads(settings.get('renderer/rendering_method.web', settings.get('renderer/rendering_method', '"forward_plus"')))
+    if method not in ('mobile', 'forward_plus'):
+        raise ValueError('Startup preparation requires a Mobile or Forward+ WebGPU project')
+    return method
 
 
 def main():
@@ -170,10 +226,14 @@ def main():
             raise ValueError('Template lacks automatic recording support')
     profile = json.loads(args.profile.read_text())
     validate_profile(profile)
-    before = inventory(project)
+    renderer = rendering_method((project / 'project.godot').read_text(encoding='utf-8'))
+    source_links = {}
+    before = inventory(project, source_links)
+    if any(output.is_relative_to(Path(target)) for target in source_links.values()):
+        raise ValueError('Output must be outside linked project resources')
     output.mkdir(parents=True)
-    report = {'status': 'running', 'engine': args.engine, 'editor_version': version, 'source': str(project),
-              'source_sha256': before, 'editor_sha256': sha(editor), 'template_sha256': sha(template), 'profile': profile, 'phases': []}
+    report = {'status': 'running', 'engine': args.engine, 'editor_version': version, 'renderer': renderer, 'source': str(project),
+              'source_sha256': before, 'source_links': source_links, 'editor_sha256': sha(editor), 'template_sha256': sha(template), 'profile': profile, 'phases': []}
     report_path = output / 'report.json'
 
     def save():
@@ -183,6 +243,8 @@ def main():
         print(label, flush=True)
         with (output / (label + '.log')).open('w', encoding='utf-8') as log:
             subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=timeout)
+        if label == 'import' and re.search(r'ERROR:|SCRIPT ERROR|FATAL', (output / 'import.log').read_text(encoding='utf-8', errors='replace')):
+            raise ValueError('Project import diagnostics failed: import.log')
         report['phases'].append(label)
         save()
 
@@ -190,11 +252,14 @@ def main():
     try:
         stage = output / 'project'
         shutil.copytree(project, stage, ignore=lambda base, names: [n for n in names if n in EXCLUDED])
+        staged_links = {}
+        if inventory(stage, staged_links) != before or staged_links:
+            raise ValueError('Staging must materialize an identical copy, without external links')
         for name in ('webgpu_pipelines.pack', 'webgpu_pipelines.keys'):
             (stage / name).unlink(missing_ok=True)
         presets = stage / 'export_presets.cfg'
         settings = preset_options(presets.read_text(encoding='utf-8'), args.preset,
-                                  {'custom_template/release': template.as_posix(), 'compression/mode': 0, 'progressive_web_app/enabled': False})
+                                  {'custom_template/release': template.as_posix(), 'compression/mode': 0, 'progressive_web_app/enabled': False}, include_keys=True)
         presets.write_text(settings, encoding='utf-8')
         (output / 'profile.json').write_text(json.dumps(profile), encoding='utf-8')
         base = [str(editor), '--audio-driver', 'Dummy', '--path', str(stage)]
@@ -207,12 +272,15 @@ def main():
                     'progressive_web_app/enabled': args.pwa}), encoding='utf-8')
             target = output / label
             target.mkdir()
-            run(base + ['--verbose', '--rendering-method', 'forward_plus', '--rendering-driver', 'vulkan',
+            run(base + ['--verbose', '--rendering-method', renderer, '--rendering-driver', 'vulkan',
                         '--export-release', args.preset, str(target / 'game.html')], label, args.export_timeout)
             log = (output / (label + '.log')).read_text(encoding='utf-8', errors='replace')
             log = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', log)
             if re.search(r'^ERROR:|SCRIPT ERROR|FATAL|excluding shader|this shader variant will be missing', log, re.M):
                 raise ValueError(f'Export diagnostics failed: {label}.log')
+            if (stage / 'webgpu_pipelines.keys').exists():
+                if packed_file(target / 'game.pck', 'webgpu_pipelines.keys') != (stage / 'webgpu_pipelines.keys').read_bytes():
+                    raise ValueError('Exported pipeline keys differ from the recording')
             return target
 
         def capture(target, mode):
@@ -235,7 +303,8 @@ def main():
         seed()
         final = export('export', True)
         replay = capture(final, 'verify')
-        if inventory(project) != before:
+        after_links = {}
+        if inventory(project, after_links) != before or after_links != source_links:
             raise ValueError('Source project changed during preparation; output is not approved')
         report.update(status='passed', source_unchanged=True, verification=replay,
                       pipeline_counts={k: len(v) for k, v in json.loads(merged['pack'].split('\n', 1)[1]).items()},

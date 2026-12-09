@@ -19,10 +19,17 @@ def recording(swap=False):
             'pls': [[{'g': 0}]], 'pipelines': [{'kind': 'compute', 'desc': {
                 'layout': {'p': 0}, 'compute': {'module': {'m': int(swap)}, 'constants': {'m': 7, 'p': 3, 'g': 8}}}}]}
     header = {'version': 1, 'engine': ENGINE, 'features': ['shader-f16'], 'canvas': 'bgra8unorm'}
-    return {'pack': json.dumps(header) + '\n' + json.dumps(body), 'keys': '# engine ' + ENGINE + '\n0123 compute\n'}
+    return {'pack': json.dumps(header) + '\n' + json.dumps(body), 'keys': '# engine ' + ENGINE + '\n0123 abcd 00000001\n'}
 
 
 class Workflow(unittest.TestCase):
+    def test_bake_renderer_matches_web(self):
+        self.assertEqual(startup.rendering_method('[rendering]\nrenderer/rendering_method="forward_plus"\nrenderer/rendering_method.web="mobile"\n'), 'mobile')
+        self.assertEqual(startup.rendering_method('[rendering]\nrenderer/rendering_method="mobile"\n'), 'mobile')
+        self.assertEqual(startup.rendering_method('config_version=5\n'), 'forward_plus')
+        with self.assertRaises(ValueError):
+            startup.rendering_method('[rendering]\nrenderer/rendering_method.web="gl_compatibility"\n')
+
     def test_invalid_profiles(self):
         for profile in [[], [{'name': 'same'}, {'name': 'same'}], [{'name': 'x', 'actions': [{'type': 'eval'}]}],
                         [{'name': 'x', 'actions': [{'type': 'tap', 'x': 1, 'y': 2}]}]]:
@@ -62,6 +69,10 @@ class Workflow(unittest.TestCase):
             startup.merge_recordings([broken], ENGINE)
         with self.assertRaises(ValueError):
             startup.merge_recordings([], ENGINE)
+        broken = copy.deepcopy(original)
+        broken['keys'] = '# engine ' + ENGINE + '\n0123 wrong description\n'
+        with self.assertRaises(ValueError):
+            startup.merge_recordings([broken], ENGINE)
 
     def test_preset_isolation(self):
         text = '[preset.0]\nname="Native"\nplatform="Windows Desktop"\n[preset.0.options]\nx=true\n[preset.1]\nname="Web"\nplatform="Web"\n[preset.1.options]\ncompression/mode=0\nother=true\n'
@@ -69,6 +80,10 @@ class Workflow(unittest.TestCase):
         self.assertEqual(text.split('[preset.1.options]')[0], changed.split('[preset.1.options]')[0])
         self.assertIn('compression/mode=2\nother=true', changed)
         self.assertIn('progressive_web_app/enabled=true', changed)
+        with_keys = startup.preset_options(text, 'Web', {}, include_keys=True)
+        self.assertIn('include_filter="webgpu_pipelines.keys"', with_keys)
+        self.assertEqual(startup.preset_options(with_keys, 'Web', {}, include_keys=True), with_keys)
+        self.assertEqual(text.split('[preset.1]')[0], with_keys.split('[preset.1]')[0])
         with self.assertRaises(ValueError):
             startup.preset_options(text, 'Native', {})
 
