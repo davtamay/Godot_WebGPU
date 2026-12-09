@@ -165,6 +165,11 @@ jobs:
         run: |
           scons platform=linuxbsd target=editor dev_mode=yes "cache_path=${{ env.SCONS_CACHE }}" redirect_build_objects=no
 
+      - name: Validate streaming policy and shared scene lifetime
+        run: |
+          EDITOR=$(find bin -maxdepth 1 -name 'godot.linuxbsd.editor.*' -type f | head -1)
+          python misc/webgpu_scripts/test-stream-world.py "$EDITOR"
+
       # The bake is where SPIR-V becomes WGSL, so it is the only place an
       # upstream shader change shows up as something WebGPU cannot express.
       # Translation failures are not fatal by design - the variant is excluded
@@ -313,6 +318,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/content-python"
           "$RUNNER_TEMP/content-python/bin/python" -m pip install brotli
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-partition-content.py
+          "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-stream-builder.py
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-stage-benchmark.py
           node --experimental-global-webcrypto misc/webgpu_scripts/test-content-store.cjs
           mkdir -p "$RUNNER_TEMP/content-browser"
