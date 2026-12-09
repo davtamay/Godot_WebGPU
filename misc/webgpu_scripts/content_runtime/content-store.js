@@ -4,9 +4,9 @@
 	function createContentStore(catalog, copyToFS, base = location.href, options = {}) {
 		if (catalog.version !== 1 || !/^[a-f0-9]{64}$/.test(catalog.release) || !/^[a-z][a-z0-9_-]*$/.test(catalog.application)) throw Error('Invalid content catalog');
 		const objects = new Map(), requests = new Map(), inFlight = new Map(), progressByID = new Map();
-		const queue = [];
+		const queue = [], cacheQueue = [];
 		const ensureRetryAt = new Map();
-		let active = 0, sequence = 0, throughput = 262144, measuredTransfers = 0;
+		let active = 0, cacheActive = 0, sequence = 0, throughput = 262144, measuredTransfers = 0;
 		const cacheName = `godot-content-v1-${catalog.application}`;
 		const emit = (event, detail = {}) => console.log('ENGINE_CONTENT', JSON.stringify({event, ...detail}));
 		const urlFor = (item) => new URL(item.url, base).href;
@@ -38,9 +38,7 @@
 			return null;
 		}
 		async function fetchBytes(id) {
-				update(id,{phase:'checking',loaded:0,total:objects.get(id).bytes,error:null,persisted:false,milliseconds:0});
-				const item = objects.get(id), hit = await cached(item);
-				if (hit) { update(id,{phase:'ready',loaded:item.bytes,persisted:true});emit('cache_hit', {id, bytes: item.bytes}); return hit; }
+				const item = objects.get(id);
 				const started = performance.now();
 				for (let attempt = 0; ; attempt++) {
 					const controller = new AbortController();
@@ -105,15 +103,32 @@
 				fetchBytes(job.id).then(job.resolve,job.reject).finally(()=>{active--;inFlight.delete(job.id);pump();});
 			}
 		}
+		function pumpCache() {
+			cacheQueue.sort((a,b)=>b.priority-a.priority || a.sequence-b.sequence);
+			while (cacheActive < (options.cacheConcurrency || 2) && cacheQueue.length) {
+				const job=cacheQueue.shift(),item=objects.get(job.id);cacheActive++;
+				cached(item).then(hit=>{
+					if (hit) {
+						update(job.id,{phase:'ready',loaded:item.bytes,persisted:true});
+						emit('cache_hit',{id:job.id,bytes:item.bytes});
+						inFlight.delete(job.id);job.resolve(hit);
+					} else {queue.push(job);pump();}
+				}).catch(error=>{inFlight.delete(job.id);job.reject(error);}).finally(()=>{cacheActive--;pumpCache();});
+			}
+		}
 		function getBytes(id, priority=0) {
 			if (!objects.has(id)) return Promise.reject(Error(`Unknown bundle: ${id}`));
 			if (inFlight.has(id)) {
-				const queued = queue.find(job=>job.id===id);
-				if (queued) queued.priority=Math.max(queued.priority,priority);
-				return inFlight.get(id);
+				const job=inFlight.get(id);job.priority=Math.max(job.priority,priority);
+				return job.task;
 			}
 			let resolve,reject;const task=new Promise((yes,no)=>{resolve=yes;reject=no;});
-			inFlight.set(id,task);queue.push({id,priority,sequence:sequence++,resolve,reject});pump();
+			const job={id,priority,sequence:sequence++,resolve,reject,task};
+			inFlight.set(id,job);cacheQueue.push(job);
+			update(id,{phase:'checking',loaded:0,total:objects.get(id).bytes,error:null,persisted:false,milliseconds:0});
+			// Disk verification has its own bounded queue. A ready scene must
+			// not wait behind long downloads to read already verified content.
+			pumpCache();
 			return task;
 		}
 		let next = 0, planPromise;
@@ -141,14 +156,14 @@
 			ensure(id, priority=0) {
 				if (!objects.has(id)) throw Error(`Unknown bundle: ${id}`);
 				if (progressFor(id).phase === 'ready') return true;
-				const queued=queue.find(job=>job.id===id);if(queued)queued.priority=priority;
+				const queued=inFlight.get(id);if(queued)queued.priority=priority;
 				if (!inFlight.has(id) && performance.now() >= (ensureRetryAt.get(id)||0)) {
 					getBytes(id,priority).catch(()=>ensureRetryAt.set(id,performance.now()+(options.ensureRetryMs??2000)));
 				}
 				return false;
 			},
-			prioritize(id, priority) { const queued=queue.find(job=>job.id===id);if(queued)queued.priority=priority; },
-			metrics() { return JSON.stringify({bytes_per_second:throughput,measured_transfers:measuredTransfers,active,queued:queue.length}); },
+			prioritize(id, priority) { const queued=inFlight.get(id);if(queued)queued.priority=priority; },
+			metrics() { return JSON.stringify({bytes_per_second:throughput,measured_transfers:measuredTransfers,active,queued:queue.length,cache_active:cacheActive,cache_queued:cacheQueue.length}); },
 			bundle(id) { return JSON.stringify(objects.get(id)||{}); },
 			estimate(id) { const p=progressFor(id);return p.persisted ? 0 : Math.max(0,p.total-p.loaded)/Math.max(16384,throughput); },
 			prefetchPlan() {
