@@ -122,7 +122,8 @@ build_editor() {
 
 # The web build needs the emsdk environment. It is set explicitly rather than
 # through emsdk_env.bat: MSYS mangles the PATH that script exports. Use full
-# Closure for both the loader and Emscripten runtime, matching release CI.
+# Closure for both the loader and Emscripten runtime. Compact inlining keeps
+# every feature; LTO is explicit because it increased Brotli size in this build.
 build_web() {
 	local threads=$1 label=$2
 	local log="$LOGDIR/build-web-$label.log"
@@ -141,7 +142,7 @@ build_web() {
 		\$env:EMSDK_PYTHON = "$py"
 		\$env:PATH = "$EMSDK_ROOT;$EMSDK_ROOT/upstream/emscripten;$(dirname "$node");" + \$env:PATH
 		Set-Location "$REPO"
-		scons platform=web target=template_release threads=$threads webgpu=yes use_closure_compiler=yes
+		scons platform=web target=template_release threads=$threads webgpu=yes use_closure_compiler=yes production=yes optimize=size_extra lto=none
 		exit \$LASTEXITCODE
 	PS
 
