@@ -134,7 +134,10 @@ def main():
         reconstructed.update(read_pack(data))
     if reconstructed != entries:
         raise ValueError('Resource byte conservation failed')
-    catalog = {'version': 1, 'application': profile['application'], 'engine': report['engine'],
+    prefetch = profile.get('prefetch', [])
+    if not isinstance(prefetch, list) or any(not isinstance(key, str) or key not in packs for key in prefetch) or len(set(prefetch)) != len(prefetch):
+        raise ValueError('Invalid prefetch plan')
+    catalog = {'version': 1, 'application': profile['application'], 'engine': report['engine'], 'prefetch': prefetch,
                'boot_sha256': sha(boot), 'pipeline_sha256': inventory['game.pipelines.pack'], 'bundles': {}}
     for key, data in packs.items():
         digest = sha(data)
@@ -153,6 +156,7 @@ def main():
         (output / ('game.pck' + suffix)).unlink(missing_ok=True)
     (output / 'content-catalog.json').write_text(canonical(catalog), encoding='utf-8')
     shutil.copy2(HERE / 'content_runtime/content-store.js', output / 'content-store.js')
+    shutil.copy2(HERE / 'content_runtime/content-bootstrap.js', output / 'content-bootstrap.js')
     page = (output / 'game.html').read_text(encoding='utf-8')
     match = re.search(r'const GODOT_CONFIG = (.*);', page)
     if not match:
@@ -164,19 +168,22 @@ def main():
     if page.count(anchor) != 1:
         raise ValueError('Unsupported engine bootstrap')
     # Embed the pinned catalog: no extra request or mutable "latest" pointer.
-    page = page.replace('<script src="game.js">', '<script src="content-store.js"></script>\n<script src="game.js">')
-    page = page.replace(anchor, anchor + '\nwindow.GodotContentStore = createGodotContentStore(' + canonical(catalog).replace('<', '\\u003c') + ', (path, bytes) => engine.copyToFS(path, bytes));')
+    page = page.replace('<script src="game.js">', '<script src="content-store.js"></script>\n<script src="content-bootstrap.js"></script>\n<script src="game.js">')
+    page = page.replace(anchor, anchor + '\nwindow.GodotContentStore = createGodotContentStore(' + canonical(catalog).replace('<', '\\u003c') + ', (path, bytes) => engine.copyToFS(path, bytes));\ninstallGodotContentBootstrap(engine, GODOT_CONFIG, window.GodotContentStore);')
     (output / 'game.html').write_text(page, encoding='utf-8')
     worker = (output / 'game.service.worker.js').read_text()
-    worker = re.sub(r"const CACHE_VERSION = '[^']*';", f"const CACHE_VERSION = 'content-{catalog['release']}';", worker)
-    # Isolate releases even when two benchmark folders are open on one origin.
-    worker = re.sub(r"const CACHE_PREFIX = '[^']*';", "const CACHE_PREFIX = 'godot-app-' + self.registration.scope + '-';", worker)
     match = re.search(r'const CACHED_FILES = (.*);', worker)
-    cached_files = json.loads(match[1]) + ['content-store.js', 'content-catalog.json']
-    worker = worker[:match.start(1)] + canonical(cached_files) + worker[match.end(1):]
+    if not match: raise ValueError('Unsupported PWA shell')
+    cached_files = json.loads(match[1]) + ['content-store.js', 'content-catalog.json', 'content-bootstrap.js']
+    worker_template = (HERE / 'content_runtime/content-service-worker.js').read_text()
+    worker_config = {'version': catalog['release'] + '-' + sha(worker_template.encode())[:12], 'page': 'game.html',
+                     'offline': 'game.offline.html', 'isolation': config.get('ensureCrossOriginIsolationHeaders', False),
+                     'files': sorted({*cached_files, *(p.name for p in output.iterdir() if p.is_file() and p.name != 'game.service.worker.js')}),
+                     'shell': cached_files}
+    worker = worker_template.replace('__CONFIG__', canonical(worker_config).replace('<', '\\u003c'))
     (output / 'game.service.worker.js').write_text(worker)
     # No stale negotiated compressed variants after transforming the shell.
-    for name in ('game.html', 'game.service.worker.js', 'content-store.js', 'content-catalog.json'):
+    for name in ('game.html', 'game.service.worker.js', 'content-store.js', 'content-catalog.json', 'content-bootstrap.js'):
         for suffix in ('.br', '.gz'):
             (output / (name + suffix)).unlink(missing_ok=True)
     result = {'status': 'partitioned; browser validation required', 'native_workflow': str(workflow),
