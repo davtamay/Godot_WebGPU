@@ -49,6 +49,33 @@ class StageBenchmarkTest(unittest.TestCase):
             benchmark.write_text(json.dumps({'passed': True, 'source': str(root / 'other-export')}))
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
+    def test_partitioned_bundles_bound_to_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow, export = root / 'workflow', root / 'content'
+            workflow.mkdir()
+            (export / 'objects').mkdir(parents=True)
+            (export / 'game.html').write_text('partitioned shell')
+            (export / 'objects/abc.pck').write_bytes(b'bundle')
+            hashes = {p.relative_to(export).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in export.rglob('*') if p.is_file()}
+            native = {'game.html': 'original'}
+            (workflow / 'report.json').write_text(json.dumps({'status': 'passed', 'source_unchanged': True, 'engine': 'a' * 40, 'export_sha256': native}))
+            partition = {'native_workflow': str(workflow), 'native_export_sha256': native, 'engine': 'a' * 40,
+                         'resource_bytes_preserved': True, 'export_sha256': hashes}
+            (root / 'content-partition.json').write_text(json.dumps(partition))
+            benchmark = root / 'benchmark.json'
+            benchmark.write_text(json.dumps({'passed': True, 'source': str(export), 'export_sha256': hashes}))
+            command = [sys.executable, str(SCRIPT), str(workflow), str(benchmark), str(root / 'phone'), '--content-export', str(export)]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / 'phone/native/objects/abc.pck').read_bytes(), b'bundle')
+            self.assertTrue((root / 'phone/observer.worker.js').is_file())
+            self.assertFalse(json.loads((root / 'phone/benchmark-manifest.json').read_text())['native_files_unmodified'])
+            (export / 'objects/abc.pck').write_bytes(b'changed bundle')
+            command[4] = str(root / 'stale')
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            self.assertFalse((root / 'stale').exists())
+
 
 if __name__ == '__main__':
     unittest.main()
