@@ -130,6 +130,7 @@ try {
             result.frame_acquisition = { samples: gaps.length, p50_ms: percentile(.5), p95_ms: percentile(.95), p99_ms: percentile(.99), max_ms: gaps.at(-1), over_50_ms: gaps.filter(t => t > 50).length, over_100_ms: gaps.filter(t => t > 100).length };
             result.startup = await page.evaluate(() => window.__godotWebGPUStartup || null);
             result.pipeline_timings = await page.evaluate(() => window.__godotWebGPUPipelineTimings || null);
+            result.engine_reports = result.messages.filter(m => m.text.startsWith('ENGINE_BENCHMARK_RESULT ')).map(m => JSON.parse(m.text.slice('ENGINE_BENCHMARK_RESULT '.length)));
             result.requirements = required.map(regex => ({ pattern: regex.source, matched: result.messages.some(m => regex.test(m.text)) }));
             assert.ok(result.requirements.every(r => r.matched), 'Missing completion/coverage marker: ' + JSON.stringify(result.requirements.filter(r => !r.matched)));
             assert.deepEqual(result.errors, []);

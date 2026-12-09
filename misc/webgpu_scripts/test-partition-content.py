@@ -49,6 +49,23 @@ class PartitionTest(unittest.TestCase):
         self.profile['bundles'] = {'missing': {'scene': 'res://missing.tscn'}}
         with self.assertRaises(ValueError): partition.split(self.entries, self.profile)
 
+    def test_imported_texture_and_platform_variants_move_with_metadata(self):
+        entries = dict(self.entries)
+        entries.update({'paint.png.import': b'[remap]\r\npath.s3tc="res://.godot/imported/paint.s3tc.ctex"\r\npath.etc2="res://.godot/imported/paint.etc2.ctex"\r\n\r\n[deps]\r\nsource_file="res://paint.png"\r\n',
+                        '.godot/imported/paint.s3tc.ctex': b'desktop texture', '.godot/imported/paint.etc2.ctex': b'mobile texture'})
+        self.profile['bundles']['room']['private_resources'] = ['paint.png']
+        boot, packs = partition.split(entries, self.profile)
+        self.assertNotIn('paint.png.import', boot)
+        self.assertIn('.godot/imported/paint.etc2.ctex', packs['room'])
+        self.assertIn('.godot/imported/paint.s3tc.ctex', packs['room'])
+
+    def test_import_targets_cannot_escape_or_overlap(self):
+        self.entries['paint.png.import'] = b'[remap]\npath="res://../outside.ctex"\n'
+        self.profile['bundles']['room']['private_resources'] = ['paint.png']
+        with self.assertRaises(ValueError): partition.split(self.entries, self.profile)
+        self.entries['paint.png.import'] = b'[remap]\npath="res://.godot/exported/room.scn"\n'
+        with self.assertRaises(ValueError): partition.split(self.entries, self.profile)
+
     def test_unsafe_path_rejected(self):
         with self.assertRaises(ValueError): partition.write_pack({'../escape': b'no'}, self.header)
 
