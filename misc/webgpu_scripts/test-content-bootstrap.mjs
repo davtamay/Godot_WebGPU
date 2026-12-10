@@ -77,6 +77,13 @@ try {
    assert.match(result.failure,/startup script could not download/);
    assert.equal(await view.evaluate(async()=>!!await caches.match(new URL('pool.js',location.href))),false);
   }else{
+   // startGame schedules the small shell backfill asynchronously. Core/worker
+   // completion is not an offline-ready signal: wait for all reload inputs,
+   // just as the earlier core-cache scenario does, before cutting transport.
+   await view.waitForFunction(async()=>{
+    for(const name of ['game.html','bootstrap.js','pool.js'])if(!await caches.match(new URL(name,location.href)))return false;
+    return true;
+   });
    await pool.setOffline(true);await view.reload();await view.waitForFunction(()=>window.done);
    assert.equal(counts.get('/pool-'+mode+'/pool.js'),2,'offline worker pool uses the complete cached script');
   }
