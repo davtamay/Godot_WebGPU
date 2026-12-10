@@ -140,6 +140,7 @@ func configure(manifest: Dictionary, parent: Node) -> void:
 	settings = config.settings
 	cells = config.cells
 	content = get_tree().root.get_node("StreamContent")
+	content.begin_transfer_plan()
 	for id in config.areas:
 		var root: Node = load(config.areas[id].root).instantiate()
 		parent.add_child(root)
@@ -291,6 +292,7 @@ func _advance_plan(deadline_usec: int) -> void:
 				content.prioritize([bundle], _plan_priorities[bundle])
 				_last_priorities[bundle] = _plan_priorities[bundle]
 			if _plan_demand.has(bundle): available[bundle] = content.prepare_dependency(bundle,_plan_priorities[bundle])
+		content.commit_transfer_plan()
 		for row in _plan_rows:
 			row.transfer_ready = true
 			for bundle in cells[row.id].bundles:

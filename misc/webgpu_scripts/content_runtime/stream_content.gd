@@ -96,6 +96,12 @@ func prioritize(bundle_ids: Array, priority: float) -> void:
 	if _store == null: return
 	for id in bundle_ids: _store.prioritize(id, priority)
 
+func begin_transfer_plan() -> void:
+	if _store != null: _store.beginPlan()
+
+func commit_transfer_plan() -> void:
+	if _store != null: _store.commitPlan()
+
 func prepare_dependency(id: String, priority: float) -> bool:
 	if _store == null or (_packs.has(id) and _packs[id].state == "ready"): return true
 	return bool(_store.ensure(id, priority))

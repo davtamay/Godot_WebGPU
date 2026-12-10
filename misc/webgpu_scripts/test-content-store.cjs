@@ -186,6 +186,23 @@ async function main() {
 		assert.equal(JSON.parse(api.status(warm)).state,'ready');assert.equal(copies,1);
 		assert.equal(JSON.parse(api.metrics()).active,2,'cached reads must finish before releasing either download');
 	} finally {blocked.forEach(resolve=>resolve());await Promise.all(held);}
-	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, prioritized bounded transfers, progress, asset-only packs and demand deduplication');
+	// Initial speculative order must not start a large distant transfer while
+	// the engine is still publishing nearby dependency priorities.
+	disk=new Map();const plannedOrder=[];
+	global.fetch=async url=>{
+		const {body,id}=bodies.get(url.split('/').at(-1).slice(0,-4));
+		plannedOrder.push(id);return new Response(body);
+	};
+	api=createContentStore(priorityCatalog,()=>{},'https://fixture.test/',{concurrency:1,retries:0,planTimeoutMs:1000});
+	api.beginPlan();const plannedTransfers=api.prefetchPlan();
+	await until(()=>JSON.parse(api.metrics()).queued===3);
+	assert.deepEqual(plannedOrder,[],'speculation must wait for the complete plan');
+	api.ensure('near',1000);api.commitPlan();await plannedTransfers;
+	assert.deepEqual(plannedOrder,['near','first','far']);
+	// A cancelled engine initialization must not leave prefetch paused forever.
+	disk=new Map();downloads=0;global.fetch=healthy;
+	api=createContentStore(planned,()=>{},'https://fixture.test/',{planTimeoutMs:20,retries:0});
+	api.beginPlan();await api.prefetchPlan();assert.equal(downloads,1);
+	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, planned priorities, bounded transfers, progress and demand deduplication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
