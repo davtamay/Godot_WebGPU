@@ -80,6 +80,15 @@ func prepare_view(variant: String = "") -> void:
 func view_status() -> Dictionary:
 	return _view_status.duplicate()
 
+func entry_ready() -> bool:
+	# Interactive entry needs the occupied gameplay volume. A conservative
+	# camera frustum can span the whole map; use view_status for applications
+	# that explicitly need a completely populated view before starting.
+	if sources.is_empty(): return false
+	for stream_source in sources.values():
+		if not blocking_cell(stream_source.position).is_empty(): return false
+	return true
+
 func _sample_camera(delta: float) -> void:
 	if not is_instance_valid(visibility_camera):
 		_camera_id = 0
@@ -110,14 +119,15 @@ func _update_view() -> void:
 		var ready: bool = content.state(row.id) == "ready" and not _invalidated.has(row.id)
 		if row.visible and not ready: _visible_missing += 1
 		if row.predicted: _predicted_cells += 1
-		if not _warming_view: continue
-		var required_now: bool = pinned_areas.has(cells[row.id].area) or _in_frustum(cells[row.id].box,current_frustum)
-		for stream_source in current_sources:
-			if _distance(cells[row.id].box,stream_source.position) <= settings.get("activation_distance",18.0): required_now = true
+		var required_now: bool = row.required
+		if _warming_view:
+			required_now = pinned_areas.has(cells[row.id].area) or _in_frustum(cells[row.id].box,current_frustum)
+			for stream_source in current_sources:
+				if _distance(cells[row.id].box,stream_source.position) <= settings.get("activation_distance",18.0): required_now = true
 		if required_now:
 			required += 1
 			if ready: resident += 1
-	if not _warming_view: return
+	if _view_generation == 0: return
 	var settled := not _rows.is_empty() and required == resident and _invalidated.is_empty() and _graphics_idle_frames >= 2
 	if settled and not _view_status.ready:
 		print("ENGINE_STREAM_VIEW ",JSON.stringify({"event":"ready","variant":_view_variant,"generation":_view_generation,"seconds":_clock-_view_started,"required":required}))
@@ -198,7 +208,7 @@ func blocking_cell(position: Vector3, movement: Vector3 = Vector3.ZERO) -> Strin
 	# unavailable content remains possible; collision/gameplay stays authoritative.
 	var radius: float = settings.get("required_distance", 6.0)
 	for id in cells:
-		if content.state(id) == "ready": continue
+		if content.state(id) == "ready" and not _invalidated.has(id): continue
 		var box: AABB = cells[id].box
 		var distance := _distance(box, position)
 		if distance >= radius: continue
