@@ -42,6 +42,87 @@ var _frustum: Array[Plane] = []
 var _last_priorities: Dictionary = {}
 var _graphics_idle_frames := 0
 var _graphics_wait_frames := 0
+var _warming_view := false
+var _view_variant := ""
+var _view_generation := 0
+var _view_started := 0.0
+var _view_status: Dictionary = {"ready":false,"required":0,"resident":0,"seconds":0.0,"generation":0}
+var _invalidated: Dictionary = {}
+var _camera_id := 0
+var _camera_rotation := Quaternion.IDENTITY
+var _camera_velocity := Vector3.ZERO
+var _camera_origin := Vector3.ZERO
+var _turn_frusta: Array = []
+var _visible_missing := 0
+var _predicted_cells := 0
+
+func prepare_view(variant: String = "") -> void:
+	# Opt-in: applications can activate the opening view behind their menu.
+	# A new selection invalidates only instantiated units; prepared resources
+	# and verified downloads remain reusable. Filtering happens at activation.
+	if _view_generation > 0 and variant == _view_variant:
+		_warming_view = true
+		_update_view()
+		return
+	if _view_generation > 0:
+		for id in cells:
+			if content.state(id) == "ready": _invalidated[id] = true
+	_view_variant = variant
+	_view_generation += 1
+	_view_started = _clock
+	_warming_view = true
+	_view_status = {"ready":false,"required":0,"resident":0,"seconds":0.0,"generation":_view_generation}
+	_rows.clear()
+	_planning = false
+	_tick = 0.0
+	print("ENGINE_STREAM_VIEW ",JSON.stringify({"event":"requested","variant":variant,"generation":_view_generation}))
+
+func view_status() -> Dictionary:
+	return _view_status.duplicate()
+
+func _sample_camera(delta: float) -> void:
+	if not is_instance_valid(visibility_camera):
+		_camera_id = 0
+		_camera_velocity = Vector3.ZERO
+		return
+	var rotation := visibility_camera.global_basis.get_rotation_quaternion()
+	if _camera_id == visibility_camera.get_instance_id() and delta > 0.0001:
+		var change := (rotation * _camera_rotation.inverse()).normalized()
+		if change.w < 0.0: change = -change
+		var angle := change.get_angle()
+		var velocity := Vector3.ZERO
+		if angle > 0.0001:
+			velocity = change.get_axis() * minf(angle / delta, deg_to_rad(180.0))
+		_camera_velocity = _camera_velocity.lerp(velocity, 1.0-exp(-delta*12.0))
+	else:
+		_camera_velocity = Vector3.ZERO
+	_camera_id = visibility_camera.get_instance_id()
+	_camera_rotation = rotation
+
+func _update_view() -> void:
+	_visible_missing = 0
+	_predicted_cells = 0
+	var required := 0
+	var resident := 0
+	var current_frustum: Array = visibility_camera.get_frustum() if _warming_view and is_instance_valid(visibility_camera) else []
+	var current_sources: Array = sources.values() if _warming_view else []
+	for row in _rows:
+		var ready: bool = content.state(row.id) == "ready" and not _invalidated.has(row.id)
+		if row.visible and not ready: _visible_missing += 1
+		if row.predicted: _predicted_cells += 1
+		if not _warming_view: continue
+		var required_now: bool = pinned_areas.has(cells[row.id].area) or _in_frustum(cells[row.id].box,current_frustum)
+		for stream_source in current_sources:
+			if _distance(cells[row.id].box,stream_source.position) <= settings.get("activation_distance",18.0): required_now = true
+		if required_now:
+			required += 1
+			if ready: resident += 1
+	if not _warming_view: return
+	var settled := not _rows.is_empty() and required == resident and _invalidated.is_empty() and _graphics_idle_frames >= 2
+	if settled and not _view_status.ready:
+		print("ENGINE_STREAM_VIEW ",JSON.stringify({"event":"ready","variant":_view_variant,"generation":_view_generation,"seconds":_clock-_view_started,"required":required}))
+	_view_status = {"ready":settled,"required":required,"resident":resident,"seconds":_clock-_view_started,"generation":_view_generation}
+	if activating: _warming_view = false
 
 func configure(manifest: Dictionary, parent: Node) -> void:
 	assert(manifest.get("version") == 1)
@@ -90,13 +171,27 @@ func area_state(id: String) -> String:
 func _distance(box: AABB, point: Vector3) -> float:
 	return point.distance_to(point.clamp(box.position, box.end))
 
-func _visible(box: AABB) -> bool:
-	if _frustum.is_empty(): return false
+func _in_frustum(box: AABB, planes: Array, margin: float = 0.0) -> bool:
+	if planes.is_empty(): return false
 	var center := box.get_center()
 	var half := box.size*0.5
-	for plane in _frustum:
-		if plane.distance_to(center) > plane.normal.abs().dot(half): return false
+	for index in range(planes.size()):
+		var plane: Plane = planes[index]
+		# Near/far planes are unchanged. Side padding anticipates small turns
+		# even before angular motion is observed, without extending draw distance.
+		var padding := center.distance_to(_camera_origin)*margin if index >= 2 else 0.0
+		if plane.distance_to(center) > plane.normal.abs().dot(half)+padding: return false
 	return true
+
+func _visible(box: AABB) -> bool:
+	return _in_frustum(box, _frustum)
+
+func _predicted(box: AABB) -> bool:
+	var margin := sin(deg_to_rad(clampf(settings.get("camera_margin_degrees",10.0),0.0,30.0)))
+	if margin > 0.0 and _in_frustum(box,_frustum,margin): return true
+	for planes in _turn_frusta:
+		if _in_frustum(box,planes,margin): return true
+	return false
 
 func blocking_cell(position: Vector3, movement: Vector3 = Vector3.ZERO) -> String:
 	# Required volume is smaller than the activation volume. Moving away from
@@ -123,7 +218,20 @@ func _begin_plan() -> void:
 	_plan_priorities = {}
 	_plan_demand = {}
 	_frustum.clear()
-	if is_instance_valid(visibility_camera): _frustum.append_array(visibility_camera.get_frustum())
+	_turn_frusta.clear()
+	if is_instance_valid(visibility_camera):
+		_frustum.append_array(visibility_camera.get_frustum())
+		_camera_origin = visibility_camera.global_position
+		var turn := minf(_camera_velocity.length()*clampf(settings.get("camera_lookahead_seconds",0.5),0.0,2.0),deg_to_rad(60.0))
+		if turn > 0.001:
+			for fraction in [0.5,1.0]:
+				var rotation := Basis(_camera_velocity.normalized(),turn*fraction)
+				var planes: Array[Plane] = []
+				for plane in _frustum:
+					var normal := rotation*plane.normal
+					var point := _camera_origin+rotation*(plane.normal*plane.d-_camera_origin)
+					planes.append(Plane(normal,normal.dot(point)))
+				_turn_frusta.append(planes)
 
 func _advance_plan(deadline_usec: int) -> void:
 	var activation_distance: float = settings.get("activation_distance",18.0)
@@ -150,16 +258,19 @@ func _advance_plan(deadline_usec: int) -> void:
 		for bundle in cell.bundles: preparation += float(_plan_costs[bundle])
 		var pinned: bool = pinned_areas.has(cell.area)
 		var visible := _visible(cell.box)
+		var predicted := not visible and _predicted(cell.box)
 		# Visibility is immediate demand, including when the camera looks away
 		# from travel direction. Prepared distant content must not pop in only
 		# when the player crosses the proximity activation radius.
 		if visible: arrival = 0.0
-		var needed := pinned or visible or arrival <= minf(preparation, settings.get("lookahead_seconds",60.0))
+		var required := pinned or visible or distance <= activation_distance
+		var needed := required or predicted or arrival <= minf(preparation, settings.get("lookahead_seconds",60.0))
 		if needed: _last_needed[id] = _clock
 		var priority := 10000.0 - minf(arrival, 1000.0)*100.0 - distance
 		if distance <= activation_distance: priority += 10000.0
 		elif visible: priority += 5000.0
-		_plan_rows.append({"id":id,"distance":distance,"needed":needed,"activate":pinned or visible or distance<=activation_distance,"visible":visible,"priority":priority})
+		elif predicted: priority = maxf(priority,5000.0-distance)
+		_plan_rows.append({"id":id,"distance":distance,"needed":needed,"activate":required or predicted,"required":required,"visible":visible,"predicted":predicted,"priority":priority})
 		for bundle in cell.bundles:
 			_plan_priorities[bundle] = maxf(_plan_priorities.get(bundle,-INF),priority)
 			if needed: _plan_demand[bundle] = true
@@ -197,13 +308,14 @@ func _prepare(id: String, priority: float) -> void:
 func _process(delta: float) -> void:
 	if paused or cells.is_empty() or sources.is_empty(): return
 	_clock += delta
+	_sample_camera(delta)
 	_tick -= delta
 	var start := Time.get_ticks_usec()
 	var budget: float = settings.get("frame_budget_ms",2.0)
 	var graphics_ready := true
 	var compiling: int = content.graphics_pending()
+	_graphics_idle_frames = _graphics_idle_frames+1 if compiling <= 0 else 0
 	if compiling >= 0:
-		_graphics_idle_frames = _graphics_idle_frames+1 if compiling == 0 else 0
 		# Observe an idle frame after render commands from the previous unit
 		# have run. An immediate zero can precede its deferred pipeline work.
 		graphics_ready = _graphics_idle_frames >= 2
@@ -211,6 +323,18 @@ func _process(delta: float) -> void:
 		_tick = 0.15
 		_begin_plan()
 	if _planning: _advance_plan(start+int(budget*400.0))
+	# Rebuild selected variants incrementally. Never keep old pruned instances
+	# or create a second hierarchy while their deferred deletion is pending.
+	if not _invalidated.is_empty():
+		var id: String = _invalidated.keys()[0]
+		_invalidated.erase(id)
+		cell_retiring.emit(id,cells[id].area)
+		content.release(id)
+		_retired += 1
+		_graphics_idle_frames = 0
+		_update_view()
+		_record_work(start,budget)
+		return
 	var snapshot: Dictionary = content.snapshot()
 	_budget_pressure = snapshot.gpu_texture_bytes + snapshot.gpu_buffer_bytes > settings.get("gpu_budget_bytes",335544320) or snapshot.pack_bytes > settings.get("pack_budget_bytes",25165824)
 	var live := 0
@@ -221,12 +345,12 @@ func _process(delta: float) -> void:
 		var state: String = content.state(row.id)
 		if row.needed and row.transfer_ready and state in ["absent","failed"] and _preparing < 2 and _clock >= _retry_at.get(row.id,0.0):
 			var fits: bool = snapshot.gpu_texture_bytes+snapshot.gpu_buffer_bytes+_reserved_bytes+float(_memory_cost.get(row.id,1048576.0)) <= float(settings.get("gpu_budget_bytes",335544320))
-			if live < settings.get("max_prepared_cells",96) and ((not _budget_pressure and fits) or row.activate):
+			if live < settings.get("max_prepared_cells",96) and ((not _budget_pressure and fits) or row.required):
 				_prepare(row.id,row.priority)
 				live += 1
 		var elapsed_ms := (Time.get_ticks_usec()-start)/1000.0
 		if elapsed_ms >= budget: break
-		if activating and row.activate and state == "prepared":
+		if (activating or _warming_view) and row.activate and state == "prepared" and (row.required or not _budget_pressure):
 			if not graphics_ready:
 				waiting_graphics = true
 				continue
@@ -248,7 +372,8 @@ func _process(delta: float) -> void:
 	if (Time.get_ticks_usec()-start)/1000.0 < budget:
 		for index in range(_rows.size()-1,-1,-1):
 			var row: Dictionary = _rows[index]
-			if content.state(row.id) not in ["prepared","ready"] or row.activate: continue
+			if content.state(row.id) not in ["prepared","ready"] or row.required: continue
+			if row.activate and not _budget_pressure: continue
 			if row.visible and content.state(row.id) == "ready": continue
 			var old: bool = _clock-float(_last_needed[row.id]) >= float(settings.get("retention_seconds",8.0))
 			if (_budget_pressure or (old and not row.needed and row.distance > settings.get("retain_distance",30.0))):
@@ -257,16 +382,21 @@ func _process(delta: float) -> void:
 				_retry_at[row.id] = _clock + float(settings.get("retention_seconds",8.0))
 				_retired += 1
 				break
-	var work_ms := (Time.get_ticks_usec()-start)/1000.0
-	_peak_frame_work_ms = maxf(_peak_frame_work_ms,work_ms)
-	if work_ms > budget: _over_budget += 1
+	_update_view()
+	_record_work(start,budget)
 	if _clock >= _report_at:
 		_report_at = _clock+2.0
 		print("ENGINE_STREAM_WORLD ",JSON.stringify(metrics()))
 
+func _record_work(start: int, budget: float) -> void:
+	var work_ms := (Time.get_ticks_usec()-start)/1000.0
+	_peak_frame_work_ms = maxf(_peak_frame_work_ms,work_ms)
+	if work_ms > budget: _over_budget += 1
+
 func metrics() -> Dictionary:
 	return {"cells":cells.size(),"preparing":_preparing,"activated":_activated,"retired":_retired,
 		"graphics_wait_frames":_graphics_wait_frames,
+		"view":view_status(),"visible_missing":_visible_missing,"predicted_cells":_predicted_cells,
 		"peak_frame_work_ms":_peak_frame_work_ms,"budget_overruns":_over_budget,"budget_pressure":_budget_pressure,
 		"residency":content.snapshot()}
 

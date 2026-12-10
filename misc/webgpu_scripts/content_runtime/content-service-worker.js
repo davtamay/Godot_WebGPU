@@ -4,6 +4,45 @@ const CONFIG = __CONFIG__;
 const PREFIX = 'godot-app-' + self.registration.scope + '-';
 const CACHE = PREFIX + CONFIG.version;
 const files = new Set(CONFIG.files);
+const scripts = new Map();
+const SCRIPT_IDLE_MS = 30000;
+
+async function scriptResponse(request) {
+	// Emscripten starts its worker pool before WASM completes and attaches
+	// worker error handlers later. Never hand it a partial script: an early
+	// transport error can otherwise disappear and leave module init pending.
+	let error;
+	for (let attempt = 0; attempt < 4; attempt++) {
+		const controller = new AbortController();
+		let timer;
+		const touch = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(), SCRIPT_IDLE_MS); };
+		try {
+			touch();
+			const response = await fetch(new Request(request,{signal:controller.signal}));
+			if (!response.ok) throw new Error('Script HTTP ' + response.status);
+			const reader = response.body.getReader(), chunks = [];
+			while (true) {
+				const part = await reader.read();
+				if (part.done) break;
+				chunks.push(part.value);touch();
+			}
+			const headers = new Headers(response.headers);
+			// Fetch already decoded the body. Do not describe the buffered bytes
+			// with the transport's compressed size or encoding.
+			headers.delete('Content-Encoding');headers.delete('Content-Length');
+			return isolated(new Response(new Blob(chunks),{status:response.status,statusText:response.statusText,headers}));
+		} catch (failure) { error = failure; }
+		finally { clearTimeout(timer); }
+		if (attempt < 3) await new Promise(resolve => setTimeout(resolve,250*(attempt+1)));
+	}
+	throw error;
+}
+
+async function reportScriptFailure(key, error) {
+	for (const client of await self.clients.matchAll({type:'window',includeUncontrolled:true})) {
+		if (client.url.startsWith(self.registration.scope)) client.postMessage({type:'godot-content-startup-error',file:key,error:String(error)});
+	}
+}
 
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil((async () => {
@@ -21,6 +60,23 @@ function isolated(response) {
 async function fetchFile(request, key, event) {
 	let cache;
 	try {cache = await caches.open(CACHE);const hit = await cache.match(key);if (hit) return isolated(hit);} catch (_) {}
+	if (new URL(key).pathname.endsWith('.js')) {
+		// All pool workers join one bounded transfer, even on a cold first visit.
+		if (!scripts.has(key)) {
+			const job = (async () => {
+				try {
+					const result = await scriptResponse(request);
+					if (cache) await cache.put(key,result.clone()).catch(() => {});
+					return result;
+				} catch (error) { await reportScriptFailure(key,error);throw error; }
+				finally { scripts.delete(key); }
+			})();
+			scripts.set(key,job);
+		}
+		const job = scripts.get(key);
+		event.waitUntil(job.then(() => {},() => {}));
+		return (await job).clone();
+	}
 	const response = await fetch(request);
 	if (!response.ok) return response;
 	const result = isolated(response);
