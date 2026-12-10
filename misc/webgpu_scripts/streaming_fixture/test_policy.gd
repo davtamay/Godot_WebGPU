@@ -10,6 +10,9 @@ class FakeContent extends Node:
 	var preparation_ms := 0.0
 	var immediate_preparation_ms := 0.0
 	var unavailable: Dictionary = {}
+	var transfer_plan_pending := false
+	func begin_transfer_plan() -> void: transfer_plan_pending = true
+	func commit_transfer_plan() -> void: transfer_plan_pending = false
 	func graphics_pending() -> int: return compiling
 	func preparation_work_ms() -> float: return preparation_ms
 	func prepare_dependency(id: String,_priority: float) -> bool: return not unavailable.has(id)
@@ -65,6 +68,7 @@ func run() -> void:
 	world.source("player",Vector3.ZERO,Vector3(0,0,-5))
 	fake.unavailable={"ahead":true,"late":true}
 	await create_timer(0.4).timeout
+	check(not fake.transfer_plan_pending,"initial transfer priorities must be committed")
 	check(fake.state("ahead")=="absent" and fake.state("distant")=="prepared","unavailable nearby dependencies must not block preparation of available content")
 	fake.unavailable.erase("ahead")
 	await create_timer(0.5).timeout
