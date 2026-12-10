@@ -50,6 +50,26 @@ speculation in the travel direction; nearby gameplay demand remains first.
 Use additional actor sources
 for gameplay occupancy, and explicit pins only for workloads that require them.
 
+Menus may opt into `prepare_view(variant_key)` after configuring their camera and
+sources. The engine activates the current visible/nearby units while gameplay is
+still stopped. `view_status()` reports resident/required counts and becomes ready
+only when those units are active and graphics compilation has settled across
+frames. It checks the current camera, so camera motion can revoke readiness.
+The application decides when to start its clock/input and how to display progress.
+It must also supply the intended opening camera before accepting readiness.
+Changing the key incrementally retires previously filtered instances and rebuilds
+them with the current `accept_node`; verified downloads and prepared resources
+remain reusable. Same-key requests do not invalidate content. Do not use this
+selection mechanism to discard live gameplay state without application hooks.
+
+Camera prediction samples angular motion and prepares/activates a bounded future
+view plus a small side margin. Defaults are `camera_lookahead_seconds=0.5` and
+`camera_margin_degrees=10`; both can be disabled with zero. Projection and draw
+distance are unchanged. Current visible/nearby content has priority; speculative
+camera content is subject to memory budgets and does not gate opening readiness.
+`visible_missing`, `predicted_cells` and `ENGINE_STREAM_VIEW` events expose the
+result. Sudden turns, occlusion and network capacity still limit prediction.
+
 The game owns collision policy and persistent gameplay state. `blocking_cell`
 reports missing content in the required volume and permits movement away;
 `cell_activated` and `cell_retiring` let the game restore and drop its references.
@@ -74,6 +94,13 @@ Shared demand joins existing work.
 Disk verification has its own two-reader queue so an available bundle can enter
 the engine while both download slots are occupied. Misses join the prioritized
 network queue; cache checks and transfers retain the same per-bundle deduplication.
+
+Partitioned PWA startup also coalesces worker-script requests into one complete
+buffered response. Emscripten can create workers before installing their error
+handlers; an interrupted script could otherwise silently strand initialization.
+Scripts retry up to four times with a 30-second no-progress timeout per attempt;
+only complete responses enter the cache. Exhaustion reaches the export's startup
+error UI, allowing a reload. Large WASM/PCK transfers retain streaming behavior.
 
 Resource preparation is admitted only after the unit's dependencies have been
 verified by the content store. Transfer-only demand does not occupy either of
