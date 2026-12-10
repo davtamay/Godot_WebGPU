@@ -157,7 +157,7 @@ func check_view_and_turns(fake: Node) -> void:
 	fake.compiling=0
 	await create_timer(0.5).timeout
 	check(world.view_status().ready and fake.state("front")=="ready","opening view activates without starting the workload")
-	check(fake.state("fringe")=="ready" and not camera.is_position_in_frustum(Vector3(-23,0,-30)),"stationary camera fringe activates before visibility")
+	check(fake.state("fringe")=="prepared" and not camera.is_position_in_frustum(Vector3(-23,0,-30)),"off-screen speculation prepares without gating opening readiness")
 	check(fake.state("turn")=="absent" and fake.state("far")=="absent" and fake.state("behind")=="absent","opening readiness does not demand the entire world")
 	var generation: int = world.view_status().generation
 	world.prepare_view("low")
@@ -170,6 +170,9 @@ func check_view_and_turns(fake: Node) -> void:
 	world.prepare_view("latest")
 	await create_timer(0.6).timeout
 	check(world.view_status().ready and fake.nodes.front.get_meta("variant")=="latest","rapid selection changes rebuild instances with the latest filter")
+	world.activating=true
+	await create_timer(0.15).timeout
+	check(fake.state("fringe")=="ready" and not camera.is_position_in_frustum(Vector3(-23,0,-30)),"stationary camera fringe activates before visibility during play")
 	var anticipated := false
 	for step in range(25):
 		camera.rotation.y=deg_to_rad((step+1)*0.7)
