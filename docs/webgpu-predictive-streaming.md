@@ -100,6 +100,12 @@ remaining verified bytes, bounded preparation estimates and a safety margin.
 Queued network work can be reprioritized on direction changes; active transfers
 finish and remain reusable. Two transfers and two preparation tasks are permitted.
 Shared demand joins existing work.
+At configuration, the world planner pauses speculative network admission until
+it has published the first complete dependency-priority set. Verified cache
+reads continue during planning; a two-second fallback releases the pause if
+initialization stops. This prevents the initial prefetch list from occupying
+both slots with large distant assets before nearby demand is known. Active
+downloads still finish normally and retain their verified bytes.
 Disk verification has its own two-reader queue so an available bundle can enter
 the engine while both download slots are occupied. Misses join the prioritized
 network queue; cache checks and transfers retain the same per-bundle deduplication.

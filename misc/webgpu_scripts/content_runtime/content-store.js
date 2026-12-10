@@ -7,6 +7,7 @@
 		const queue = [], cacheQueue = [];
 		const ensureRetryAt = new Map();
 		let active = 0, cacheActive = 0, sequence = 0, throughput = 262144, measuredTransfers = 0;
+		let planning = false, planTimer;
 		const cacheName = `godot-content-v1-${catalog.application}`;
 		const emit = (event, detail = {}) => console.log('ENGINE_CONTENT', JSON.stringify({event, ...detail}));
 		const urlFor = (item) => new URL(item.url, base).href;
@@ -97,6 +98,7 @@
 				}
 		}
 		function pump() {
+			if (planning) return;
 			queue.sort((a,b)=>b.priority-a.priority || a.sequence-b.sequence);
 			while (active < (options.concurrency || 2) && queue.length) {
 				const job = queue.shift();active++;
@@ -133,6 +135,14 @@
 		}
 		let next = 0, planPromise;
 		const api = {
+			// An engine residency planner publishes a complete priority set before
+			// speculative prefetch occupies the network slots. Cached reads stay
+			// available while planning, and a stopped planner cannot deadlock boot.
+			beginPlan() {
+				planning = true;clearTimeout(planTimer);
+				planTimer = setTimeout(() => api.commitPlan(), options.planTimeoutMs ?? 2000);
+			},
+			commitPlan() { planning = false;clearTimeout(planTimer);pump(); },
 			// A request has one consumer. GDScript owns the node and the temporary pack.
 			request(id, priority=100000) {
 				const token = ++next;
