@@ -321,6 +321,7 @@ jobs:
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-partition-content.py
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-stream-builder.py
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-stage-benchmark.py
+          "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-uniform-set-lifetime.py
           node --experimental-global-webcrypto misc/webgpu_scripts/test-content-store.cjs
           mkdir -p "$RUNNER_TEMP/content-browser"
           cd "$RUNNER_TEMP/content-browser"

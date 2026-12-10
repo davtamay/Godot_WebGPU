@@ -1,5 +1,21 @@
 # Streaming preparation and shader delivery
 
+## Shader layout lifetime
+
+Uniform sets can be shared across shader variants and outlive an individual
+variant. The WebGPU driver tracks which sets cache each layout and removes those
+entries before releasing the layout's native handle. This prevents a recycled
+handle from selecting a bind group created for a different layout. It also
+clears the last-layout shortcut and unregisters users when a set or push-constant
+ring cache is cleared, without keeping retired layouts alive.
+
+`python misc/webgpu_scripts/test-uniform-set-lifetime.py` compiles the actual
+cache helper bodies against deterministic handle and release-count fixtures.
+Run real browser workload switches and return cycles as well: the fixture does
+not exercise WebGPU command validation or asynchronous rendering.
+
+## Shader delivery
+
 `prepare-startup.py` automatically optimizes final shader caches when the
 matching WebGPU template advertises `GODOT_WEBGPU_SHADER_DICTIONARY_V1`.
 Install its Python dependencies with `python -m pip install brotli zstandard`.
