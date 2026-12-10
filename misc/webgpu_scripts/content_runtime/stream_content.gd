@@ -22,11 +22,12 @@ func _preparation_turn() -> void:
 	while preparation_work_ms() >= maxf(0.1, preparation_budget_ms):
 		await get_tree().process_frame
 
-func _prepare_meshes(packed: PackedScene) -> Dictionary:
+func _prepare_resources(packed: PackedScene) -> Dictionary:
 	var states: Array[SceneState] = [packed.get_state()]
 	var visited: Dictionary = {}
 	var warmed: Dictionary = {}
-	var result := {"mesh_count":0,"mesh_prepare_ms":0.0,"mesh_peak_ms":0.0,"mesh_peak_type":""}
+	var result := {"mesh_count":0,"mesh_prepare_ms":0.0,"mesh_peak_ms":0.0,"mesh_peak_type":"",
+		"material_count":0,"material_prepare_ms":0.0,"material_peak_ms":0.0,"material_peak_type":""}
 	while not states.is_empty():
 		var scene_state: SceneState = states.pop_back()
 		if visited.has(scene_state): continue
@@ -52,6 +53,17 @@ func _prepare_meshes(packed: PackedScene) -> Dictionary:
 					if elapsed > result.mesh_peak_ms:
 						result.mesh_peak_ms = elapsed
 						result.mesh_peak_type = mesh.get_class()
+				if value is Material and not warmed.has(value):
+					# Surface and particle materials can defer shader setup until
+					# first use. Charge that work here, before scene activation.
+					value.get_rid()
+					warmed[value] = true
+					var elapsed := (Time.get_ticks_usec()-started)/1000.0
+					result.material_count += 1
+					result.material_prepare_ms += elapsed
+					if elapsed > result.material_peak_ms:
+						result.material_peak_ms = elapsed
+						result.material_peak_type = value.get_class()
 				_preparation_usec += Time.get_ticks_usec()-started
 	return result
 
@@ -211,7 +223,7 @@ func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 		_fail(id, "Content is not a scene")
 		return false
 	var loaded := Time.get_ticks_usec()
-	var preparation := await _prepare_meshes(packed)
+	var preparation := await _prepare_resources(packed)
 	slot.packed = packed
 	slot.state = "prepared"
 	preparation.merge({"milliseconds":(Time.get_ticks_usec()-started)/1000.0,
