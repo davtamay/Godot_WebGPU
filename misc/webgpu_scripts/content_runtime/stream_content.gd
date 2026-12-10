@@ -6,6 +6,54 @@ signal changed(id: String, state: String)
 var _slots: Dictionary = {}
 var _packs: Dictionary = {}
 var _store: JavaScriptObject
+var preparation_budget_ms := 1.0
+var _preparation_frame := -1
+var _preparation_usec := 0
+
+func preparation_work_ms() -> float:
+	if _preparation_frame != Engine.get_process_frames():
+		_preparation_frame = Engine.get_process_frames()
+		_preparation_usec = 0
+	return _preparation_usec / 1000.0
+
+func _preparation_turn() -> void:
+	# All concurrent leases share this budget; resuming two loads must not
+	# silently double the upload allowance. A single resource is indivisible.
+	while preparation_work_ms() >= maxf(0.1, preparation_budget_ms):
+		await get_tree().process_frame
+
+func _prepare_meshes(packed: PackedScene) -> Dictionary:
+	var states: Array[SceneState] = [packed.get_state()]
+	var visited: Dictionary = {}
+	var warmed: Dictionary = {}
+	var result := {"mesh_count":0,"mesh_prepare_ms":0.0,"mesh_peak_ms":0.0,"mesh_peak_type":""}
+	while not states.is_empty():
+		var scene_state: SceneState = states.pop_back()
+		if visited.has(scene_state): continue
+		visited[scene_state] = true
+		var base := scene_state.get_base_scene_state()
+		if base != null: states.append(base)
+		for node_index in scene_state.get_node_count():
+			var nested := scene_state.get_node_instance(node_index)
+			if nested != null: states.append(nested.get_state())
+			for property_index in scene_state.get_node_property_count(node_index):
+				await _preparation_turn()
+				var started := Time.get_ticks_usec()
+				var value: Variant = scene_state.get_node_property_value(node_index, property_index)
+				var mesh: Mesh = value if value is Mesh else (value.mesh if value is MultiMesh else null)
+				if mesh != null and not warmed.has(mesh):
+					# PrimitiveMesh defers tessellation/upload until get_rid(). Do
+					# this while preparing, before scene instantiation and visibility.
+					mesh.get_rid()
+					warmed[mesh] = true
+					var elapsed := (Time.get_ticks_usec()-started)/1000.0
+					result.mesh_count += 1
+					result.mesh_prepare_ms += elapsed
+					if elapsed > result.mesh_peak_ms:
+						result.mesh_peak_ms = elapsed
+						result.mesh_peak_type = mesh.get_class()
+				_preparation_usec += Time.get_ticks_usec()-started
+	return result
 
 func _ready() -> void:
 	if OS.has_feature("web") and JavaScriptBridge.eval("typeof window.GodotContentStore !== 'undefined'", true):
@@ -140,6 +188,7 @@ func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 			return false
 		slot.packs.append(bundle)
 	var resource: String = spec.scene
+	var mounted := Time.get_ticks_usec()
 	if _store != null and resource not in _packs[spec.bundle].scenes:
 		_fail(id, "Scene does not belong to its pinned bundle")
 		return false
@@ -161,9 +210,14 @@ func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 	if packed == null:
 		_fail(id, "Content is not a scene")
 		return false
+	var loaded := Time.get_ticks_usec()
+	var preparation := await _prepare_meshes(packed)
 	slot.packed = packed
 	slot.state = "prepared"
-	_event(id, "prepared", {"milliseconds":(Time.get_ticks_usec()-started)/1000.0})
+	preparation.merge({"milliseconds":(Time.get_ticks_usec()-started)/1000.0,
+		"transfer_mount_ms":(mounted-started)/1000.0,"resource_load_ms":(loaded-mounted)/1000.0,
+		"preparation_wall_ms":(Time.get_ticks_usec()-loaded)/1000.0})
+	_event(id, "prepared", preparation)
 	return true
 
 func _clear_owners(node: Node) -> void:
@@ -182,10 +236,13 @@ func activate(id: String, parent: Node, unwrap: bool = false, accept: Callable =
 		return _fail(id, "Content owner no longer exists")
 	var started := Time.get_ticks_usec()
 	var instance: Node = slot.packed.instantiate()
+	var instantiated := Time.get_ticks_usec()
+	var root_costs: Array = []
 	slot.packed = null
 	slot.owner = parent
 	if unwrap:
 		for child in instance.get_children():
+			var root_started := Time.get_ticks_usec()
 			_clear_owners(child)
 			instance.remove_child(child)
 			if accept.is_valid() and not accept.call(child):
@@ -193,6 +250,7 @@ func activate(id: String, parent: Node, unwrap: bool = false, accept: Callable =
 				continue
 			parent.add_child(child)
 			slot.roots.append(child)
+			root_costs.append({"name":str(child.name),"type":child.get_class(),"ms":(Time.get_ticks_usec()-root_started)/1000.0})
 		instance.free()
 		slot.node = slot.roots[0] if not slot.roots.is_empty() else null
 	else:
@@ -200,7 +258,8 @@ func activate(id: String, parent: Node, unwrap: bool = false, accept: Callable =
 		slot.roots = [instance]
 		slot.node = instance
 	slot.state = "ready"
-	_event(id, "ready", {"activation_ms":(Time.get_ticks_usec()-started)/1000.0})
+	_event(id, "ready", {"activation_ms":(Time.get_ticks_usec()-started)/1000.0,
+		"instantiate_ms":(instantiated-started)/1000.0,"attach_ms":(Time.get_ticks_usec()-instantiated)/1000.0,"roots":root_costs})
 	return slot.node
 
 func acquire(id: String, resource: String, parent: Node) -> Node:
