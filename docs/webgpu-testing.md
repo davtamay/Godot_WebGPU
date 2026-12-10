@@ -120,3 +120,25 @@ Pixel readback policy (updated 2026-12-10):
 Brotli-compressed size is the user-facing number. Flag-off builds must not
 move at all vs upstream baseline. Flag-on budget: TBD with maintainers;
 record deltas per patch in the manifest.
+
+## Per-pass GPU diagnosis in content exports
+
+When viewport GPU time identifies a GPU bottleneck, pass `--gpu-profile` to
+`partition-content.py` to create a separate diagnostic export from the validated
+native workflow. It enables Godot's existing `--gpu-profile` command-line option
+before startup; engine binaries, pipeline coverage and every resource byte stay
+unchanged. The diagnostic mode participates in release identity and is recorded
+in the partition and phone staging manifests. Ordinary exports remain unchanged.
+
+Run `capture-benchmark.mjs` on that exact diagnostic export before staging it.
+`stage-benchmark.py` requires native profile output and automatically forwards
+the profile headers and named pass rows to the phone observer log alongside
+`ENGINE_BENCHMARK_PHASE` markers. The header total describes the latest frame;
+the pass rows are averages over the preceding reporting interval (about one
+second), so they must not be added and compared to that header as if they came
+from one frame. Zero timings can mean timestamp queries are unavailable.
+
+This is opt-in attribution tooling, not a performance optimization. Extra
+timestamps and stdout reporting add overhead, especially on tile-based GPUs.
+Use profiles to locate expensive work, then validate changes using the ordinary
+export with profiling disabled and identical rendering settings.
