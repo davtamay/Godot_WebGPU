@@ -350,7 +350,8 @@ func _process(delta: float) -> void:
 				live += 1
 		var elapsed_ms := (Time.get_ticks_usec()-start)/1000.0
 		if elapsed_ms >= budget: break
-		if (activating or _warming_view) and row.activate and state == "prepared" and (row.required or not _budget_pressure):
+		var may_activate: bool = activating or (_warming_view and row.required)
+		if may_activate and row.activate and state == "prepared" and (row.required or not _budget_pressure):
 			if not graphics_ready:
 				waiting_graphics = true
 				continue

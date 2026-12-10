@@ -67,6 +67,8 @@ view plus a small side margin. Defaults are `camera_lookahead_seconds=0.5` and
 `camera_margin_degrees=10`; both can be disabled with zero. Projection and draw
 distance are unchanged. Current visible/nearby content has priority; speculative
 camera content is subject to memory budgets and does not gate opening readiness.
+During menu warmup it prepares resources only; speculative activation starts when
+the application enables `activating`, leaving the opening-view graphics gate clear.
 `visible_missing`, `predicted_cells` and `ENGINE_STREAM_VIEW` events expose the
 result. Sudden turns, occlusion and network capacity still limit prediction.
 
