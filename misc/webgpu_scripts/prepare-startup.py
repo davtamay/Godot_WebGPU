@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import zipfile
+from shader_dictionary import CAPABILITY, optimize_export
 
 HERE = Path(__file__).resolve().parent
 EXCLUDED = {'.git', '.godot', 'build'}
@@ -231,7 +232,9 @@ def main():
     if args.engine[:9] not in version:
         raise ValueError('Editor version does not match --engine')
     with zipfile.ZipFile(template) as archive:
-        if args.engine.encode() not in archive.read('godot.wasm'):
+        wasm = archive.read('godot.wasm')
+        dictionary_supported = CAPABILITY in wasm
+        if args.engine.encode() not in wasm:
             raise ValueError('Template build does not match --engine')
         if b'__godotWebGPUGetPipelineRecording' not in archive.read('godot.js'):
             raise ValueError('Template lacks automatic recording support')
@@ -293,6 +296,9 @@ def main():
             if (stage / 'webgpu_pipelines.keys').exists():
                 if packed_file(target / 'game.pck', 'webgpu_pipelines.keys') != (stage / 'webgpu_pipelines.keys').read_bytes():
                     raise ValueError('Exported pipeline keys differ from the recording')
+            if final and dictionary_supported:
+                report['shader_dictionary'] = optimize_export(target)
+                save()
             return target
 
         def capture(target, mode):
