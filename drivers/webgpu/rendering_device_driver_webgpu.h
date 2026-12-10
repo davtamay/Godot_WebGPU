@@ -1031,6 +1031,11 @@ public:
 	PerfCounters perf;
 	bool perf_counters_enabled = false;
 
+	// Export-trained dictionaries are content addressed; bound retention across
+	// streamed releases. Clearing this cache never invalidates shader modules.
+	HashMap<String, Vector<uint8_t>> shader_dictionaries;
+	bool _decompress_wgsl(const uint8_t *p_code, uint32_t p_size, uint32_t p_flags, uint8_t *r_code, uint32_t p_decoded_size);
+
 	_FORCE_INLINE_ void _counted_write_buffer(WGPUBuffer p_buffer, uint64_t p_offset, const void *p_data, uint64_t p_size) {
 		perf.write_buffer_calls++;
 		perf.write_buffer_bytes += p_size;
