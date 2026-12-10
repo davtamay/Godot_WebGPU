@@ -479,7 +479,7 @@ private:
 		// groups are built lazily per encountered layout and cached here.
 		LocalVector<BoundUniform> uniforms;
 		uint32_t set_index = 0;
-		HashMap<void *, WGPUBindGroup> layout_groups;
+		HashMap<WGPUBindGroupLayout, WGPUBindGroup> layout_groups;
 		// Dynamic buffers in binding order; their offsets are decoded from
 		// the packed mask at bind time. The parallel binding list lets the
 		// flush drop offsets a different shader's layout does not declare.
@@ -494,10 +494,14 @@ private:
 		// The layout this set was last flushed for, its group, and which of
 		// its dynamic offsets that layout declares (bit per dynamic buffer):
 		// consecutive draws with one shader skip the hash lookups entirely.
-		const void *last_layout = nullptr;
+		WGPUBindGroupLayout last_layout = nullptr;
 		WGPUBindGroup last_group = nullptr;
 		uint32_t last_offset_keep_mask = 0;
 	};
+	// Uniform sets may outlive the shader variants whose layouts they cached.
+	// Remove those entries before releasing a layout: emdawnwebgpu can recycle
+	// its native handle while a cached JS bind group still refers to the old one.
+	HashMap<WGPUBindGroupLayout, HashSet<UniformSetInfo *>> layout_uniform_sets;
 
 	struct PipelineInfo;
 
@@ -685,6 +689,9 @@ private:
 	WGPUTextureView placeholder_storage_view = nullptr;
 	WGPUTextureView _get_placeholder_storage_view();
 	WGPUBindGroup _uniform_set_build(VectorView<BoundUniform> p_uniforms, const ShaderInfo *p_shader_info, uint32_t p_set_index, UniformSetInfo *p_bookkeeping);
+	void _uniform_set_cache_group(UniformSetInfo *p_set, WGPUBindGroupLayout p_layout, WGPUBindGroup p_group);
+	void _uniform_set_clear_groups(UniformSetInfo *p_set);
+	void _uniform_sets_drop_layout(WGPUBindGroupLayout p_layout);
 	LocalVector<BufferInfo *> dynamic_buffers_all;
 	// Bumped whenever an external (XR layer) texture is imported; stamps
 	// BufferInfo::creation_epoch so uploads can tell in-session buffers
