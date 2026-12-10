@@ -6,6 +6,52 @@ const CACHE = PREFIX + CONFIG.version;
 const files = new Set(CONFIG.files);
 const scripts = new Map();
 const SCRIPT_IDLE_MS = 30000;
+const RUNTIME_CACHE = 'godot-runtime-v1';
+
+async function runtimeResponse(request, event) {
+	const asset = CONFIG.runtime;
+	const address = new URL('/.godot-runtime/' + asset.sha256, self.location.origin).href;
+	const verify = async response => {
+		const bytes = await response.arrayBuffer();
+		if (bytes.byteLength !== asset.bytes) throw Error('Runtime size mismatch');
+		const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2,'0')).join('');
+		if (digest !== asset.sha256) throw Error('Runtime hash mismatch');
+		return isolated(new Response(bytes,{headers:{'Content-Type':'application/wasm'}}));
+	};
+	let cache;
+	try {
+		cache = await caches.open(RUNTIME_CACHE);
+		const hit = await cache.match(address);
+		if (hit) {
+			try { return await verify(hit); }
+			catch (_) { await cache.delete(address); }
+		}
+		// Migrate a matching engine from recent immutable exports. Only WASM
+		// is considered, and full byte length/hash must match this export's
+		// pinned manifest. Other apps' data is never returned as a substitute.
+		const recent = (await caches.keys()).filter(name => name.startsWith('godot-app-')).slice(-4).reverse();
+		let checked = 0;
+		legacySearch: for (const name of recent) {
+			const legacy = await caches.open(name);
+			const keys = (await legacy.keys()).filter(key => new URL(key.url).pathname.endsWith('.wasm')).slice(0,2);
+			for (const key of keys) {
+				if (checked++ >= 2) break legacySearch;
+				try {
+					const found = await verify(await legacy.match(key));
+					await cache.put(address,found.clone()).catch(() => {});
+					return found;
+				} catch (_) { /* Different engine or evicted legacy bytes. */ }
+			}
+		}
+	} catch (_) { /* Storage denial must not prevent an online load. */ }
+	const response = await fetch(request);
+	if (!response.ok) return response;
+	const result = isolated(response);
+	// Stream into WebAssembly immediately. Only the background cache branch
+	// waits for complete, verified bytes; interrupted responses never persist.
+	if (cache) event.waitUntil(verify(result.clone()).then(verified => cache.put(address,verified)).catch(() => {}));
+	return result;
+}
 
 async function scriptResponse(request) {
 	// Emscripten starts its worker pool before WASM completes and attaches
@@ -91,6 +137,10 @@ self.addEventListener('fetch', event => {
 	let name = url.pathname.slice(scope.pathname.length);
 	if (!name) name = CONFIG.page;
 	if (!files.has(name)) return; // Content packs have their own verified cache.
+	if (CONFIG.runtime && name === CONFIG.runtime.file) {
+		event.respondWith(runtimeResponse(event.request,event));
+		return;
+	}
 	const key = new URL(name,scope).href;
 	event.respondWith(fetchFile(event.request,key,event).catch(async error => {
 		if (event.request.mode === 'navigate') {
