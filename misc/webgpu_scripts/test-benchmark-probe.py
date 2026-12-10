@@ -25,8 +25,15 @@ func run() -> void:
     assert(probe.phases.size()<=33)
     var report: Dictionary = probe.finish({"success":true})
     assert(report.outcome.success and report.phases.samples.frames==6)
+    probe.start("bounded", {"measure_render_time":false})
+    for i in range(2100):
+        probe._last_frame_usec = Time.get_ticks_usec()-40000-i*10
+        probe._process(.25)
+    assert(probe._frame_samples.size()==2048 and probe._slow_frames.size()==64)
+    assert(probe._slow_frames[0].interval_ms>=probe._slow_frames[-1].interval_ms)
     probe.start("reset")
     assert(probe.phases.size()==1 and probe.result.is_empty())
+    assert(probe._frame_samples.is_empty() and probe._slow_frames.is_empty())
     probe.free()
     print("BENCHMARK_PROBE_TEST passed")
     quit()
