@@ -38,6 +38,13 @@ A coverage profile is an array of named scenarios. Query parameters and actions
 are project-specific test data supplied by the project owner. The tool contains
 no game logic and does not inject observers into project scripts:
 
+Cover manual touch controls and menu transitions as well as recorded gameplay.
+Their canvas pipelines can differ even with identical 3D assets. Replay checks
+the driver's synchronous/background compilation-overlap counter when available;
+a nonzero value fails preparation rather than publishing an incomplete coverage
+recording. Record/prepare passes may discover additional pipelines, but the final
+replay must have clean diagnostics.
+
 ```json
 [
   {
