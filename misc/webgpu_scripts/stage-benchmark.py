@@ -17,7 +17,7 @@ frame.onload=()=>{
  delete window.__benchmarkReady;delete window.__benchmarkError;
  const c=frame.contentWindow;
  const visit=crypto.randomUUID();
- const base=()=>({engine:config.engine,page:c.location.pathname,user_agent:c.navigator.userAgent,visit});
+ const base=()=>({engine:config.engine,page:c.location.pathname,user_agent:c.navigator.userAgent,visit,diagnostics:config.diagnostics||{}});
  const emit=(kind,data)=>console.log('BENCHMARK_'+kind+' '+JSON.stringify({...base(),...data}));
  for(const level of ['log','warn','error']){
   const original=c.console[level].bind(c.console);
@@ -93,6 +93,7 @@ def main():
     source = workflow / 'export'
     report = json.loads((workflow / 'report.json').read_text(encoding='utf-8'))
     partitioned = args.content_export is not None
+    diagnostics = {}
     if partitioned:
         source = args.content_export.resolve(strict=True)
         partition = json.loads((source.parent / (source.name + '-partition.json')).read_text())
@@ -101,6 +102,7 @@ def main():
                 partition['engine'] != report['engine'] or not partition['resource_bytes_preserved']):
             raise ValueError('Partition provenance does not match the native workflow')
         report['export_sha256'] = partition['export_sha256']
+        diagnostics = partition.get('diagnostics', {})
     benchmark = json.loads(args.benchmark_report.read_text(encoding='utf-8'))
     if report.get('status') != 'passed' or not report.get('source_unchanged') or not benchmark.get('passed'):
         raise ValueError('Both native startup workflow and gameplay benchmark must pass')
@@ -108,6 +110,10 @@ def main():
         raise ValueError('Gameplay benchmark must validate this exact local export')
     if benchmark.get('export_sha256') != report['export_sha256']:
         raise ValueError('Gameplay benchmark must validate these exact export bytes')
+    if diagnostics.get('gpu_profile'):
+        if not any(m.get('text', '').startswith('GPU PROFILE (total ') for m in benchmark.get('messages', [])):
+            raise ValueError('Diagnostic export must demonstrate native GPU profile output')
+        args.forward_prefix.extend(['GPU PROFILE (total ', '\t-'])
     for name, expected in report['export_sha256'].items():
         if Path(name).is_absolute() or '\\' in name or any(p in ('', '.', '..') for p in name.split('/')) or digest(source / name) != expected:
             raise ValueError('Export changed after validation: ' + name)
@@ -117,7 +123,7 @@ def main():
     query = args.query
     if query and not query.startswith('?'):
         query = '?' + query
-    config = {'engine': report['engine'], 'query': query, 'prefixes': args.forward_prefix}
+    config = {'engine': report['engine'], 'query': query, 'prefixes': args.forward_prefix, 'diagnostics': diagnostics}
     serialized = json.dumps(config).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
     output.mkdir(parents=True)
     native = output / 'native'
@@ -146,6 +152,7 @@ self.addEventListener('fetch', event => {
         (output / 'observer.worker.js').write_text(worker, encoding='utf-8')
     (output / 'index.html').write_text(page, encoding='utf-8')
     manifest = {'engine': report['engine'], 'workflow': str(workflow), 'benchmark_report': str(args.benchmark_report.resolve()),
+                'diagnostics': diagnostics,
                 'native_files_unmodified': not partitioned, 'resource_bytes_preserved': partitioned,
                 'sha256': actual, 'observer': 'Separate parent page; startup, bounded pipeline chunks, selected console events and frame acquisition intervals. Content exports also cache the observer page for offline restart.', 'query': query}
     (output / 'benchmark-manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
