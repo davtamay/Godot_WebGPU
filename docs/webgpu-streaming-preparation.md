@@ -22,18 +22,20 @@ cannot decode dictionary-compressed containers. Small exports that would grow
 keep the original representation. `test-shader-dictionary.py` covers preservation,
 normal/native stages, small-project fallback and malformed containers.
 
-The engine-owned `content_runtime/stream_content.gd` prepares mesh resources
-before instantiating their scenes. Primitive meshes defer tessellation and
-uploads until first use, so threaded resource loading alone does not finish
-that work. Preparation walks scene states, including inherited/nested scenes,
-without invoking node constructors or `_ready` callbacks. Mesh detail is not
-changed. Concurrent leases share a soft preparation budget (default 1 ms per
-frame); an individual mesh operation remains indivisible. The world scheduler
-counts this cost against its frame budget before activating another unit.
+The engine-owned `content_runtime/stream_content.gd` prepares mesh and material
+resources before instantiating their scenes. Primitive meshes defer tessellation
+and uploads until first use; surface and particle materials can defer shader
+setup. Threaded resource loading alone does not finish that work. Preparation
+walks scene-state properties, including inherited/nested scenes, without invoking
+node constructors or `_ready` callbacks. Mesh detail and material settings are
+unchanged. Concurrent leases share a soft preparation budget (default 1 ms per
+frame); an individual resource operation remains indivisible and can exceed
+that budget. The world scheduler counts this cost against its frame budget
+before activating another unit.
 
-Residency events distinguish transfer/mount, threaded resource load, mesh
-preparation, instantiation and attachment. Mesh preparation reports total and
-largest-resource CPU cost; activation reports per-root attachment costs. These
+Residency events distinguish transfer/mount, threaded resource load, mesh and
+material preparation, instantiation and attachment. Both preparation categories
+report total and largest-resource CPU cost; activation reports per-root attachment costs. These
 are CPU phase measurements, not GPU execution timings or displayed frame rate.
 Set `trace_gpu_api: true` in a `capture-benchmark.mjs` route profile to record
 CPU costs and submitted byte counts for WebGPU API calls, alongside browser
