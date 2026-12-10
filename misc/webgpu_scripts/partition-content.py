@@ -161,7 +161,7 @@ def main():
         target.write_bytes(data)
         target.with_suffix('.pck.br').write_bytes(brotli.compress(data, quality=11))
     (output / 'game.pck').write_bytes(boot)
-    (output / 'game.pck.br').write_bytes(brotli.compress(boot, quality=11))
+    (output / 'game.pck.br').write_bytes(brotli.compress(boot, quality=11, lgwin=24))
     for suffix in ['.gz']:
         (output / ('game.pck' + suffix)).unlink(missing_ok=True)
     (output / 'content-catalog.json').write_text(canonical(catalog), encoding='utf-8')

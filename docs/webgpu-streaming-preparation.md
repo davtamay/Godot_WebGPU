@@ -22,6 +22,16 @@ cannot decode dictionary-compressed containers. Small exports that would grow
 keep the original representation. `test-shader-dictionary.py` covers preservation,
 normal/native stages, small-project fallback and malformed containers.
 
+For Brotli exports, the tooling also compares an existing native raw-WGSL
+representation against the dictionary representation after whole-PCK compression.
+Repeated shader variants often compress better together than as separate Zstd
+frames. It selects raw WGSL only when the compressed response is at least 20%
+smaller and the entire decoded PCK stays below 64 MiB. Shader bytes, reflection
+and other resources remain identical. This trades resident decoded-pack memory
+for network bytes; the report records both candidates' sizes. Non-Brotli exports
+and projects over the memory bound keep dictionary compression. Hosts must serve
+the exported `.br` sibling with `Content-Encoding: br`.
+
 The engine-owned `content_runtime/stream_content.gd` prepares mesh and material
 resources before instantiating their scenes. Primitive meshes defer tessellation
 and uploads until first use; surface and particle materials can defer shader

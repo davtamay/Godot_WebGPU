@@ -154,6 +154,41 @@ def optimize_entries(entries):
                     'decoded_shaders_and_reflection_preserved': True}
 
 
+def transport_entries(entries, max_decoded_bytes=64 * 1024 * 1024):
+    """Expose repeated WGSL to whole-response compression, within a RAM bound.
+
+    Compressing each shader first hides most cross-variant repetition from
+    Brotli. Flag zero is the existing native uncompressed representation. The
+    decoded pack stays resident, so never select it without an explicit bound.
+    """
+    import zstandard as zstd
+    decoder = zstd.ZstdDecompressor()
+    total = 0
+
+    def expand(blob, flags, size):
+        nonlocal total
+        if flags not in (0, 1):
+            raise ValueError('Expected an unoptimized native export')
+        total += size
+        if total > max_decoded_bytes:
+            raise OverflowError('Decoded shader budget exceeded')
+        raw = decoder.decompress(blob, max_output_size=size) if flags else blob
+        if len(raw) != size:
+            raise ValueError('WGSL decoded size mismatch')
+        return raw, 0
+
+    result = dict(entries)
+    try:
+        for name, data in entries.items():
+            if name.endswith('.webgpu.cache'):
+                result[name] = rewrite_cache(data, expand)
+    except OverflowError:
+        return None
+    if sum(map(len, result.values())) > max_decoded_bytes:
+        return None
+    return result
+
+
 def optimize_export(directory):
     """Transform a staged final export before its browser validation."""
     import brotli
@@ -165,14 +200,37 @@ def optimize_export(directory):
     module.loader.exec_module(packs)
     target = directory / 'game.pck'
     original = target.read_bytes()
-    entries, report = optimize_entries(packs.read_pack(original))
+    original_entries = packs.read_pack(original)
+    entries, report = optimize_entries(original_entries)
     if not report['applied']:
         return report
     content = packs.write_pack(entries, original)
+    report['strategy'] = 'shared-dictionary'
+    # Only use this representation when the export explicitly ships Brotli.
+    # The small native/dictionary representation remains the fallback for
+    # hosts without transport compression and projects over the decoded cap.
+    if target.with_name(target.name + '.br').exists():
+        expanded = transport_entries(original_entries)
+        if expanded is not None:
+            candidate = packs.write_pack(expanded, original)
+            candidate_br = brotli.compress(candidate, quality=11, lgwin=24)
+            dictionary_br = brotli.compress(content, quality=11, lgwin=24)
+            report['transport_comparison'] = {
+                'dictionary_decoded_bytes': len(content), 'dictionary_brotli_bytes': len(dictionary_br),
+                'expanded_decoded_bytes': len(candidate), 'expanded_brotli_bytes': len(candidate_br),
+                'decoded_pack_limit_bytes': 64 * 1024 * 1024,
+            }
+            if len(candidate) <= 64 * 1024 * 1024 and len(candidate_br) < len(dictionary_br) * .8:
+                # Both candidates independently decode to exactly these stage
+                # bytes and reflection tables; only their storage differs.
+                entries, content = expanded, candidate
+                report.update(strategy='transport-brotli', dictionary_stages=0,
+                              dictionary_bytes=0, shader_bytes_after=sum(len(v) for k, v in entries.items() if k.endswith('.webgpu.cache')))
+                report.pop('dictionary_sha256', None)
     if packs.read_pack(content) != entries:
         raise ValueError('Optimized PCK verification failed')
     target.write_bytes(content)
-    for suffix, encode in (('.br', lambda data: brotli.compress(data, quality=11)), ('.gz', gzip.compress)):
+    for suffix, encode in (('.br', lambda data: brotli.compress(data, quality=11, lgwin=24)), ('.gz', gzip.compress)):
         compressed = target.with_name(target.name + suffix)
         if compressed.exists():
             report[suffix + '_bytes_before'] = compressed.stat().st_size
