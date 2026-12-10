@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { installStreamingProfile } from './profile-streaming.mjs';
 
 const [source, profileFile, output, dependencyRoot] = process.argv.slice(2);
 assert.ok(source && profileFile && output && dependencyRoot,
@@ -98,6 +99,7 @@ try {
             };
         }
     });
+    if (profile.trace_gpu_api) await page.addInitScript(installStreamingProfile);
     await Promise.race([
         new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error('Benchmark deadline exceeded')), profile.duration_ms + 210000); }),
         (async () => {
@@ -129,6 +131,7 @@ try {
             const percentile = p => gaps[Math.min(gaps.length - 1, Math.floor((gaps.length - 1) * p))];
             result.frame_acquisition = { samples: gaps.length, p50_ms: percentile(.5), p95_ms: percentile(.95), p99_ms: percentile(.99), max_ms: gaps.at(-1), over_50_ms: gaps.filter(t => t > 50).length, over_100_ms: gaps.filter(t => t > 100).length };
             result.startup = await page.evaluate(() => window.__godotWebGPUStartup || null);
+            if (profile.trace_gpu_api) result.stream_profile = await page.evaluate(() => window.__godotStreamingProfile);
             result.pipeline_timings = await page.evaluate(() => window.__godotWebGPUPipelineTimings || null);
             result.engine_reports = result.messages.filter(m => m.text.startsWith('ENGINE_BENCHMARK_RESULT ')).map(m => JSON.parse(m.text.slice('ENGINE_BENCHMARK_RESULT '.length)));
             result.requirements = required.map(regex => ({ pattern: regex.source, matched: result.messages.some(m => regex.test(m.text)) }));

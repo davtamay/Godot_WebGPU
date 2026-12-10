@@ -15,6 +15,16 @@ with tempfile.TemporaryDirectory(prefix='godot-stream-policy-') as directory:
     shutil.copy2(here/'content_runtime/stream_world.gd',project/'stream_world.gd')
     shutil.copy2(here/'content_runtime/stream_content.gd',project/'stream_content.gd')
     shutil.copy2(here/'streaming_fixture/test_policy.gd',project/'test_policy.gd')
-    result=subprocess.run([sys.argv[1],'--headless','--path',str(project),'--script','res://test_policy.gd'],capture_output=True,text=True,timeout=30)
+    shutil.copy2(here/'streaming_fixture/lazy_mesh.gd',project/'lazy_mesh.gd')
+    scene = '[gd_scene format=3]\n[ext_resource type="Script" path="res://lazy_mesh.gd" id="script"]\n'
+    scene += ''.join(f'[sub_resource type="BoxMesh" id="mesh{i}"]\nscript=ExtResource("script")\n' for i in range(6))
+    scene += '[node name="Unit" type="Node3D"]\n'
+    scene += ''.join(f'[node name="Mesh{i}" type="MeshInstance3D" parent="."]\nmesh=SubResource("mesh{i}")\n' for i in range(6))
+    (project/'lazy_unit.tscn').write_text(scene)
+    try:
+        result=subprocess.run([sys.argv[1],'--headless','--path',str(project),'--script','res://test_policy.gd'],capture_output=True,text=True,timeout=30)
+    except subprocess.TimeoutExpired as error:
+        print(error.stdout, error.stderr)
+        raise
     print(result.stdout,end='');print(result.stderr,end='')
     assert result.returncode==0 and '"passed":true' in result.stdout and 'SCRIPT ERROR' not in result.stderr and 'ERROR:' not in result.stderr
