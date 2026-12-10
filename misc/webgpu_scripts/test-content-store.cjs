@@ -203,6 +203,13 @@ async function main() {
 	disk=new Map();downloads=0;global.fetch=healthy;
 	api=createContentStore(planned,()=>{},'https://fixture.test/',{planTimeoutMs:20,retries:0});
 	api.beginPlan();await api.prefetchPlan();assert.equal(downloads,1);
+	// Startup warmup, the full plan, and live demand share one verified task.
+	disk=new Map();downloads=0;copies=0;
+	api=createContentStore({...planned,startup_prefetch:['room']},()=>copies++,'https://fixture.test/',{retries:0});
+	const early=api.prefetchStartup(),all=api.prefetchPlan(),live=api.request('room');
+	await Promise.all([early,all]);await until(()=>JSON.parse(api.status(live)).state!=='pending');
+	assert.equal(downloads,1);assert.equal(copies,1);assert.equal(JSON.parse(api.status(live)).state,'ready');
+	assert.throws(()=>createContentStore({...catalog,startup_prefetch:['missing']},()=>{},'https://fixture.test/'),/startup prefetch/);
 	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, planned priorities, bounded transfers, progress and demand deduplication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

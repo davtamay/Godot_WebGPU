@@ -35,6 +35,10 @@ function installGodotContentBootstrap(engine, config, store) {
 	engine.startGame = async (...args) => {
 		const controlled = await prepareGodotContentWorker(config.serviceWorker);
 		console.log('ENGINE_CONTENT', JSON.stringify({event:'startup_cache',controlled}));
+		// An explicit export-time wire budget may overlap a small dependency
+		// set with core download/compilation. It never gates startup or mounts
+		// live resources, and the later residency requests join these transfers.
+		store.prefetchStartup?.();
 		let failed;
 		const failure = new Promise((_,reject) => { failed = reject; });
 		const onMessage = event => {
