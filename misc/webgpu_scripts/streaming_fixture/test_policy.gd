@@ -23,6 +23,7 @@ class FakeContent extends Node:
 		return true
 	func activate(id: String,parent: Node,_unwrap: bool,_accept: Callable) -> Node:
 		var node := Node3D.new()
+		if _accept.is_valid(): _accept.call(node)
 		parent.add_child(node)
 		nodes[id]=node
 		states[id]="ready"
@@ -122,6 +123,7 @@ func run() -> void:
 	await shared.release("second")
 	check(shared.snapshot().packs==0 and shared.snapshot().leases==0,"last owner releases dependency bookkeeping")
 	check(not ResourceLoader.has_cached("res://unit.tscn"),"prepared scene reference is released")
+	await check_view_and_turns(fake)
 	a.queue_free()
 	b.queue_free()
 	print("STREAM_POLICY ",JSON.stringify({"passed":not failed,"peak_frame_work_ms":world.metrics().peak_frame_work_ms,"max_preparing":fake.max_pending}))
@@ -129,3 +131,54 @@ func run() -> void:
 	fake.queue_free()
 	await process_frame
 	quit(1 if failed else 0)
+
+func check_view_and_turns(fake: Node) -> void:
+	root.size = Vector2i(800,800)
+	var world := load("res://stream_world.gd").new() as Node
+	root.add_child(world)
+	var cells: Dictionary = {}
+	for item in [["front",0.0,-30.0],["fringe",-23.0,-30.0],["turn",-50.0,-30.0],["behind",0.0,60.0],["far",0.0,-180.0]]:
+		cells[item[0]]={"area":"zone","bundle":item[0],"dependencies":[],"scene":"res://root.tscn","parent":".","bounds":[[item[1]-0.5,-0.5,item[2]-0.5],[item[1]+0.5,0.5,item[2]+0.5]]}
+	world.configure({"version":1,"settings":{"activation_distance":2.0,"retain_distance":10.0,"retention_seconds":0.3,"safety_seconds":0.0,"nominal_speed":1.0,"frame_budget_ms":2.0,"max_prepared_cells":8},"areas":{"zone":{"root":"res://root.tscn","cells":cells.keys()}},"cells":cells},root)
+	world.source("observer",Vector3.ZERO,Vector3.ZERO)
+	var camera := Camera3D.new()
+	world.area("zone").add_child(camera)
+	camera.fov=60
+	camera.far=100
+	camera.make_current()
+	world.visibility_camera=camera
+	var selection := ["low"]
+	world.accept_node=func(node: Node) -> bool: node.set_meta("variant",selection[0]); return true
+	fake.slow=0.0
+	fake.compiling=1
+	world.prepare_view("low")
+	await create_timer(0.3).timeout
+	check(not world.view_status().ready and fake.state("front")=="prepared","opening view must wait for graphics and activation")
+	fake.compiling=0
+	await create_timer(0.5).timeout
+	check(world.view_status().ready and fake.state("front")=="ready","opening view activates without starting the workload")
+	check(fake.state("fringe")=="ready" and not camera.is_position_in_frustum(Vector3(-23,0,-30)),"stationary camera fringe activates before visibility")
+	check(fake.state("turn")=="absent" and fake.state("far")=="absent" and fake.state("behind")=="absent","opening readiness does not demand the entire world")
+	var generation: int = world.view_status().generation
+	world.prepare_view("low")
+	check(world.view_status().generation==generation,"same selection must not restart preparation")
+	selection[0]="high"
+	world.prepare_view("high")
+	check(not world.view_status().ready,"variant change invalidates readiness immediately")
+	await process_frame
+	selection[0]="latest"
+	world.prepare_view("latest")
+	await create_timer(0.6).timeout
+	check(world.view_status().ready and fake.nodes.front.get_meta("variant")=="latest","rapid selection changes rebuild instances with the latest filter")
+	var anticipated := false
+	for step in range(25):
+		camera.rotation.y=deg_to_rad((step+1)*0.7)
+		await process_frame
+		if fake.state("turn")=="ready" and not camera.is_position_in_frustum(Vector3(-50,0,-30)): anticipated=true
+	check(anticipated,"angular prediction activates future view content before it enters the frustum")
+	world.settings.gpu_budget_bytes=1048576
+	await create_timer(0.6).timeout
+	check(fake.state("front")=="ready" and fake.state("turn")=="absent","memory pressure retains visible content but may release speculation")
+	await world.release_all()
+	check(fake.states.is_empty(),"warmed-view shutdown drains all leases")
+	world.queue_free()

@@ -35,7 +35,16 @@ function installGodotContentBootstrap(engine, config, store) {
 	engine.startGame = async (...args) => {
 		const controlled = await prepareGodotContentWorker(config.serviceWorker);
 		console.log('ENGINE_CONTENT', JSON.stringify({event:'startup_cache',controlled}));
-		const result = await original(...args);
+		let failed;
+		const failure = new Promise((_,reject) => { failed = reject; });
+		const onMessage = event => {
+			if (event.source !== navigator.serviceWorker.controller || event.data?.type !== 'godot-content-startup-error') return;
+			failed(new Error('A startup script could not download. Check your connection and reload to retry. ' + event.data.error));
+		};
+		if (controlled) navigator.serviceWorker.addEventListener('message',onMessage);
+		let result;
+		try { result = await Promise.race([original(...args),failure]); }
+		finally { if (controlled) navigator.serviceWorker.removeEventListener('message',onMessage); }
 		// Core downloads finish first. Optional packs then warm the disk cache
 		// while the menu/graphics preparation runs, without mounting live scenes.
 		store.prefetchPlan();

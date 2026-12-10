@@ -9,21 +9,34 @@ const here=path.dirname(fileURLToPath(import.meta.url));
 const {chromium}=createRequire(path.join(path.resolve(process.argv[2]),'package.json'))('playwright');
 const bootstrap=fs.readFileSync(path.join(here,'content_runtime/content-bootstrap.js'),'utf8');
 const worker=fs.readFileSync(path.join(here,'content_runtime/content-service-worker.js'),'utf8');
-const config={version:'fixture',page:'game.html',offline:'offline.html',isolation:true,files:['game.html','bootstrap.js','core.bin','bad.bin','cut.bin','offline.html'],shell:['game.html','bootstrap.js','offline.html']};
+const config={version:'fixture',page:'game.html',offline:'offline.html',isolation:true,files:['game.html','bootstrap.js','core.bin','bad.bin','cut.bin','offline.html','pool.js'],shell:['game.html','bootstrap.js','offline.html']};
 const counts=new Map();let browser;
 const html=`<script src="bootstrap.js"></script><script>
 window.order=[];const engine={async startGame(){order.push('core');const r=await fetch('core.bin');window.bytes=(await r.arrayBuffer()).byteLength;order.push('ready');}};
 installGodotContentBootstrap(engine,{serviceWorker:'worker.js'},{prefetchPlan(){order.push('prefetch');}});
 window.done=false;engine.startGame().then(()=>window.done=true);
 </script>`;
+const poolHTML=`<script src="bootstrap.js"></script><script>
+const engine={async startGame(){await Promise.all(Array.from({length:8},()=>new Promise(resolve=>{
+const worker=new Worker('pool.js');worker.onmessage=()=>{worker.terminate();resolve();};
+})));}};
+installGodotContentBootstrap(engine,{serviceWorker:'worker.js'},{prefetchPlan(){}});
+engine.startGame().then(()=>window.done=true,error=>window.failure=String(error));
+</script>`;
 const server=http.createServer((req,res)=>{
  const name=new URL(req.url,'http://local').pathname;counts.set(name,(counts.get(name)||0)+1);
  res.setHeader('Cache-Control','no-store');res.setHeader('Cross-Origin-Opener-Policy','same-origin');res.setHeader('Cross-Origin-Embedder-Policy','require-corp');
  if(name==='/parent.html'){res.setHeader('Content-Type','text/html');res.end('<script>window.ready=navigator.serviceWorker.register("parent.js").then(()=>navigator.serviceWorker.ready)</script>');return;}
  if(name==='/parent.js'){res.setHeader('Content-Type','text/javascript');res.end("self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));");return;}
- if(name.endsWith('/game.html')){res.setHeader('Content-Type','text/html');res.end(html);return;}
+ if(name.endsWith('/game.html')){res.setHeader('Content-Type','text/html');res.end(name.includes('/pool-')?poolHTML:html);return;}
  if(name.endsWith('/bootstrap.js')){res.setHeader('Content-Type','text/javascript');res.end(bootstrap);return;}
- if(name.endsWith('/worker.js')){res.setHeader('Content-Type','text/javascript');res.end(worker.replace('__CONFIG__',JSON.stringify(config)));return;}
+ if(name.endsWith('/worker.js')){res.setHeader('Content-Type','text/javascript');res.end(worker.replace('__CONFIG__',JSON.stringify(config)).replace('const SCRIPT_IDLE_MS = 30000;','const SCRIPT_IDLE_MS = 500;'));return;}
+ if(name.endsWith('/pool.js')){
+  const attempt=counts.get(name),body='/*'+'x'.repeat(8192)+'*/postMessage("ready");';
+  res.writeHead(200,{'Content-Type':'text/javascript','Content-Length':Buffer.byteLength(body)});
+  if(name.includes('pool-permanent')||attempt===1){res.write(body.slice(0,64));if(!name.includes('pool-stall'))setTimeout(()=>res.destroy(),30);return;}
+  res.end(body);return;
+ }
  if(name.endsWith('/core.bin')){res.end(Buffer.alloc(65536,17));return;}
  if(name.endsWith('/bad.bin')){res.writeHead(503).end('unavailable');return;}
  if(name.endsWith('/cut.bin')){res.writeHead(200,{'Content-Length':1000});res.write('partial');setTimeout(()=>res.destroy(),20);return;}
@@ -53,5 +66,21 @@ try {
  const blocked=await browser.newContext({serviceWorkers:'block'});const online=await blocked.newPage();
  await online.goto(base+'/blocked/game.html');await online.waitForFunction(()=>window.done);
  assert.equal(await online.evaluate(()=>window.bytes),65536);await blocked.close();
+ for(const mode of ['recover','stall','permanent']){
+  const pool=await browser.newContext(),view=await pool.newPage();
+  await view.goto(base+'/pool-'+mode+'/game.html');
+  await view.waitForFunction(()=>window.done||window.failure,null,{timeout:15000});
+  const result=await view.evaluate(()=>({done:!!window.done,failure:window.failure}));
+  assert.equal(result.done,mode!=='permanent',JSON.stringify(result));
+  assert.equal(counts.get('/pool-'+mode+'/pool.js'),mode==='permanent'?4:2,'eight workers share bounded script retries');
+  if(mode==='permanent'){
+   assert.match(result.failure,/startup script could not download/);
+   assert.equal(await view.evaluate(async()=>!!await caches.match(new URL('pool.js',location.href))),false);
+  }else{
+   await pool.setOffline(true);await view.reload();await view.waitForFunction(()=>window.done);
+   assert.equal(counts.get('/pool-'+mode+'/pool.js'),2,'offline worker pool uses the complete cached script');
+  }
+  await pool.close();
+ }
  console.log('CONTENT_BOOTSTRAP_TEST passed: exact child worker, one core transfer, offline/query restart, headers, failed/truncated response exclusion, worker-disabled online fallback');
 } finally {await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
