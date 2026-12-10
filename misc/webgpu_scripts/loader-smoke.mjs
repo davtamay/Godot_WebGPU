@@ -11,8 +11,7 @@
 // With mode `probe` it instead boots the wasm module directly (no engine
 // start) in a Chromium launched with software-WebGPU flags, calls the
 // exported _godot_webgpu_probe(), and asserts the presented clear color on
-// the hidden probe canvas. Skips (exit 0, with a notice) when the
-// environment cannot deliver a WebGPU device.
+// the hidden probe canvas. A missing device is a failed probe.
 //
 // Usage: node loader-smoke.mjs <bin_dir> [loader|probe]
 // Run from a directory whose node_modules provides `playwright` (CI runs it
@@ -64,10 +63,10 @@ engine.init('godot').then(function () {
 </html>`;
 }
 
-// Chromium flags that enable software WebGPU on GPU-less CI runners.
-// Version-dependent; last verified against the Playwright-pinned Chromium in
-// CI (see docs/webgpu-testing.md).
-const PROBE_CHROMIUM_FLAGS = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'];
+// Use the same software Vulkan implementation for WebGPU and presentation.
+// Selecting only the WebGPU adapter while enabling Vulkan compositing can
+// drop the native instance as soon as a canvas submission reaches the GPU.
+const PROBE_CHROMIUM_FLAGS = ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--use-vulkan=swiftshader', '--enable-features=Vulkan'];
 
 // Must match PROBE_PATTERN_R/G/B in drivers/webgpu/webgpu_probe.cpp: the
 // pattern uploaded through the staging path and copied over the cleared
@@ -95,8 +94,7 @@ window.__probe = { rc: null, error: null };
 			device = adapter ? await adapter.requestDevice() : null;
 		}
 		if (!device) {
-			window.__probe.rc = -1; // Environment cannot deliver a device.
-			return;
+			throw new Error('The probe environment cannot deliver a WebGPU device.');
 		}
 		window.__probe.gpuErrors = [];
 		device.addEventListener('uncapturederror', (ev) => {
@@ -111,7 +109,11 @@ window.__probe = { rc: null, error: null };
 			}
 		});
 		const module = await Godot({ 'preinitializedWebGPUDevice': device });
-		window.__probe.rc = module['_godot_webgpu_probe']();
+		// Keep the owner alive until GPU completion and presentation are checked.
+		window.__probeOwner = { module, device };
+		const rc = module['_godot_webgpu_probe']();
+		await device.queue.onSubmittedWorkDone();
+		window.__probe.rc = rc;
 	} catch (e) {
 		window.__probe.error = String(e);
 	}
@@ -282,12 +284,10 @@ function samplePngPixel(buf, fx, fy) {
 	return [cur[o], cur[o + 1], cur[o + 2], bpp === 4 ? cur[o + 3] : 255];
 }
 
-// Returns the problems found instead of failing the run, so a lost device
-// can be retried in a fresh browser (see the probe loop below).
+// Keep submission, asynchronous errors and presentation in the same verdict.
 async function runProbe(browser, base) {
 	const problems = [];
 	const problem = (msg) => problems.push(msg);
-	let deviceLost = false;
 	const page = await browser.newPage();
 	const consoleMessages = [];
 	const pageErrors = [];
@@ -297,26 +297,16 @@ async function runProbe(browser, base) {
 	await page.goto(`${base}/probe.html`);
 	await page.waitForFunction('window.__probe.rc !== null || window.__probe.error !== null', null, { timeout: 120000 });
 
-	const probe = await page.evaluate('window.__probe');
-	deviceLost = (probe.gpuErrors ?? []).some((m) => m.startsWith('device lost:'));
+	let probe = await page.evaluate('window.__probe');
 	if (probe.error !== null) {
 		problem(`[probe] threw: ${probe.error}`);
-		return { problems, deviceLost };
-	}
-	if (probe.rc === -1) {
-		console.log('loader-smoke: [probe] SKIPPED (this environment cannot deliver a WebGPU device)');
 		await page.close();
-		return { problems, deviceLost };
+		return { problems };
 	}
 	if (probe.rc !== 0) {
 		problem(`[probe] godot_webgpu_probe() returned stage ${probe.rc}; console: ${consoleMessages.slice(-5).join(' | ')}`);
-		return { problems, deviceLost };
-	}
-	if (pageErrors.length > 0) {
-		problem(`[probe] pageerror(s): ${pageErrors.join(' | ')}`);
-	}
-	if (probe.gpuErrors && probe.gpuErrors.length > 0) {
-		problem(`[probe] GPU validation error(s): ${probe.gpuErrors.join(' | ')}`);
+		await page.close();
+		return { problems };
 	}
 	if (!consoleMessages.some((m) => m.includes('WebGPU probe: OK'))) {
 		problem('[probe] success marker not found in console output');
@@ -349,12 +339,7 @@ async function runProbe(browser, base) {
 	// canvas center.
 	const cornerPixel = samplePngPixel(shot, 0, 0);
 	const centerPixel = samplePngPixel(shot, 0.5, 0.5);
-	// Pixel assertion policy: headless software adapters (CI) execute all GPU
-	// work correctly but never composite the presented frame where
-	// screenshots can see it, so a mismatch is only a hard failure when
-	// PROBE_REQUIRE_PIXELS=1 (set it when running against a real GPU, e.g.
-	// with PROBE_CHANNEL=chrome). See docs/webgpu-testing.md.
-	const requirePixels = process.env.PROBE_REQUIRE_PIXELS === '1';
+	// Both software and hardware probes must present the expected pixels.
 	const checkPixel = (label, pixel, expected) => {
 		if (pixel == null) {
 			problem(`[probe] could not decode the probe canvas screenshot (${label})`);
@@ -362,11 +347,7 @@ async function runProbe(browser, base) {
 		}
 		const delta = Math.max(Math.abs(pixel[0] - expected[0]), Math.abs(pixel[1] - expected[1]), Math.abs(pixel[2] - expected[2]));
 		if (delta > PROBE_TOLERANCE) {
-			if (requirePixels) {
-				problem(`[probe] ${label} color mismatch: got rgb(${pixel[0]},${pixel[1]},${pixel[2]}), expected ~rgb(${expected.join(',')})`);
-			} else {
-				console.warn(`loader-smoke: [probe] PIXEL CHECK INCONCLUSIVE (${label}): got rgb(${pixel[0]},${pixel[1]},${pixel[2]}), expected ~rgb(${expected.join(',')}) - this environment does not composite WebGPU canvases into screenshots; presentation must be verified on a real GPU (PROBE_CHANNEL=chrome PROBE_REQUIRE_PIXELS=1)`);
-			}
+			problem(`[probe] ${label} color mismatch: got rgb(${pixel[0]},${pixel[1]},${pixel[2]}), expected ~rgb(${expected.join(',')})`);
 		}
 	};
 	checkPixel('pattern', cornerPixel, PROBE_RGB);
@@ -376,9 +357,12 @@ async function runProbe(browser, base) {
 	checkPixel('instanced quad 0', samplePngPixel(shot, 0.15, 0.5), INST0_RGB);
 	checkPixel('instanced quad 1', samplePngPixel(shot, 0.85, 0.5), INST1_RGB);
 
-	console.log(`loader-smoke: [probe] rc=0, markers found, corner=${JSON.stringify(cornerPixel)}, center=${JSON.stringify(centerPixel)}, pageErrors=${pageErrors.length}`);
+	probe = await page.evaluate('window.__probe');
+	if (pageErrors.length > 0) problem(`[probe] pageerror(s): ${pageErrors.join(' | ')}`);
+	if (probe.gpuErrors?.length > 0) problem(`[probe] GPU validation error(s): ${probe.gpuErrors.join(' | ')}`);
+	console.log(`loader-smoke: [probe] rc=0, GPU completed, corner=${JSON.stringify(cornerPixel)}, center=${JSON.stringify(centerPixel)}, problems=${problems.length}`);
 	await page.close();
-	return { problems, deviceLost };
+	return { problems };
 }
 
 const base = await new Promise((resolve) => {
@@ -395,27 +379,14 @@ if (mode === 'probe' && process.env.PROBE_CHANNEL) {
 	launchOptions.channel = process.env.PROBE_CHANNEL;
 	launchOptions.args = [];
 }
-// A software adapter (SwiftShader on CI) occasionally loses the device in
-// the middle of the probe ("A valid external Instance reference no longer
-// exists") with no fault in the probe itself. A lost device gets one more
-// try in a fresh browser; any other problem, or a second loss, fails.
-const PROBE_ATTEMPTS = 2;
 try {
 	if (mode === 'probe') {
-		for (let attempt = 1; attempt <= PROBE_ATTEMPTS; attempt++) {
-			const browser = await chromium.launch(launchOptions);
-			let result;
-			try {
-				result = await runProbe(browser, base);
-			} finally {
-				await browser.close();
-			}
-			if (result.deviceLost && attempt < PROBE_ATTEMPTS) {
-				console.warn(`loader-smoke: [probe] RETRYING: the GPU device was lost on attempt ${attempt} (${result.problems.join(' | ')})`);
-				continue;
-			}
+		const browser = await chromium.launch(launchOptions);
+		try {
+			const result = await runProbe(browser, base);
 			result.problems.forEach((msg) => fail(msg));
-			break;
+		} finally {
+			await browser.close();
 		}
 	} else {
 		const browser = await chromium.launch(launchOptions);
