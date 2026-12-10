@@ -3,7 +3,7 @@ import random
 import struct
 import unittest
 import zstandard as zstd
-from shader_dictionary import FLAGS, DIRECTORY, optimize_entries, rewrite_cache
+from shader_dictionary import FLAGS, DIRECTORY, optimize_entries, rewrite_cache, transport_entries
 
 
 def cache(stages):
@@ -54,6 +54,18 @@ class DictionaryTests(unittest.TestCase):
         for blob in (self.data[:8], self.data[:-1], self.data + b'extra', b'BAD!' + self.data[4:]):
             with self.assertRaises(ValueError):
                 rewrite_cache(blob, lambda data, flags, size: (data, flags))
+
+    def test_transport_preserves_all_stages_and_obeys_resident_limit(self):
+        entries = {'cache.webgpu.cache': self.data, 'scene.scn': b'unchanged geometry'}
+        expanded = transport_entries(entries)
+        self.assertEqual(expanded['scene.scn'], entries['scene.scn'])
+        def normalize(blob, flags, size):
+            raw = zstd.ZstdDecompressor().decompress(blob) if flags else blob
+            self.assertEqual(len(raw), size)
+            return raw, 0
+        self.assertEqual(rewrite_cache(self.data, normalize), expanded['cache.webgpu.cache'])
+        self.assertIsNone(transport_entries(entries, max_decoded_bytes=1024))
+        self.assertIsNone(transport_entries(entries, max_decoded_bytes=sum(map(len, expanded.values()))-1))
 
     def test_small_project_keeps_original_representation(self):
         entries = {'one.webgpu.cache': cache([(b'@compute @workgroup_size(1) fn main() {}', b'')])}
