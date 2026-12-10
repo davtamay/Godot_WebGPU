@@ -7,8 +7,10 @@ class FakeContent extends Node:
 	var pending := 0
 	var max_pending := 0
 	var compiling := -1
+	var preparation_ms := 0.0
 	var unavailable: Dictionary = {}
 	func graphics_pending() -> int: return compiling
+	func preparation_work_ms() -> float: return preparation_ms
 	func prepare_dependency(id: String,_priority: float) -> bool: return not unavailable.has(id)
 	func state(id: String) -> String: return states.get(id,"absent")
 	func estimate_seconds(_ids: Array) -> float: return slow
@@ -72,6 +74,10 @@ func run() -> void:
 	check(fake.state("ahead")=="prepared" and fake.nodes.is_empty(),"outstanding graphics compilation must defer activation")
 	check(fake.state("late")=="prepared","shader compilation must not block preparation of other units")
 	fake.compiling=0
+	fake.preparation_ms=3.0
+	await create_timer(0.1).timeout
+	check(fake.state("ahead")=="prepared","upload preparation must consume the activation frame budget")
+	fake.preparation_ms=0.0
 	await create_timer(0.4).timeout
 	check(fake.state("ahead")=="ready","nearby prepared unit activates")
 	check(world.metrics().graphics_wait_frames>0,"graphics activation waits are measured")
@@ -123,6 +129,22 @@ func run() -> void:
 	await shared.release("second")
 	check(shared.snapshot().packs==0 and shared.snapshot().leases==0,"last owner releases dependency bookkeeping")
 	check(not ResourceLoader.has_cached("res://unit.tscn"),"prepared scene reference is released")
+	var mesh_script := load("res://lazy_mesh.gd")
+	var lazy_spec := {"bundle":"lazy","scene":"res://lazy_unit.tscn"}
+	shared.prepare("warm_a",lazy_spec)
+	shared.prepare("warm_b",lazy_spec)
+	while shared.state("warm_a")=="loading" or shared.state("warm_b")=="loading": await process_frame
+	check(shared.state("warm_a")=="prepared" and shared.state("warm_b")=="prepared","concurrent mesh preparation completes")
+	check(mesh_script.build_frames.size()==6,"shared meshes tessellate once before activation")
+	var frames: Dictionary = {}
+	for frame in mesh_script.build_frames: frames[frame]=true
+	check(frames.size()==6,"concurrent leases share one preparation budget per frame")
+	shared.activate("warm_a",a,true)
+	shared.activate("warm_b",b,true)
+	check(mesh_script.build_frames.size()==6,"activation must not regenerate prepared meshes")
+	await shared.release("warm_a")
+	await shared.release("warm_b")
+	check(shared.snapshot().leases==0 and shared.snapshot().packs==0,"prepared mesh leases release completely")
 	await check_view_and_turns(fake)
 	a.queue_free()
 	b.queue_free()
