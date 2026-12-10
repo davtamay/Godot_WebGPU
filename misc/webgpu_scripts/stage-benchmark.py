@@ -16,11 +16,12 @@ frame.onload=()=>{
  document.getElementById('load-retry')?.remove();
  delete window.__benchmarkReady;delete window.__benchmarkError;
  const c=frame.contentWindow;
- const base=()=>({engine:config.engine,page:c.location.pathname,user_agent:c.navigator.userAgent});
+ const visit=crypto.randomUUID();
+ const base=()=>({engine:config.engine,page:c.location.pathname,user_agent:c.navigator.userAgent,visit});
  const emit=(kind,data)=>console.log('BENCHMARK_'+kind+' '+JSON.stringify({...base(),...data}));
  for(const level of ['log','warn','error']){
   const original=c.console[level].bind(c.console);
-  c.console[level]=(...args)=>{original(...args);const text=args.map(String).join(' ');if(level==='error'||config.prefixes.some(p=>text.startsWith(p)))emit('EVENT',{level,text,t:c.performance.now()});};
+  c.console[level]=(...args)=>{original(...args);const text=args.map(String).join(' ');if(level==='error'||text.startsWith('ENGINE_BENCHMARK_')||config.prefixes.some(p=>text.startsWith(p)))emit('EVENT',{level,text,t:c.performance.now()});};
  }
  c.addEventListener('error',e=>emit('ERROR',{message:e.message}));
  c.addEventListener('unhandledrejection',e=>emit('ERROR',{message:String(e.reason)}));
@@ -38,7 +39,7 @@ frame.onload=()=>{
   if(!gaps.length)return;
   const values=gaps;gaps=[];const start=batchStart;batchStart=c.performance.now();values.sort((a,b)=>a-b);
   const q=p=>values[Math.floor((values.length-1)*p)];
-  emit('FRAMES',{start_ms:start,end_ms:batchStart,samples:values.length,p50_ms:q(.5),p95_ms:q(.95),p99_ms:q(.99),max_ms:values.at(-1),over_50_ms:values.filter(v=>v>50).length,scope:'frame acquisition intervals; includes observer overhead; not GPU execution time'});
+  emit('FRAMES',{start_ms:start,end_ms:batchStart,samples:values.length,p50_ms:q(.5),p95_ms:q(.95),p99_ms:q(.99),max_ms:values.at(-1),over_50_ms:values.filter(v=>v>50).length,driver:c.__godotWebGPUPerf,scope:'frame acquisition intervals; includes observer overhead; not GPU execution time'});
  },10000);
  const pipelines=()=>{const rows=c.__godotWebGPUPipelineTimings||[];for(let start=0;start<rows.length;start+=32)emit('PIPELINES',{start,total:rows.length,rows:rows.slice(start,start+32)});};
  const snapshot=()=>({t:c.performance.now(),online:c.navigator.onLine,isolated:c.crossOriginIsolated,worker:c.navigator.serviceWorker?.controller?.scriptURL||null,startup:c.__godotWebGPUStartup,notice:c.document.getElementById('status-notice')?.innerText.trim()||'',resources:c.performance.getEntriesByType('resource').filter(r=>/\\.(js|wasm|pck|pack)(?:\\.gz)?(?:$|\\?)/.test(r.name)).slice(-32).map(r=>({file:r.name.split('/').pop(),start:r.startTime,end:r.responseEnd,transfer:r.transferSize,decoded:r.decodedBodySize,worker_start:r.workerStart}))});
