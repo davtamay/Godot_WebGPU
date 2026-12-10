@@ -351,7 +351,7 @@ func _process(delta: float) -> void:
 		_retired += 1
 		_graphics_idle_frames = 0
 		_update_view()
-		_record_work(start)
+		_record_work(start,prepared_ms)
 		return
 	var snapshot: Dictionary = content.snapshot()
 	_budget_pressure = snapshot.gpu_texture_bytes + snapshot.gpu_buffer_bytes > settings.get("gpu_budget_bytes",335544320) or snapshot.pack_bytes > settings.get("pack_budget_bytes",25165824)
@@ -402,13 +402,15 @@ func _process(delta: float) -> void:
 				_retired += 1
 				break
 	_update_view()
-	_record_work(start)
+	_record_work(start,prepared_ms)
 	if _clock >= _report_at:
 		_report_at = _clock+2.0
 		print("ENGINE_STREAM_WORLD ",JSON.stringify(metrics()))
 
-func _record_work(start: int) -> void:
-	var work_ms: float = (Time.get_ticks_usec()-start)/1000.0 + content.preparation_work_ms()
+func _record_work(start: int, preceding_preparation_ms: float) -> void:
+	# Preparation started inside _process is already included in elapsed time.
+	# Add only work that resumed before this scheduler turn.
+	var work_ms: float = (Time.get_ticks_usec()-start)/1000.0 + preceding_preparation_ms
 	_peak_frame_work_ms = maxf(_peak_frame_work_ms,work_ms)
 	if work_ms > float(settings.get("frame_budget_ms",2.0)): _over_budget += 1
 
