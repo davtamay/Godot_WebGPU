@@ -29,7 +29,7 @@ Prereqs: emsdk (version pinned to match upstream CI - see
 | 0.5 | Patches 01-02 | rd leg (use_rendering_device=yes) also builds, incl. the drivers/webgpu scaffold from patch 02; sizes recorded per leg; stock leg size must not move vs the Patch 00 baseline |
 | 1 | Patch 03 | Loader smoke in headless Chromium (loader-smoke.mjs): Engine.init() resolves, isWebGPUAvailable exposed, WebGL-fallback warning asserted when no WebGPU device is obtainable, no pageerror |
 | 1.5 | Patch 04 | rd leg builds with webgpu=yes: emdawnwebgpu port downloads, compiles, and links; port size cost recorded |
-| 2 | Patch 05 | WebGPU probe: _godot_webgpu_probe() runs the full driver path (device import, surface, swap chain, clear, submit) under a software adapter; hard gates = probe rc 0, success marker, no pageerror, no GPU validation error. Pixel readback is advisory in CI (see below) and strict locally on a real GPU; exported-project boot moves to stage 3 |
+| 2 | Patch 05 | WebGPU probe: _godot_webgpu_probe() runs the full driver path (device import, surface, swap chain, clear, submit) under a software adapter; hard gates = probe rc 0, completed GPU submission, success markers, correct presented pixels, no pageerror or GPU validation error. No retry or missing-device skip; exported-project boot moves to stage 3 |
 | 2.5 | Patch 06 | Probe additionally uploads a 64x64 pattern through the staging path (shadow map -> queue write -> buffer-to-texture -> texture-to-texture into the acquired frame); Dawn validates every copy (gpu-error hard gate), strict local pixel check asserts the pattern color |
 | 2.7 | Patch 07 | Probe additionally creates a WGSL shader module containing an override (marker hard-gated, Dawn-validated); shader BAKING is verified locally only (tint is not on CI runners) - see the Shader baking section |
 | 3 | Patch 08 | Probe drives a full draw through the real path (WGSL container -> shader_create_from_container -> render_pipeline_create -> push constants -> draw): triangle composited over the pattern frame. Hard gates: "triangle OK" marker + rc 0 + no gpu errors; strict local pixels = pattern rgb(230,102,26) at the corner AND triangle rgb(230,51,230) at the center |
@@ -43,11 +43,14 @@ Prereqs: emsdk (version pinned to match upstream CI - see
 
 Software-adapter Chromium flags (stage 2, recorded when it landed; they are
 version-dependent, re-verify on Playwright bumps):
-`--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-features=Vulkan`.
-The probe smoke SKIPs (exit 0, with a notice in the log) when the runner's
-Chromium cannot deliver a WebGPU device - check the job log, a skip is not a
-pass. CI runners have no GPU - these are smoke tests, never performance
-tests.
+`--enable-unsafe-webgpu --use-angle=swiftshader --use-vulkan=swiftshader --enable-features=Vulkan`.
+WebGPU and the compositor must use matching software Vulkan backends. Selecting
+only the WebGPU adapter reproduced `A valid external Instance reference no
+longer exists` on Linux at submission completion; matching the backends also
+restored correct canvas screenshots. The probe waits for GPU completion, checks
+errors again after presentation, and fails on a missing device or pixel mismatch.
+It does not retry device loss. CI uses software rendering: these are correctness
+tests, never performance tests.
 
 ## Shader baking (patch 07)
 
@@ -97,16 +100,15 @@ True binding-array USE (lightmap-enabled mobile fragments, particles SDF
 collision) translates only via dead-code paths today; the dedicated
 flattening patch (roadmap 10) makes those variants real.
 
-Pixel readback findings (recorded 2026-07-08, the hard way):
+Pixel readback policy (updated 2026-12-10):
 - drawImage()/2D readback of a WebGPU canvas reads the CURRENT texture,
   which is expired (transparent) once the frame is presented; the presented
   frame is only observable via compositor screenshots.
-- Headless software adapters (CI) execute all GPU work correctly but do not
-  composite WebGPU canvases into screenshots, so the CI pixel check is
-  ADVISORY (logged, never fails the job). The hard CI gates are: probe
-  returns 0, success marker printed, no pageerror, no GPU validation error.
-- Strict pixel verification runs on a real GPU:
-  `PROBE_CHANNEL=chrome PROBE_REQUIRE_PIXELS=1 node misc/webgpu_scripts/loader-smoke.mjs bin probe`
+- Matching SwiftShader backends composite the probe correctly. Pixel assertions
+  are mandatory in both CI and local hardware runs; the older advisory policy
+  hid presentation failures and has been removed.
+- Local hardware verification uses:
+  `PROBE_CHANNEL=chrome node misc/webgpu_scripts/loader-smoke.mjs bin probe`
   (clear color rgb(51,153,229) verified exact on 2026-07-08; patch 06 moved
   the asserted color to the uploaded pattern rgb(230,102,26); patch 08 adds
   the drawn triangle rgb(230,51,230) at the canvas center, keeping the
