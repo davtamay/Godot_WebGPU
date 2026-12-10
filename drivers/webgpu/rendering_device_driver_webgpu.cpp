@@ -4926,6 +4926,7 @@ void RenderingDeviceDriverWebGPU::shader_free(ShaderID p_shader) {
 	g_precompiles_queued = precompile_queue.size();
 	shader_destroy_modules(p_shader);
 	for (WGPUBindGroupLayout layout : shader->bind_group_layouts) {
+		_uniform_sets_drop_layout(layout);
 		wgpuBindGroupLayoutRelease(layout);
 	}
 	if (shader->pipeline_layout != nullptr) {
@@ -5362,6 +5363,44 @@ WGPUSampler RenderingDeviceDriverWebGPU::_get_nonfiltering_sampler() {
 	return nonfiltering_substitute_sampler;
 }
 
+void RenderingDeviceDriverWebGPU::_uniform_set_cache_group(UniformSetInfo *p_set, WGPUBindGroupLayout p_layout, WGPUBindGroup p_group) {
+	DEV_ASSERT(!p_set->layout_groups.has(p_layout));
+	p_set->layout_groups.insert(p_layout, p_group);
+	layout_uniform_sets[p_layout].insert(p_set);
+}
+
+void RenderingDeviceDriverWebGPU::_uniform_set_clear_groups(UniformSetInfo *p_set) {
+	for (const KeyValue<WGPUBindGroupLayout, WGPUBindGroup> &kv : p_set->layout_groups) {
+		wgpuBindGroupRelease(kv.value);
+		HashSet<UniformSetInfo *> &users = layout_uniform_sets[kv.key];
+		users.erase(p_set);
+		if (users.is_empty()) {
+			layout_uniform_sets.erase(kv.key);
+		}
+	}
+	p_set->layout_groups.clear();
+	p_set->last_layout = nullptr;
+	p_set->last_group = nullptr;
+	p_set->last_offset_keep_mask = 0;
+}
+
+void RenderingDeviceDriverWebGPU::_uniform_sets_drop_layout(WGPUBindGroupLayout p_layout) {
+	HashSet<UniformSetInfo *> *users = layout_uniform_sets.getptr(p_layout);
+	if (users == nullptr) {
+		return;
+	}
+	for (UniformSetInfo *set : *users) {
+		wgpuBindGroupRelease(set->layout_groups[p_layout]);
+		set->layout_groups.erase(p_layout);
+		if (set->last_layout == p_layout) {
+			set->last_layout = nullptr;
+			set->last_group = nullptr;
+			set->last_offset_keep_mask = 0;
+		}
+	}
+	layout_uniform_sets.erase(p_layout);
+}
+
 WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUniform> p_uniforms, const ShaderInfo *p_shader_info, uint32_t p_set_index, UniformSetInfo *p_bookkeeping) {
 	WEBGPU_MAIN_THREAD_GUARD(_uniform_set_build(p_uniforms, p_shader_info, p_set_index, p_bookkeeping));
 	const ShaderInfo *shader = p_shader_info;
@@ -5564,7 +5603,7 @@ RenderingDeviceDriver::UniformSetID RenderingDeviceDriverWebGPU::uniform_set_cre
 		memdelete(uniform_set);
 		ERR_FAIL_V(UniformSetID());
 	}
-	uniform_set->layout_groups.insert((void *)shader->bind_group_layouts[p_set_index], bind_group);
+	_uniform_set_cache_group(uniform_set, shader->bind_group_layouts[p_set_index], bind_group);
 	uniform_set->push_constant_epoch = push_constant_epoch;
 	return UniformSetID(uniform_set);
 }
@@ -5573,9 +5612,7 @@ void RenderingDeviceDriverWebGPU::uniform_set_free(UniformSetID p_uniform_set) {
 	WEBGPU_MAIN_THREAD_GUARD(uniform_set_free(p_uniform_set));
 	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
 	UniformSetInfo *uniform_set = (UniformSetInfo *)p_uniform_set.id;
-	for (const KeyValue<void *, WGPUBindGroup> &kv : uniform_set->layout_groups) {
-		wgpuBindGroupRelease(kv.value);
-	}
+	_uniform_set_clear_groups(uniform_set);
 	memdelete(uniform_set);
 }
 
@@ -5650,24 +5687,20 @@ void RenderingDeviceDriverWebGPU::_flush_bind_groups(CommandBufferInfo *p_cb_inf
 			}
 			if (unlikely(set->has_push_constant_offset && set->push_constant_epoch != push_constant_epoch)) {
 				// Built against a ring buffer that has since been replaced.
-				for (const KeyValue<void *, WGPUBindGroup> &kv : set->layout_groups) {
-					wgpuBindGroupRelease(kv.value);
-				}
-				set->layout_groups.clear();
+				_uniform_set_clear_groups(set);
 				set->push_constant_epoch = push_constant_epoch;
-				set->last_layout = nullptr;
 			}
-			const void *layout = shader->bind_group_layouts[i];
+			WGPUBindGroupLayout layout = shader->bind_group_layouts[i];
 			if (set->last_layout == layout) {
 				bind_group = set->last_group;
 			} else {
-				WGPUBindGroup *cached = set->layout_groups.getptr((void *)layout);
+				WGPUBindGroup *cached = set->layout_groups.getptr(layout);
 				if (cached != nullptr) {
 					bind_group = *cached;
 				} else {
 					bind_group = _uniform_set_build(VectorView<BoundUniform>(set->uniforms.ptr(), set->uniforms.size()), shader, i, nullptr);
 					if (bind_group != nullptr) {
-						set->layout_groups.insert((void *)layout, bind_group);
+						_uniform_set_cache_group(set, layout, bind_group);
 					}
 				}
 				if (bind_group != nullptr) {
