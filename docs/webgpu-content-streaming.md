@@ -11,6 +11,23 @@ activation/retirement, see `webgpu-predictive-streaming.md`. The simple `acquire
 API below remains supported; the world scheduler uses `prepare` and `activate`
 separately. Single-owner scene instances can share reference-counted asset packs.
 
+Partitioned exports pin the WASM byte length and SHA-256 in their worker manifest.
+The worker reuses a verified, origin-scoped runtime cache across immutable release
+URLs, instead of downloading the unchanged engine for every new content build.
+It can migrate a matching WASM from recent older export caches (at most two
+candidate bodies), verifies all shared hits, and repairs corrupt entries online.
+New transfers still stream into WebAssembly immediately; only complete verified
+bytes enter the shared cache. Storage denial leaves online loading available.
+
+`partition-content.py --startup-prefetch-budget 2097152` optionally warms up to
+2 MiB of Brotli-encoded optional bundles alongside engine startup. The default is
+zero. Selection follows the declared prefetch order, fitting whole bundles within
+the budget. The remaining plan starts after core initialization. Warmup shares the
+ordinary verified queue/cache and never gates boot or allocates live scene packs.
+Measure both initial-ready time and subsequent content waiting: early prefetch
+uses bandwidth and may lengthen boot even when it makes the first transition
+seamless. The partition receipt records selected bundles and actual wire bytes.
+
 ## Project contract
 
 Copy `misc/webgpu_scripts/content_runtime/stream_content.gd` into the project

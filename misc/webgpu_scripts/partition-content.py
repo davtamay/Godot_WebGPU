@@ -115,7 +115,11 @@ def main():
     parser.add_argument('workflow', type=Path)
     parser.add_argument('profile', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--startup-prefetch-budget', type=int, default=0,
+                        help='Maximum Brotli bytes of optional content to warm alongside core downloads (default: 0)')
     args = parser.parse_args()
+    if not 0 <= args.startup_prefetch_budget <= 8 * 1024 * 1024:
+        raise ValueError('Startup prefetch budget must be between zero and 8 MiB')
     workflow, output = args.workflow.resolve(strict=True), args.output.resolve()
     report = json.loads((workflow / 'report.json').read_text())
     profile = json.loads(args.profile.read_text())
@@ -137,6 +141,7 @@ def main():
     boot_entries, selections = split(entries, profile)
     boot = write_pack(boot_entries, raw)
     packs = {key: write_pack(value, raw) for key, value in selections.items()}
+    compressed_packs = {key: brotli.compress(data, quality=11) for key, data in packs.items()}
     # Byte conservation, including all shader caches and scene/material payloads.
     reconstructed = read_pack(boot)
     for data in packs.values():
@@ -146,7 +151,14 @@ def main():
     prefetch = profile.get('prefetch', [])
     if not isinstance(prefetch, list) or any(not isinstance(key, str) or key not in packs for key in prefetch) or len(set(prefetch)) != len(prefetch):
         raise ValueError('Invalid prefetch plan')
+    startup_prefetch, startup_bytes = [], 0
+    for key in prefetch:
+        size = len(compressed_packs[key])
+        if startup_bytes + size <= args.startup_prefetch_budget:
+            startup_prefetch.append(key)
+            startup_bytes += size
     catalog = {'version': 1, 'application': profile['application'], 'engine': report['engine'], 'prefetch': prefetch,
+               'startup_prefetch': startup_prefetch,
                'boot_sha256': sha(boot), 'pipeline_sha256': inventory['game.pipelines.pack'], 'bundles': {}}
     for key, data in packs.items():
         digest = sha(data)
@@ -159,7 +171,7 @@ def main():
     for key, data in packs.items():
         target = output / catalog['bundles'][key]['url']
         target.write_bytes(data)
-        target.with_suffix('.pck.br').write_bytes(brotli.compress(data, quality=11))
+        target.with_suffix('.pck.br').write_bytes(compressed_packs[key])
     (output / 'game.pck').write_bytes(boot)
     (output / 'game.pck.br').write_bytes(brotli.compress(boot, quality=11, lgwin=24))
     for suffix in ['.gz']:
@@ -187,6 +199,7 @@ def main():
     cached_files = json.loads(match[1]) + ['content-store.js', 'content-catalog.json', 'content-bootstrap.js']
     worker_template = (HERE / 'content_runtime/content-service-worker.js').read_text()
     worker_config = {'version': catalog['release'] + '-' + sha(worker_template.encode())[:12], 'page': 'game.html',
+                     'runtime': {'file':'game.wasm','sha256':inventory['game.wasm'],'bytes':(source/'game.wasm').stat().st_size},
                      'offline': 'game.offline.html', 'isolation': config.get('ensureCrossOriginIsolationHeaders', False),
                      'files': sorted({*cached_files, *(p.name for p in output.iterdir() if p.is_file() and p.name != 'game.service.worker.js')}),
                      'shell': cached_files}
@@ -197,6 +210,8 @@ def main():
         for suffix in ('.br', '.gz'):
             (output / (name + suffix)).unlink(missing_ok=True)
     result = {'status': 'partitioned; browser validation required', 'native_workflow': str(workflow),
+              'startup_prefetch': startup_prefetch, 'startup_prefetch_brotli_bytes': startup_bytes,
+              'startup_prefetch_budget_bytes': args.startup_prefetch_budget,
               'resource_bytes_preserved': True, 'release': catalog['release'], 'engine': report['engine'],
               'original_pck_bytes': len(raw), 'boot_pck_bytes': len(boot),
               'original_pck_brotli_bytes': (source / 'game.pck.br').stat().st_size,

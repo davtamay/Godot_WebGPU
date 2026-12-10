@@ -21,6 +21,8 @@
 		}
 		const plan = catalog.prefetch || [];
 		if (!Array.isArray(plan) || new Set(plan).size !== plan.length || plan.some(id => !objects.has(id))) throw Error('Invalid prefetch plan');
+		const startupPlan = catalog.startup_prefetch || [];
+		if (!Array.isArray(startupPlan) || new Set(startupPlan).size !== startupPlan.length || startupPlan.some(id => !objects.has(id))) throw Error('Invalid startup prefetch plan');
 		const update = (id, values) => progressByID.set(id, {...progressByID.get(id), ...values});
 		const progressFor = id => ({phase:'idle',loaded:0,total:objects.get(id)?.bytes||0,...progressByID.get(id)});
 		async function verified(bytes, item) {
@@ -133,7 +135,7 @@
 			pumpCache();
 			return task;
 		}
-		let next = 0, planPromise;
+		let next = 0, planPromise, startupPromise;
 		const api = {
 			// An engine residency planner publishes a complete priority set before
 			// speculative prefetch occupies the network slots. Cached reads stay
@@ -179,6 +181,10 @@
 			prefetchPlan() {
 				if (!planPromise) planPromise = Promise.all(plan.map((id,index)=>api.prefetch(id,-1000-index).catch(error=>emit('prefetch_failed',{id,error:String(error)}))));
 				return planPromise;
+			},
+			prefetchStartup() {
+				if (!startupPromise) startupPromise = Promise.all(startupPlan.map(id => api.prefetch(id).catch(error => emit('prefetch_failed',{id,error:String(error)}))));
+				return startupPromise;
 			},
 			async coverage() {
 				const present = [], missing = [];

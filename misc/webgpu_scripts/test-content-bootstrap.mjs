@@ -5,15 +5,18 @@ import path from 'node:path';
 import http from 'node:http';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
 const here=path.dirname(fileURLToPath(import.meta.url));
 const {chromium}=createRequire(path.join(path.resolve(process.argv[2]),'package.json'))('playwright');
 const bootstrap=fs.readFileSync(path.join(here,'content_runtime/content-bootstrap.js'),'utf8');
 const worker=fs.readFileSync(path.join(here,'content_runtime/content-service-worker.js'),'utf8');
 const config={version:'fixture',page:'game.html',offline:'offline.html',isolation:true,files:['game.html','bootstrap.js','core.bin','bad.bin','cut.bin','offline.html','pool.js'],shell:['game.html','bootstrap.js','offline.html']};
+config.runtime={file:'runtime.wasm',bytes:65536,sha256:createHash('sha256').update(Buffer.alloc(65536,17)).digest('hex')};
+config.files.push('runtime.wasm');
 const counts=new Map();let browser;
 const html=`<script src="bootstrap.js"></script><script>
 window.order=[];const engine={async startGame(){order.push('core');const r=await fetch('core.bin');window.bytes=(await r.arrayBuffer()).byteLength;order.push('ready');}};
-installGodotContentBootstrap(engine,{serviceWorker:'worker.js'},{prefetchPlan(){order.push('prefetch');}});
+installGodotContentBootstrap(engine,{serviceWorker:'worker.js'},{prefetchStartup(){order.push('early');return new Promise(()=>{});},prefetchPlan(){order.push('prefetch');}});
 window.done=false;engine.startGame().then(()=>window.done=true);
 </script>`;
 const poolHTML=`<script src="bootstrap.js"></script><script>
@@ -38,6 +41,7 @@ const server=http.createServer((req,res)=>{
   res.end(body);return;
  }
  if(name.endsWith('/core.bin')){res.end(Buffer.alloc(65536,17));return;}
+ if(name.endsWith('/runtime.wasm')){res.setHeader('Content-Type','application/wasm');res.end(Buffer.alloc(65536,17));return;}
  if(name.endsWith('/bad.bin')){res.writeHead(503).end('unavailable');return;}
  if(name.endsWith('/cut.bin')){res.writeHead(200,{'Content-Length':1000});res.write('partial');setTimeout(()=>res.destroy(),20);return;}
  if(name.endsWith('/offline.html')){res.setHeader('Content-Type','text/html');res.end('offline');return;}
@@ -49,7 +53,7 @@ try {
  const context=await browser.newContext();const page=await context.newPage();
  await page.goto(base+'/parent.html');await page.evaluate(()=>window.ready);
  await page.goto(base+'/fixture/game.html');await page.waitForFunction(()=>window.done);
- assert.deepEqual(await page.evaluate(()=>window.order),['core','ready','prefetch']);
+ assert.deepEqual(await page.evaluate(()=>window.order),['early','core','ready','prefetch']);
  assert.equal(await page.evaluate(()=>window.bytes),65536);
  assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller.scriptURL),base+'/fixture/worker.js');
  await page.waitForFunction(async()=>{for(const name of ['game.html','bootstrap.js','core.bin','offline.html'])if(!await caches.match(new URL(name,location.href)))return false;return true;});
@@ -59,7 +63,29 @@ try {
  assert.equal(await page.evaluate(async()=>{try{await (await fetch('cut.bin')).arrayBuffer();return false;}catch(_){return true;}}),true);
  assert.equal(await page.evaluate(async()=>!!await caches.match(new URL('bad.bin',location.href))),false);
  assert.equal(await page.evaluate(async()=>!!await caches.match(new URL('cut.bin',location.href))),false);
+ // An unchanged engine migrates from an older immutable export only after
+ // exact length/hash verification, then survives a new release and offline.
+ await page.evaluate(async()=>{
+  const old=await caches.open('godot-app-legacy');
+  await old.put('/old/wrong.wasm',new Response(new Uint8Array(65536).fill(18)));
+  await old.put('/old/engine.wasm',new Response(new Uint8Array(65536).fill(17)));
+ });
+ assert.equal(await page.evaluate(async()=> (await (await fetch('runtime.wasm')).arrayBuffer()).byteLength),65536);
+ assert.equal(counts.get('/fixture/runtime.wasm')||0,0,'verified legacy runtime must avoid the network');
+ await page.evaluate(async digest=>{
+  await caches.delete('godot-app-legacy');
+  const cache=await caches.open('godot-runtime-v1');
+  await cache.put('/.godot-runtime/'+digest,new Response('corrupt'));
+ },config.runtime.sha256);
+ assert.equal(await page.evaluate(async()=> (await (await fetch('runtime.wasm')).arrayBuffer()).byteLength),65536);
+ assert.equal(counts.get('/fixture/runtime.wasm'),1,'corrupt shared entry must be repaired online');
+ await page.waitForFunction(async digest=>{
+  const hit=await (await caches.open('godot-runtime-v1')).match('/.godot-runtime/'+digest);
+  return hit&&(await hit.arrayBuffer()).byteLength===65536;
+ },config.runtime.sha256);
  await context.setOffline(true);await page.goto(base+'/fixture/game.html?offline');await page.waitForFunction(()=>window.done);
+ assert.equal(await page.evaluate(async()=> (await (await fetch('runtime.wasm')).arrayBuffer()).byteLength),65536);
+ assert.equal(counts.get('/fixture/runtime.wasm'),1,'offline runtime must use the verified shared entry');
  assert.equal(await page.evaluate(()=>window.bytes),65536);assert.equal(counts.get('/fixture/core.bin'),1);
  assert.equal(await page.evaluate(()=>crossOriginIsolated),true);
  await context.close();
