@@ -8,6 +8,7 @@ class FakeContent extends Node:
 	var max_pending := 0
 	var compiling := -1
 	var preparation_ms := 0.0
+	var immediate_preparation_ms := 0.0
 	var unavailable: Dictionary = {}
 	func graphics_pending() -> int: return compiling
 	func preparation_work_ms() -> float: return preparation_ms
@@ -17,6 +18,11 @@ class FakeContent extends Node:
 	func prioritize(_ids: Array,_priority: float) -> void: pass
 	func prepare(id: String,_spec: Dictionary,_priority: float) -> bool:
 		states[id]="loading"
+		if immediate_preparation_ms > 0.0:
+			OS.delay_usec(int(immediate_preparation_ms*1000.0))
+			preparation_ms += immediate_preparation_ms
+			states[id]="prepared"
+			return true
 		pending+=1
 		max_pending=maxi(max_pending,pending)
 		await get_tree().process_frame
@@ -146,6 +152,7 @@ func run() -> void:
 	await shared.release("warm_b")
 	check(shared.snapshot().leases==0 and shared.snapshot().packs==0,"prepared mesh leases release completely")
 	await check_view_and_turns(fake)
+	await check_immediate_preparation(fake)
 	a.queue_free()
 	b.queue_free()
 	print("STREAM_POLICY ",JSON.stringify({"passed":not failed,"peak_frame_work_ms":world.metrics().peak_frame_work_ms,"max_preparing":fake.max_pending}))
@@ -153,6 +160,25 @@ func run() -> void:
 	fake.queue_free()
 	await process_frame
 	quit(1 if failed else 0)
+
+func check_immediate_preparation(fake: Node) -> void:
+	var world := load("res://stream_world.gd").new() as Node
+	root.add_child(world)
+	world.set_process(false)
+	var cell := {"area":"zone","bundle":"cached","dependencies":[],"scene":"res://root.tscn","parent":".","bounds":[[-1,-1,-1],[1,1,1]]}
+	world.configure({"version":1,"settings":{"frame_budget_ms":2.0},"areas":{"zone":{"root":"res://root.tscn","cells":["cached"]}},"cells":{"cached":cell}},root)
+	world.source("observer",Vector3.ZERO,Vector3.ZERO)
+	fake.immediate_preparation_ms=6.0
+	fake.preparation_ms=0.0
+	var started := Time.get_ticks_usec()
+	world._process(0.1)
+	var elapsed := (Time.get_ticks_usec()-started)/1000.0
+	check(fake.state("cached")=="prepared","cached load prepares during the scheduler turn")
+	check(world.metrics().peak_frame_work_ms <= elapsed+1.0,"synchronous preparation must not be counted twice")
+	fake.immediate_preparation_ms=0.0
+	fake.preparation_ms=0.0
+	await world.release_all()
+	world.queue_free()
 
 func check_view_and_turns(fake: Node) -> void:
 	root.size = Vector2i(800,800)
