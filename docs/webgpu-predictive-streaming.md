@@ -57,6 +57,13 @@ only when those units are active and graphics compilation has settled across
 frames. It checks the current camera, so camera motion can revoke readiness.
 The application decides when to start its clock/input and how to display progress.
 It must also supply the intended opening camera before accepting readiness.
+For interactive play, prefer `entry_ready()`: this checks the occupied gameplay
+volumes using `required_distance`, while distant visible content continues to
+stream. A wide open camera can classify an entire map as visible; gating input
+on strict view readiness then merely moves network waits into the menu. Track
+both entry latency and missing visible units rather than counting zero in-play
+blocking as a speedup. Entry readiness is a residency check, not a renderer-wide
+shader completion fence; the normal engine startup graphics gate still applies.
 Changing the key incrementally retires previously filtered instances and rebuilds
 them with the current `accept_node`; verified downloads and prepared resources
 remain reusable. Same-key requests do not invalidate content. Do not use this

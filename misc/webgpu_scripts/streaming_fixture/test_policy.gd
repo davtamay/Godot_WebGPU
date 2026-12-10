@@ -154,9 +154,14 @@ func check_view_and_turns(fake: Node) -> void:
 	world.prepare_view("low")
 	await create_timer(0.3).timeout
 	check(not world.view_status().ready and fake.state("front")=="prepared","opening view must wait for graphics and activation")
+	check(world.entry_ready(),"distant view preparation must not prevent entry into available gameplay space")
+	world.source("observer",Vector3(0,0,-30),Vector3.ZERO)
+	check(not world.entry_ready(),"entry must wait for missing content in its required volume")
 	fake.compiling=0
 	await create_timer(0.5).timeout
 	check(world.view_status().ready and fake.state("front")=="ready","opening view activates without starting the workload")
+	check(world.entry_ready(),"entry becomes ready when its required content activates")
+	world.source("observer",Vector3.ZERO,Vector3.ZERO)
 	check(fake.state("fringe")=="prepared" and not camera.is_position_in_frustum(Vector3(-23,0,-30)),"off-screen speculation prepares without gating opening readiness")
 	check(fake.state("turn")=="absent" and fake.state("far")=="absent" and fake.state("behind")=="absent","opening readiness does not demand the entire world")
 	var generation: int = world.view_status().generation
