@@ -12,6 +12,9 @@ var result: Dictionary = {}
 var _started := 0
 var _timer := 0.0
 var _last_frame_usec := 0
+var _frame_samples: Array = []
+var _slow_frames: Array = []
+var _measure_render := false
 
 func start(label: String, config: Dictionary = {}) -> void:
 	metadata = config.duplicate(true)
@@ -24,6 +27,11 @@ func start(label: String, config: Dictionary = {}) -> void:
 	phases.clear()
 	result.clear()
 	latest.clear()
+	_frame_samples.clear()
+	_slow_frames.clear()
+	_measure_render = bool(config.get("measure_render_time", true))
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), _measure_render)
+	metadata["render_timing"] = "Viewport CPU and asynchronous GPU timestamps; zero GPU time may mean unavailable. Counters describe latest completed work, not necessarily this interval." if _measure_render else "disabled"
 	_started = Time.get_ticks_usec()
 	_timer = 0
 	_last_frame_usec = 0
@@ -60,6 +68,9 @@ func counters() -> Dictionary:
 		"objects":Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 		"process_ms":Performance.get_monitor(Performance.TIME_PROCESS)*1000.0,
 		"physics_ms":Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000.0,
+		"render_setup_cpu_ms":RenderingServer.get_frame_setup_time_cpu(),
+		"viewport_cpu_ms":RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid()) if _measure_render else 0.0,
+		"viewport_gpu_ms":RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()) if _measure_render else 0.0,
 		"active_physics":Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS),
 		"collision_pairs":Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS),
 		"resources":Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT),
@@ -86,22 +97,34 @@ func phase_summary(name_: String) -> Dictionary:
 func _process(delta: float) -> void:
 	if not running: return
 	var now := Time.get_ticks_usec()
-	if _last_frame_usec > 0: record_frame((now-_last_frame_usec)/1000.0)
+	var interval := (now-_last_frame_usec)/1000.0 if _last_frame_usec > 0 else 0.0
+	if _last_frame_usec > 0: record_frame(interval)
 	_last_frame_usec = now
 	_timer += delta
 	# Counters sampled at 4 Hz; frame intervals count every engine frame.
 	if _timer >= .25:
 		_timer = 0
 		latest = counters()
+		if _frame_samples.size() < 2048:
+			_frame_samples.append({"elapsed_ms":(now-_started)/1000.0,"phase":current_phase,"interval_ms":interval,"counters":latest.duplicate()})
 		var peaks: Dictionary = phases[current_phase].peaks
 		for key in latest: peaks[key] = maxf(peaks.get(key,0),latest[key])
+	if interval > 1000.0/30.0:
+		_slow_frames.append({"elapsed_ms":(now-_started)/1000.0,"phase":current_phase,"interval_ms":interval,"counters":counters()})
+		_slow_frames.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return a.interval_ms > b.interval_ms)
+		if _slow_frames.size() > 64: _slow_frames.resize(64)
 
 func finish(outcome: Dictionary = {}) -> Dictionary:
 	running = false
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), false)
 	var summaries: Dictionary = {}
 	for key in phases: summaries[key] = phase_summary(key)
 	result = {"version":1,"metadata":metadata,"wall_ms":(Time.get_ticks_usec()-_started)/1000.0,
-		"phases":summaries,"outcome":outcome.duplicate(true)}
+		"phases":summaries,"outcome":outcome.duplicate(true),
+		"frame_samples":_frame_samples.duplicate(true),"slow_frames":_slow_frames.duplicate(true)}
+	if OS.has_feature("web"):
+		var web: Variant = JavaScriptBridge.eval("JSON.stringify({page:location.pathname,user_agent:navigator.userAgent,startup:window.__godotWebGPUStartup,driver:window.__godotWebGPUPerf,pipeline_stats:window.__godotWebGPUPackStats})",true)
+		if web is String: result["web_runtime"] = JSON.parse_string(web)
 	print("ENGINE_BENCHMARK_RESULT ",JSON.stringify(result))
 	return result
 

@@ -13,7 +13,17 @@ overflow phase, and a final overflow bucket. Quantiles are approximate upper
 bounds; overflow reports the observed maximum. Invalid samples are excluded.
 Rendering, process, physics, node/resource, buffer and texture counters are
 sampled at 4 Hz. Their peaks are sampled maxima, not per-frame maxima or
-whole-process memory. Results do not measure GPU execution or presentation.
+whole-process memory. Frame intervals do not measure GPU execution or presentation.
+The probe separately enables viewport CPU/GPU timing during a run (disable with
+`measure_render_time: false`). GPU timestamps arrive asynchronously and zero can
+mean unavailable; latest counters must not be attributed to the same interval
+without accounting for that delay. Bounded reports retain 2,048 counter samples
+and the 64 longest intervals above 33.3 ms with their latest counters. These
+separate physics/process, rendering CPU setup and viewport GPU costs when
+investigating sustained hitches. Web downloads also include startup transfer
+timings, the native page/build, pipeline statistics and driver counters, so a
+shared report carries its own load context. Phone observer events carry a visit
+identifier and automatically forward benchmark phase markers.
 `capture-benchmark.mjs` retains `ENGINE_BENCHMARK_RESULT` messages alongside its
 separate browser frame-acquisition measurements.
 
