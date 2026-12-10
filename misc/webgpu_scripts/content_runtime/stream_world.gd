@@ -321,7 +321,15 @@ func _process(delta: float) -> void:
 	_sample_camera(delta)
 	_tick -= delta
 	var start := Time.get_ticks_usec()
-	var budget: float = settings.get("frame_budget_ms",2.0)
+	var frame_budget: float = settings.get("frame_budget_ms",2.0)
+	# Resource preparation resumes before _process. Account for that work in
+	# the same frame instead of adding activation on top of an upload spike.
+	var prepared_ms: float = content.preparation_work_ms()
+	var budget := maxf(0.0, frame_budget-prepared_ms)
+	if budget <= 0.0:
+		_peak_frame_work_ms = maxf(_peak_frame_work_ms,prepared_ms)
+		if prepared_ms > frame_budget: _over_budget += 1
+		return
 	var graphics_ready := true
 	var compiling: int = content.graphics_pending()
 	_graphics_idle_frames = _graphics_idle_frames+1 if compiling <= 0 else 0
@@ -343,7 +351,7 @@ func _process(delta: float) -> void:
 		_retired += 1
 		_graphics_idle_frames = 0
 		_update_view()
-		_record_work(start,budget)
+		_record_work(start)
 		return
 	var snapshot: Dictionary = content.snapshot()
 	_budget_pressure = snapshot.gpu_texture_bytes + snapshot.gpu_buffer_bytes > settings.get("gpu_budget_bytes",335544320) or snapshot.pack_bytes > settings.get("pack_budget_bytes",25165824)
@@ -394,15 +402,15 @@ func _process(delta: float) -> void:
 				_retired += 1
 				break
 	_update_view()
-	_record_work(start,budget)
+	_record_work(start)
 	if _clock >= _report_at:
 		_report_at = _clock+2.0
 		print("ENGINE_STREAM_WORLD ",JSON.stringify(metrics()))
 
-func _record_work(start: int, budget: float) -> void:
-	var work_ms := (Time.get_ticks_usec()-start)/1000.0
+func _record_work(start: int) -> void:
+	var work_ms: float = (Time.get_ticks_usec()-start)/1000.0 + content.preparation_work_ms()
 	_peak_frame_work_ms = maxf(_peak_frame_work_ms,work_ms)
-	if work_ms > budget: _over_budget += 1
+	if work_ms > float(settings.get("frame_budget_ms",2.0)): _over_budget += 1
 
 func metrics() -> Dictionary:
 	return {"cells":cells.size(),"preparing":_preparing,"activated":_activated,"retired":_retired,
