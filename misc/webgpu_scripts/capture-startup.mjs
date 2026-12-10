@@ -81,6 +81,7 @@ try {
                     await page.waitForFunction(ready);
                 }
                 result.stats = await page.evaluate(() => window.__godotWebGPUPackStats || null);
+                result.driver_counters = await page.evaluate(() => window.__godotWebGPUPerf || null);
                 result.pipeline_timings = await page.evaluate(() => window.__godotWebGPUPipelineTimings || null);
                 result.startup = await page.evaluate(() => window.__godotWebGPUStartup || null);
                 result.resources = await page.evaluate(() => performance.getEntriesByType('resource').map(r => ({
@@ -89,6 +90,10 @@ try {
                 if (mode !== 'record') {
                     assert.ok(result.stats?.compiled > 0, 'Prepared pipelines must compile');
                     assert.equal(result.stats.failed, 0, 'Preparation must not fail silently');
+                }
+                if (mode === 'verify' && result.driver_counters) {
+                    assert.equal(result.driver_counters.sync_compiles_during_background, 0,
+                        'Prepared interaction coverage must avoid synchronous/background compile overlap');
                 }
                 if (mode !== 'verify') {
                     result.recording = await page.evaluate(() => window.__godotWebGPUGetPipelineRecording());
