@@ -117,6 +117,8 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--startup-prefetch-budget', type=int, default=0,
                         help='Maximum Brotli bytes of optional content to warm alongside core downloads (default: 0)')
+    parser.add_argument('--gpu-profile', action='store_true',
+                        help='Diagnostic export: enable native per-pass GPU timestamps and stdout reports (adds profiling overhead)')
     args = parser.parse_args()
     if not 0 <= args.startup_prefetch_budget <= 8 * 1024 * 1024:
         raise ValueError('Startup prefetch budget must be between zero and 8 MiB')
@@ -160,6 +162,9 @@ def main():
     catalog = {'version': 1, 'application': profile['application'], 'engine': report['engine'], 'prefetch': prefetch,
                'startup_prefetch': startup_prefetch,
                'boot_sha256': sha(boot), 'pipeline_sha256': inventory['game.pipelines.pack'], 'bundles': {}}
+    if args.gpu_profile:
+        # Keep diagnostic and ordinary shells distinct even with identical assets.
+        catalog['diagnostics'] = {'gpu_profile': True}
     for key, data in packs.items():
         digest = sha(data)
         catalog['bundles'][key] = {'url': f'objects/{digest}.pck', 'sha256': digest,
@@ -185,6 +190,8 @@ def main():
         raise ValueError('Unsupported HTML shell')
     config = json.loads(match[1])
     config['fileSizes']['game.pck'] = len(boot)
+    if args.gpu_profile and '--gpu-profile' not in config['args']:
+        config['args'].append('--gpu-profile')
     page = page[:match.start(1)] + canonical(config) + page[match.end(1):]
     anchor = 'const engine = new Engine(GODOT_CONFIG);'
     if page.count(anchor) != 1:
@@ -210,6 +217,7 @@ def main():
         for suffix in ('.br', '.gz'):
             (output / (name + suffix)).unlink(missing_ok=True)
     result = {'status': 'partitioned; browser validation required', 'native_workflow': str(workflow),
+              'diagnostics': catalog.get('diagnostics', {}),
               'startup_prefetch': startup_prefetch, 'startup_prefetch_brotli_bytes': startup_bytes,
               'startup_prefetch_budget_bytes': args.startup_prefetch_budget,
               'resource_bytes_preserved': True, 'release': catalog['release'], 'engine': report['engine'],
