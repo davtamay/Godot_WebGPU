@@ -33,6 +33,7 @@
 
 
 #include "core/config/project_settings.h"
+#include "core/crypto/crypto_core.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h"
 #include "core/string/print_string.h"
@@ -42,6 +43,7 @@
 #include <emscripten/threading.h>
 
 #include <type_traits>
+#include <zstd.h>
 
 // The emdawnwebgpu bindings keep their JS object tables on the thread that
 // imported the device, and WebGPU objects cannot be shared across workers.
@@ -4094,6 +4096,40 @@ switch (p_format) {
 	}
 }
 
+bool RenderingDeviceDriverWebGPU::_decompress_wgsl(const uint8_t *p_code, uint32_t p_size, uint32_t p_flags, uint8_t *r_code, uint32_t p_decoded_size) {
+	// Plain containers remain compatible. Bit 8 adds a SHA-256 dictionary
+	// reference before the standard Zstd frame; older runtimes reject that frame.
+	if (p_flags == 0) {
+		ERR_FAIL_COND_V(p_size != p_decoded_size, false);
+		memcpy(r_code, p_code, p_size);
+		return true;
+	}
+	if (p_flags == 1) {
+		const size_t size = ZSTD_decompress(r_code, p_decoded_size, p_code, p_size);
+		return !ZSTD_isError(size) && size == p_decoded_size;
+	}
+	ERR_FAIL_COND_V_MSG(p_flags != 0x101 || p_size <= 32, false, "GODOT_WEBGPU_SHADER_DICTIONARY_V1: unsupported payload.");
+	const String digest = String::hex_encode_buffer(p_code, 32);
+	if (!shader_dictionaries.has(digest)) {
+		Ref<FileAccess> file = FileAccess::open("res://.godot/webgpu/dictionaries/" + digest + ".zdict", FileAccess::READ);
+		ERR_FAIL_COND_V_MSG(file.is_null() || file->get_length() == 0 || file->get_length() > 65536, false, "Missing or oversized WebGPU shader dictionary.");
+		Vector<uint8_t> bytes = file->get_buffer(file->get_length());
+		uint8_t hash[32];
+		ERR_FAIL_COND_V(CryptoCore::sha256(bytes.ptr(), bytes.size(), hash) != OK, false);
+		ERR_FAIL_COND_V_MSG(memcmp(hash, p_code, 32) != 0, false, "WebGPU shader dictionary hash mismatch.");
+		if (shader_dictionaries.size() >= 16) {
+			shader_dictionaries.clear();
+		}
+		shader_dictionaries.insert(digest, bytes);
+	}
+	const Vector<uint8_t> &dictionary = shader_dictionaries[digest];
+	ZSTD_DCtx *context = ZSTD_createDCtx();
+	ERR_FAIL_NULL_V(context, false);
+	const size_t size = ZSTD_decompress_usingDict(context, r_code, p_decoded_size, p_code + 32, p_size - 32, dictionary.ptr(), dictionary.size());
+	ZSTD_freeDCtx(context);
+	return !ZSTD_isError(size) && size == p_decoded_size;
+}
+
 RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_container(const Ref<RenderingShaderContainer> &p_shader_container, const Vector<ImmutableSampler> &p_immutable_samplers) {
 	WEBGPU_MAIN_THREAD_GUARD(shader_create_from_container(p_shader_container, p_immutable_samplers));
 	const ShaderReflection reflection = p_shader_container->get_shader_reflection();
@@ -4170,7 +4206,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 		}
 		Vector<uint8_t> wgsl;
 		wgsl.resize(code_decompressed_size + 1);
-		if (!p_shader_container->decompress_code(code_ptr, code_compressed_size, code_compression_flags, wgsl.ptrw(), code_decompressed_size)) {
+		if (!_decompress_wgsl(code_ptr, code_compressed_size, code_compression_flags, wgsl.ptrw(), code_decompressed_size)) {
 			shader_free(ShaderID(shader));
 			ERR_FAIL_V_MSG(ShaderID(), vformat("Failed to decompress WGSL for stage #%d.", i));
 		}
