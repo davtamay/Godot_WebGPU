@@ -158,7 +158,9 @@ void main_loop_callback() {
 #ifndef PROXY_TO_PTHREAD_ENABLED
 	last_frame_ticks = current_ticks;
 	if (max_fps > 0) {
-		if (current_ticks - target_ticks > 1000000) {
+		// A tolerated early callback has current_ticks < target_ticks. Check
+		// ordering before subtracting unsigned timestamps so it keeps cadence.
+		if (current_ticks > target_ticks && current_ticks - target_ticks > 1000000) {
 			// When the window loses focus, we stop getting updates and accumulate delay.
 			// For this reason, if the difference is too big, we reset target ticks to the current ticks.
 			target_ticks = current_ticks;
