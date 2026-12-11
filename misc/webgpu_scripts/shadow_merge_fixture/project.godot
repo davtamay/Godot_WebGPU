@@ -1,0 +1,21 @@
+config_version=5
+
+[application]
+config/name="WebGPU shadow pass combining fixture"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=960
+window/size/viewport_height=540
+window/stretch/mode="canvas_items"
+
+[rendering]
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.web="forward_plus"
+rendering_device/driver="vulkan"
+rendering_device/driver.web="webgpu"
+textures/default_filters/use_nearest_mipmap_filter=false
+textures/default_filters/default_texture_filter=1
+anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/positional_shadow/atlas_size=4096
