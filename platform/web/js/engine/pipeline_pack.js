@@ -229,7 +229,7 @@ const WebGPUPipelinePack = (function () {
 		// referenced only by finished promises can be collected during download.
 		const prepared = new Map();
 		const create = {};
-		const stats = { 'compiled': 0, 'reused': 0, 'sync_reused': 0, 'failed': 0, 'started_ms': performance.now(), 'module_call_ms': 0, 'submit_call_ms': 0, 'slowest': [] };
+		const stats = { 'compiled': 0, 'reused': 0, 'sync_reused': 0, 'failed': 0, 'modules_reused': 0, 'started_ms': performance.now(), 'module_call_ms': 0, 'submit_call_ms': 0, 'slowest': [] };
 		const timings = [];
 		window['__godotWebGPUPackStats'] = stats;
 		window['__godotWebGPUPipelineTimings'] = timings;
@@ -267,6 +267,8 @@ const WebGPUPipelinePack = (function () {
 		const codes = new WeakMap();
 		const layouts = new WeakMap();
 		const bglEntries = new WeakMap();
+		const reusableModules = new Map();
+		let deviceLost = false;
 		let codeIndex = new Map();
 		const engineRef = function (v) {
 			const code = codes.get(v);
@@ -276,9 +278,23 @@ const WebGPUPipelinePack = (function () {
 			}
 			return layouts.get(v);
 		};
-		wrapMethod(device, 'createShaderModule', function (desc, module) {
+		const createModule = device['createShaderModule'].bind(device);
+		device['createShaderModule'] = function (desc) {
+			// Reuse only validated, unnamed modules from this device's pack.
+			// Named modules and compilation hints retain their normal API path.
+			// In particular, an invalid/pending module must not hide validation
+			// errors that belong to the engine's own request/error scope.
+			const cached = desc && reusableModules.get(desc['code']);
+			if (cached && cached.valid && !deviceLost && cached.module['label'] === '' && (desc['label'] === undefined || desc['label'] === '')
+					&& (desc['compilationHints'] === undefined || (Array.isArray(desc['compilationHints']) && desc['compilationHints'].length === 0))
+					&& Object.keys(desc).every(function (key) { return key === 'code' || key === 'label' || key === 'compilationHints'; })) {
+				stats['modules_reused']++;
+				return cached.module;
+			}
+			const module = createModule(desc);
 			codes.set(module, desc['code']);
-		});
+			return module;
+		};
 		wrapMethod(device, 'createBindGroupLayout', function (desc, layout) {
 			bglEntries.set(layout, canonical(desc['entries'], engineRef));
 		});
@@ -331,8 +347,10 @@ const WebGPUPipelinePack = (function () {
 		});
 		if (device['lost']) {
 			device['lost'].then(function () {
+				deviceLost = true;
 				prepared.clear();
 				codeIndex.clear();
+				reusableModules.clear();
 			});
 		}
 
@@ -350,6 +368,10 @@ const WebGPUPipelinePack = (function () {
 			return response.text();
 		}).then(function (text) {
 			stats['download_end_ms'] = performance.now();
+			if (deviceLost) {
+				report();
+				return;
+			}
 			const split = text.indexOf('\n');
 			if (split < 0) {
 				report();
@@ -374,6 +396,8 @@ const WebGPUPipelinePack = (function () {
 					const start = performance.now();
 					modules[i] = device['createShaderModule']({ 'code': pack['modules'][i] });
 					stats['module_call_ms'] += performance.now() - start;
+					const entry = { module: modules[i], valid: false };
+					reusableModules.set(pack['modules'][i], entry);
 				}
 				return modules[i];
 			};
@@ -408,9 +432,15 @@ const WebGPUPipelinePack = (function () {
 				}
 				let promise;
 				let key;
+				const usedModules = [];
 				const row = { 'index': index, 'kind': entry['kind'], 'start_ms': performance.now(), 'requests': 0 };
 				try {
 					const desc = build(entry['desc']);
+					['vertex', 'fragment', 'compute'].forEach(function (stage) {
+						if (desc[stage]) {
+							usedModules.push(reusableModules.get(codes.get(desc[stage]['module'])));
+						}
+					});
 					key = entry['kind'] + JSON.stringify(canonical(desc, engineRef));
 					if (prepared.has(key)) {
 						return;
@@ -433,6 +463,17 @@ const WebGPUPipelinePack = (function () {
 					report();
 				};
 				cached.promise = promise.then(function (pipeline) {
+					// Successful async pipeline creation validates its shader
+					// modules. No extra diagnostics request or blocking wait is
+					// needed; unfinished/failed preparations stay on the native path.
+					if (!deviceLost) {
+						usedModules.forEach(function (moduleEntry) {
+							if (moduleEntry) {
+								moduleEntry.valid = true;
+							}
+						});
+					}
+					usedModules.length = 0;
 					finishTiming(row, null);
 					cached.pipeline = pipeline;
 					stats['compiled']++;
