@@ -1,0 +1,165 @@
+{
+  "output": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2",
+  "device": {
+    "ssh": "C:/Windows/System32/OpenSSH/ssh.exe",
+    "ssh_config": "C:/Users/davta/work/s25-device-automation-20261210/ssh_config",
+    "host": "s25-benchmark",
+    "serial": "127.0.0.1:42085",
+    "model": "SM-S938U1"
+  },
+  "max_start_c": 35.5,
+  "max_loaded_c": 36.5,
+  "require_unplugged": true,
+  "fixed_performance": false,
+  "perfetto_config": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\gpu-work.pbtx",
+  "input_route": {
+    "duration_ms": 27000,
+    "mark_prefix": "INPUT_ROUTE",
+    "steps": [
+      {
+        "at_ms": 0,
+        "action": {
+          "type": "keydown",
+          "key": "Shift",
+          "code": "ShiftLeft"
+        }
+      },
+      {
+        "at_ms": 0,
+        "action": {
+          "type": "keydown",
+          "key": "w",
+          "code": "KeyW"
+        }
+      },
+      {
+        "at_ms": 6900,
+        "action": {
+          "type": "keyup",
+          "key": "w",
+          "code": "KeyW"
+        }
+      },
+      {
+        "at_ms": 7300,
+        "action": {
+          "type": "keydown",
+          "key": "d",
+          "code": "KeyD"
+        }
+      },
+      {
+        "at_ms": 7550,
+        "action": {
+          "type": "keyup",
+          "key": "d",
+          "code": "KeyD"
+        }
+      },
+      {
+        "at_ms": 7900,
+        "action": {
+          "type": "keydown",
+          "key": "e",
+          "code": "KeyE"
+        }
+      },
+      {
+        "at_ms": 8050,
+        "action": {
+          "type": "keyup",
+          "key": "e",
+          "code": "KeyE"
+        }
+      },
+      {
+        "at_ms": 8300,
+        "action": {
+          "type": "keydown",
+          "key": "a",
+          "code": "KeyA"
+        }
+      },
+      {
+        "at_ms": 8950,
+        "action": {
+          "type": "keyup",
+          "key": "a",
+          "code": "KeyA"
+        }
+      },
+      {
+        "at_ms": 9300,
+        "action": {
+          "type": "keydown",
+          "key": "e",
+          "code": "KeyE"
+        }
+      },
+      {
+        "at_ms": 9450,
+        "action": {
+          "type": "keyup",
+          "key": "e",
+          "code": "KeyE"
+        }
+      },
+      {
+        "at_ms": 9700,
+        "action": {
+          "type": "keydown",
+          "key": "d",
+          "code": "KeyD"
+        }
+      },
+      {
+        "at_ms": 10100,
+        "action": {
+          "type": "keyup",
+          "key": "d",
+          "code": "KeyD"
+        }
+      },
+      {
+        "at_ms": 10400,
+        "action": {
+          "type": "keydown",
+          "key": "w",
+          "code": "KeyW"
+        }
+      },
+      {
+        "at_ms": 16300,
+        "action": {
+          "type": "keyup",
+          "key": "w",
+          "code": "KeyW"
+        }
+      },
+      {
+        "at_ms": 16300,
+        "action": {
+          "type": "keyup",
+          "key": "Shift",
+          "code": "ShiftLeft"
+        }
+      },
+      {
+        "at_ms": 17000,
+        "mark": "extraction_hold"
+      }
+    ]
+  },
+  "runs": [
+    {
+      "label": "original engine: identical extraction route",
+      "url": "https://ws-01.tail95ea1d.ts.net:48005/stormbreak-pacing-20261211/native/game.html?touch&stats&quick&stress4&shadowpassmerge=0&perfcounters"
+    }
+  ],
+  "browser_connection": "Native Chrome tab created by Android VIEW intent, attached only by its unique target ID",
+  "thermal_policy": "Same predeclared limits for both runs, thermal status 0 before route. Actual endpoint state and GPU clocks must be reported; diagnostic only.",
+  "max_thermal_status": 0,
+  "required_native_identity": null,
+  "route_kind": "extraction",
+  "close_before_download": true
+}

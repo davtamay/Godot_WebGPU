@@ -1,0 +1,290 @@
+[
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\checkpoint.json",
+    "bytes": 9500,
+    "sha256": "dc057c0d9e4f14404fa703d71791fa8b6e1b14fb08f9977ea9e350da9a097f80",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\checkpoint.json",
+    "bytes": 15507,
+    "sha256": "bd1f0555160e0b31c349a6194a78f5847dc3b168547f09c8977c056318ac9f71",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\cache-reasons-v2\\report.json",
+    "bytes": 16207,
+    "sha256": "648d04a8b8f764a584a1d4fc92a5987134bcf13b83bca380a37af14374a59172",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\manifest-regression.json",
+    "bytes": 2047,
+    "sha256": "1abc61477963f2d04f529d3ebd3baf9fa847a8c745be3fd075f42574866d251e",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\warm-runtime-regression.json",
+    "bytes": 649,
+    "sha256": "4972f1dfa66a0529fffee314ecc152f76616f1d79118878cf915b2bac6868006",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\extraction-dawn-v1\\report.json",
+    "bytes": 2760501,
+    "sha256": "b6c41ead9cb04f97634039bdc72be95f55e90d349a2a4510ce72f561b1eb4807",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\frame-trace\\FINAL_VALIDATION.json",
+    "bytes": 7110,
+    "sha256": "19bdc093cfc34c084c2498ccdaa4422c4ce8d4182cc00e691264699a7160d4ce",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\s25-trace\\checkpoint.json",
+    "bytes": 10453,
+    "sha256": "04ceb0fb41b33b9b4a5fcb201ca0698479e2b3c541ae50654fa1e8525f411603",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\fullscreen-build\\checkpoint.json",
+    "bytes": 4141,
+    "sha256": "7a213795f722c2345c4b456c45a43222823a854f95cc2d88b204c87eed4c8196",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\fullscreen-build\\build-manifest.json",
+    "bytes": 2230,
+    "sha256": "b78c73f04304fc16eb478342bc428f4b31c6f8c1058fab3244f1eb10c00ff76b",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\fullscreen-build\\gameplay-smoke.json",
+    "bytes": 1703,
+    "sha256": "feee4617137ed7d07ce0b6f29623cd19e779d29eec0202da34085560738df224",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\fullscreen-build\\lint-baseline-comparison.json",
+    "bytes": 2615,
+    "sha256": "eaf5860f4b2c408a55af77c4e721c0a866c666e6630203d1a9bb649c7ca4be41",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\bundle-diagnostic-build\\build-manifest.json",
+    "bytes": 1703,
+    "sha256": "5b00bec480d607adb9cbc816c2f0a4240c1ed7be3ae4699ba42e1b862d279515",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\bundle-final-no-build\\build-manifest.json",
+    "bytes": 1709,
+    "sha256": "98cd33ae84b45e1ae1772fa8e0a321fccc1d2991c7b01b8cc7fa10906c47c696",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\bundle-diagnostic-build\\source-snapshot.zip",
+    "bytes": 126994,
+    "sha256": "17edefc4265ba433d4f5dd72b23cdd2c26f446c50ae77093b8c1cc8c8645b7b8",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\bundle-diagnostic-build\\bundle-fix.patch",
+    "bytes": 8649,
+    "sha256": "829f72bdd38c3473e35d1edb8052008505804cbaaaaa9d36b0ea1bfeeda765d9",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\handoff-20261211\\checks.json",
+    "bytes": 5180,
+    "sha256": "1672085eda41f7383260908a7a9b7e464db029809a39ae9bbbec924dd3a6d2b9",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\handoff-20261211\\native-build-verification.json",
+    "bytes": 1541,
+    "sha256": "98c64f0758c52f3087d09f1866813fb350125c78993bb2f9df0569131ec489d1",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\handoff-20261211\\frame-pacing-browser\\report.json",
+    "bytes": 3605,
+    "sha256": "bb7809ce9760c8d59ff461c22984464d0f78c34a7341870479af9478e103b6cd",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\checkpoint.json",
+    "bytes": 174094,
+    "sha256": "997112bfd8c5f61d485fea62a16a81d023becb3c1b8a873f4ba97cc0df3c2c68",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\findings.json",
+    "bytes": 11877,
+    "sha256": "7bd65ca2c380d78d0d7f9f6a630b22aefa03d2086803787590e778dfca337c2f",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\comparison.json",
+    "bytes": 13917,
+    "sha256": "8cb060e77b73aa5db9c8033a4763da2a6076ede9c829ee01aea2ecd0e8fcfc8f",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\runtime-preflight.json",
+    "bytes": 493,
+    "sha256": "36b68ff7a23b961de2f3b7ea3d7d92c4a836b412211e0460cb057f0c30e4d952",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\capture-source.zip",
+    "bytes": 35379,
+    "sha256": "316fa3a55d365b5ca0dcbb112ef7cb7ee4aa1ee88d6a80de7c964f5b2e35d488",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\pass-cost-v2\\report.json",
+    "bytes": 4073120,
+    "sha256": "3be4cf440aaa8d90cbd6c76681b0f2d5abacbe0b5f2384e67bf21357848e7c2c",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\pass-cost-v2\\report-summary.json",
+    "bytes": 127388,
+    "sha256": "14c6163cf971a3ded0f1f4ceb72d3bebeed55935b346c2ed973017414b62e192",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\pass-cost-v2\\sample-validation.json",
+    "bytes": 2310,
+    "sha256": "c91e8c4a22bbd0a5ef5b93a212f470ddb4204e538188676f5784af7283554689",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2\\report.json",
+    "bytes": 2619479,
+    "sha256": "2702101947a4f94ffd2647c823ecf4562ec7fcb780b6a52fa07bb08b7b94f815",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2\\analysis.json",
+    "bytes": 326279,
+    "sha256": "397db662d70ca87821979e97edfc68c8f37e4b876750623e7d2dd113299da9e9",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2\\phase-analysis.json",
+    "bytes": 12177,
+    "sha256": "eca83084a78b6ad4135e3aa2aa83f0b80e23accb78eb811938d700abf4a5f90d",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2\\gpu-attribution.json",
+    "bytes": 15060,
+    "sha256": "2ae049ef83e47aa6235f4f62b162ff55a1c7b154e02af4659dd7d5d7282efad0",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2\\frame-trace.json",
+    "bytes": 593681,
+    "sha256": "224a03b4bc0a032ff55fd3cbe8e7f8a71ce7c83a4893df3f2db83a3c740723e0",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2\\frame-summary.json",
+    "bytes": 12786,
+    "sha256": "2c0935c330f94a8535cc0b296cf7aff011123ff6676420ec0ea7b6ea39bfb6bb",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2\\command-trace.json",
+    "bytes": 690945,
+    "sha256": "a123125466daee7c1e1768dd9907087463b9e2da7ca9f39cb80a00ba1e6e5395",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2\\command-summary.json",
+    "bytes": 5860,
+    "sha256": "92d5809c0378a777544a779fc39a06ec4afab645c296543d6ccaed7fe51ac72c",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2\\sprint-1797012461789-0.pftrace",
+    "bytes": 98258785,
+    "sha256": "02126e4b8342fa82971236525f11df3c6d1b2ccd8944840ba581eea886bb899c",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\cache-fixed-v2\\report.json",
+    "bytes": 2862566,
+    "sha256": "feb3e2eb6fe7d71e6b8ee9e261eb8c450fe77d2d4fa0aef1d535c4db045d4bfb",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\cache-fixed-v2\\analysis.json",
+    "bytes": 309968,
+    "sha256": "a53a23ecbd7e1e9319daae1e5ac4d03c47e3a94128c64fccd8d2b92184a72b69",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\cache-fixed-v2\\phase-analysis.json",
+    "bytes": 12197,
+    "sha256": "4dc8fcf4f21446113adc50c08d7f88519e195af4bacdaeeaa7c095d2007d9b7d",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\cache-fixed-v2\\gpu-attribution.json",
+    "bytes": 15042,
+    "sha256": "75ec2fd0dda1765c19f90256a0622cc10b6379c376cc01b29640551cdd7860fa",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\cache-fixed-v2\\frame-trace.json",
+    "bytes": 637867,
+    "sha256": "b24e99e899b983832a283a5f2c1de6a0f022c3eaddb9862d77fc9e65eb4e4fd7",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\cache-fixed-v2\\frame-summary.json",
+    "bytes": 8590,
+    "sha256": "359704e80a0d5d2d30d83528a72e8e2965a154f816c0b9ebdab7e164bb1d88f5",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\cache-fixed-v2\\command-trace.json",
+    "bytes": 780853,
+    "sha256": "b1859a1d92fce51439e39350b432a07dd0b92ae20bd0c681d90c7f90990eab29",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\cache-fixed-v2\\command-summary.json",
+    "bytes": 5269,
+    "sha256": "51a9adb3b52c3d306516362deff6fbb662750beb5fdf557e13b83885a374e914",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\cache-fixed-v2\\sprint-1797012828413-0.pftrace",
+    "bytes": 80575749,
+    "sha256": "418124efe8295e757ab564182daaabca6ab2e64278ddae947f5ba4b73bfd3736",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2\\worst-gpu-slices.json",
+    "bytes": 15766,
+    "sha256": "d2988b82e220aa583d73846bbbc258b0c46836482ae6fdc9641487f9ffe20a40",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2\\resource-correlation.json",
+    "bytes": 23999,
+    "sha256": "aee214b3d19eb46c6b4248ba17b9b4ddae0b4161fba1c467f7ed6540d214c176",
+    "stored_in_git": false
+  },
+  {
+    "local_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\s25-trace\\capture-v5\\sprint-1797006841328-0.pftrace",
+    "bytes": 72935624,
+    "sha256": "b2d7c8f9dd74a951f3cbde528b7ed50070d19706b8bf3063e28fba395c1c528b",
+    "stored_in_git": false
+  }
+]
