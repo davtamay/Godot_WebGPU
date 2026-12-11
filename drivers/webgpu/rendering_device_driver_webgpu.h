@@ -985,6 +985,13 @@ public:
 	// Bumped whenever any resource class a bundle can reference is freed;
 	// cache entries recorded under an older epoch are treated as misses.
 	uint64_t resource_epoch = 0;
+	// Direct-only vertex/index buffers (for example, transient canvas geometry)
+	// must not invalidate unrelated cached passes when freed. Bind-group buffers
+	// are conservatively included at group creation; direct buffer bindings are
+	// included only when encoded into a bundle. Entries survive bundle eviction
+	// and are removed at buffer_free, before the handle can be reused.
+	HashSet<WGPUBuffer> bundle_buffer_references;
+	void _invalidate_buffer_bundles(WGPUBuffer p_buffer);
 	bool use_render_bundles = true;
 	bool use_pipeline_warm = true;
 	bool use_pipeline_gate = true;
@@ -1048,6 +1055,13 @@ public:
 		uint32_t pipelines_created = 0;
 		uint32_t native_subgroup_modules = 0;
 		uint32_t sync_compiles_during_background = 0;
+		uint32_t bundle_buffer_invalidations = 0;
+		uint32_t bundle_buffer_unreferenced_frees = 0;
+		uint32_t bundle_texture_invalidations = 0;
+		uint32_t bundle_sampler_invalidations = 0;
+		uint32_t bundle_shader_invalidations = 0;
+		uint32_t bundle_uniform_invalidations = 0;
+		uint32_t bundle_pipeline_invalidations = 0;
 	};
 	PerfCounters perf;
 	bool perf_counters_enabled = false;
