@@ -13,6 +13,7 @@ const server = http.createServer((req, res) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 let browser;
+let deadline;
 const errors = [];
 try {
     browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome', headless: true });
@@ -20,10 +21,12 @@ try {
     page.on('pageerror', e => errors.push(String(e)));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    const result = await page.evaluate(async () => {
+    const result = await Promise.race([page.evaluate(async () => {
+        window.__smokeStage = 'adapter';
         const adapter = await navigator.gpu.requestAdapter();
         if (!adapter) throw new Error('WebGPU adapter required');
         const device = await adapter.requestDevice();
+        window.__smokeStage = 'initial pipelines';
         const validation = [];
         device.addEventListener('uncapturederror', e => validation.push(e.error.message));
         window.__godotWebGPUPipelineKeys = '# engine smoke\n';
@@ -58,10 +61,13 @@ try {
             d.queue.submit([encoder.finish()]);
             await read.mapAsync(GPUMapMode.READ);
             const bytes = read.getMappedRange();
-            const output = { pixel: Array.from(new Uint8Array(bytes, 0, 4)), values: Array.from(new Uint32Array(bytes, 256 * 8, 4)) };
+            const pixels = [];
+            for (let y = 0; y < 8; y++) pixels.push(...new Uint8Array(bytes, y * 256, 8 * 4));
+            const output = { pixel: Array.from(new Uint8Array(bytes, 0, 4)), pixels, values: Array.from(new Uint32Array(bytes, 256 * 8, 4)) };
             read.unmap(); read.destroy(); data.destroy(); texture.destroy();
             return output;
         }
+        window.__smokeStage = 'initial readback';
         const first = await draw(device, cp, rp, rp2);
         let saved;
         const objectURL = URL.createObjectURL;
@@ -69,36 +75,53 @@ try {
         HTMLAnchorElement.prototype.click = function () {};
         __godotWebGPUSavePipelinePack();
         const text = await saved.text(), body = JSON.parse(text.split('\n')[1]);
+        window.__smokeStage = 'replay device';
         const replay = await (await navigator.gpu.requestAdapter()).requestDevice();
         replay.addEventListener('uncapturederror', e => validation.push(e.error.message));
+        const replayModules = [];
+        const createModule = replay.createShaderModule.bind(replay);
+        replay.createShaderModule = desc => { const module = createModule(desc); replayModules.push(module); return module; };
         const pipelines = {};
         for (const [name, kind] of [['createRenderPipelineAsync', 'render'], ['createComputePipelineAsync', 'compute']]) {
             const create = replay[name].bind(replay);
             replay[name] = desc => create(desc).then(p => { pipelines[kind] = p; return p; });
         }
         window.fetch = async () => new Response(text);
+        window.__smokeStage = 'pack preparation';
         await Pack.compile(replay, 'recorded.pack');
         const until = performance.now() + 15000;
         while (__godotWebGPUPackPending > 0 && performance.now() < until) await new Promise(r => setTimeout(r, 10));
         if (__godotWebGPUPackPending !== 0) throw new Error('Pack compilation did not finish');
+        const preparedModuleCount = replayModules.length;
         const freshGroup = replay.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } }] });
         const freshLayout = replay.createPipelineLayout({ bindGroupLayouts: [freshGroup] });
         const shared = await replay.createComputePipelineAsync({layout:freshLayout,compute:{module:replay.createShaderModule({code:computeCode}),entryPoint:'main',constants:{m:7,p:3}}});
         if (shared !== pipelines.compute || __godotWebGPUPackStats.reused !== 1) throw new Error('Prepared pipeline was not reused');
+        if (replayModules.length !== preparedModuleCount || __godotWebGPUPackStats.modules_reused !== 1) throw new Error('Validated shader module was recreated');
+        window.__smokeStage = 'replay readback';
         const second = await draw(replay, shared, pipelines.render, pipelines.render, freshGroup);
         await replay.queue.onSubmittedWorkDone();
         device.destroy(); replay.destroy();
-        return { first, second, validation, pipelines: body.pipelines.length, modules: body.modules.length };
+        window.__smokeStage = 'complete';
+        return { first, second, validation, pipelines: body.pipelines.length, modules: body.modules.length, preparedModuleCount };
+    }), new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error('GPU smoke deadline exceeded')), 45000); })]).catch(async error => {
+        const stage = await Promise.race([page.evaluate(() => window.__smokeStage), new Promise(resolve => setTimeout(() => resolve('unresponsive page'), 1000))]);
+        throw new Error(`${error}; stage=${stage}`);
     });
+    clearTimeout(deadline);
     assert.deepEqual(errors, []);
     assert.deepEqual(result.validation, []);
     assert.equal(result.pipelines, 2);
     assert.equal(result.modules, 2);
+    assert.equal(result.preparedModuleCount, 2);
+    assert.equal(result.first.pixels.length, 256);
     assert.deepEqual(result.first, result.second);
     assert.deepEqual(result.first.values, [52, 53, 54, 55]);
     for (const [i, value] of [64, 128, 191, 255].entries()) assert.ok(Math.abs(result.first.pixel[i] - value) <= 1, 'Expected UNORM color within one rounding step');
     console.log('PASS: actual WebGPU record/replay preserves rendered pixels and compute output; unused pipeline excluded; render bundles covered');
 } finally {
+    clearTimeout(deadline);
     await browser?.close();
+    server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
 }
