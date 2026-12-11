@@ -391,8 +391,12 @@ const Engine = (function () {
 					}
 
 					let config = {};
+					let removeFullscreenListeners = null;
 					try {
 						config = me.config.getGodotConfig(function () {
+							if (removeFullscreenListeners) {
+								removeFullscreenListeners();
+							}
 							me.rtenv = null;
 						});
 					} catch (e) {
@@ -416,6 +420,9 @@ const Engine = (function () {
 						WebGPUStartup['mark']('main_start');
 						me.rtenv['callMain'](me.config.args);
 						WebGPUStartup['mark']('main_returned');
+						if (me.rtenv) {
+							removeFullscreenListeners = me.config.installFullscreenOnInteraction();
+						}
 						initPromise = null;
 						me.installServiceWorker();
 						resolve();

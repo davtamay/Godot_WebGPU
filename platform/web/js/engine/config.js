@@ -108,6 +108,17 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		focusCanvas: true,
 		/**
+		 * Request canvas fullscreen on the first trusted game interaction after startup.
+		 * Browsers require user activation, so loading the page alone cannot enter fullscreen.
+		 * Exiting fullscreen does not re-arm this one-time request.
+		 *
+		 * @export
+		 * @memberof EngineConfig
+		 * @type {boolean}
+		 * @default
+		 */
+		fullscreenOnFirstInteraction: false,
+		/**
 		 * When enabled, this will turn on experimental virtual keyboard support on mobile.
 		 *
 		 * @export
@@ -343,6 +354,51 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 			 */
 			me[key] = typeof (config[key]) === 'undefined' ? me[key] : config[key];
 		});
+	};
+
+	/**
+	 * @ignore
+	 * @return {function()} Removes the pending gesture listeners on engine exit.
+	 */
+	Config.prototype.installFullscreenOnInteraction = function () {
+		const canvas = this.canvas;
+		const request = canvas.requestFullscreen || canvas.webkitRequestFullscreen;
+		const events = ['pointerup', 'keydown'];
+		let activate = null;
+		function remove() {
+			events.forEach((name) => canvas.removeEventListener(name, activate));
+		}
+		activate = function (event) {
+			if (!event.isTrusted || (navigator.userActivation && !navigator.userActivation.isActive)) {
+				return;
+			}
+			if (event.type === 'pointerup' && event.button !== 0) {
+				return;
+			}
+			if (event.type === 'keydown' && (event.repeat || event.ctrlKey || event.altKey || event.metaKey
+				|| ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(event.key))) {
+				return;
+			}
+			remove();
+			if (document.fullscreenElement || document.webkitFullscreenElement) {
+				return;
+			}
+			try {
+				const result = request.call(canvas);
+				if (result) {
+					result.catch(function () {
+						// A denied request leaves the game playable in the browser window.
+					});
+				}
+			} catch (e) {
+				// Older implementations can reject synchronously.
+			}
+		};
+		if (this.fullscreenOnFirstInteraction && request
+			&& (document.fullscreenEnabled || document.webkitFullscreenEnabled)) {
+			events.forEach((name) => canvas.addEventListener(name, activate));
+		}
+		return remove;
 	};
 
 	/**
