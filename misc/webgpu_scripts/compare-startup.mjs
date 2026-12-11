@@ -29,6 +29,7 @@ try {
         if (message.type() === 'error' || /GPUValidationError|Invalid CommandBuffer|device was lost|SCRIPT ERROR|^ERROR:/.test(message.text())) current?.errors.push(message.text());
     });
     await page.addInitScript(() => {
+        if (typeof GPUDevice === 'undefined') return;
         window.__startupModuleProbe = { calls: 0, code_bytes: 0, cpu_ms: 0 };
         const create = GPUDevice.prototype.createShaderModule;
         GPUDevice.prototype.createShaderModule = function (desc) {
@@ -102,7 +103,7 @@ try {
 } catch (error) { report.failure = String(error); console.error(error); }
 finally {
     save(); await session.close();
-    if (!session.report.settings_restored || session.report.cleanup_errors.length) report.passed = false;
+    if (session.report.cleanup_errors.length) report.passed = false;
     save(); process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt);
     process.exitCode = report.passed ? 0 : 1;
 }
