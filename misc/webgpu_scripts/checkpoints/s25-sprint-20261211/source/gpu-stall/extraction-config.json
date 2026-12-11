@@ -1,0 +1,164 @@
+{
+  "output": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\extraction-dawn-v1",
+  "device": {
+    "ssh": "C:/Windows/System32/OpenSSH/ssh.exe",
+    "ssh_config": "C:/Users/davta/work/s25-device-automation-20261210/ssh_config",
+    "host": "s25-benchmark",
+    "serial": "127.0.0.1:42085",
+    "model": "SM-S938U1"
+  },
+  "max_start_c": 34.5,
+  "max_loaded_c": 39,
+  "require_unplugged": true,
+  "fixed_performance": false,
+  "perfetto_config": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\dawn.pbtx",
+  "input_route": {
+    "duration_ms": 27000,
+    "mark_prefix": "INPUT_ROUTE",
+    "steps": [
+      {
+        "at_ms": 0,
+        "action": {
+          "type": "keydown",
+          "key": "Shift",
+          "code": "ShiftLeft"
+        }
+      },
+      {
+        "at_ms": 0,
+        "action": {
+          "type": "keydown",
+          "key": "w",
+          "code": "KeyW"
+        }
+      },
+      {
+        "at_ms": 6900,
+        "action": {
+          "type": "keyup",
+          "key": "w",
+          "code": "KeyW"
+        }
+      },
+      {
+        "at_ms": 7300,
+        "action": {
+          "type": "keydown",
+          "key": "d",
+          "code": "KeyD"
+        }
+      },
+      {
+        "at_ms": 7550,
+        "action": {
+          "type": "keyup",
+          "key": "d",
+          "code": "KeyD"
+        }
+      },
+      {
+        "at_ms": 7900,
+        "action": {
+          "type": "keydown",
+          "key": "e",
+          "code": "KeyE"
+        }
+      },
+      {
+        "at_ms": 8050,
+        "action": {
+          "type": "keyup",
+          "key": "e",
+          "code": "KeyE"
+        }
+      },
+      {
+        "at_ms": 8300,
+        "action": {
+          "type": "keydown",
+          "key": "a",
+          "code": "KeyA"
+        }
+      },
+      {
+        "at_ms": 8950,
+        "action": {
+          "type": "keyup",
+          "key": "a",
+          "code": "KeyA"
+        }
+      },
+      {
+        "at_ms": 9300,
+        "action": {
+          "type": "keydown",
+          "key": "e",
+          "code": "KeyE"
+        }
+      },
+      {
+        "at_ms": 9450,
+        "action": {
+          "type": "keyup",
+          "key": "e",
+          "code": "KeyE"
+        }
+      },
+      {
+        "at_ms": 9700,
+        "action": {
+          "type": "keydown",
+          "key": "d",
+          "code": "KeyD"
+        }
+      },
+      {
+        "at_ms": 10100,
+        "action": {
+          "type": "keyup",
+          "key": "d",
+          "code": "KeyD"
+        }
+      },
+      {
+        "at_ms": 10400,
+        "action": {
+          "type": "keydown",
+          "key": "w",
+          "code": "KeyW"
+        }
+      },
+      {
+        "at_ms": 16300,
+        "action": {
+          "type": "keyup",
+          "key": "w",
+          "code": "KeyW"
+        }
+      },
+      {
+        "at_ms": 16300,
+        "action": {
+          "type": "keyup",
+          "key": "Shift",
+          "code": "ShiftLeft"
+        }
+      },
+      {
+        "at_ms": 17000,
+        "mark": "extraction_hold"
+      }
+    ]
+  },
+  "runs": [
+    {
+      "label": "Verified engine: extraction and laboratory retirement",
+      "url": "https://ws-01.tail95ea1d.ts.net:48005/stormbreak-bundle-verified-20261211/native/game.html?touch&stats&quick&stress4&shadowpassmerge=0&perfcounters"
+    }
+  ],
+  "browser_connection": "Native Chrome tab created by Android VIEW intent, attached only by its unique target ID",
+  "thermal_policy": "Require thermal status 0 and unplugged; record battery temperatures. Instrumented diagnostic only.",
+  "max_thermal_status": 0,
+  "required_native_identity": "references-v2",
+  "route_kind": "extraction"
+}

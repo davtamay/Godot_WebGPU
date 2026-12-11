@@ -1,0 +1,82 @@
+{
+  "output": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\candidate-verified-dawn-v1",
+  "device": {
+    "ssh": "C:/Windows/System32/OpenSSH/ssh.exe",
+    "ssh_config": "C:/Users/davta/work/s25-device-automation-20261210/ssh_config",
+    "host": "s25-benchmark",
+    "serial": "127.0.0.1:42085",
+    "model": "SM-S938U1"
+  },
+  "max_start_c": 34.5,
+  "max_loaded_c": 39,
+  "require_unplugged": true,
+  "fixed_performance": false,
+  "perfetto_config": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\dawn.pbtx",
+  "input_route": {
+    "duration_ms": 13800,
+    "mark_prefix": "INPUT_ROUTE",
+    "steps": [
+      {
+        "at_ms": 0,
+        "action": {
+          "type": "keydown",
+          "code": "ShiftLeft",
+          "key": "Shift"
+        }
+      },
+      {
+        "at_ms": 0,
+        "action": {
+          "type": "keydown",
+          "code": "KeyW",
+          "key": "W"
+        },
+        "mark": "sprint_out"
+      },
+      {
+        "at_ms": 6400,
+        "action": {
+          "type": "keyup",
+          "code": "KeyW",
+          "key": "W"
+        },
+        "mark": "turn"
+      },
+      {
+        "at_ms": 7400,
+        "action": {
+          "type": "keydown",
+          "code": "KeyS",
+          "key": "S"
+        },
+        "mark": "sprint_return"
+      },
+      {
+        "at_ms": 13800,
+        "action": {
+          "type": "keyup",
+          "code": "KeyS",
+          "key": "S"
+        }
+      },
+      {
+        "at_ms": 13800,
+        "action": {
+          "type": "keyup",
+          "code": "ShiftLeft",
+          "key": "Shift"
+        }
+      }
+    ]
+  },
+  "runs": [
+    {
+      "label": "Verified native engine: selective bundle invalidation",
+      "url": "https://ws-01.tail95ea1d.ts.net:48005/stormbreak-bundle-verified-20261211/native/game.html?touch&stats&quick&stress4&shadowpassmerge=0&perfcounters"
+    }
+  ],
+  "browser_connection": "Native Chrome tab created by Android VIEW intent, attached only by its unique target ID",
+  "thermal_policy": "Record mild thermal status (1) and label diagnostic only; abort/cool for status 2 or higher",
+  "max_thermal_status": 0,
+  "required_native_identity": "references-v2"
+}

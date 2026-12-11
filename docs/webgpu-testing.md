@@ -142,3 +142,113 @@ This is opt-in attribution tooling, not a performance optimization. Extra
 timestamps and stdout reporting add overhead, especially on tile-based GPUs.
 Use profiles to locate expensive work, then validate changes using the ordinary
 export with profiling disabled and identical rendering settings.
+
+## Held-input routes on a physical browser
+
+A capture profile step can contain `keyboard_route` to schedule held keys on
+the device, avoiding SSH/CDP round-trip delays between input events. For example:
+
+```json
+{"at_ms": 3000, "keyboard_route": {
+  "duration_ms": 6400, "mark_prefix": "sprint",
+  "steps": [
+    {"at_ms": 0, "action": {"type": "keydown", "code": "ShiftLeft", "key": "Shift"}},
+    {"at_ms": 0, "action": {"type": "keydown", "code": "KeyW", "key": "W"}},
+    {"at_ms": 6400, "action": {"type": "keyup", "code": "KeyW", "key": "W"}},
+    {"at_ms": 6400, "action": {"type": "keyup", "code": "ShiftLeft", "key": "Shift"}}
+  ]
+}}
+```
+
+The route uses synthetic DOM keyboard events through the engine's browser input
+handlers. It records actual event times and emits user-timing marks for Android
+presentation traces. This is not a deterministic physics-tick replay: validate
+the resulting positions, timing drift and scene coverage. Routes release held
+keys on completion, interruption or a visibility change. The capture duration
+must include the entire route; a route blocks subsequent profile steps until it
+finishes. Use identical routes, render targets and quality in paired runs, with
+predeclared thermal/power gates and measured GPU clock matching. Keep diagnostic
+traces separate from uninstrumented performance validation.
+
+`AndroidBrowserSession` observes Android rotation and screen-timeout settings
+but never changes them. The device must already have the required orientation;
+the capture rejects a portrait or hidden game instead of forcing a persistent
+landscape lock. Keep it visible using the game's normal fullscreen controls or
+the user's chosen display settings. Before/after settings and cleanup failures
+are recorded, and losing the debugging connection fails the run. This policy
+does not undo settings left by an older runner; recover those from that run's
+`original_settings` before testing again.
+
+## Frame traces for engine stall attribution
+
+Set `frame_pacing` in a capture profile to opt into the engine tooling's browser
+recorder. No native binary, game code, camera behavior or rendering setting is
+changed. For a held-input route with `mark_prefix: "INPUT_ROUTE"`, use:
+
+```json
+{
+  "measure_task_cpu": true,
+  "frame_pacing": {
+    "track_queue": true,
+    "capacity": 12000,
+    "mark_prefixes": ["INPUT_ROUTE_"],
+    "console_prefixes": ["ENGINE_BENCHMARK_PHASE "]
+  }
+}
+```
+
+The runner saves `frame-trace.json` and `frame-summary.json` alongside its report.
+Movement marks retain the browser's monotonic timestamp; optional engine phase
+console messages are timestamped at the original console call. The trace records
+rendering callback duration, texture acquisition, queue submission, long tasks,
+and optional queue-completion notifications. Completion tails are drained for
+up to two seconds after capture stops; unresolved observations, failed queries
+and every storage overflow are reported. A nonzero loss counter or pending
+completion must be carried into the analysis rather than called a complete trace.
+
+Queue completion includes earlier queued work and JavaScript notification delay;
+it is not a GPU execution timestamp or physical presentation measurement. A gap
+between rendering callbacks can also contain other callbacks or browser work.
+Only the browser main realm is instrumented: worker rendering needs its own
+instrumentation. Keep these scopes separate when selecting an engine-level fix.
+
+`measure_task_cpu` reports renderer-main-thread task CPU using two CDP metric
+snapshots with the `threadTicks` time domain explicitly selected (the default
+`timeTicks` domain measures elapsed task time). Compare identical immutable exports and input routes with tracing off
+and on, serially in ABBA order. Report the measured overhead and run variation;
+do not treat a profiled trace as an uninstrumented speedup measurement.
+
+Run `node misc/webgpu_scripts/test-frame-pacing-profile.mjs` for hook contracts.
+`node misc/webgpu_scripts/test-frame-pacing-browser.mjs PLAYWRIGHT_ROOT NEW_DIR`
+checks an actual WebGPU workload against independent callback/API timestamps,
+an injected 80 ms CPU stall, movement marks, completion associations and identical
+readback pixels with tracing off/on. It leaves a standalone trace and ground
+truth in the new directory and closes its own browser and loopback server.
+
+Web exports can enable `html/fullscreen_on_first_interaction` (loader option
+`fullscreenOnFirstInteraction: true`). The engine requests canvas fullscreen on
+the first trusted game tap or key press after startup. Page load alone cannot
+satisfy the browser's user-activation requirement. Denial leaves the game in the
+browser window; exiting fullscreen does not automatically enter it again. The
+option does not lock orientation or change graphics quality. Keep fullscreen
+viewport changes separate from frame-pacing comparisons.
+
+Run `node misc/webgpu_scripts/test-fullscreen-startup.mjs` for activation and
+cleanup contracts, then `node misc/webgpu_scripts/test-fullscreen-browser.mjs
+PLAYWRIGHT_ROOT` for real Chromium touch/key activation and exit behavior.
+
+Run `python misc/webgpu_scripts/test-bundle-buffer-lifetime.py` to exercise the
+native bundle replay and invalidation code with direct-only buffer churn,
+vertex/index/indirect references, and recycled handles. Bind-group buffers remain
+conservative invalidation dependencies. This prevents transient geometry that
+never entered a bundle from evicting unrelated cached passes. Use the existing
+`?perfcounters` counters to verify cache reuse in a real workload; improved cache
+hits alone do not establish reduced physical presentation stalls.
+
+After replacing the engine in a partitioned test export, regenerate the service
+worker's runtime hash and byte count as well as the loader's WASM size. Run
+`python misc/webgpu_scripts/check-runtime-manifest.py EXPORT_DIR` before testing.
+A stale runtime pin can retrieve an older, valid engine from the shared runtime
+cache even under a new export URL. Verify with a warm-cache browser session and
+a marker emitted by the native candidate; a fresh browser context alone does
+not cover this failure.
