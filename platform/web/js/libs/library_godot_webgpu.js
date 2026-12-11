@@ -796,6 +796,12 @@ const GodotWebGPU = {
 		return window.location.search.indexOf('nopasselide') >= 0 ? 0 : 1;
 	},
 
+	godot_js_webgpu_use_shadow_pass_merge__sig: 'i',
+	godot_js_webgpu_use_shadow_pass_merge: function () {
+		// Candidate A/B switch. Keep opt-in until physical validation passes.
+		return new URLSearchParams(window.location.search).get('shadowpassmerge') === '1' ? 1 : 0;
+	},
+
 	godot_js_webgpu_use_readback_mirror__sig: 'i',
 	godot_js_webgpu_use_readback_mirror: function () {
 		// ?noreadbackmirror keeps no CPU copy of vertex and index buffers,
