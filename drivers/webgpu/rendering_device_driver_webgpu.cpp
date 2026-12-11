@@ -639,6 +639,10 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 					perf.frames, perf.write_buffer_calls, (int)(perf.write_buffer_bytes / 1024),
 					perf.bundle_fastpath_hits, perf.bundle_hash_hits, perf.bundle_builds, perf.bundle_direct,
 					perf.indirect_param_writes, perf.bind_groups_created, perf.pipelines_created, perf.native_subgroup_modules, perf.sync_compiles_during_background));
+			print_line(vformat("WGPUBUNDLE_EPOCH diagnostic=references-v2 epoch=%d buffer=%d unreferenced_buffer=%d texture=%d sampler=%d shader=%d uniform=%d pipeline=%d",
+					resource_epoch, perf.bundle_buffer_invalidations, perf.bundle_buffer_unreferenced_frees,
+					perf.bundle_texture_invalidations, perf.bundle_sampler_invalidations, perf.bundle_shader_invalidations,
+					perf.bundle_uniform_invalidations, perf.bundle_pipeline_invalidations));
 		}
 		perf = PerfCounters();
 	}
@@ -1401,6 +1405,7 @@ void RenderingDeviceDriverWebGPU::_replay_render_records(const CommandBufferInfo
 			} break;
 			case RenderCommandRecord::TYPE_SET_VERTEX_BUFFER: {
 				if (p_bundle_encoder != nullptr) {
+					bundle_buffer_references.insert(rec.set_vertex_buffer.buffer);
 					wgpuRenderBundleEncoderSetVertexBuffer(p_bundle_encoder, rec.set_vertex_buffer.slot, rec.set_vertex_buffer.buffer, rec.set_vertex_buffer.offset, WGPU_WHOLE_SIZE);
 				} else {
 					_pass_set_vertex_buffer(p_cb_info, p_pass_encoder, rec.set_vertex_buffer.slot, rec.set_vertex_buffer.buffer, rec.set_vertex_buffer.offset, WGPU_WHOLE_SIZE);
@@ -1408,6 +1413,7 @@ void RenderingDeviceDriverWebGPU::_replay_render_records(const CommandBufferInfo
 			} break;
 			case RenderCommandRecord::TYPE_SET_INDEX_BUFFER: {
 				if (p_bundle_encoder != nullptr) {
+					bundle_buffer_references.insert(rec.set_index_buffer.buffer);
 					wgpuRenderBundleEncoderSetIndexBuffer(p_bundle_encoder, rec.set_index_buffer.buffer, rec.set_index_buffer.format, rec.set_index_buffer.offset, WGPU_WHOLE_SIZE);
 				} else {
 					_pass_set_index_buffer(p_cb_info, p_pass_encoder, rec.set_index_buffer.buffer, rec.set_index_buffer.format, rec.set_index_buffer.offset, WGPU_WHOLE_SIZE);
@@ -1441,6 +1447,7 @@ void RenderingDeviceDriverWebGPU::_replay_render_records(const CommandBufferInfo
 			} break;
 			case RenderCommandRecord::TYPE_DRAW_INDIRECT: {
 				if (p_bundle_encoder != nullptr) {
+					bundle_buffer_references.insert(rec.draw_indirect.buffer);
 					wgpuRenderBundleEncoderDrawIndirect(p_bundle_encoder, rec.draw_indirect.buffer, rec.draw_indirect.offset);
 				} else {
 					_pass_draw_indirect(p_cb_info, p_pass_encoder, rec.draw_indirect.buffer, rec.draw_indirect.offset);
@@ -1448,6 +1455,7 @@ void RenderingDeviceDriverWebGPU::_replay_render_records(const CommandBufferInfo
 			} break;
 			case RenderCommandRecord::TYPE_DRAW_INDEXED_INDIRECT: {
 				if (p_bundle_encoder != nullptr) {
+					bundle_buffer_references.insert(rec.draw_indirect.buffer);
 					wgpuRenderBundleEncoderDrawIndexedIndirect(p_bundle_encoder, rec.draw_indirect.buffer, rec.draw_indirect.offset);
 				} else {
 					_pass_draw_indexed_indirect(p_cb_info, p_pass_encoder, rec.draw_indirect.buffer, rec.draw_indirect.offset);
@@ -2401,9 +2409,18 @@ RenderingDeviceDriver::BufferID RenderingDeviceDriverWebGPU::buffer_create(uint6
 	return BufferID(buffer);
 }
 
+void RenderingDeviceDriverWebGPU::_invalidate_buffer_bundles(WGPUBuffer p_buffer) {
+	if (bundle_buffer_references.erase(p_buffer)) {
+		resource_epoch++;
+		perf.bundle_buffer_invalidations++;
+	} else {
+		perf.bundle_buffer_unreferenced_frees++;
+	}
+}
+
 void RenderingDeviceDriverWebGPU::buffer_free(BufferID p_buffer) {
 	WEBGPU_MAIN_THREAD_GUARD(buffer_free(p_buffer));
-	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
+	_invalidate_buffer_bundles(((BufferInfo *)p_buffer.id)->buffer);
 	{
 		BufferInfo *freed = (BufferInfo *)p_buffer.id;
 		if (freed->dynamic) {
@@ -3291,6 +3308,7 @@ RenderingDeviceDriver::TextureID RenderingDeviceDriverWebGPU::texture_create_sha
 
 void RenderingDeviceDriverWebGPU::texture_free(TextureID p_texture) {
 	WEBGPU_MAIN_THREAD_GUARD(texture_free(p_texture));
+	perf.bundle_texture_invalidations++;
 	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
 	TextureInfo *texture = (TextureInfo *)p_texture.id;
 	wgpuTextureViewRelease(texture->view);
@@ -3450,6 +3468,7 @@ RenderingDeviceDriver::SamplerID RenderingDeviceDriverWebGPU::sampler_create(con
 void RenderingDeviceDriverWebGPU::sampler_free(SamplerID p_sampler) {
 	comparison_samplers.erase((uint64_t)p_sampler.id);
 	WEBGPU_MAIN_THREAD_GUARD(sampler_free(p_sampler));
+	perf.bundle_sampler_invalidations++;
 	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
 	wgpuSamplerRelease((WGPUSampler)p_sampler.id);
 }
@@ -4980,6 +4999,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 
 void RenderingDeviceDriverWebGPU::shader_free(ShaderID p_shader) {
 	WEBGPU_MAIN_THREAD_GUARD(shader_free(p_shader));
+	perf.bundle_shader_invalidations++;
 	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
 	ShaderInfo *shader = (ShaderInfo *)p_shader.id;
 	for (uint32_t i = 0; i < precompile_queue.size();) {
@@ -5629,6 +5649,12 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 			default:
 				ERR_FAIL_V_MSG(nullptr, vformat("Unsupported uniform type %d on the WebGPU driver.", uniform.type));
 		}
+		if (entry.buffer != nullptr) {
+			// A cached bundle can reach this buffer through the group, without
+			// any vertex/index/indirect record naming it. Keep invalidation
+			// conservative even if this particular group is only used by compute.
+			bundle_buffer_references.insert(entry.buffer);
+		}
 		entries.push_back(entry);
 	}
 
@@ -5676,6 +5702,7 @@ RenderingDeviceDriver::UniformSetID RenderingDeviceDriverWebGPU::uniform_set_cre
 
 void RenderingDeviceDriverWebGPU::uniform_set_free(UniformSetID p_uniform_set) {
 	WEBGPU_MAIN_THREAD_GUARD(uniform_set_free(p_uniform_set));
+	perf.bundle_uniform_invalidations++;
 	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
 	UniformSetInfo *uniform_set = (UniformSetInfo *)p_uniform_set.id;
 	_uniform_set_clear_groups(uniform_set);
@@ -7569,6 +7596,7 @@ bool RenderingDeviceDriverWebGPU::_ensure_compute_pipeline(PipelineInfo *p_pipel
 
 void RenderingDeviceDriverWebGPU::pipeline_free(PipelineID p_pipeline) {
 	WEBGPU_MAIN_THREAD_GUARD(pipeline_free(p_pipeline));
+	perf.bundle_pipeline_invalidations++;
 	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
 	PipelineInfo *pipeline = (PipelineInfo *)p_pipeline.id;
 	if (pipeline->async_ticket != nullptr) {
