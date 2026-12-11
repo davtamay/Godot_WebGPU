@@ -1,4 +1,5 @@
-// Own only the test tab, temporary tunnel/forward and saved display settings.
+// Own only the test tab and temporary tunnel/forward. Leave Android display
+// settings alone: the controller can disappear when wireless debugging stops.
 // SSH and Android wireless debugging must already be authorized.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -23,7 +24,7 @@ export class AndroidBrowserSession {
         assert.ok(Number.isInteger(this.remotePort) && this.remotePort > 1024 && this.remotePort < 65536);
         this.ssh = config.ssh || 'ssh';
         this.sshArgs = ['-F', config.ssh_config, '-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes'];
-        this.report = { settings_restored: false, cleanup_errors: [] };
+        this.report = { display_settings_policy: 'preserve', display_settings_changed: false, cleanup_errors: [] };
         this.checkpoint = checkpoint;
     }
     adb(...args) {
@@ -46,7 +47,7 @@ export class AndroidBrowserSession {
         return { at: Date.now(), battery_c: Number(battery.match(/temperature: (\d+)/)?.[1]) / 10,
             thermal_status: Number(thermal.match(/Thermal Status: (\d+)/)?.[1]) };
     }
-    async open(chromium) {
+    inspectDevice() {
         assert.equal(this.adb('get-state'), 'device', 'Authorized ADB device required');
         assert.match(this.adb('shell', 'dumpsys', 'window', 'policy'), /\bshowing=false\b/, 'Unlock the device before testing');
         const system = this.systemSettings();
@@ -59,11 +60,10 @@ export class AndroidBrowserSession {
         this.report.original_settings = original;
         this.report.model = this.adb('shell', 'getprop', 'ro.product.model');
         this.report.before = this.health();
-        this.checkpoint(); // Persist recovery data before the first mutation.
-        this.settingsChanged = true;
-        this.adb('shell', 'wm', 'user-rotation', 'lock', '1');
-        this.adb('shell', 'wm', 'fixed-to-user-rotation', 'enabled');
-        this.adb('shell', 'settings', 'put', 'system', 'screen_off_timeout', '3600000');
+        this.checkpoint();
+    }
+    async open(chromium) {
+        this.inspectDevice();
         const forward = `tcp:${this.remotePort}`;
         const forwards = this.adb('forward', '--list').split(/\r?\n/).map(line => line.split(/\s+/));
         const existing = forwards.find(parts => parts[1] === forward);
@@ -117,17 +117,11 @@ export class AndroidBrowserSession {
         if (this.browser) await attempt(() => bounded(this.browser.close(), 10000, 'Disconnect CDP'));
         if (this.tunnel) this.tunnel.kill();
         if (this.ownsForward) await attempt(() => this.adb('forward', '--remove', `tcp:${this.remotePort}`));
-        if (this.settingsChanged) {
-            const original = this.report.original_settings;
-            await attempt(() => this.adb('shell', 'wm', 'fixed-to-user-rotation', original.fixed));
-            for (const name of ['user_rotation', 'accelerometer_rotation', 'screen_off_timeout']) {
-                await attempt(() => this.adb('shell', 'settings', 'put', 'system', name, original[name]));
-            }
+        if (this.report.original_settings) {
             await attempt(() => {
-                assert.equal(this.adb('shell', 'wm', 'fixed-to-user-rotation'), original.fixed);
-                const restored = this.systemSettings();
-                for (const name of ['user_rotation', 'accelerometer_rotation', 'screen_off_timeout']) assert.equal(restored[name], original[name]);
-                this.report.settings_restored = true;
+                const observed = this.systemSettings();
+                this.report.after_settings = { fixed: this.adb('shell', 'wm', 'fixed-to-user-rotation') };
+                for (const name of ['user_rotation', 'accelerometer_rotation', 'screen_off_timeout']) this.report.after_settings[name] = observed[name];
             });
             await attempt(() => { this.report.after = this.health(); });
         }
