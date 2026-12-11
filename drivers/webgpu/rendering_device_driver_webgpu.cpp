@@ -170,6 +170,7 @@ int godot_js_webgpu_use_flush_range();
 // 0 when the page URL carries ?nopasselide (benchmark A/B switch for opening
 // load-only render passes at begin even when they draw nothing).
 int godot_js_webgpu_use_pass_elide();
+int godot_js_webgpu_use_shadow_pass_merge();
 // 0 when the page URL carries ?nopcdiff (benchmark A/B switch for uploading
 // every push-constant slot each frame instead of only the changed ones).
 int godot_js_webgpu_use_push_constant_diff();
@@ -496,6 +497,7 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 		print_line("WebGPU: ranged flushes diff the whole slice (?noflushrange).");
 	}
 	use_pass_elide = godot_js_webgpu_use_pass_elide() != 0;
+	use_shadow_pass_merge = godot_js_webgpu_use_shadow_pass_merge() != 0;
 	if (!use_pass_elide) {
 		print_line("WebGPU: load-only render passes open at begin, drawing or not (?nopasselide).");
 	}
@@ -658,6 +660,7 @@ void RenderingDeviceDriverWebGPU::command_pool_free(CommandPoolID p_cmd_pool) {
 	WEBGPU_MAIN_THREAD_GUARD(command_pool_free(p_cmd_pool));
 	CommandPoolInfo *pool = (CommandPoolInfo *)p_cmd_pool.id;
 	for (CommandBufferInfo *cb_info : pool->command_buffers) {
+		_close_held_depth_pass(cb_info);
 		if (cb_info->render_pass_encoder != nullptr && !cb_info->render_pass_deferred) {
 			wgpuRenderPassEncoderRelease(cb_info->render_pass_encoder);
 		}
@@ -682,6 +685,8 @@ RenderingDeviceDriver::CommandBufferID RenderingDeviceDriverWebGPU::command_buff
 bool RenderingDeviceDriverWebGPU::command_buffer_begin(CommandBufferID p_cmd_buffer) {
 	WEBGPU_MAIN_THREAD_GUARD(command_buffer_begin(p_cmd_buffer));
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
+	_close_held_depth_pass(cb_info);
+	cb_info->command_group_active = false;
 	if (cb_info->command_buffer != nullptr) {
 		wgpuCommandBufferRelease(cb_info->command_buffer);
 		cb_info->command_buffer = nullptr;
@@ -917,9 +922,22 @@ void RenderingDeviceDriverWebGPU::command_buffer_end(CommandBufferID p_cmd_buffe
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->encoder);
 	_end_compute_pass(cb_info);
+	cb_info->command_group_active = false;
 	cb_info->command_buffer = wgpuCommandEncoderFinish(cb_info->encoder, nullptr);
 	wgpuCommandEncoderRelease(cb_info->encoder);
 	cb_info->encoder = nullptr;
+}
+
+void RenderingDeviceDriverWebGPU::command_group_begin(CommandBufferID p_cmd_buffer) {
+	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
+	_close_held_depth_pass(cb_info);
+	cb_info->command_group_active = true;
+}
+
+void RenderingDeviceDriverWebGPU::command_group_end(CommandBufferID p_cmd_buffer) {
+	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
+	_close_held_depth_pass(cb_info);
+	cb_info->command_group_active = false;
 }
 
 // WebGPU load operations apply to the whole texture view. For a shadow
@@ -959,7 +977,7 @@ void RenderingDeviceDriverWebGPU::command_begin_render_pass(CommandBufferID p_cm
 	RenderPassInfo *pass = (RenderPassInfo *)p_render_pass.id;
 	FramebufferInfo *framebuffer = (FramebufferInfo *)p_framebuffer.id;
 	ERR_FAIL_NULL(cb_info->encoder);
-	_end_compute_pass(cb_info);
+	_end_compute_pass(cb_info, true);
 	ERR_FAIL_COND(framebuffer->views.size() < pass->attachments.size());
 
 	// WebGPU allows at most 8 color attachments; fixed stack storage keeps
@@ -1038,6 +1056,20 @@ void RenderingDeviceDriverWebGPU::command_begin_render_pass(CommandBufferID p_cm
 		}
 	}
 
+	// Commands in one graph group have no dependencies on each other. The
+	// graph specifically treats non-overlapping attachment regions as independent,
+	// while tracking buffer and sampled/storage-texture hazards normally. Never
+	// merge across that boundary, even when the depth view happens to match.
+	cb_info->depth_pass_mergeable = use_shadow_pass_merge && cb_info->command_group_active &&
+			regional_depth_pass && pass->attachments[0].texture_samples == 1 &&
+			depth_attachment.depthLoadOp == WGPULoadOp_Load && depth_attachment.depthStoreOp == WGPUStoreOp_Store;
+	cb_info->depth_pass_view = cb_info->depth_pass_mergeable ? depth_attachment.view : nullptr;
+	const bool reuse_depth_pass = cb_info->depth_pass_mergeable && cb_info->held_depth_pass != nullptr &&
+			cb_info->held_depth_view == depth_attachment.view && cb_info->held_depth_epoch == resource_epoch;
+	if (!reuse_depth_pass) {
+		_close_held_depth_pass(cb_info);
+	}
+
 	WGPURenderPassDescriptor pass_desc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
 	pass_desc.colorAttachmentCount = color_attachment_count;
 	pass_desc.colorAttachments = color_attachments;
@@ -1054,7 +1086,17 @@ void RenderingDeviceDriverWebGPU::command_begin_render_pass(CommandBufferID p_cm
 	}
 	cb_info->render_pass_has_work = false;
 	cb_info->render_skip_draws = false;
-	if (elidable) {
+	if (reuse_depth_pass) {
+		cb_info->render_pass_deferred = false;
+		cb_info->render_pass_encoder = cb_info->held_depth_pass;
+		cb_info->held_depth_pass = nullptr;
+		cb_info->held_depth_view = nullptr;
+		// A new WebGPU pass starts with a full attachment scissor. In
+		// particular, the regional clear must not inherit the previous tile's
+		// scissor. The draw-list instructions set the tile viewport/scissor next.
+		wgpuRenderPassEncoderSetViewport(cb_info->render_pass_encoder, 0, 0, framebuffer->width, framebuffer->height, 0.0f, 1.0f);
+		wgpuRenderPassEncoderSetScissorRect(cb_info->render_pass_encoder, 0, 0, framebuffer->width, framebuffer->height);
+	} else if (elidable) {
 		for (uint32_t i = 0; i < color_attachment_count; i++) {
 			cb_info->deferred_colors[i] = color_attachments[i];
 		}
@@ -1621,8 +1663,14 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 	}
 	_pass_flush_ops(cb_info, cb_info->render_pass_encoder);
 	WGPURenderPassEncoder pass_encoder = _render_pass_open(cb_info);
-	wgpuRenderPassEncoderEnd(pass_encoder);
-	wgpuRenderPassEncoderRelease(pass_encoder);
+	if (cb_info->depth_pass_mergeable) {
+		cb_info->held_depth_pass = pass_encoder;
+		cb_info->held_depth_view = cb_info->depth_pass_view;
+		cb_info->held_depth_epoch = resource_epoch;
+	} else {
+		wgpuRenderPassEncoderEnd(pass_encoder);
+		wgpuRenderPassEncoderRelease(pass_encoder);
+	}
 	cb_info->render_pass_encoder = nullptr;
 	cb_info->render_bundleable = false;
 	cb_info->render_records.clear();
@@ -5773,7 +5821,19 @@ void RenderingDeviceDriverWebGPU::_flush_bind_groups(CommandBufferInfo *p_cb_inf
 	p_cb_info->push_constant_dirty = false;
 }
 
-void RenderingDeviceDriverWebGPU::_end_compute_pass(CommandBufferInfo *p_cb_info) {
+void RenderingDeviceDriverWebGPU::_close_held_depth_pass(CommandBufferInfo *p_cb_info) {
+	if (p_cb_info->held_depth_pass != nullptr) {
+		wgpuRenderPassEncoderEnd(p_cb_info->held_depth_pass);
+		wgpuRenderPassEncoderRelease(p_cb_info->held_depth_pass);
+		p_cb_info->held_depth_pass = nullptr;
+		p_cb_info->held_depth_view = nullptr;
+	}
+}
+
+void RenderingDeviceDriverWebGPU::_end_compute_pass(CommandBufferInfo *p_cb_info, bool p_preserve_depth_pass) {
+	if (!p_preserve_depth_pass) {
+		_close_held_depth_pass(p_cb_info);
+	}
 	if (p_cb_info->compute_pass_encoder != nullptr) {
 		wgpuComputePassEncoderEnd(p_cb_info->compute_pass_encoder);
 		wgpuComputePassEncoderRelease(p_cb_info->compute_pass_encoder);
@@ -7527,6 +7587,7 @@ void RenderingDeviceDriverWebGPU::command_bind_compute_pipeline(CommandBufferID 
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	PipelineInfo *pipeline = (PipelineInfo *)p_pipeline.id;
 	ERR_FAIL_NULL(cb_info->encoder);
+	_close_held_depth_pass(cb_info);
 	if (cb_info->compute_pass_encoder == nullptr) {
 		// The engine has no compute pass begin/end; open one lazily and close
 		// it before any encoder-level command (copies, render passes, end).

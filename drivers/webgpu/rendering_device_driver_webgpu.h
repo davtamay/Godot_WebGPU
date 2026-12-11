@@ -289,6 +289,14 @@ private:
 		WGPUCommandBuffer command_buffer = nullptr;
 		WGPURenderPassEncoder render_pass_encoder = nullptr;
 		WGPUComputePassEncoder compute_pass_encoder = nullptr;
+		// Hold only a completed, persistent depth-atlas pass. Reuse is confined
+		// to one render-graph dependency group; other commands flush it.
+		WGPURenderPassEncoder held_depth_pass = nullptr;
+		WGPUTextureView held_depth_view = nullptr;
+		uint64_t held_depth_epoch = 0;
+		bool command_group_active = false;
+		bool depth_pass_mergeable = false;
+		WGPUTextureView depth_pass_view = nullptr;
 		// Render-bundle capture. While render_bundleable, draw-side commands
 		// buffer into render_records (no encoding); pass-encoder-only state
 		// (viewport/scissor/blend constant) arriving after the first record
@@ -726,7 +734,8 @@ private:
 	void _flush_bind_groups(CommandBufferInfo *p_cb_info);
 	void _encode_buffer_copy(WGPUCommandEncoder p_encoder, const BufferInfo *p_src, uint64_t p_src_offset, const BufferInfo *p_dst, uint64_t p_dst_offset, uint64_t p_size);
 	bool unaligned_copy_reported = false;
-	void _end_compute_pass(CommandBufferInfo *p_cb_info);
+	void _close_held_depth_pass(CommandBufferInfo *p_cb_info);
+	void _end_compute_pass(CommandBufferInfo *p_cb_info, bool p_preserve_depth_pass = false);
 
 	MultiviewCapabilities multiview_capabilities;
 	FragmentShadingRateCapabilities fragment_shading_rate_capabilities;
@@ -802,6 +811,8 @@ public:
 	// engine's frame setup before begin_segment runs).
 	virtual bool command_pool_reset(CommandPoolID p_cmd_pool) override { return true; }
 	virtual void command_pool_free(CommandPoolID p_cmd_pool) override;
+	virtual void command_group_begin(CommandBufferID p_cmd_buffer) override;
+	virtual void command_group_end(CommandBufferID p_cmd_buffer) override;
 	virtual CommandBufferID command_buffer_create(CommandPoolID p_cmd_pool) override;
 	virtual bool command_buffer_begin(CommandBufferID p_cmd_buffer) override;
 	virtual bool command_buffer_begin_secondary(CommandBufferID p_cmd_buffer, RenderPassID p_render_pass, uint32_t p_subpass, FramebufferID p_framebuffer) override { ERR_FAIL_V_MSG(false, UNIMPLEMENTED); }
@@ -987,6 +998,7 @@ public:
 	bool use_js_ops = true;
 	bool use_flush_range = true;
 	bool use_pass_elide = true;
+	bool use_shadow_pass_merge = false;
 	bool use_push_constant_diff = true;
 	bool use_lazy_unmap = true;
 	bool use_readback_mirror = true;
