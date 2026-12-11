@@ -5,10 +5,14 @@ const source=fs.readFileSync(new URL('../../platform/web/js/engine/pipeline_pack
 const body={modules:['compute source'],bgls:[[{binding:0,visibility:4,buffer:{type:'storage'}}]],pls:[[{g:0}]],pipelines:[{kind:'compute',desc:{layout:{p:0},compute:{module:{m:0},entryPoint:'main',constants:{m:7,p:3}}}}]};
 const header={version:1,engine:'test',features:[],canvas:'bgra8unorm'};
 function fixture(data=body,head=header,status=200){
-    const window={__godotWebGPUStartup:{}},calls=[],waiting=[];
+    const window={__godotWebGPUStartup:{}},calls=[],waiting=[],moduleCalls=[];
     let lose,blocked=true;
     const device={features:new Set(),lost:new Promise(r=>lose=r)};
     for(const name of ['createShaderModule','createBindGroupLayout','createPipelineLayout'])device[name]=desc=>({name,desc});
+    device.createShaderModule=desc=>{
+        const module={desc,label:desc.label===undefined?'':String(desc.label)};
+        moduleCalls.push(module);return module;
+    };
     for(const name of ['createRenderPipeline','createComputePipeline','createRenderPipelineAsync','createComputePipelineAsync'])device[name]=desc=>{
         const row={name,desc,pipeline:{name,desc}};calls.push(row);
         if(!name.endsWith('Async'))return row.pipeline;
@@ -19,7 +23,7 @@ function fixture(data=body,head=header,status=200){
         fetch:async()=>new Response(data===null?'':JSON.stringify(head)+'\n'+JSON.stringify(data),{status})};
     vm.runInNewContext(source+'\nthis.Pack=WebGPUPipelinePack;',context);
     const descriptor=()=>({layout:device.createPipelineLayout({bindGroupLayouts:[device.createBindGroupLayout({entries:body.bgls[0]})]}),compute:{module:device.createShaderModule({code:body.modules[0]}),entryPoint:'main',constants:{m:7,p:3}}});
-    return {context,window,device,calls,descriptor,release(reject=false){blocked=false;for(const row of waiting.splice(0))reject?row.reject(new Error('preparation failed')):row.resolve();},lose};
+    return {context,window,device,calls,moduleCalls,descriptor,release(reject=false){blocked=false;for(const row of waiting.splice(0))reject?row.reject(new Error('preparation failed')):row.resolve();},lose};
 }
 const f=fixture();await f.context.Pack.compile(f.device,'pack');
 assert.equal(f.calls.length,1);assert.equal(f.window.__godotWebGPUPackPending,1);
@@ -71,4 +75,37 @@ many.release();await Promise.resolve();
 assert.equal(many.window.__godotWebGPUPipelineTimings.length,12);
 assert.equal(many.window.__godotWebGPUPackStats.slowest.length,8,'Startup summary stays bounded');
 assert.equal(many.window.__godotWebGPUPackPending,0);
-console.log('PASS: pending/completed/synchronous reuse, explicit-layout equivalence, constants, failure fallback, device loss, auto-layout isolation and unavailable packs');
+
+const modules=fixture();await modules.context.Pack.compile(modules.device,'pack');
+const preparedModule=modules.moduleCalls[0];
+assert.notEqual(modules.device.createShaderModule({code:body.modules[0]}),preparedModule,'Pending module validation keeps the native path');
+modules.release();await Promise.resolve();
+assert.equal(modules.device.createShaderModule({code:body.modules[0]}),preparedModule,'Successful preparation validates the reused module');
+assert.equal(modules.device.createShaderModule({code:body.modules[0],label:'',compilationHints:[]}),preparedModule);
+assert.equal(modules.window.__godotWebGPUPackStats.modules_reused,2);
+preparedModule.label='changed after creation';
+assert.notEqual(modules.device.createShaderModule({code:body.modules[0]}),preparedModule,'A renamed cached module cannot satisfy an unnamed request');
+preparedModule.label='';
+for(const extra of [{label:'named'},{label:false},{compilationHints:[{entryPoint:'main'}]},{compilationHints:(function*(){})()},{futureMember:true}]){
+    assert.notEqual(modules.device.createShaderModule({code:body.modules[0],...extra}),preparedModule,'Non-default descriptors keep their native path');
+}
+assert.notEqual(modules.device.createShaderModule({code:'different source'}),preparedModule);
+const independent=fixture();await independent.context.Pack.compile(independent.device,'pack');
+assert.notEqual(independent.device.createShaderModule({code:body.modules[0]}),preparedModule,'Modules never cross devices');
+modules.release();independent.release();
+
+const invalidModule=fixture();await invalidModule.context.Pack.compile(invalidModule.device,'pack');
+invalidModule.release(true);await Promise.resolve();
+assert.notEqual(invalidModule.device.createShaderModule({code:body.modules[0]}),invalidModule.moduleCalls[0],'Failed preparation cannot validate a reusable module');
+const lostModule=fixture();await lostModule.context.Pack.compile(lostModule.device,'pack');
+const originalLost=lostModule.moduleCalls[0];lostModule.lose({reason:'destroyed'});await Promise.resolve();
+lostModule.release();await Promise.resolve();
+assert.notEqual(lostModule.device.createShaderModule({code:body.modules[0]}),originalLost,'Late pipeline completion cannot resurrect lost-device cache entries');
+const lostDownload=fixture();let deliver;
+lostDownload.context.fetch=()=>new Promise(resolve=>deliver=resolve);
+const downloading=lostDownload.context.Pack.compile(lostDownload.device,'pack');
+lostDownload.lose({reason:'destroyed'});await Promise.resolve();
+deliver(new Response(JSON.stringify(header)+'\n'+JSON.stringify(body)));await downloading;
+assert.equal(lostDownload.moduleCalls.length,0,'A late download does not prepare work on a lost device');
+assert.equal(lostDownload.window.__godotWebGPUPackPending,0);
+console.log('PASS: pipeline and validated-module reuse, descriptor isolation, pending/error validation fallback, device loss, late download, auto-layout isolation and unavailable packs');
