@@ -10,6 +10,7 @@ from pathlib import Path
 import struct
 
 CAPABILITY = b'GODOT_WEBGPU_SHADER_DICTIONARY_V1'
+LARGE_CAPABILITY = b'GODOT_WEBGPU_SHADER_DICTIONARY_V2'
 FLAGS = 0x101
 DIRECTORY = '.godot/webgpu/dictionaries/'
 
@@ -74,8 +75,10 @@ def rewrite_cache(data, transform):
     return bytes(result)
 
 
-def optimize_entries(entries):
+def optimize_entries(entries, max_dictionary_bytes=65536):
     import zstandard as zstd
+    if max_dictionary_bytes not in (65536, 1048576):
+        raise ValueError('Unsupported shader dictionary size limit')
     samples = []
     decoder = zstd.ZstdDecompressor()
 
@@ -99,7 +102,7 @@ def optimize_entries(entries):
     unique = list(dict.fromkeys(samples))
     if len(unique) < 8 or sum(map(len, unique)) < 131072:
         return dict(entries), {'applied': False, 'reason': 'Shader set too small'}
-    dictionary = zstd.train_dictionary(min(65536, sum(map(len, unique)) // 8), unique)
+    dictionary = zstd.train_dictionary(min(max_dictionary_bytes, sum(map(len, unique)) // 8), unique)
     dictionary_bytes = dictionary.as_bytes()
     digest = hashlib.sha256(dictionary_bytes).digest()
     encoder = zstd.ZstdCompressor(level=15, dict_data=dictionary)
@@ -189,7 +192,7 @@ def transport_entries(entries, max_decoded_bytes=64 * 1024 * 1024):
     return result
 
 
-def optimize_export(directory):
+def optimize_export(directory, max_dictionary_bytes=65536):
     """Transform a staged final export before its browser validation."""
     import brotli
     import gzip
@@ -202,19 +205,45 @@ def optimize_export(directory):
     original = target.read_bytes()
     original_entries = packs.read_pack(original)
     entries, report = optimize_entries(original_entries)
+    has_brotli = target.with_name(target.name + '.br').exists()
+    has_gzip = target.with_name(target.name + '.gz').exists()
+    content = None
+    selected_brotli = None
+    dictionary_candidates = []
+    if max_dictionary_bytes != 65536:
+        large_entries, large_report = optimize_entries(original_entries, max_dictionary_bytes)
+        # Compare the exact transport representation, including the dictionary.
+        # Larger training budgets are not guaranteed to produce smaller packs.
+        candidates = []
+        for candidate_entries, candidate_report in [(entries, report), (large_entries, large_report)]:
+            candidate_pack = packs.write_pack(candidate_entries, original)
+            wire = brotli.compress(candidate_pack, quality=11, lgwin=24) if has_brotli else gzip.compress(candidate_pack) if has_gzip else candidate_pack
+            candidates.append((candidate_pack, wire))
+            dictionary_candidates.append({'dictionary_bytes': candidate_report.get('dictionary_bytes', 0),
+                                          'decoded_bytes': len(candidate_pack), 'wire_bytes': len(wire)})
+        selected = 0
+        if dictionary_candidates[1]['wire_bytes'] < dictionary_candidates[0]['wire_bytes']:
+            entries, report = large_entries, large_report
+            selected = 1
+        content, wire = candidates[selected]
+        if has_brotli:
+            selected_brotli = wire
+        report['dictionary_candidates'] = dictionary_candidates
     if not report['applied']:
         return report
-    content = packs.write_pack(entries, original)
+    if content is None:
+        content = packs.write_pack(entries, original)
     report['strategy'] = 'shared-dictionary'
     # Only use this representation when the export explicitly ships Brotli.
     # The small native/dictionary representation remains the fallback for
     # hosts without transport compression and projects over the decoded cap.
-    if target.with_name(target.name + '.br').exists():
+    if has_brotli:
         expanded = transport_entries(original_entries)
         if expanded is not None:
             candidate = packs.write_pack(expanded, original)
             candidate_br = brotli.compress(candidate, quality=11, lgwin=24)
-            dictionary_br = brotli.compress(content, quality=11, lgwin=24)
+            dictionary_br = selected_brotli if selected_brotli is not None else brotli.compress(content, quality=11, lgwin=24)
+            selected_brotli = dictionary_br
             report['transport_comparison'] = {
                 'dictionary_decoded_bytes': len(content), 'dictionary_brotli_bytes': len(dictionary_br),
                 'expanded_decoded_bytes': len(candidate), 'expanded_brotli_bytes': len(candidate_br),
@@ -224,6 +253,7 @@ def optimize_export(directory):
                 # Both candidates independently decode to exactly these stage
                 # bytes and reflection tables; only their storage differs.
                 entries, content = expanded, candidate
+                selected_brotli = candidate_br
                 report.update(strategy='transport-brotli', dictionary_stages=0,
                               dictionary_bytes=0, shader_bytes_after=sum(len(v) for k, v in entries.items() if k.endswith('.webgpu.cache')))
                 report.pop('dictionary_sha256', None)
@@ -234,7 +264,8 @@ def optimize_export(directory):
         compressed = target.with_name(target.name + suffix)
         if compressed.exists():
             report[suffix + '_bytes_before'] = compressed.stat().st_size
-            compressed.write_bytes(encode(content))
+            encoded = selected_brotli if suffix == '.br' and selected_brotli is not None else encode(content)
+            compressed.write_bytes(encoded)
             report[suffix + '_bytes_after'] = compressed.stat().st_size
     page = directory / 'game.html'
     text = page.read_text(encoding='utf-8')
