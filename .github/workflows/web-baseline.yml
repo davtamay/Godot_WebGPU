@@ -318,11 +318,16 @@ jobs:
           python -m venv "$RUNNER_TEMP/content-python"
           "$RUNNER_TEMP/content-python/bin/python" -m pip install brotli zstandard
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-shader-dictionary.py
+          "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-shader-dictionary-lifetime.py
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-partition-content.py
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-stream-builder.py
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-stage-benchmark.py
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-uniform-set-lifetime.py
           node --experimental-global-webcrypto misc/webgpu_scripts/test-content-store.cjs
+          node misc/webgpu_scripts/test-pipeline-pack.mjs
+          node misc/webgpu_scripts/test-pipeline-preparation.mjs
+          node misc/webgpu_scripts/test-frame-pacing-profile.mjs
+          node misc/webgpu_scripts/test-android-browser-session.mjs
           mkdir -p "$RUNNER_TEMP/content-browser"
           cd "$RUNNER_TEMP/content-browser"
           npm init -y
