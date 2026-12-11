@@ -328,6 +328,24 @@ half sample_directional_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec
 
 	float avg = 0.0;
 
+#if defined(WEBGPU_SCENE_BAKE) && !defined(USING_MOBILE_RENDERER) && !defined(UBERSHADER)
+	// Keep the four comparisons independent so the GPU can overlap texture
+	// fetches. Preserve the kernel, projected coordinates and accumulation order.
+	if (sc_directional_soft_shadow_samples() == 4u) {
+#define DIRECTIONAL_PCF_TAP(i) textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(pos + shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy), depth, 1.0))
+		float tap0 = DIRECTIONAL_PCF_TAP(0);
+		float tap1 = DIRECTIONAL_PCF_TAP(1);
+		float tap2 = DIRECTIONAL_PCF_TAP(2);
+		float tap3 = DIRECTIONAL_PCF_TAP(3);
+#undef DIRECTIONAL_PCF_TAP
+		avg += tap0;
+		avg += tap1;
+		avg += tap2;
+		avg += tap3;
+		return half(avg * 0.25);
+	}
+#endif
+
 	SPEC_CONSTANT_LOOP_ANNOTATION
 	for (uint i = 0; i < sc_directional_soft_shadow_samples(); i++) {
 		avg += textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(pos + shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy), depth, 1.0));
