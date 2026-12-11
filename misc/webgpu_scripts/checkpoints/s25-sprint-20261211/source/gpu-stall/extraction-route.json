@@ -1,0 +1,138 @@
+{
+  "duration_ms": 27000,
+  "mark_prefix": "INPUT_ROUTE",
+  "steps": [
+    {
+      "at_ms": 0,
+      "action": {
+        "type": "keydown",
+        "key": "Shift",
+        "code": "ShiftLeft"
+      }
+    },
+    {
+      "at_ms": 0,
+      "action": {
+        "type": "keydown",
+        "key": "w",
+        "code": "KeyW"
+      }
+    },
+    {
+      "at_ms": 6900,
+      "action": {
+        "type": "keyup",
+        "key": "w",
+        "code": "KeyW"
+      }
+    },
+    {
+      "at_ms": 7300,
+      "action": {
+        "type": "keydown",
+        "key": "d",
+        "code": "KeyD"
+      }
+    },
+    {
+      "at_ms": 7550,
+      "action": {
+        "type": "keyup",
+        "key": "d",
+        "code": "KeyD"
+      }
+    },
+    {
+      "at_ms": 7900,
+      "action": {
+        "type": "keydown",
+        "key": "e",
+        "code": "KeyE"
+      }
+    },
+    {
+      "at_ms": 8050,
+      "action": {
+        "type": "keyup",
+        "key": "e",
+        "code": "KeyE"
+      }
+    },
+    {
+      "at_ms": 8300,
+      "action": {
+        "type": "keydown",
+        "key": "a",
+        "code": "KeyA"
+      }
+    },
+    {
+      "at_ms": 8950,
+      "action": {
+        "type": "keyup",
+        "key": "a",
+        "code": "KeyA"
+      }
+    },
+    {
+      "at_ms": 9300,
+      "action": {
+        "type": "keydown",
+        "key": "e",
+        "code": "KeyE"
+      }
+    },
+    {
+      "at_ms": 9450,
+      "action": {
+        "type": "keyup",
+        "key": "e",
+        "code": "KeyE"
+      }
+    },
+    {
+      "at_ms": 9700,
+      "action": {
+        "type": "keydown",
+        "key": "d",
+        "code": "KeyD"
+      }
+    },
+    {
+      "at_ms": 10100,
+      "action": {
+        "type": "keyup",
+        "key": "d",
+        "code": "KeyD"
+      }
+    },
+    {
+      "at_ms": 10400,
+      "action": {
+        "type": "keydown",
+        "key": "w",
+        "code": "KeyW"
+      }
+    },
+    {
+      "at_ms": 16300,
+      "action": {
+        "type": "keyup",
+        "key": "w",
+        "code": "KeyW"
+      }
+    },
+    {
+      "at_ms": 16300,
+      "action": {
+        "type": "keyup",
+        "key": "Shift",
+        "code": "ShiftLeft"
+      }
+    },
+    {
+      "at_ms": 17000,
+      "mark": "extraction_hold"
+    }
+  ]
+}

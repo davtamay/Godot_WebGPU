@@ -1,0 +1,480 @@
+{
+  "recorded_at": "2026-12-11T23:11:15.378852+00:00",
+  "base": "c62a394159602feebb3e8f3b72cb4365f6541be9",
+  "branch": "codex/s25-sprint-pacing-20261211",
+  "findings": {
+    "updated_at": "2026-12-11T23:04:42.827365+00:00",
+    "status": "Matched engine comparison and S25 pass-cost localization completed; laboratory stutter fix not yet validated.",
+    "cause_status": "Measured laboratory rendering pressure is concentrated in the existing merged Forward+ opaque/sky pass, with secondary shadow-map cost. The cache-lifetime correction does not remove the laboratory cadence problem. Pass timing identifies the dominant GPU path, but does not isolate a shader instruction, hardware-clock effect, or the exact queue/presentation mechanism behind every 67 ms gap. The occasional 133 ms GPU-service CPU outlier remains separate and unresolved.",
+    "paired_comparison": [
+      {
+        "engine": "original-v2",
+        "laboratory_presentation_median_ms": 33.28330750000001,
+        "laboratory_presentation_p95_ms": 66.574635,
+        "laboratory_gaps_over_50_ms": 17
+      },
+      {
+        "engine": "cache-fixed-v2",
+        "laboratory_presentation_median_ms": 33.289894,
+        "laboratory_presentation_p95_ms": 66.579532,
+        "laboratory_gaps_over_50_ms": 14
+      }
+    ],
+    "pass_cost_measurements": [
+      {
+        "label": "route-2000",
+        "samples": 4,
+        "render_pass_total_median_ms": 8.257536,
+        "render_pass_total_min_ms": 8.257536,
+        "render_pass_total_max_ms": 8.585216,
+        "opaque_and_sky_median_ms": 3.9976960000000004,
+        "shadow_maps_median_ms": 1.8350079999999998,
+        "depth_normal_prepass_median_ms": 1.2124160000000002,
+        "opaque_and_sky_draws_median": 541.0,
+        "opaque_and_sky_index_or_vertex_elements_median": 380199.0
+      },
+      {
+        "label": "route-6500",
+        "samples": 4,
+        "render_pass_total_median_ms": 16.154624,
+        "render_pass_total_min_ms": 15.925248,
+        "render_pass_total_max_ms": 16.449536,
+        "opaque_and_sky_median_ms": 8.912896,
+        "shadow_maps_median_ms": 3.5717119999999998,
+        "depth_normal_prepass_median_ms": 1.572864,
+        "opaque_and_sky_draws_median": 490.0,
+        "opaque_and_sky_index_or_vertex_elements_median": 378363.0,
+        "opaque_and_sky_share_of_render_pass_increase": 0.6224066390041495
+      },
+      {
+        "label": "route-8200",
+        "samples": 4,
+        "render_pass_total_median_ms": 15.597567999999999,
+        "render_pass_total_min_ms": 15.466496000000001,
+        "render_pass_total_max_ms": 17.563648,
+        "opaque_and_sky_median_ms": 8.585216,
+        "shadow_maps_median_ms": 3.538944,
+        "depth_normal_prepass_median_ms": 1.31072,
+        "opaque_and_sky_draws_median": 419.0,
+        "opaque_and_sky_index_or_vertex_elements_median": 357303.0,
+        "opaque_and_sky_share_of_render_pass_increase": 0.6250000000000001
+      },
+      {
+        "label": "route-9800",
+        "samples": 4,
+        "render_pass_total_median_ms": 17.367040000000003,
+        "render_pass_total_min_ms": 17.235968,
+        "render_pass_total_max_ms": 17.498112,
+        "opaque_and_sky_median_ms": 10.059776,
+        "shadow_maps_median_ms": 3.866624,
+        "depth_normal_prepass_median_ms": 1.4745599999999999,
+        "opaque_and_sky_draws_median": 609.5,
+        "opaque_and_sky_index_or_vertex_elements_median": 363585.0,
+        "opaque_and_sky_share_of_render_pass_increase": 0.6654676258992802
+      }
+    ],
+    "pass_identity_evidence": [
+      {
+        "label": "route-2000",
+        "pass_index": 15,
+        "color": "1614x538 rgba16float, 4 samples, clear/store",
+        "depth": "1614x538 depth24plus-stencil8, 4 samples, load",
+        "pipeline_ids": [
+          2,
+          33,
+          34,
+          40,
+          41,
+          43,
+          45,
+          46,
+          49,
+          51
+        ],
+        "pipeline_specializations": [
+          "{\"0\": 541197488, \"1\": 1280, \"2\": 0}",
+          "{\"0\": 541197488, \"1\": 1281, \"2\": 0}",
+          "{\"0\": 541197488, \"1\": 1293, \"2\": 0}",
+          "{}"
+        ]
+      },
+      {
+        "label": "route-6500",
+        "pass_index": 15,
+        "color": "1614x538 rgba16float, 4 samples, clear/store",
+        "depth": "1614x538 depth24plus-stencil8, 4 samples, load",
+        "pipeline_ids": [
+          2,
+          33,
+          34,
+          40,
+          41,
+          43,
+          45,
+          46,
+          49,
+          51
+        ],
+        "pipeline_specializations": [
+          "{\"0\": 541197488, \"1\": 1280, \"2\": 0}",
+          "{\"0\": 541197488, \"1\": 1281, \"2\": 0}",
+          "{\"0\": 541197488, \"1\": 1293, \"2\": 0}",
+          "{}"
+        ]
+      },
+      {
+        "label": "route-8200",
+        "pass_index": 15,
+        "color": "1614x538 rgba16float, 4 samples, clear/store",
+        "depth": "1614x538 depth24plus-stencil8, 4 samples, load",
+        "pipeline_ids": [
+          2,
+          33,
+          34,
+          40,
+          41,
+          43,
+          45,
+          46,
+          49,
+          51
+        ],
+        "pipeline_specializations": [
+          "{\"0\": 541197488, \"1\": 1280, \"2\": 0}",
+          "{\"0\": 541197488, \"1\": 1281, \"2\": 0}",
+          "{\"0\": 541197488, \"1\": 1293, \"2\": 0}",
+          "{}"
+        ]
+      },
+      {
+        "label": "route-9800",
+        "pass_index": 15,
+        "color": "1614x538 rgba16float, 4 samples, clear/store",
+        "depth": "1614x538 depth24plus-stencil8, 4 samples, load",
+        "pipeline_ids": [
+          2,
+          33,
+          34,
+          40,
+          41,
+          43,
+          45,
+          46,
+          49,
+          51
+        ],
+        "pipeline_specializations": [
+          "{\"0\": 541197488, \"1\": 1280, \"2\": 0}",
+          "{\"0\": 541197488, \"1\": 1281, \"2\": 0}",
+          "{\"0\": 541197488, \"1\": 1293, \"2\": 0}",
+          "{}"
+        ]
+      }
+    ],
+    "interpretation": [
+      "Forest render passes total about 8.26 ms; laboratory medians rise to 15.60-17.37 ms. These sums exclude compute, copies, and gaps between passes and are not displayed frame times.",
+      "The combined opaque/sky pass rises from about 4.00 ms to 8.59-10.06 ms and accounts for roughly 62-67% of the increase in median render-pass cost. Shadow maps rise from about 1.84 ms to 3.54-3.87 ms.",
+      "At 6.5 and 8.2 seconds, opaque/sky draw counts and geometry element counts are below the forest sample while pass time more than doubles. All sampled locations use the same pipeline IDs and specialization constants. A larger draw count or a newly selected pipeline is not sufficient to explain the measured increase.",
+      "The loaded scene is ready and content waits remain zero; this diagnostic does not show a streaming wait causing the laboratory slowdown.",
+      "Optimize and measure the Forward+ opaque/sky GPU path next. Fragment lighting/shadow sampling is a plausible target, but per-pass data does not yet distinguish it from sky, bandwidth, hardware clock changes, or other costs inside that pass."
+    ],
+    "engine_source_targets": [
+      {
+        "path": "C:\\ws\\xr\\engine\\Godot_WebGPU\\servers\\rendering\\renderer_rd\\forward_clustered\\render_forward_clustered.cpp",
+        "line": 2323,
+        "role": "Android opaque/sky merge and pass creation; scene draws at 2364, sky at 2366."
+      },
+      {
+        "path": "C:\\ws\\xr\\engine\\Godot_WebGPU\\servers\\rendering\\renderer_rd\\shaders\\forward_clustered\\scene_forward_clustered.glsl",
+        "line": 2858,
+        "role": "Clustered spot-light iteration inside the scene fragment shader; a candidate for finer attribution, not a proven defect."
+      },
+      {
+        "path": "C:\\ws\\xr\\engine\\Godot_WebGPU\\servers\\rendering\\renderer_rd\\shaders\\scene_forward_lights_inc.glsl",
+        "line": 803,
+        "role": "Spot attenuation, shadow sampling, and lighting; already guards shadow work by attenuation."
+      }
+    ],
+    "sample_validation": {
+      "updated_at": "2026-12-11T23:04:42.827365+00:00",
+      "raw_report": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\pass-cost-v2\\report.json",
+      "raw_report_sha256": "3be4cf440aaa8d90cbd6c76681b0f2d5abacbe0b5f2384e67bf21357848e7c2c",
+      "full_capture_passed": false,
+      "full_capture_failure": "One trusted pointerdown late in the extraction hold; whole route remains invalid as an untouched run.",
+      "subset_valid_for_pass_cost_diagnosis": true,
+      "selection": "Post-capture temporal exclusion: include every sample in the forest and laboratory batches (2, 6.5, 8.2, 9.8 seconds), regardless of its measured cost. Exclude all later batches from the main finding.",
+      "labels": [
+        "route-2000",
+        "route-6500",
+        "route-8200",
+        "route-9800"
+      ],
+      "sample_count": 16,
+      "excluded_labels": [
+        "route-13000",
+        "route-20000",
+        "route-24000"
+      ],
+      "first_trusted_input_browser_ms": 47836.09999999963,
+      "included_encoder_start_range_browser_ms": [
+        24476.20499999961,
+        32374.959999999963
+      ],
+      "included_readbacks_completed_before_browser_ms": 35476.18499999959,
+      "completion_margin_before_input_ms": 12359.915000000037,
+      "completion_bound_proof": "capture() refuses a new batch while remaining or inFlight is nonzero. Successful route-13000 allocation proves every earlier batch finished its readback before this allocation; this is over 12 seconds before the trusted pointerdown. Sample at values are encoder allocation times, not completion times.",
+      "profiler_source": "C:\\ws\\xr\\engine\\Godot_WebGPU\\misc\\webgpu_scripts\\profile-render-passes.mjs",
+      "profiler_source_sha256": "27229d44e58f95488dbe8633aefefe9ac1697b03fc28ef03c0cddde3d813b237",
+      "gpu_or_runtime_errors": [],
+      "visibility_changes": [],
+      "content_wait_seconds": 0,
+      "before": {
+        "at": 1797029820710,
+        "battery_c": 32.2,
+        "thermal_status": 0,
+        "charging": false
+      },
+      "after": {
+        "at": 1797029853291,
+        "battery_c": 34.6,
+        "thermal_status": 0,
+        "charging": false
+      },
+      "settings_preserved": true,
+      "cleanup_errors": [],
+      "limitation": "Only 4 sampled encoders per location in one diagnostic run, with timestamp/readback overhead. Not an untouched whole-route acceptance test or a performance A/B."
+    },
+    "limitations": [
+      "Both runs reached thermal status 1 by route end; starts differed by 0.4 C",
+      "Synthetic input is wall-clock scheduled; actual positions and timing differ slightly",
+      "The gpu.dawn.gpu_work trace category emitted no hardware-duration events",
+      "Frequency counter values mix apparent MHz and kHz scales; do not assume clock-matched runs without resolving that source issue",
+      "One disappearance of the 133 ms exit outlier is not proof it is fixed",
+      "The physical pass probe uses the candidate only and ran cooler than the earlier engine pair. Do not infer an A/B speedup from these pass costs.",
+      "Thermal status 0 at both endpoints does not freeze GPU clocks. The pass probe does not record a validated per-sample GPU frequency.",
+      "Whole route remains failed due to late manual input. All 16 forest/laboratory samples are a separately justified pre-input subset.",
+      "Opaque and sky share one pass and one timestamp interval. Do not relabel the measured interval as isolated lighting or shadow-sampling time.",
+      "No native engine fix was implemented in this checkpoint. The previous cache fix remains a separate correctness/performance change."
+    ],
+    "next": "Attribute the combined opaque/sky interval at a fixed laboratory view while preserving output, and include compute plus submission/completion timing to relate GPU workload to presentation gaps. Then implement and A/B-test a generic engine optimization in the measured path. Retain the distinct 133 ms GPU-service CPU outlier as an unresolved investigation; do not claim it fixed from one disappearance.",
+    "capture_finished": true,
+    "phone_released_to_user": true,
+    "phone_settings_changed": false,
+    "native_code_changed_this_checkpoint": false
+  },
+  "comparison_scope": "One original/candidate serial instrumented pair, identical scheduled input, High/Stress4/MSAA4, same 1614x538 render canvas. Not an uninstrumented ABBA speed acceptance test.",
+  "whole_route_results": [
+    {
+      "engine": "original-v2",
+      "whole_route_presented_fps": 45.20504104516506,
+      "whole_route_presentation_ms": {
+        "count": 1220,
+        "median_ms": 16.644635,
+        "p95_ms": 33.295416,
+        "max_ms": 133.189584,
+        "over_50_ms": 19
+      },
+      "before": {
+        "at": 1797012461788,
+        "battery_c": 35.5,
+        "thermal_status": 0,
+        "charging": false
+      },
+      "after": {
+        "at": 1797012518447,
+        "battery_c": 36.6,
+        "thermal_status": 1,
+        "charging": false
+      },
+      "trace_sha256": "02126e4b8342fa82971236525f11df3c6d1b2ccd8944840ba581eea886bb899c",
+      "trace_bytes": 98258785
+    },
+    {
+      "engine": "cache-fixed-v2",
+      "whole_route_presented_fps": 48.36627912772464,
+      "whole_route_presentation_ms": {
+        "count": 1305,
+        "median_ms": 16.645155,
+        "p95_ms": 33.292031,
+        "max_ms": 66.584634,
+        "over_50_ms": 14
+      },
+      "before": {
+        "at": 1797012828412,
+        "battery_c": 35.9,
+        "thermal_status": 0,
+        "charging": false
+      },
+      "after": {
+        "at": 1797012867511,
+        "battery_c": 37.1,
+        "thermal_status": 1,
+        "charging": false
+      },
+      "trace_sha256": "418124efe8295e757ab564182daaabca6ab2e64278ddae947f5ba4b73bfd3736",
+      "trace_bytes": 80575749
+    }
+  ],
+  "regression_checks": {
+    "checked_at": "2026-12-11T23:11:14.693Z",
+    "checks": [
+      {
+        "name": "keyboard-route",
+        "cmd": "node misc/webgpu_scripts/test-keyboard-route.mjs",
+        "chunk_id": "570a83",
+        "wall_time_seconds": 0.123289,
+        "exit_code": 0,
+        "original_token_count": 43,
+        "output": "{\"passed\":true,\"checks\":[\"modifier state\",\"actual input timestamps\",\"invalid route isolation\",\"balanced cleanup\",\"cancellation\",\"visibility interruption\",\"later reuse\"]}\n"
+      },
+      {
+        "name": "frame-profile",
+        "cmd": "node misc/webgpu_scripts/test-frame-pacing-profile.mjs",
+        "chunk_id": "3608ae",
+        "wall_time_seconds": 0.103295,
+        "exit_code": 0,
+        "original_token_count": 87,
+        "output": "{\"passed\":true,\"checks\":[\"callback contract\",\"cancellation\",\"native argument errors\",\"observer failure isolation\",\"recording boundaries\",\"bounded storage\",\"stopped recording\",\"marker timestamps\",\"observer drain\",\"multiple queues\",\"completion tail\",\"completion timeout\",\"nested storage limits\",\"hung queue bounds\",\"draining generation isolation\"]}\n"
+      },
+      {
+        "name": "android-session",
+        "cmd": "node misc/webgpu_scripts/test-android-browser-session.mjs",
+        "chunk_id": "8c20b9",
+        "wall_time_seconds": 0.1051007,
+        "exit_code": 0,
+        "original_token_count": 29,
+        "output": "PASS: Android display settings preserved through setup failure, disconnection and cleanup; bounded CDP operations\n"
+      },
+      {
+        "name": "fullscreen-contract",
+        "cmd": "node misc/webgpu_scripts/test-fullscreen-startup.mjs",
+        "chunk_id": "9be04c",
+        "wall_time_seconds": 0.1361191,
+        "exit_code": 0,
+        "original_token_count": 26,
+        "output": "PASS: opt-in fullscreen waits for a trusted activation, handles denial, cleans up and respects exit.\n"
+      },
+      {
+        "name": "web-pacing-native",
+        "cmd": "python misc/webgpu_scripts/test-web-frame-pacing.py",
+        "chunk_id": "9d671c",
+        "wall_time_seconds": 2.3160959,
+        "exit_code": 0,
+        "original_token_count": 33,
+        "output": "test.cpp\r\ntest.cpp\r\nPASS: web pacing early/late callbacks, pause recovery, resize, refresh ratios, unlimited and threaded gates\r\n"
+      },
+      {
+        "name": "bundle-lifetime",
+        "cmd": "python misc/webgpu_scripts/test-bundle-buffer-lifetime.py",
+        "chunk_id": "994728",
+        "wall_time_seconds": 2.0866104,
+        "exit_code": 0,
+        "original_token_count": 30,
+        "output": "test.cpp\r\nBundle buffer lifetime: direct replay, vertex/index/indirect references, churn and recycled handles passed\r\n"
+      },
+      {
+        "name": "uniform-lifetime",
+        "cmd": "python misc/webgpu_scripts/test-uniform-set-lifetime.py",
+        "chunk_id": "b33bca",
+        "wall_time_seconds": 2.1068077,
+        "exit_code": 0,
+        "original_token_count": 27,
+        "output": "test.cpp\r\nUniform-set layout lifetime: recycled handles, shared users, fast path and ring cleanup passed\r\n"
+      },
+      {
+        "name": "fullscreen-browser",
+        "cmd": "node misc/webgpu_scripts/test-fullscreen-browser.mjs C:/ws/xr/testbed",
+        "chunk_id": "fd59b9",
+        "wall_time_seconds": 0.7428938,
+        "exit_code": 0,
+        "original_token_count": 27,
+        "output": "PASS: Chromium trusted touch/Enter fullscreen, synthetic-input rejection, input delivery, exit and cleanup.\n"
+      },
+      {
+        "name": "render-pass-browser",
+        "cmd": "node misc/webgpu_scripts/test-render-pass-profile.mjs C:/ws/xr/testbed",
+        "chunk_id": "d1f5e4",
+        "wall_time_seconds": 1.3062274999999999,
+        "exit_code": 0,
+        "original_token_count": 43,
+        "output": "{\"passed\":true,\"adapter\":{\"vendor\":\"nvidia\",\"architecture\":\"blackwell\"},\"exactPixels\":16384,\"samples\":6,\"boundedReadbacks\":4,\"existingTimestampsPreserved\":2,\"gpuErrors\":0}\n"
+      },
+      {
+        "name": "baseline-runtime-manifest",
+        "cmd": "python misc/webgpu_scripts/check-runtime-manifest.py C:/ws/xr/testbed/lightcost_scene/stormbreak-pacing-20261211/native",
+        "chunk_id": "4ac62e",
+        "wall_time_seconds": 0.1852049,
+        "exit_code": 0,
+        "original_token_count": 64,
+        "output": "{\r\n  \"passed\": true,\r\n  \"root\": \"C:\\\\ws\\\\xr\\\\testbed\\\\lightcost_scene\\\\stormbreak-pacing-20261211\\\\native\",\r\n  \"runtime\": {\r\n    \"sha256\": \"4ff2acc447a7be83df01e68ab593449495a51f9f123bd127fada02e9cccbbd2d\",\r\n    \"bytes\": 31649452\r\n  },\r\n  \"errors\": []\r\n}\r\n"
+      },
+      {
+        "name": "candidate-runtime-manifest",
+        "cmd": "python misc/webgpu_scripts/check-runtime-manifest.py C:/ws/xr/testbed/lightcost_scene/stormbreak-bundle-verified-20261211/native",
+        "chunk_id": "e9825e",
+        "wall_time_seconds": 0.2131125,
+        "exit_code": 0,
+        "original_token_count": 67,
+        "output": "{\r\n  \"passed\": true,\r\n  \"root\": \"C:\\\\ws\\\\xr\\\\testbed\\\\lightcost_scene\\\\stormbreak-bundle-verified-20261211\\\\native\",\r\n  \"runtime\": {\r\n    \"sha256\": \"cf6cb42466f73c16d2efee5956e5fde229d08d4c387fc512896d43922aa2b4e8\",\r\n    \"bytes\": 31650270\r\n  },\r\n  \"errors\": []\r\n}\r\n"
+      }
+    ]
+  },
+  "frame_fixture": {
+    "passed": true,
+    "local_report": "C:\\Users\\davta\\work\\s25-sprint-20261211\\handoff-20261211\\frame-pacing-browser\\report.json"
+  },
+  "native_build_verification": [
+    {
+      "manifest": "C:\\Users\\davta\\work\\s25-sprint-20261211\\bundle-diagnostic-build\\build-manifest.json",
+      "sources_match": true,
+      "artifacts_match": true,
+      "builds": [
+        {
+          "threads": "yes",
+          "args": [
+            "scons",
+            "platform=web",
+            "target=template_release",
+            "threads=yes",
+            "webgpu=yes",
+            "use_closure_compiler=yes",
+            "production=yes",
+            "optimize=size_extra",
+            "lto=none"
+          ],
+          "artifact": "C:\\Users\\davta\\work\\s25-sprint-20261211\\bundle-diagnostic-build\\candidate-godot.web.template_release.wasm32.zip",
+          "sha256": "baa53d818523d3111c43f84002d80353fe85127b23a92f272504d54b34764858"
+        }
+      ]
+    },
+    {
+      "manifest": "C:\\Users\\davta\\work\\s25-sprint-20261211\\bundle-final-no-build\\build-manifest.json",
+      "sources_match": true,
+      "artifacts_match": true,
+      "builds": [
+        {
+          "threads": "no",
+          "args": [
+            "scons",
+            "platform=web",
+            "target=template_release",
+            "threads=no",
+            "webgpu=yes",
+            "use_closure_compiler=yes",
+            "production=yes",
+            "optimize=size_extra",
+            "lto=none"
+          ],
+          "artifact": "C:\\Users\\davta\\work\\s25-sprint-20261211\\bundle-final-no-build\\candidate-godot.web.template_release.wasm32.nothreads.zip",
+          "sha256": "0668bef075de39a4b429843337046af4780cae1f3f5b0b53bcc17e49a6307dad"
+        }
+      ]
+    }
+  ],
+  "publication": "This snapshot is committed with the handoff; exact pushed commit and remote verification are in the machine-local publication.json and final response.",
+  "limitations": [
+    "Raw traces and binary exports remain local and are indexed by path/hash.",
+    "Snapshot source normalizes CRLF to LF; the index records both original and snapshot hashes.",
+    "No new physical capture was run during handoff preparation."
+  ]
+}

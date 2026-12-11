@@ -1,0 +1,254 @@
+[
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\android-browser-session.mjs",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/android-browser-session.mjs",
+    "original_sha256": "788d8ea1378a83379ce171f404222b2d68d07804ab9b89b348e5216eb8115c14",
+    "snapshot_lf_sha256": "1cee8a67c515fa2c1a3249b6bd4b179320a9e27c582f45068d46848bfb85761d",
+    "snapshot_bytes": 7318
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\owned-tab-cdp.mjs",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/owned-tab-cdp.mjs",
+    "original_sha256": "05a974d870e1537b539cd167b1803f1c9c6543282e716d47ceed174378fa5bfd",
+    "snapshot_lf_sha256": "05a974d870e1537b539cd167b1803f1c9c6543282e716d47ceed174378fa5bfd",
+    "snapshot_bytes": 6528
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\capture-commands.mjs",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/capture-commands.mjs",
+    "original_sha256": "2915618b2837b76929259426d15e0e15a9dae7c6172a52e70b0db71078f2a01e",
+    "snapshot_lf_sha256": "1e640e0dc880f933ac711d02836b48c1ef7ae064d13ee72821595498e04342fa",
+    "snapshot_bytes": 14038
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\profile-commands.mjs",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/profile-commands.mjs",
+    "original_sha256": "87f6e0f504d7462f1e666d2357aba70201ad58f6d63b30693f3d88344751daa0",
+    "snapshot_lf_sha256": "87f6e0f504d7462f1e666d2357aba70201ad58f6d63b30693f3d88344751daa0",
+    "snapshot_bytes": 3168
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\retrieve-trace.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/retrieve-trace.py",
+    "original_sha256": "e77efb327bd8de6050022b3523747561ff109490592cf2e11dcc5abe4d9964d9",
+    "snapshot_lf_sha256": "e77efb327bd8de6050022b3523747561ff109490592cf2e11dcc5abe4d9964d9",
+    "snapshot_bytes": 1160
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\attribute-gpu.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/attribute-gpu.py",
+    "original_sha256": "af5f29780925565a217aead5cedbfcab0425ea4a0dffc6282097504dac186038",
+    "snapshot_lf_sha256": "af5f29780925565a217aead5cedbfcab0425ea4a0dffc6282097504dac186038",
+    "snapshot_bytes": 2652
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\summarize-commands.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/summarize-commands.py",
+    "original_sha256": "93caf8b70e7059f87d0b8eb082e0e66efaf195e3d97fbdc16aeff0e4a2c1b959",
+    "snapshot_lf_sha256": "93caf8b70e7059f87d0b8eb082e0e66efaf195e3d97fbdc16aeff0e4a2c1b959",
+    "snapshot_bytes": 1509
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\correlate-resources.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/correlate-resources.py",
+    "original_sha256": "61185e39263491b27a2bb0c1569db553b3b0fe2066e153a916c472e9139c5437",
+    "snapshot_lf_sha256": "61185e39263491b27a2bb0c1569db553b3b0fe2066e153a916c472e9139c5437",
+    "snapshot_bytes": 2006
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\capture-cache-reasons.mjs",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/capture-cache-reasons.mjs",
+    "original_sha256": "454ed3efc9f12fb647c8bf4d2efb73430f5387370088d3aa91021595601a7526",
+    "snapshot_lf_sha256": "454ed3efc9f12fb647c8bf4d2efb73430f5387370088d3aa91021595601a7526",
+    "snapshot_bytes": 4833
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\probe-buffer-churn.mjs",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/probe-buffer-churn.mjs",
+    "original_sha256": "c76a479b74e53d6936b320b1b89035954a65e2243b9deccd6027c896f839d519",
+    "snapshot_lf_sha256": "c76a479b74e53d6936b320b1b89035954a65e2243b9deccd6027c896f839d519",
+    "snapshot_bytes": 3815
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\check-command-profile.mjs",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/check-command-profile.mjs",
+    "original_sha256": "068113403e062a875c00fe4008499d11ce02242d2b1f145eefb731523c9d8ca4",
+    "snapshot_lf_sha256": "068113403e062a875c00fe4008499d11ce02242d2b1f145eefb731523c9d8ca4",
+    "snapshot_bytes": 2490
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\check-warm-runtime.mjs",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/check-warm-runtime.mjs",
+    "original_sha256": "8564000a8286c4df69e612e138f7dcb1e12a3e608a54c35d928cf2ff25a8f067",
+    "snapshot_lf_sha256": "8564000a8286c4df69e612e138f7dcb1e12a3e608a54c35d928cf2ff25a8f067",
+    "snapshot_bytes": 1983
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\verify-extraction-route.mjs",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/verify-extraction-route.mjs",
+    "original_sha256": "fd17d289f0ce78eb7871ac50089f9f90097bcbfc1c191ec3936e4a3e8d6266ef",
+    "snapshot_lf_sha256": "fd17d289f0ce78eb7871ac50089f9f90097bcbfc1c191ec3936e4a3e8d6266ef",
+    "snapshot_bytes": 3413
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\compare-pair.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/compare-pair.py",
+    "original_sha256": "dd43e757c7572cd95ef1da6e7d077af68fd4f2049a0a3d103ae34499f732e51a",
+    "snapshot_lf_sha256": "dd43e757c7572cd95ef1da6e7d077af68fd4f2049a0a3d103ae34499f732e51a",
+    "snapshot_bytes": 2200
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\extraction-route.json",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/extraction-route.json",
+    "original_sha256": "5057c72c1881a94bd3cf815fdb0aea547b7b35923c449235474e159f93e8d1e4",
+    "snapshot_lf_sha256": "5057c72c1881a94bd3cf815fdb0aea547b7b35923c449235474e159f93e8d1e4",
+    "snapshot_bytes": 2222
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\candidate-verified-config.json",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/candidate-verified-config.json",
+    "original_sha256": "f691d70f152287145485f21de26404c37c78238c58b3e8b8ca450853029df76d",
+    "snapshot_lf_sha256": "d18352275c1d2bb44a8c57633050017134fa6e0a6a48bb12e848b97013fc2950",
+    "snapshot_bytes": 2177
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\diagnostic-config-v2.json",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/diagnostic-config-v2.json",
+    "original_sha256": "aaad241aef4cd418382ef13bb78625cc7a0f362541529ee767223fc3df904476",
+    "snapshot_lf_sha256": "74fa269d4d625aaa45ee1c38492b83fb460f7e8d05e75f67d9a99d03498d7a70",
+    "snapshot_bytes": 2093
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\extraction-config.json",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/extraction-config.json",
+    "original_sha256": "e988458fcf469f193a2228420733e3b4ba818cf8e66bd73fbcd8fb76cdebbd16",
+    "snapshot_lf_sha256": "236ef6a55cf0e8050e5be2d67c29c1715b40db0c970d071f181089416512ff06",
+    "snapshot_bytes": 3645
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\baseline-dawn-v3-config.json",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/baseline-dawn-v3-config.json",
+    "original_sha256": "97f1c2d4bacbf81bacb1d5c43bc2213e348fce65cd716293a1d3dd6e8e96d3c5",
+    "snapshot_lf_sha256": "97f1c2d4bacbf81bacb1d5c43bc2213e348fce65cd716293a1d3dd6e8e96d3c5",
+    "snapshot_bytes": 2072
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\dawn.pbtx",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/dawn.pbtx",
+    "original_sha256": "27086c83cb3bdda35d8639cef25d34c68d1ecacae808c33f59b9bcbf9c6b4695",
+    "snapshot_lf_sha256": "2efaab533c6aaeff795ab00bb3b12fe10fb2e0d73e4264e62dc03a62ff26d99a",
+    "snapshot_bytes": 1520
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\capture-pass-cost.mjs",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/capture-pass-cost.mjs",
+    "original_sha256": "719862571334d4bde4950ae642478d80ae6bcd08ce37081bb16ce18c25cb120a",
+    "snapshot_lf_sha256": "3e1cd605df4c4977652174a8cfbc2dfe0ef5ea7ccfd1b800a621b0efe1a1453a",
+    "snapshot_bytes": 5828
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\analyze-phases.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/analyze-phases.py",
+    "original_sha256": "76e39aef71a63663a663b57d322bb4be15746c26bf82401a233f8c6b260ccab6",
+    "snapshot_lf_sha256": "76e39aef71a63663a663b57d322bb4be15746c26bf82401a233f8c6b260ccab6",
+    "snapshot_bytes": 3534
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\summarize-passes.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/summarize-passes.py",
+    "original_sha256": "aa9c8edbf31d90fa6eec3265911e7105714e0a696aae9ba1304220dc4566ca7e",
+    "snapshot_lf_sha256": "aa9c8edbf31d90fa6eec3265911e7105714e0a696aae9ba1304220dc4566ca7e",
+    "snapshot_bytes": 2663
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\compare.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/compare.py",
+    "original_sha256": "517ffc5c511b6dca8b6a7b720e2068cc050838a03a3f476a225e2df0913d0936",
+    "snapshot_lf_sha256": "517ffc5c511b6dca8b6a7b720e2068cc050838a03a3f476a225e2df0913d0936",
+    "snapshot_bytes": 3107
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\save-checkpoint.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/save-checkpoint.py",
+    "original_sha256": "c643b87ee27090d3e77324d956c3186d8159c90fe690ba2b8b53329ee4163d6d",
+    "snapshot_lf_sha256": "c643b87ee27090d3e77324d956c3186d8159c90fe690ba2b8b53329ee4163d6d",
+    "snapshot_bytes": 5944
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\analyze-laboratory-findings.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/analyze-laboratory-findings.py",
+    "original_sha256": "5c63e9a2b2b5671a0fc939c0a30dd03369bda05c3cef3979f991a422ad8e6457",
+    "snapshot_lf_sha256": "5c63e9a2b2b5671a0fc939c0a30dd03369bda05c3cef3979f991a422ad8e6457",
+    "snapshot_bytes": 12969
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\probe-passes.mjs",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/probe-passes.mjs",
+    "original_sha256": "1eb9849fc2756517540f91501f56527cabc79aeade6e5a52f032551e4e69f170",
+    "snapshot_lf_sha256": "1eb9849fc2756517540f91501f56527cabc79aeade6e5a52f032551e4e69f170",
+    "snapshot_bytes": 2763
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\original-v2-config.json",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/original-v2-config.json",
+    "original_sha256": "31e9c6b1ec786bb1f65bc323b914e52633fa733684cc41ef0aef4c0a96f63226",
+    "snapshot_lf_sha256": "0f8c98bb5f2a72fc8c8dceb1e4f0ecdddad0d1fc305cd1f78948a868a2c6cba0",
+    "snapshot_bytes": 3736
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\cache-fixed-v2-config.json",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/cache-fixed-v2-config.json",
+    "original_sha256": "1999791b3e6769471d8fe7a8777c7d6c0258c677e79a0f7c94c37ad5ef5a5694",
+    "snapshot_lf_sha256": "329a3674e2c3618697057df31a8518f8ebc1dc4f0b710c995faa8d1c70022ad3",
+    "snapshot_bytes": 3762
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\pass-cost-v2-config.json",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/pass-cost-v2-config.json",
+    "original_sha256": "f0f2a4a8f10e140de9adb13d03074b0d0b13bf79309daba01e518310e3d6f36a",
+    "snapshot_lf_sha256": "23cd5d04d4f9b2d36716ee99bf51258e8dd5ad9e819edb3bf92502211988cbcf",
+    "snapshot_bytes": 3760
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\laboratory-detailed-config.json",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/laboratory-detailed-config.json",
+    "original_sha256": "c76682c31afd10a3d10d4bff2aebf72a6de707941b8a94836600d2fa2e9cec81",
+    "snapshot_lf_sha256": "ae995d4240101b1b39ffb6c6bd17cb40061d89d3c9af26183415517644bb5afa",
+    "snapshot_bytes": 3777
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\detailed.pbtx",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/detailed.pbtx",
+    "original_sha256": "2736ef01ee5b83730d86f41cf9f3c8de8e36a3f529dba47d7b2119c1e2c0c05b",
+    "snapshot_lf_sha256": "50f92e98be6aba35b20b8d03ec15f923c5e5c95968e00337fd61a33ab415fbb9",
+    "snapshot_bytes": 1713
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\gpu-work.pbtx",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/gpu-work.pbtx",
+    "original_sha256": "280b5f6839bb7c829df2fbb5ecd5d157b82864d5736bb8a5161c42d128426334",
+    "snapshot_lf_sha256": "39a8394b50c66b83ed4a13f7e1cfda960503dd4fe5defa3fed7420b6356edfa6",
+    "snapshot_bytes": 1582
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\gpu-stall\\laboratory-comparison\\pass-cost-latest.json",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/gpu-stall/laboratory-comparison/pass-cost-latest.json",
+    "original_sha256": "485197ce032425fe53bf64781db87839f0357952c08489fbb147b6b85d52c56a",
+    "snapshot_lf_sha256": "485197ce032425fe53bf64781db87839f0357952c08489fbb147b6b85d52c56a",
+    "snapshot_bytes": 28
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\s25-trace\\analyze-capture.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/s25-trace/analyze-capture.py",
+    "original_sha256": "83d1ce83747cde101c7c774a5bb460338663a7b93eea3af19b08ed9baa99d2f1",
+    "snapshot_lf_sha256": "6f0f513ccd8ef044475c5201ca29d3ab957d1c01aa09ac510fdb82a2c89b7a71",
+    "snapshot_bytes": 5546
+  },
+  {
+    "original_path": "C:\\Users\\davta\\work\\s25-sprint-20261211\\s25-trace\\query-trace.py",
+    "snapshot_path": "misc/webgpu_scripts/checkpoints/s25-sprint-20261211/source/s25-trace/query-trace.py",
+    "original_sha256": "b35a6c052cd286cb276a49abd486ea52ef75cfaf503540b6f89acb37e8c904e9",
+    "snapshot_lf_sha256": "b35a6c052cd286cb276a49abd486ea52ef75cfaf503540b6f89acb37e8c904e9",
+    "snapshot_bytes": 628
+  }
+]

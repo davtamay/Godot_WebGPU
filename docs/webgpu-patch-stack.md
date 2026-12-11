@@ -587,6 +587,24 @@ in the standard cache and verify its cached hash. The offline smoke also closes
 its origin before revisiting: browser service-worker update checks can bypass
 page-level offline emulation, so an open server is not a sufficient offline test.
 
+## S25 continuation checkpoint (patches 369-372)
+
+These commits live on `codex/s25-sprint-pacing-20261211`; they do not promote or
+rewrite the published stack. See [the Claude handoff](webgpu-s25-claude-handoff.md)
+for physical evidence, limitations, source identity and continuation workflow.
+
+| Patch | Purpose | Shared changes |
+| --- | --- | --- |
+| 369 | Preserve early-callback pacing and capture reproducible physical input/frame evidence | `platform/web/web_main.cpp`: guard unsigned subtraction |
+| 370 | Opt-in fullscreen on the first trusted game interaction | Web export option and loader activation/cleanup; no orientation lock |
+| 371 | Preserve render bundles when direct-only buffers are freed | None; WebGPU driver, lifetime regression and runtime-manifest preflight |
+| 372 | Document and preserve the S25 diagnostic handoff | None; tooling/CI/docs/evidence snapshot |
+
+The fullscreen helper is larger than the usual shared-file guideline because it
+owns trusted-activation filtering and engine-exit cleanup in the existing loader.
+It is opt-in, covered by contract and real-browser tests, and does not change
+default behavior. No laboratory stutter resolution is claimed by these patches.
+
 ## Rules
 
 - **One patch, one purpose.** Subject describes the whole diff with no "and".
