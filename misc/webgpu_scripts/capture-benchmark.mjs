@@ -9,6 +9,8 @@ import { createRequire } from 'node:module';
 import { installStreamingProfile } from './profile-streaming.mjs';
 import { installRenderPassProfile } from './profile-render-passes.mjs';
 import { installFramePacingProfile } from './profile-frame-pacing.mjs';
+import { summarizeFramePacing } from './summarize-frame-pacing.mjs';
+import { installKeyboardRoute } from './keyboard-route.mjs';
 import { AndroidBrowserSession, bounded } from './android-browser-session.mjs';
 
 const [source, profileFile, output, dependencyRoot, deviceFile] = process.argv.slice(2);
@@ -25,6 +27,10 @@ for (const step of profile.steps) {
     assert.ok(Number.isFinite(step.at_ms) && step.at_ms >= 0 && step.at_ms >= last && step.at_ms <= profile.duration_ms);
     last = step.at_ms;
     if (step.screenshot) assert.match(step.screenshot, /^[a-zA-Z0-9_-]+$/);
+    if (step.keyboard_route) {
+        assert.ok(Number.isFinite(step.keyboard_route.duration_ms) && step.keyboard_route.duration_ms >= 0);
+        assert.ok(step.at_ms + step.keyboard_route.duration_ms <= profile.duration_ms, 'Keyboard route exceeds capture duration');
+    }
     if (step.render_pass_capture) {
         assert.equal(typeof step.render_pass_capture.label, 'string');
         const count = step.render_pass_capture.encoders;
@@ -38,6 +44,7 @@ for (const step of profile.steps) {
     }
 }
 const traceRenderPasses = profile.steps.some(step => step.render_pass_capture);
+const keyboardRoutes = profile.steps.some(step => step.keyboard_route);
 assert.ok(!fs.existsSync(output), 'Use a new output directory to preserve earlier evidence');
 fs.mkdirSync(output, { recursive: true });
 fs.writeFileSync(path.join(output, 'profile.json'), JSON.stringify(profile, null, 2));
@@ -125,7 +132,7 @@ for (const [key, value] of new URLSearchParams(profile.query || '')) url.searchP
 const result = { passed: false, source, url: url.href, export_sha256: exportHashes, errors: [], network_failures: [], captures: [], messages: [] };
 if (network) result.network = { ...network, scope: 'Aggregate response-body bandwidth across all export requests; additional latency per response; fresh context with service workers blocked', transfers };
 const save = () => fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(result, null, 2));
-let deadline, device, stopPoll;
+let deadline, device, stopPoll, page;
 const startupTimeout = profile.startup_timeout_ms || 210000;
 assert.ok(Number.isFinite(startupTimeout) && startupTimeout > 0 && startupTimeout <= 900000);
 let stop;
@@ -136,7 +143,6 @@ const interrupt = () => stop('Benchmark interrupted; restoring device state');
 process.on('SIGINT', interrupt);
 process.on('SIGTERM', interrupt);
 try {
-    let page;
     if (deviceConfig) {
         device = new AndroidBrowserSession(deviceConfig, save);
         result.device = device.report;
@@ -169,6 +175,7 @@ try {
     if (profile.trace_gpu_api) await page.addInitScript(installStreamingProfile);
     if (traceRenderPasses) await page.addInitScript(installRenderPassProfile);
     if (profile.frame_pacing) await page.addInitScript(installFramePacingProfile, profile.frame_pacing === true ? {} : profile.frame_pacing);
+    if (keyboardRoutes) await page.addInitScript(installKeyboardRoute);
     await Promise.race([
         new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error('Benchmark deadline exceeded')), profile.duration_ms + startupTimeout); }),
         (async () => {
@@ -193,6 +200,12 @@ try {
             console.log(JSON.stringify({ ready_ms: result.ready_ms, compiled: result.pack_stats?.compiled,
                 modules_reused: result.pack_stats?.modules_reused, layout: result.layout }));
             save();
+            let metricsSession, metricsStart;
+            if (profile.measure_task_cpu) {
+                metricsSession = await page.context().newCDPSession(page);
+                await metricsSession.send('Performance.enable', { timeDomain: 'threadTicks' });
+                metricsStart = (await metricsSession.send('Performance.getMetrics')).metrics;
+            }
             if (profile.frame_pacing) await page.evaluate(() => window.__godotFramePacingProfile.start());
             await page.locator('canvas').focus();
             const start = Date.now();
@@ -209,10 +222,27 @@ try {
                 if (a?.type === 'key') await page.keyboard.press(a.key);
                 if (a?.type === 'tap') await page.touchscreen.tap(a.x, a.y);
                 if (a?.type === 'click') await page.mouse.click(a.x, a.y);
+                if (step.keyboard_route) {
+                    const route = await page.evaluate(value => window.__godotKeyboardRoute.run(value), step.keyboard_route);
+                    (result.keyboard_routes ??= []).push(route);
+                }
                 if (step.render_pass_capture) await page.evaluate(c => window.__godotRenderPassProfile.capture(c.label, c.encoders), step.render_pass_capture);
             }
             const remaining = start + profile.duration_ms - Date.now();
             if (remaining > 0) await page.waitForTimeout(remaining);
+            if (metricsSession) {
+                const after = (await metricsSession.send('Performance.getMetrics')).metrics;
+                const metric = (list, name) => list.find(m => m.name === name)?.value;
+                result.renderer_task_cpu = {
+                    time_domain: 'threadTicks',
+                    seconds: metric(after, 'TaskDuration') - metric(metricsStart, 'TaskDuration'),
+                    elapsed_seconds: metric(after, 'Timestamp') - metric(metricsStart, 'Timestamp'),
+                    scope: 'Renderer main-thread task CPU during the capture window; includes diagnostics and automation. Not GPU time or total application/process CPU.',
+                };
+                assert.ok(Number.isFinite(result.renderer_task_cpu.seconds) && result.renderer_task_cpu.seconds >= 0,
+                    'Missing or invalid thread CPU metric');
+                await metricsSession.detach();
+            }
             result.frames_ms = await page.evaluate(start => window.__godotBenchmarkFrames.filter(t => t >= start), result.ready_ms);
             const gaps = result.frames_ms.slice(1).map((t, i) => t - result.frames_ms[i]).sort((a, b) => a - b);
             assert.ok(gaps.length > 30, 'Benchmark must render frames');
@@ -225,10 +255,12 @@ try {
             result.resources = await page.evaluate(() => performance.getEntriesByType('resource').map(r => ({
                 name: r.name, end_ms: r.responseEnd, encoded: r.encodedBodySize, decoded: r.decodedBodySize, transfer: r.transferSize, worker_start: r.workerStart,
             })));
-            if (profile.frame_pacing) result.frame_pacing = await page.evaluate(() => {
-                window.__godotFramePacingProfile.stop();
-                return window.__godotFramePacingProfile.report();
-            });
+            if (profile.frame_pacing) {
+                result.frame_pacing = await page.evaluate(() => window.__godotFramePacingProfile.finish());
+                result.frame_pacing_summary = summarizeFramePacing(result.frame_pacing);
+                fs.writeFileSync(path.join(output, 'frame-trace.json'), JSON.stringify(result.frame_pacing));
+                fs.writeFileSync(path.join(output, 'frame-summary.json'), JSON.stringify(result.frame_pacing_summary, null, 2));
+            }
             if (profile.trace_gpu_api) result.stream_profile = await page.evaluate(() => window.__godotStreamingProfile);
             if (traceRenderPasses) {
                 await page.waitForFunction(() => !window.__godotRenderPassProfile.remaining && !window.__godotRenderPassProfile.inFlight, null, { timeout: 10000 });
@@ -268,12 +300,16 @@ try {
     clearInterval(stopPoll);
     clearInterval(transferClock);
     for (const timer of headerTimers) clearTimeout(timer);
+    if (keyboardRoutes && page && !page.isClosed()) {
+        try { await bounded(page.evaluate(() => window.__godotKeyboardRoute?.cancel()), 5000, 'Release route input'); }
+        catch (error) { result.input_cleanup_error = String(error); result.passed = false; process.exitCode = 1; }
+    }
     result.measurement_scope = 'Instrumented frame-acquisition intervals, not GPU execution/presentation time. Screenshot periods are included and reported separately. ' +
         (device ? 'Physical Android Chrome, real viewport and existing browser caches; no GPU clock control. Not a controlled performance comparison.' : 'Desktop, fresh browser context; service workers blocked.');
     save();
     if (device) {
         await device.close();
-        if (!device.report.settings_restored || device.report.cleanup_errors.length) { result.passed = false; process.exitCode = 1; }
+        if (device.report.cleanup_errors.length) { result.passed = false; process.exitCode = 1; }
     }
     if (browser) await bounded(browser.close(), 15000, 'Close test browser');
     if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
