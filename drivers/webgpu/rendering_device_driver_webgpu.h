@@ -38,6 +38,8 @@
 
 #include <webgpu/webgpu.h>
 
+struct ZSTD_DDict_s;
+
 // WebGPU rendering device driver. The command recording, swap chain, and
 // presentation paths are implemented; everything else still fails with
 // ERR_UNAVAILABLE-style errors (inline stubs below) and is implemented patch
@@ -1052,7 +1054,9 @@ public:
 
 	// Export-trained dictionaries are content addressed; bound retention across
 	// streamed releases. Clearing this cache never invalidates shader modules.
-	HashMap<String, Vector<uint8_t>> shader_dictionaries;
+	HashMap<String, ZSTD_DDict_s *> shader_dictionaries;
+	uint64_t shader_dictionary_bytes = 0;
+	void _clear_shader_dictionaries();
 	bool _decompress_wgsl(const uint8_t *p_code, uint32_t p_size, uint32_t p_flags, uint8_t *r_code, uint32_t p_decoded_size);
 
 	_FORCE_INLINE_ void _counted_write_buffer(WGPUBuffer p_buffer, uint64_t p_offset, const void *p_data, uint64_t p_size) {
@@ -1212,4 +1216,5 @@ public:
 	}
 
 	explicit RenderingDeviceDriverWebGPU(RenderingContextDriverWebGPU *p_context);
+	~RenderingDeviceDriverWebGPU() override;
 };

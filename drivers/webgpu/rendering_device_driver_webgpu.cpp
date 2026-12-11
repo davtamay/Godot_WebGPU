@@ -4160,22 +4160,40 @@ bool RenderingDeviceDriverWebGPU::_decompress_wgsl(const uint8_t *p_code, uint32
 	const String digest = String::hex_encode_buffer(p_code, 32);
 	if (!shader_dictionaries.has(digest)) {
 		Ref<FileAccess> file = FileAccess::open("res://.godot/webgpu/dictionaries/" + digest + ".zdict", FileAccess::READ);
-		ERR_FAIL_COND_V_MSG(file.is_null() || file->get_length() == 0 || file->get_length() > 65536, false, "Missing or oversized WebGPU shader dictionary.");
+		ERR_FAIL_COND_V_MSG(file.is_null() || file->get_length() == 0 || file->get_length() > 1048576, false, "GODOT_WEBGPU_SHADER_DICTIONARY_V2: missing or oversized WebGPU shader dictionary.");
 		Vector<uint8_t> bytes = file->get_buffer(file->get_length());
 		uint8_t hash[32];
 		ERR_FAIL_COND_V(CryptoCore::sha256(bytes.ptr(), bytes.size(), hash) != OK, false);
 		ERR_FAIL_COND_V_MSG(memcmp(hash, p_code, 32) != 0, false, "WebGPU shader dictionary hash mismatch.");
-		if (shader_dictionaries.size() >= 16) {
-			shader_dictionaries.clear();
+		// Prepare once rather than rebuilding the dictionary's decoding tables
+		// for every stage. Account for the actual allocation, including tables.
+		ZSTD_DDict *dictionary = ZSTD_createDDict(bytes.ptr(), bytes.size());
+		ERR_FAIL_NULL_V(dictionary, false);
+		const uint64_t allocation = ZSTD_sizeof_DDict(dictionary);
+		if (shader_dictionaries.size() >= 16 || shader_dictionary_bytes + allocation > 4194304) {
+			_clear_shader_dictionaries();
 		}
-		shader_dictionaries.insert(digest, bytes);
+		shader_dictionaries.insert(digest, dictionary);
+		shader_dictionary_bytes += allocation;
 	}
-	const Vector<uint8_t> &dictionary = shader_dictionaries[digest];
+	const ZSTD_DDict *dictionary = shader_dictionaries[digest];
 	ZSTD_DCtx *context = ZSTD_createDCtx();
 	ERR_FAIL_NULL_V(context, false);
-	const size_t size = ZSTD_decompress_usingDict(context, r_code, p_decoded_size, p_code + 32, p_size - 32, dictionary.ptr(), dictionary.size());
+	const size_t size = ZSTD_decompress_usingDDict(context, r_code, p_decoded_size, p_code + 32, p_size - 32, dictionary);
 	ZSTD_freeDCtx(context);
 	return !ZSTD_isError(size) && size == p_decoded_size;
+}
+
+void RenderingDeviceDriverWebGPU::_clear_shader_dictionaries() {
+	for (const KeyValue<String, ZSTD_DDict *> &entry : shader_dictionaries) {
+		ZSTD_freeDDict(entry.value);
+	}
+	shader_dictionaries.clear();
+	shader_dictionary_bytes = 0;
+}
+
+RenderingDeviceDriverWebGPU::~RenderingDeviceDriverWebGPU() {
+	_clear_shader_dictionaries();
 }
 
 RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_container(const Ref<RenderingShaderContainer> &p_shader_container, const Vector<ImmutableSampler> &p_immutable_samplers) {
