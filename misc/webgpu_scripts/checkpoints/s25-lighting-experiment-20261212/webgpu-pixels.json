@@ -1,0 +1,15 @@
+{
+  "passed": true,
+  "diff_pixels_per_stage": {
+    "web-quality-3--2.0.png": 0,
+    "web-quality-4--1.5.png": 0,
+    "web-quality-3--1.0.png": 0,
+    "web-both.png": 0,
+    "web-shadow-off.png": 0,
+    "web-ssil-off.png": 0
+  },
+  "effects_control": {
+    "spot": 7185,
+    "ssil": 14011
+  }
+}

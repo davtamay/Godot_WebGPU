@@ -602,6 +602,11 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 373 | Skip draws whose push constants did not fit the ring; grow it at half use | None; WebGPU driver and overflow regression (stale constants hung the GPU when SDFGI was enabled mid-game) |
 | 374 | Sample native render and compute passes during sustained WebGPU loads | Browser profiling tools, smoke test and [S25 checkpoint](webgpu-s25-renderer-checkpoint.md) |
 
+The research branch `codex/s25-lighting-experiment-20261212` archives the
+tested native SSIL and shadow buffer candidate in patch 375. Its fixture,
+application instructions and measured results live in
+`misc/webgpu_scripts/checkpoints/s25-lighting-experiment-20261212/`.
+
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
 It is opt-in, covered by contract and real-browser tests, and does not change

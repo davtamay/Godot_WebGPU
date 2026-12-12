@@ -1,0 +1,12 @@
+config_version=5
+[application]
+config/name="Lighting parity"
+run/main_scene="res://fixture.tscn"
+[display]
+window/size/viewport_width=384
+window/size/viewport_height=240
+[rendering]
+renderer/rendering_method="forward_plus"
+anti_aliasing/quality/msaa_3d=2
+renderer/rendering_method.web="forward_plus"
+rendering_device/driver.web="webgpu"

@@ -1,0 +1,36 @@
+{
+  "passed": true,
+  "stages": {
+    "baseline": [
+      "quality-3--2.0",
+      "quality-4--1.5",
+      "quality-3--1.0",
+      "both",
+      "shadow-off",
+      "ssil-off"
+    ],
+    "candidate": [
+      "quality-3--2.0",
+      "quality-4--1.5",
+      "quality-3--1.0",
+      "both",
+      "shadow-off",
+      "ssil-off"
+    ]
+  },
+  "errors": [],
+  "baseline": {
+    "copies144": 177,
+    "clears4": 59,
+    "copies4": 0,
+    "writeCalls": 59,
+    "frames": 60
+  },
+  "candidate": {
+    "copies144": 0,
+    "clears4": 0,
+    "copies4": 0,
+    "writeCalls": 59,
+    "frames": 60
+  }
+}

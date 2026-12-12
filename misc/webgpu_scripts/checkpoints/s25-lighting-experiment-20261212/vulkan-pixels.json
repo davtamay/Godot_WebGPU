@@ -1,0 +1,17 @@
+{
+  "renderer": "Native Vulkan Forward+",
+  "compared_pixels_per_image": 92160,
+  "differing_pixels": {
+    "both.png": 0,
+    "quality-3--1.0.png": 0,
+    "quality-3--2.0.png": 0,
+    "quality-4--1.5.png": 0,
+    "shadow-off.png": 0,
+    "ssil-off.png": 0
+  },
+  "effect_control_differing_pixels": {
+    "spot": 7205,
+    "ssil": 14020
+  },
+  "passed": true
+}

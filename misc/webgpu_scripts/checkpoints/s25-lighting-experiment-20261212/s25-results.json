@@ -1,0 +1,74 @@
+{
+  "base": "58abe1ba3dde203c63107b024b653b51865aa628",
+  "patch_sha256": "a8c75407aa662e1b9fe7f8190fcdf2fa86e93ec2a6dfdbc39c1d3d3acf918b07",
+  "pairs": {
+    "baseline_first": {
+      "baseline": {
+        "runtime_sha256": "7c0cc74350302c01547ee8f1203b8a19fc5bac31207e8fa29824c42bf54c71c5",
+        "full_quality": {
+          "frames": 290,
+          "sampled_ms": 6460.549,
+          "fps": 44.88782609651285,
+          "mean_window_median_viewport_gpu_ms": 22.757000207901,
+          "mean_window_p95_ms": 42.9925,
+          "over_50": 19,
+          "max_interval_ms": 84.87
+        }
+      },
+      "candidate": {
+        "runtime_sha256": "22e7da29020300ced4bb003e6f1869c51e587c9fba8407f85cec45d29f4222ce",
+        "full_quality": {
+          "frames": 208,
+          "sampled_ms": 6519.863,
+          "fps": 31.90251083496693,
+          "mean_window_median_viewport_gpu_ms": 30.75250053405765,
+          "mean_window_p95_ms": 60.128,
+          "over_50": 19,
+          "max_interval_ms": 104.09
+        }
+      }
+    },
+    "candidate_first": {
+      "candidate": {
+        "runtime_sha256": "22e7da29020300ced4bb003e6f1869c51e587c9fba8407f85cec45d29f4222ce",
+        "full_quality": {
+          "frames": 276,
+          "sampled_ms": 6507.021,
+          "fps": 42.415722955250956,
+          "mean_window_median_viewport_gpu_ms": 25.29650020599365,
+          "mean_window_p95_ms": 48.68425,
+          "over_50": 13,
+          "max_interval_ms": 105.79
+        }
+      },
+      "baseline": {
+        "runtime_sha256": "7c0cc74350302c01547ee8f1203b8a19fc5bac31207e8fa29824c42bf54c71c5",
+        "full_quality": {
+          "frames": 166,
+          "sampled_ms": 6451.912,
+          "fps": 25.728807212497628,
+          "mean_window_median_viewport_gpu_ms": 35.65100002288818,
+          "mean_window_p95_ms": 80.5265,
+          "over_50": 29,
+          "max_interval_ms": 107.329
+        }
+      }
+    }
+  },
+  "pooled": {
+    "baseline": {
+      "frames": 456,
+      "sampled_ms": 12912.461,
+      "fps": 35.3147242806774,
+      "over_50": 48,
+      "max_interval_ms": 107.329
+    },
+    "candidate": {
+      "frames": 484,
+      "sampled_ms": 13026.884,
+      "fps": 37.15393489340966,
+      "over_50": 32,
+      "max_interval_ms": 105.79
+    }
+  }
+}

@@ -1,0 +1,162 @@
+diff --git a/servers/rendering/renderer_rd/effects/ss_effects.cpp b/servers/rendering/renderer_rd/effects/ss_effects.cpp
+index 6a4b78eb48..581db4044e 100644
+--- a/servers/rendering/renderer_rd/effects/ss_effects.cpp
++++ b/servers/rendering/renderer_rd/effects/ss_effects.cpp
+@@ -749,8 +749,10 @@ void SSEffects::ssil_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers
+ 	p_render_buffers->create_texture(RB_SCOPE_SSIL, RB_DEINTERLEAVED, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, full_size, 4 * view_count);
+ 	p_render_buffers->create_texture(RB_SCOPE_SSIL, RB_DEINTERLEAVED_PONG, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, full_size, 4 * view_count);
+ 	p_render_buffers->create_texture(RB_SCOPE_SSIL, RB_EDGES, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, full_size, 4 * view_count);
+-	p_render_buffers->create_texture(RB_SCOPE_SSIL, RB_IMPORTANCE_MAP, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, half_size);
+-	p_render_buffers->create_texture(RB_SCOPE_SSIL, RB_IMPORTANCE_PONG, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, half_size);
++	if (ssil_quality == RSE::ENV_SSIL_QUALITY_ULTRA) {
++		p_render_buffers->create_texture(RB_SCOPE_SSIL, RB_IMPORTANCE_MAP, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, half_size);
++		p_render_buffers->create_texture(RB_SCOPE_SSIL, RB_IMPORTANCE_PONG, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, half_size);
++	}
+ }
+ 
+ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_render_buffers, SSILRenderBuffers &p_ssil_buffers, uint32_t p_view, RID p_normal_buffer, const Projection &p_projection, const Projection &p_last_projection, const SSILSettings &p_settings) {
+@@ -766,8 +768,6 @@ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_rende
+ 	RID deinterleaved = p_render_buffers->get_texture_slice(RB_SCOPE_SSIL, RB_DEINTERLEAVED, p_view * 4, 0, 4, 1);
+ 	RID deinterleaved_pong = p_render_buffers->get_texture_slice(RB_SCOPE_SSIL, RB_DEINTERLEAVED_PONG, 4 * p_view, 0, 4, 1);
+ 	RID edges = p_render_buffers->get_texture_slice(RB_SCOPE_SSIL, RB_EDGES, 4 * p_view, 0, 4, 1);
+-	RID importance_map = p_render_buffers->get_texture_slice(RB_SCOPE_SSIL, RB_IMPORTANCE_MAP, p_view, 0);
+-	RID importance_pong = p_render_buffers->get_texture_slice(RB_SCOPE_SSIL, RB_IMPORTANCE_PONG, p_view, 0);
+ 
+ 	RID deinterleaved_slices[4];
+ 	RID deinterleaved_pong_slices[4];
+@@ -881,17 +881,20 @@ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_rende
+ 		}
+ 
+ 		RID importance_map_uniform_set;
+-		{
++		if (ssil_quality == RSE::ENV_SSIL_QUALITY_ULTRA) {
++			RID importance_map = p_render_buffers->get_texture_slice(RB_SCOPE_SSIL, RB_IMPORTANCE_MAP, p_view, 0);
++			RID importance_pong = p_render_buffers->get_texture_slice(RB_SCOPE_SSIL, RB_IMPORTANCE_PONG, p_view, 0);
++
+ 			RD::Uniform u_pong;
+ 			u_pong.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+ 			u_pong.binding = 0;
+ 			u_pong.append_id(deinterleaved_pong);
+ 
+-			RD::Uniform u_importance_map;
+-			u_importance_map.uniform_type = RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
+-			u_importance_map.binding = 1;
+-			u_importance_map.append_id(default_sampler);
+-			u_importance_map.append_id(importance_map);
++			RD::Uniform u_sampled_importance_map;
++			u_sampled_importance_map.uniform_type = RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
++			u_sampled_importance_map.binding = 1;
++			u_sampled_importance_map.append_id(default_sampler);
++			u_sampled_importance_map.append_id(importance_map);
+ 
+ 			RD::Uniform u_load_counter;
+ 			u_load_counter.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+@@ -899,10 +902,8 @@ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_rende
+ 			u_load_counter.append_id(ssil.importance_map_load_counter);
+ 
+ 			RID shader_adaptive = ssil.gather_shader.version_get_shader(ssil.gather_shader_version, SSIL_GATHER_ADAPTIVE);
+-			importance_map_uniform_set = uniform_set_cache->get_cache(shader_adaptive, 1, u_pong, u_importance_map, u_load_counter);
+-		}
++			importance_map_uniform_set = uniform_set_cache->get_cache(shader_adaptive, 1, u_pong, u_sampled_importance_map, u_load_counter);
+ 
+-		if (ssil_quality == RSE::ENV_SSIL_QUALITY_ULTRA) {
+ 			RD::get_singleton()->draw_command_begin_label("Generate Importance Map");
+ 			ssil.importance_map_push_constant.half_screen_pixel_size[0] = 1.0 / p_ssil_buffers.buffer_width;
+ 			ssil.importance_map_push_constant.half_screen_pixel_size[1] = 1.0 / p_ssil_buffers.buffer_height;
+@@ -1071,8 +1072,11 @@ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_rende
+ 
+ 	RD::get_singleton()->compute_list_end();
+ 
+-	int zero[1] = { 0 };
+-	RD::get_singleton()->buffer_update(ssil.importance_map_load_counter, 0, sizeof(uint32_t), &zero);
++	// Only the adaptive pass writes this counter. Clear after each use, including the last Ultra frame.
++	if (ssil_quality == RSE::ENV_SSIL_QUALITY_ULTRA) {
++		uint32_t zero = 0;
++		RD::get_singleton()->buffer_update(ssil.importance_map_load_counter, 0, sizeof(zero), &zero);
++	}
+ }
+ 
+ /* SSAO */
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 02095ecb09..d31802c05d 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -821,16 +821,22 @@ uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render
+ 		scene_state.ubo.ss_effects_flags = 0;
+ 	}
+ 
++	// Consecutive frames often reuse identical implementation data for each shadow atlas pass.
++	// The camera and light matrices live in the separately updated scene uniform buffer.
+ 	if (uniform_buffer_index >= scene_state.implementation_uniform_buffers.size()) {
+-		uint32_t from = scene_state.implementation_uniform_buffers.size();
+-		scene_state.implementation_uniform_buffers.resize(uniform_buffer_index + 1);
+-		for (uint32_t i = from; i < scene_state.implementation_uniform_buffers.size(); i++) {
+-			scene_state.implementation_uniform_buffers[i] = RD::get_singleton()->uniform_buffer_create(sizeof(SceneState::UBO));
++		SceneState::ImplementationBuffer slot;
++		slot.buffer = RD::get_singleton()->uniform_buffer_create(sizeof(SceneState::UBO));
++		slot.contents = scene_state.ubo;
++		RD::get_singleton()->buffer_update(slot.buffer, 0, sizeof(slot.contents), &slot.contents);
++		scene_state.implementation_uniform_buffers.push_back(slot);
++	} else {
++		SceneState::ImplementationBuffer &slot = scene_state.implementation_uniform_buffers[uniform_buffer_index];
++		if (memcmp(&slot.contents, &scene_state.ubo, sizeof(slot.contents)) != 0) {
++			slot.contents = scene_state.ubo;
++			RD::get_singleton()->buffer_update(slot.buffer, 0, sizeof(slot.contents), &slot.contents);
+ 		}
+ 	}
+ 
+-	RD::get_singleton()->buffer_update(scene_state.implementation_uniform_buffers[uniform_buffer_index], 0, sizeof(SceneState::UBO), &scene_state.ubo);
+-
+ 	return uniform_buffer_index;
+ }
+ 
+@@ -3577,7 +3583,7 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+ 		RD::Uniform u;
+ 		u.binding = 1;
+ 		u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+-		u.append_id(scene_state.implementation_uniform_buffers[p_uniform_buffer_index]);
++		u.append_id(scene_state.implementation_uniform_buffers[p_uniform_buffer_index].buffer);
+ 		uniforms.push_back(u);
+ 	}
+ 	{
+@@ -3975,7 +3981,7 @@ RID RenderForwardClustered::_setup_sdfgi_render_pass_uniform_set(RID p_albedo_te
+ 		RD::Uniform u;
+ 		u.binding = 1;
+ 		u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+-		u.append_id(scene_state.implementation_uniform_buffers[p_uniform_buffer_index]);
++		u.append_id(scene_state.implementation_uniform_buffers[p_uniform_buffer_index].buffer);
+ 		uniforms.push_back(u);
+ 	}
+ 	{
+@@ -5526,8 +5532,8 @@ RenderForwardClustered::~RenderForwardClustered() {
+ 		for (const RID &rid : scene_state.uniform_buffers) {
+ 			RD::get_singleton()->free_rid(rid);
+ 		}
+-		for (const RID &rid : scene_state.implementation_uniform_buffers) {
+-			RD::get_singleton()->free_rid(rid);
++		for (const SceneState::ImplementationBuffer &slot : scene_state.implementation_uniform_buffers) {
++			RD::get_singleton()->free_rid(slot.buffer);
+ 		}
+ 		RD::get_singleton()->free_rid(scene_state.lightmap_buffer);
+ 		RD::get_singleton()->free_rid(scene_state.lightmap_capture_buffer);
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
+index 58b7641c75..2e5b2908a7 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
+@@ -409,10 +409,14 @@ private:
+ 		static_assert(std::is_trivially_destructible_v<InstanceData>);
+ 		static_assert(std::is_trivially_constructible_v<InstanceData>);
+ 
+-		UBO ubo;
++		UBO ubo = {};
+ 
+ 		LocalVector<RID> uniform_buffers;
+-		LocalVector<RID> implementation_uniform_buffers;
++		struct ImplementationBuffer {
++			RID buffer;
++			UBO contents;
++		};
++		LocalVector<ImplementationBuffer> implementation_uniform_buffers;
+ 		uint32_t used_uniform_buffer_count = 0;
+ 
+ 		LightmapData lightmaps[MAX_LIGHTMAPS];
