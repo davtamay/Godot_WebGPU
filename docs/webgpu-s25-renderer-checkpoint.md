@@ -14,12 +14,22 @@ identical to the one used for the camera comparison.
   the player then reported a smooth entrance and mild lag outdoors.
 * A desktop outward sprint reproduced a separate framing change on both
   sides of the building. The game uses only the player's z coordinate to
-  choose its camera offset. The outdoor S25 event still needs a marked capture.
+  choose its camera offset. A later S25 mark captured a hitch beyond the
+  rear door. The final two seconds included seven intervals over 50 ms.
+  The longest was 73.2 ms at 7.5 m/s, 1.22 seconds before the mark. Camera
+  framing, collision-ray state and yaw stayed steady over those two seconds.
+  The seven asynchronous viewport GPU readings ranged from 15.5 to 17.6 ms.
+  They cannot attribute the individual hitch.
 * With the phone parked at a fixed laboratory view on High / Stress 4x,
   successive timing-enabled windows changed from 55.0 to 30.5 fps and from
   14.81 to 29.82 ms of viewport GPU time. All eight spotlight shadows, SSIL
   and 4x MSAA stayed enabled. Device clocks and physical presentation were
-  unmeasured. The dominant pass during this transition remains open.
+  unmeasured. A second hold recorded 49.9 to 30.3 fps and 14.6 to 30.9 ms of
+  viewport GPU time in the two adjacent timing-enabled windows. Two native
+  samples in the middle of each window placed the largest measured increase
+  in the full-resolution 4× HDR scene pass (5.1 to 11.4 ms). Total compute
+  time also grew (4.4 to 9.3 ms). The first seven windows passed the
+  fixed-view checks. Input and movement invalidated the eighth.
 * The experimental SSIL and shadow uniform-buffer changes reduced redundant
   commands. The engine that ran first was faster in both physical comparisons.
   The experiment is preserved separately on `codex/s25-lighting-experiment-20261212`.
@@ -65,7 +75,63 @@ run `node analyze-renderer.mjs desktop-renderer-hold.json summary.json`.
 The separate `s25-fixed-hold-summary.json` contains the phone's earlier
 viewport timing measurements.
 
+## Rear-exit paired sprint
+
+The paired test follows the original marked route at High / Stress 4x. The
+control runs first. Both pages use the patch 373 Wasm and the same Stormbreak
+scene pack. The traced page brackets the native main-loop callback registered
+with Emscripten and records animation callbacks, canvas acquisition and queue
+submission. Slow intervals are divided into wall time inside each boundary.
+The paired file includes browser visibility, backing size, player position
+and speed. Temperature, physical presentation, and individual shader execution
+times remain unmeasured.
+
+The desktop reference ran at the phone's recorded 822 × 1502 backing size.
+Both sprints ended within a metre of the player's mark. All 442 traced game
+samples matched a native callback. Neither desktop sprint had a frame over
+50 ms along the measured rear stretch. Chrome recovered the paired download
+after a reload. The original S25 mark and laboratory hold have been analyzed.
+The paired S25 download is pending.
+
+From `misc/webgpu_scripts/checkpoints/s25-rear-exit-20261212/`, reproduce the
+reference or analyze a returned phone pair using Python 3.10 or later.
+
+```sh
+python check-analysis.py
+python analyze.py desktop-pair.json replay.json
+python analyze.py stormbreak-rear-exit-pacing.json phone-summary.json
+```
+
+`desktop-summary.json` is the expected result for the desktop fixture.
+The original phone measurements are summarized in `s25-outdoor-mark-summary.json`
+and `s25-lab-summary.json`. The corresponding readers take an input capture
+and output path as positional arguments. For a phone pair, start with
+`paired_conditions`, each run's `conditions`, and
+`trace.unambiguous_game_clock_matches`. Compare the control and traced
+cadence in `rear_at_speed`. For each hitch inspect `ms_by_boundary` and
+`clock_match`. Time outside observed callbacks includes browser scheduling
+and other unobserved work. The fixed run order can affect the comparison.
+
+To stage the two pages, supply the native directory from the existing
+`stormbreak-outdoor-sprint-v1` benchmark export. The staging script checks the
+runtime, glue and scene pack hashes before writing the opt-in pages. The pack
+includes the game-side observer whose source is archived as `outdoor_capture.gd`.
+Serve the export from the existing WebGPU benchmark server. Open
+`rear-exit.html?touch&stress4&fidelity=high&outdoortrace` from its native
+directory and select **Run both sprints**, then **Save both results**.
+For a desktop browser check, supply the HTTPS base URL of the native directory,
+a directory with Playwright installed, and an output directory.
+
+```sh
+python stage.py NATIVE_EXPORT_DIR
+node check.mjs NATIVE_BASE_URL PLAYWRIGHT_ROOT OUTPUT_DIR
+```
+
 ## Independent engine work for Claude
+
+Claude is investigating a reported tonemap hitch during cold startup.
+Codex's rear-exit capture begins during normal gameplay. The current phone
+evidence leaves the cause of the rear-exit hitch open.
 
 Investigate the remaining synchronous pipeline creations during cold startup.
 In the patch 373 release gate, recorded-list cold visits still reported two
