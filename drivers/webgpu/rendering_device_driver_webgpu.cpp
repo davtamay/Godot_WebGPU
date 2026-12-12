@@ -400,6 +400,8 @@ static bool _parse_hex64(const String &p_text, uint64_t &r_value) {
 	return true;
 }
 
+static WGPURenderPipeline _create_regional_depth_clear(WGPUDevice p_device, WGPUTextureFormat p_format, uint32_t p_samples, RenderingDeviceDriverWebGPU::RegionalDepthClearWarm *p_warm = nullptr);
+
 Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t p_frame_count) {
 	ERR_FAIL_COND_V(p_device_index != 0, ERR_INVALID_PARAMETER);
 	device = context->get_device();
@@ -527,6 +529,18 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 
 	if (wgpuDeviceGetLimits(device, &device_limits) != WGPUStatus_Success) {
 		ERR_FAIL_V_MSG(ERR_CANT_CREATE, "Failed to query WebGPU device limits.");
+	}
+
+	// Shadow atlases clear one tile with a small depth-only pipeline. Created
+	// at first use, it was compiled synchronously in the frame that first drew
+	// a shadow, while the start-up pipeline compiles were running; compiling
+	// it now in the background means it is ready by then. Shadow atlases use
+	// one of these two formats (rendering/lights_and_shadows/*_shadow/16_bits).
+	const WGPUTextureFormat shadow_formats[2] = { WGPUTextureFormat_Depth16Unorm, WGPUTextureFormat_Depth32Float };
+	for (uint32_t i = 0; i < 2; i++) {
+		regional_depth_clear_warm[i] = memnew(RegionalDepthClearWarm);
+		regional_depth_clear_warm[i]->format = shadow_formats[i];
+		_create_regional_depth_clear(device, shadow_formats[i], 1, regional_depth_clear_warm[i]);
 	}
 	device_has_shader_f16 = wgpuDeviceHasFeature(device, WGPUFeatureName_ShaderF16);
 	device_has_subgroups = wgpuDeviceHasFeature(device, WGPUFeatureName_Subgroups) && godot_js_webgpu_use_subgroups() != 0;
@@ -947,7 +961,7 @@ void RenderingDeviceDriverWebGPU::command_group_end(CommandBufferID p_cmd_buffer
 
 // WebGPU load operations apply to the whole texture view. For a shadow
 // atlas tile, load its neighbors and rasterize the clear inside the tile.
-static WGPURenderPipeline _create_regional_depth_clear(WGPUDevice p_device, WGPUTextureFormat p_format, uint32_t p_samples) {
+static WGPURenderPipeline _create_regional_depth_clear(WGPUDevice p_device, WGPUTextureFormat p_format, uint32_t p_samples, RenderingDeviceDriverWebGPU::RegionalDepthClearWarm *p_warm) {
 	static constexpr char vertex_source[] = R"(
 @vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 	let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
@@ -972,6 +986,31 @@ static WGPURenderPipeline _create_regional_depth_clear(WGPUDevice p_device, WGPU
 	desc.primitive.topology = WGPUPrimitiveTopology_TriangleList;
 	desc.multisample.count = p_samples;
 	desc.depthStencil = &depth;
+	if (p_warm != nullptr) {
+		WGPUCreateRenderPipelineAsyncCallbackInfo callback_info = WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+		callback_info.mode = WGPUCallbackMode_AllowSpontaneous;
+		callback_info.userdata1 = p_warm;
+		callback_info.callback = [](WGPUCreatePipelineAsyncStatus p_status, WGPURenderPipeline p_pipeline, WGPUStringView, void *p_user1, void *) {
+			RenderingDeviceDriverWebGPU::RegionalDepthClearWarm *warm = (RenderingDeviceDriverWebGPU::RegionalDepthClearWarm *)p_user1;
+			warm->pending = false;
+			if (warm->orphaned) {
+				if (p_pipeline) {
+					wgpuRenderPipelineRelease(p_pipeline);
+				}
+				memdelete(warm);
+				return;
+			}
+			if (p_status == WGPUCreatePipelineAsyncStatus_Success) {
+				warm->pipeline = p_pipeline;
+			} else if (p_pipeline) {
+				wgpuRenderPipelineRelease(p_pipeline);
+			}
+		};
+		p_warm->pending = true;
+		wgpuDeviceCreateRenderPipelineAsync(p_device, &desc, callback_info);
+		wgpuShaderModuleRelease(module);
+		return nullptr;
+	}
 	WGPURenderPipeline pipeline = wgpuDeviceCreateRenderPipeline(p_device, &desc);
 	wgpuShaderModuleRelease(module);
 	return pipeline;
@@ -1054,7 +1093,16 @@ void RenderingDeviceDriverWebGPU::command_begin_render_pass(CommandBufferID p_cm
 		if (clear_region) {
 			if (!pass->regional_depth_clear) {
 				const RenderPassAttachment &attachment = pass->attachments[0];
-				pass->regional_depth_clear = _create_regional_depth_clear(device, attachment.format, attachment.texture_samples);
+				for (RegionalDepthClearWarm *warm : regional_depth_clear_warm) {
+					if (warm != nullptr && warm->pipeline != nullptr && warm->format == attachment.format && attachment.texture_samples == 1) {
+						wgpuRenderPipelineAddRef(warm->pipeline);
+						pass->regional_depth_clear = warm->pipeline;
+						break;
+					}
+				}
+				if (!pass->regional_depth_clear) {
+					pass->regional_depth_clear = _create_regional_depth_clear(device, attachment.format, attachment.texture_samples);
+				}
 			}
 			ERR_FAIL_NULL(pass->regional_depth_clear);
 			depth_attachment.depthLoadOp = WGPULoadOp_Load;
@@ -4214,6 +4262,20 @@ void RenderingDeviceDriverWebGPU::_clear_shader_dictionaries() {
 
 RenderingDeviceDriverWebGPU::~RenderingDeviceDriverWebGPU() {
 	_clear_shader_dictionaries();
+	for (RegionalDepthClearWarm *warm : regional_depth_clear_warm) {
+		if (warm == nullptr) {
+			continue;
+		}
+		if (warm->pending) {
+			// The callback frees it.
+			warm->orphaned = true;
+			continue;
+		}
+		if (warm->pipeline) {
+			wgpuRenderPipelineRelease(warm->pipeline);
+		}
+		memdelete(warm);
+	}
 }
 
 RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_container(const Ref<RenderingShaderContainer> &p_shader_container, const Vector<ImmutableSampler> &p_immutable_samplers) {
@@ -4223,6 +4285,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 	ShaderInfo *shader = memnew(ShaderInfo);
 	shader->name = p_shader_container->shader_name;
 	shader->draws_skippable_while_compiling = strncmp(p_shader_container->shader_name.get_data(), "SceneForward", 12) == 0;
+	shader->draws_skippable_during_startup = shader->draws_skippable_while_compiling || strncmp(p_shader_container->shader_name.get_data(), "Blit", 4) == 0 || strncmp(p_shader_container->shader_name.get_data(), "Tonemap", 7) == 0;
 	// These read a depth attachment through a combined sampler, which WebGPU
 	// only admits as an unfilterable binding with a non-filtering sampler.
 	// Downsampling reads the depth attachment directly when MSAA is disabled,
@@ -5895,7 +5958,15 @@ void RenderingDeviceDriverWebGPU::_end_compute_pass(CommandBufferInfo *p_cb_info
 void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p_cmd_buffer, PipelineID p_pipeline) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	PipelineInfo *pipeline = (PipelineInfo *)p_pipeline.id;
-	if (g_compile_skip_enabled && pipeline->render_pipeline == nullptr && (pipeline->async_ticket != nullptr || pipeline->compile_queued || pipeline->kick_deferred) && pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling) {
+	// The screen copy and the tonemapper also draw every frame, but a frame
+	// without them shows nothing new. That is acceptable only while the
+	// loading screen covers the canvas, so they wait like scene materials
+	// during start-up alone. Both are created and bound in the first frame
+	// that shows the scene; compiling them there synchronously ran next to
+	// the start-up compiles (and a second time when the recorded list had
+	// already started them).
+	const bool skippable = pipeline->shader != nullptr && (pipeline->shader->draws_skippable_while_compiling || (pipeline->shader->draws_skippable_during_startup && !_past_startup()));
+	if (g_compile_skip_enabled && pipeline->render_pipeline == nullptr && (pipeline->async_ticket != nullptr || pipeline->compile_queued || pipeline->kick_deferred) && skippable) {
 		// Its background compile has not finished. Creating it here would
 		// compile it a second time, synchronously, and the browser's GPU
 		// thread would stall the frame until done (130-150 ms when an item
@@ -5909,7 +5980,7 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 		cb_info->render_skip_draws = true;
 		return;
 	}
-	if (g_compile_skip_enabled && !_past_startup() && pipeline->render_pipeline == nullptr && !pipeline->render_failed && !pipeline->async_failed && pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling && _start_engine_compile(pipeline, true)) {
+	if (g_compile_skip_enabled && !_past_startup() && pipeline->render_pipeline == nullptr && !pipeline->render_failed && !pipeline->async_failed && skippable && _start_engine_compile(pipeline, true)) {
 		// During start-up a scene pipeline the recorded list did not have
 		// (a game without a list, or with a stale one) compiles in the
 		// background with the others and the frame hold waits for it.
