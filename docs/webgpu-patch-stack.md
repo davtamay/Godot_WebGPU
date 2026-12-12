@@ -599,6 +599,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 370 | Opt-in fullscreen on the first trusted game interaction | Web export option and loader activation/cleanup; no orientation lock |
 | 371 | Preserve render bundles when direct-only buffers are freed | None; WebGPU driver, lifetime regression and runtime-manifest preflight |
 | 372 | Document and preserve the S25 diagnostic handoff | None; tooling/CI/docs/evidence snapshot |
+| 373 | Skip draws whose push constants did not fit the ring; grow it at half use | None; WebGPU driver and overflow regression (stale constants hung the GPU when SDFGI was enabled mid-game) |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

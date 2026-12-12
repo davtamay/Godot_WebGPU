@@ -345,6 +345,12 @@ private:
 		};
 		LocalVector<DynamicOffset> pending_dynamic_offsets[MAX_BIND_GROUPS];
 		uint32_t push_constant_offset = 0;
+		// The ring was full when this command buffer last set push constants:
+		// push_constant_offset still names an earlier slot, so a draw or
+		// dispatch whose shader reads push constants must not run (it would
+		// read another draw's data; for the SDFGI trace that meant NaN rays
+		// and a GPU hang).
+		bool push_constant_lost = false;
 		// Per-set dirty bits plus a push-constant flag: at flush time only
 		// dirty sets (and, when the flag is up, sets whose layout carries the
 		// push-constant ring entry) are re-bound instead of all of them.
@@ -975,6 +981,7 @@ public:
 	void _pass_draw(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, uint32_t p_vertex_count, uint32_t p_instance_count, uint32_t p_first_vertex, uint32_t p_first_instance);
 	void _pass_draw_indexed(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, uint32_t p_index_count, uint32_t p_instance_count, uint32_t p_first_index, int32_t p_base_vertex, uint32_t p_first_instance);
 	void _pass_draw_indirect(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, WGPUBuffer p_buffer, uint64_t p_offset);
+	bool _push_constants_lost(const CommandBufferInfo *p_cb_info) const;
 	void _pass_draw_indexed_indirect(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, WGPUBuffer p_buffer, uint64_t p_offset);
 	void _pass_set_viewport(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, float p_x, float p_y, float p_width, float p_height, float p_min_depth, float p_max_depth);
 	void _pass_set_scissor_rect(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, uint32_t p_x, uint32_t p_y, uint32_t p_width, uint32_t p_height);
