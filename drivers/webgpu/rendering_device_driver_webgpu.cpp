@@ -701,6 +701,7 @@ bool RenderingDeviceDriverWebGPU::command_buffer_begin(CommandBufferID p_cmd_buf
 	cb_info->bind_group_dirty_mask = 0;
 	cb_info->push_constant_dirty = false;
 	cb_info->push_constant_offset = 0;
+	cb_info->push_constant_lost = false;
 	for (uint32_t i = 0; i < MAX_BIND_GROUPS; i++) {
 		cb_info->pending_bind_groups[i] = nullptr;
 		cb_info->pending_dynamic_offsets[i].clear();
@@ -5713,13 +5714,15 @@ void RenderingDeviceDriverWebGPU::command_bind_push_constants(CommandBufferID p_
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	const uint32_t data_size = p_data.size() * sizeof(uint32_t);
 	ERR_FAIL_COND(data_size > PUSH_CONSTANT_SLOT_SIZE);
-	// Wrapping mid-frame would corrupt earlier draws; drop the draw's
-	// constants instead and ask begin_segment to grow the ring for the next
-	// frame. Reported once per frame (a big scene can overflow by hundreds
-	// of draws - per-draw spam would bury the console) and only at the cap:
-	// below it the next frame simply has room.
+	// Wrapping mid-frame would corrupt earlier draws; skip the draws that
+	// need these constants instead (see _push_constants_lost) and ask
+	// begin_segment to grow the ring for the next frame. Reported once per
+	// frame (a big scene can overflow by hundreds of draws - per-draw spam
+	// would bury the console) and only at the cap: below it the next frame
+	// simply has room.
 	if (unlikely(push_constant_used + PUSH_CONSTANT_SLOT_SIZE > push_constant_capacity)) {
 		push_constant_grow_pending = true;
+		cb_info->push_constant_lost = true;
 		if (!push_constant_overflow_reported && push_constant_capacity >= PUSH_CONSTANT_RING_MAX_SIZE) {
 			push_constant_overflow_reported = true;
 			ERR_PRINT(vformat("Push constant ring buffer exhausted for this frame (%d slots, the maximum); draws beyond the ring are dropped.", push_constant_capacity / PUSH_CONSTANT_SLOT_SIZE));
@@ -5736,6 +5739,7 @@ void RenderingDeviceDriverWebGPU::command_bind_push_constants(CommandBufferID p_
 		_push_constant_mark_dirty(push_constant_used, data_size);
 	}
 	cb_info->push_constant_offset = push_constant_used;
+	cb_info->push_constant_lost = false;
 	push_constant_used += PUSH_CONSTANT_SLOT_SIZE;
 	cb_info->push_constant_dirty = true;
 }
@@ -5993,7 +5997,7 @@ void RenderingDeviceDriverWebGPU::command_bind_render_uniform_sets(CommandBuffer
 void RenderingDeviceDriverWebGPU::command_render_draw(CommandBufferID p_cmd_buffer, uint32_t p_vertex_count, uint32_t p_instance_count, uint32_t p_base_vertex, uint32_t p_first_instance) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
-	if (cb_info->render_skip_draws) {
+	if (cb_info->render_skip_draws || _push_constants_lost(cb_info)) {
 		return;
 	}
 	cb_info->render_pass_has_work = true;
@@ -6018,7 +6022,7 @@ void RenderingDeviceDriverWebGPU::command_render_draw(CommandBufferID p_cmd_buff
 void RenderingDeviceDriverWebGPU::command_render_draw_indexed(CommandBufferID p_cmd_buffer, uint32_t p_index_count, uint32_t p_instance_count, uint32_t p_first_index, int32_t p_vertex_offset, uint32_t p_first_instance) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
-	if (cb_info->render_skip_draws) {
+	if (cb_info->render_skip_draws || _push_constants_lost(cb_info)) {
 		return;
 	}
 	cb_info->render_pass_has_work = true;
@@ -6044,7 +6048,7 @@ void RenderingDeviceDriverWebGPU::command_render_draw_indexed(CommandBufferID p_
 void RenderingDeviceDriverWebGPU::command_render_draw_indirect(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
-	if (cb_info->render_skip_draws) {
+	if (cb_info->render_skip_draws || _push_constants_lost(cb_info)) {
 		return;
 	}
 	cb_info->render_pass_has_work = true;
@@ -7665,6 +7669,9 @@ void RenderingDeviceDriverWebGPU::command_bind_compute_uniform_sets(CommandBuffe
 void RenderingDeviceDriverWebGPU::command_compute_dispatch(CommandBufferID p_cmd_buffer, uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->compute_pass_encoder);
+	if (_push_constants_lost(cb_info)) {
+		return;
+	}
 	_flush_bind_groups(cb_info);
 	wgpuComputePassEncoderDispatchWorkgroups(cb_info->compute_pass_encoder, p_x_groups, p_y_groups, p_z_groups);
 }
@@ -7672,6 +7679,9 @@ void RenderingDeviceDriverWebGPU::command_compute_dispatch(CommandBufferID p_cmd
 void RenderingDeviceDriverWebGPU::command_compute_dispatch_indirect(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->compute_pass_encoder);
+	if (_push_constants_lost(cb_info)) {
+		return;
+	}
 	_flush_bind_groups(cb_info);
 	wgpuComputePassEncoderDispatchWorkgroupsIndirect(cb_info->compute_pass_encoder, ((BufferInfo *)p_indirect_buffer.id)->buffer, p_offset);
 }
@@ -7756,7 +7766,21 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_shader_build_push_constant_bind_grou
 	return wgpuDeviceCreateBindGroup(device, &pc_group_desc);
 }
 
+bool RenderingDeviceDriverWebGPU::_push_constants_lost(const CommandBufferInfo *p_cb_info) const {
+	if (likely(!p_cb_info->push_constant_lost)) {
+		return false;
+	}
+	// Only shaders that read push constants are affected.
+	return p_cb_info->current_shader == nullptr || p_cb_info->current_shader->push_constant_size > 0;
+}
+
 void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t p_frames_drawn) {
+	// Grow before a frame can overflow: a sudden jump in draws (SDFGI's first
+	// full update re-renders every object into its cascades) would otherwise
+	// skip that frame's draws. Half full is the signal to double.
+	if (push_constant_used * 2u > push_constant_capacity) {
+		push_constant_grow_pending = true;
+	}
 	// Safe to recycle every frame: wgpuQueueWriteBuffer copies the data at
 	// call time, so previously submitted frames keep the values they saw.
 	push_constant_used = 0;
