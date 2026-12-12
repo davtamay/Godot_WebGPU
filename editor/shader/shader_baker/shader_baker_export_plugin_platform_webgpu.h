@@ -41,4 +41,8 @@ public:
 	virtual bool skips_variant(const Vector<String> &p_stage_sources) const override;
 	virtual bool bakes_disabled_groups() const override;
 	virtual void prepare_stage_sources(Vector<String> &r_sources) const override;
+	virtual void finish_bake(const Vector<PackedByteArray> &p_cache_files) override;
+
+private:
+	Ref<EditorExportPlatform> export_platform;
 };
