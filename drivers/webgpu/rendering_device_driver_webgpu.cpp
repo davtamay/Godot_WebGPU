@@ -1016,6 +1016,24 @@ static WGPURenderPipeline _create_regional_depth_clear(WGPUDevice p_device, WGPU
 	return pipeline;
 }
 
+void RenderingDeviceDriverWebGPU::_free_regional_depth_clear_warm() {
+	for (RegionalDepthClearWarm *&warm : regional_depth_clear_warm) {
+		if (warm == nullptr) {
+			continue;
+		}
+		if (warm->pending) {
+			// The callback frees it.
+			warm->orphaned = true;
+		} else {
+			if (warm->pipeline) {
+				wgpuRenderPipelineRelease(warm->pipeline);
+			}
+			memdelete(warm);
+		}
+		warm = nullptr;
+	}
+}
+
 void RenderingDeviceDriverWebGPU::command_begin_render_pass(CommandBufferID p_cmd_buffer, RenderPassID p_render_pass, FramebufferID p_framebuffer, CommandBufferType p_cmd_buffer_type, const Rect2i &p_rect, VectorView<RenderPassClearValue> p_clear_values) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	RenderPassInfo *pass = (RenderPassInfo *)p_render_pass.id;
@@ -4262,20 +4280,7 @@ void RenderingDeviceDriverWebGPU::_clear_shader_dictionaries() {
 
 RenderingDeviceDriverWebGPU::~RenderingDeviceDriverWebGPU() {
 	_clear_shader_dictionaries();
-	for (RegionalDepthClearWarm *warm : regional_depth_clear_warm) {
-		if (warm == nullptr) {
-			continue;
-		}
-		if (warm->pending) {
-			// The callback frees it.
-			warm->orphaned = true;
-			continue;
-		}
-		if (warm->pipeline) {
-			wgpuRenderPipelineRelease(warm->pipeline);
-		}
-		memdelete(warm);
-	}
+	_free_regional_depth_clear_warm();
 }
 
 RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_container(const Ref<RenderingShaderContainer> &p_shader_container, const Vector<ImmutableSampler> &p_immutable_samplers) {
