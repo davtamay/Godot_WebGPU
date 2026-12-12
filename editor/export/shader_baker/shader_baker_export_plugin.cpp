@@ -278,6 +278,7 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
 	}
 
 	String shader_cache_user_dir = ShaderRD::get_shader_cache_user_dir();
+	Vector<PackedByteArray> exported_cache_files;
 	for (const ShaderGroupItem &group_item : shader_group_items) {
 		// Wait for all shader compilation tasks of the group to be finished.
 		for (WorkerThreadPool::TaskID task_id : group_item.variant_tasks) {
@@ -293,6 +294,7 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
 
 			PackedByteArray cache_file_bytes = ShaderRD::save_shader_cache_bytes(group_item.variants, work_result.variant_data);
 			add_file(shader_cache_user_dir.path_join(group_item.cache_path), cache_file_bytes, false);
+			exported_cache_files.push_back(cache_file_bytes);
 
 			String cache_file_path = shader_cache_export_path.path_join(group_item.cache_path);
 			if (!DirAccess::exists(cache_file_path)) {
@@ -321,6 +323,7 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
 					PackedByteArray cache_file_bytes = FileAccess::get_file_as_bytes(shader_cache_export_path.path_join(cache_list_line));
 					if (!cache_file_bytes.is_empty()) {
 						add_file(shader_cache_user_dir.path_join(cache_list_line), cache_file_bytes, false);
+						exported_cache_files.push_back(cache_file_bytes);
 					}
 				}
 
@@ -333,6 +336,10 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
 
 			cache_list_access->close();
 		}
+	}
+
+	if (!tasks_cancelled && shader_container_platform.is_valid()) {
+		shader_container_platform->finish_bake(exported_cache_files);
 	}
 
 	shader_paths_processed.clear();

@@ -32,10 +32,14 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
+#include "core/io/marshalls.h"
 #include "core/os/os.h"
+#include "core/templates/hash_set.h"
 #include "drivers/webgpu/rendering_shader_container_webgpu.h"
+#include "editor/export/editor_export_platform.h"
 
 RenderingShaderContainerFormat *ShaderBakerExportPluginPlatformWebGPU::create_shader_container_format(const Ref<EditorExportPlatform> &p_platform, const Ref<EditorExportPreset> &p_preset) {
+	export_platform = p_platform;
 	// Interim external translator until Tint is vendored: GODOT_TINT_PATH
 	// wins when set, otherwise a tint executable dropped next to the editor
 	// binary is picked up automatically (see docs/webgpu-testing.md for the
@@ -73,6 +77,127 @@ RenderingShaderContainerFormat *ShaderBakerExportPluginPlatformWebGPU::create_sh
 		format->set_tint_subgroups_path(tint_subgroups_path);
 	}
 	return format;
+}
+
+// The WebGPU driver keys a recorded pipeline (res://webgpu_pipelines.keys) on
+// a hash of its shader's WGSL, computed the same way here (see
+// RenderingDeviceDriverWebGPU::shader_create_from_container).
+static uint64_t _fnv64(uint64_t p_hash, const uint8_t *p_bytes, size_t p_size) {
+	for (size_t i = 0; i < p_size; i++) {
+		p_hash = (p_hash ^ p_bytes[i]) * 1099511628211ULL;
+	}
+	return p_hash;
+}
+
+static bool _parse_hex64(const String &p_text, uint64_t &r_value) {
+	if (p_text.is_empty() || p_text.length() > 16) {
+		return false;
+	}
+	r_value = 0;
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		uint64_t digit;
+		if (c >= '0' && c <= '9') {
+			digit = c - '0';
+		} else if (c >= 'a' && c <= 'f') {
+			digit = c - 'a' + 10;
+		} else if (c >= 'A' && c <= 'F') {
+			digit = c - 'A' + 10;
+		} else {
+			return false;
+		}
+		r_value = (r_value << 4) | digit;
+	}
+	return true;
+}
+
+void ShaderBakerExportPluginPlatformWebGPU::finish_bake(const Vector<PackedByteArray> &p_cache_files) {
+	// A recorded list goes stale silently: once the engine or a material
+	// changes a shader's code, its recorded pipelines match no shader, and on
+	// a player's first visit they are compiled when first drawn instead of in
+	// the background while the game loads.
+	const String keys_path = "res://webgpu_pipelines.keys";
+	if (!FileAccess::exists(keys_path) || p_cache_files.is_empty()) {
+		return;
+	}
+
+	HashSet<uint64_t> baked;
+	for (const PackedByteArray &file : p_cache_files) {
+		// ShaderRD cache file: header (4 bytes), version, variant count, then
+		// each variant as a size and a serialized container.
+		const uint8_t *bytes = file.ptr();
+		const int64_t size = file.size();
+		if (size < 12) {
+			continue;
+		}
+		const uint32_t variant_count = decode_uint32(bytes + 8);
+		int64_t offset = 12;
+		for (uint32_t v = 0; v < variant_count && offset + 4 <= size; v++) {
+			const uint32_t variant_size = decode_uint32(bytes + offset);
+			offset += 4;
+			if (variant_size == 0 || offset + variant_size > size) {
+				offset += variant_size;
+				continue;
+			}
+			Ref<RenderingShaderContainerWebGPU> container;
+			container.instantiate();
+			if (container->from_bytes(file.slice(offset, offset + variant_size))) {
+				uint64_t hash = 0;
+				Vector<uint8_t> wgsl;
+				bool ok = true;
+				for (const RenderingShaderContainer::Shader &stage : container->shaders) {
+					wgsl.resize(stage.code_decompressed_size);
+					if (!container->decompress_code(stage.code_compressed_bytes.ptr(), stage.code_compressed_bytes.size(), stage.code_compression_flags, wgsl.ptrw(), stage.code_decompressed_size)) {
+						ok = false;
+						break;
+					}
+					const uint32_t stage_value = stage.shader_stage;
+					hash = _fnv64(hash == 0 ? 14695981039346656037ULL : hash, (const uint8_t *)&stage_value, sizeof(stage_value));
+					hash = _fnv64(hash, wgsl.ptr(), wgsl.size());
+				}
+				if (ok) {
+					baked.insert(hash);
+				}
+			}
+			offset += variant_size;
+		}
+	}
+	if (baked.is_empty()) {
+		return;
+	}
+
+	Ref<FileAccess> keys = FileAccess::open(keys_path, FileAccess::READ);
+	if (keys.is_null()) {
+		return;
+	}
+	int recorded = 0;
+	int stale = 0;
+	HashSet<uint64_t> stale_shaders;
+	while (!keys->eof_reached()) {
+		const String line = keys->get_line().strip_edges();
+		if (line.is_empty() || line.begins_with("#")) {
+			continue;
+		}
+		const PackedStringArray fields = line.split(" ", false);
+		uint64_t shader_hash = 0;
+		if (fields.size() != 3 || !_parse_hex64(fields[1], shader_hash)) {
+			continue; // Version 1 lines carry no shader hash.
+		}
+		recorded++;
+		if (!baked.has(shader_hash)) {
+			stale++;
+			stale_shaders.insert(shader_hash);
+		}
+	}
+	if (stale == 0) {
+		return;
+	}
+	const String message = vformat(TTR("%s: %d of %d recorded pipelines (from %d shaders) match no shader in this export. Either the engine or a material changed those shaders since the list was recorded, or they belong to a renderer or material this export does not include. Changed ones are compiled when first drawn on a player's first visit instead of while the game loads; record the list again with ?recordpipelines."), keys_path, stale, recorded, stale_shaders.size());
+	if (export_platform.is_valid()) {
+		export_platform->add_message(EditorExportPlatform::EXPORT_MESSAGE_WARNING, TTR("WebGPU"), message);
+	} else {
+		WARN_PRINT(message);
+	}
 }
 
 bool ShaderBakerExportPluginPlatformWebGPU::matches_driver(const String &p_driver) {
