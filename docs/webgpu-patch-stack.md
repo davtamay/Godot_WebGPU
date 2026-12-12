@@ -603,6 +603,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 374 | Sample native render and compute passes during sustained WebGPU loads | Browser profiling tools, smoke test and [S25 checkpoint](webgpu-s25-renderer-checkpoint.md) |
 | 375 | End the start-up loading screen after 20 smooth engine frames instead of a fixed second | None; WebGPU runtime library. Desktop alternating A/B: cold first usable frame -0.9 s (Mobile and Forward+, both threading modes), warm -0.35/-0.8 s; no interval over 50 ms after the screen in any run |
 | 376 | Measure synchronous pipeline creation against the first usable frame | None; startup timeline tool and its documentation |
+| 377 | Compile a shader stage shared by pipeline-pack entries once: a pipeline whose stages are all already compiling (an other-MSAA twin) is submitted when they finish, and the browser serves it from its shader cache | None; WebGPU pipeline-pack loader. Prepared desktop exports, alternating cold A/B (4 pairs): Forward+ first usable frame 5370 -> 4739 ms, Mobile 2489 -> 2327 ms; Chrome DXC compiles 91 -> 78, compile CPU 33.6 -> 16.4 s; warm unchanged; same pipelines created |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
