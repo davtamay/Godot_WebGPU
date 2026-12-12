@@ -131,6 +131,9 @@ private:
 		// frame, so one may be skipped while its pipeline compiles (see
 		// command_bind_render_pipeline).
 		bool draws_skippable_while_compiling = false;
+		// Also the screen copy (Blit*) and the tonemapper (Tonemap*), whose
+		// draws may be skipped only during start-up, behind the loading screen.
+		bool draws_skippable_during_startup = false;
 		// Warned once that it compiled synchronously while background
 		// compiles ran (see _note_sync_compile).
 		mutable bool warned_sync_compile = false;
@@ -404,6 +407,20 @@ private:
 		// Bundle encoders must declare the pass's sample count.
 		uint32_t texture_samples = 1;
 	};
+
+public:
+	// A shadow atlas tile clear pipeline compiled in the background when the
+	// device starts (see initialize).
+	struct RegionalDepthClearWarm {
+		WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+		WGPURenderPipeline pipeline = nullptr;
+		bool pending = false;
+		// The driver was destroyed while it compiled; the callback frees it.
+		bool orphaned = false;
+	};
+
+private:
+	RegionalDepthClearWarm *regional_depth_clear_warm[2] = {};
 
 	struct RenderPassInfo {
 		WGPURenderPipeline regional_depth_clear = nullptr;
