@@ -1,0 +1,355 @@
+{
+  "rows": 421,
+  "mark_delay_since_last_frame_ms": 14.34,
+  "last_place": "outside, rear",
+  "last_xz": [
+    5.61406469345093,
+    -94.9022827148438
+  ],
+  "windows": [
+    {
+      "window_s": 0.75,
+      "intervals": 36,
+      "sampled_ms": 699.385,
+      "fps": 51.47379483403276,
+      "median_ms": 17.94,
+      "max_ms": 50.77,
+      "over_50_ms": 1,
+      "peak_pitch_step_deg": 0.25454484501223007,
+      "excess_pitch_travel_deg": 0.018485368389825396,
+      "yaw_travel_deg": 0.0,
+      "sprinting_intervals": 36,
+      "blocked_intervals": 0,
+      "framing_switches": [],
+      "camera_ray_changes": 0
+    },
+    {
+      "window_s": 2,
+      "intervals": 98,
+      "sampled_ms": 1976.736,
+      "fps": 49.576675893998996,
+      "median_ms": 16.9735,
+      "max_ms": 73.185,
+      "over_50_ms": 7,
+      "peak_pitch_step_deg": 0.25454484501223007,
+      "excess_pitch_travel_deg": 1.0051147672180605,
+      "yaw_travel_deg": 0.0,
+      "sprinting_intervals": 98,
+      "blocked_intervals": 0,
+      "framing_switches": [],
+      "camera_ray_changes": 0
+    },
+    {
+      "window_s": 8,
+      "intervals": 420,
+      "sampled_ms": 7969.81,
+      "fps": 52.69887236960479,
+      "median_ms": 16.672,
+      "max_ms": 73.185,
+      "over_50_ms": 9,
+      "peak_pitch_step_deg": 0.7191506269976209,
+      "excess_pitch_travel_deg": 5.2672890116314335,
+      "yaw_travel_deg": 0.0,
+      "sprinting_intervals": 420,
+      "blocked_intervals": 0,
+      "framing_switches": [
+        {
+          "end_us": 23029715,
+          "end_before_mark_ms": 5569.586,
+          "ms": 26.8,
+          "pitch_step_deg": -0.7191506269976209,
+          "x": -0.732037603855133,
+          "z": -59.0339393615723,
+          "place": "within station footprint",
+          "speed_m_s": 7.49999952316284,
+          "sprinting": true,
+          "yaw_step_deg": 0.0,
+          "indoor": false,
+          "framing_switch": true,
+          "ray_changed": false,
+          "blocked": false
+        }
+      ],
+      "camera_ray_changes": 2
+    }
+  ],
+  "longest_intervals": [
+    {
+      "end_us": 27380120,
+      "end_before_mark_ms": 1219.181,
+      "ms": 73.185,
+      "pitch_step_deg": -0.16507544947859998,
+      "x": 3.31914162635803,
+      "z": -90.8282089233398,
+      "place": "outside, rear",
+      "speed_m_s": 7.5,
+      "sprinting": true,
+      "yaw_step_deg": 0.0,
+      "indoor": false,
+      "framing_switch": false,
+      "ray_changed": false,
+      "blocked": false
+    },
+    {
+      "end_us": 26483660,
+      "end_before_mark_ms": 2115.641,
+      "ms": 58.854,
+      "pitch_step_deg": -0.103779036315931,
+      "x": 0.39837259054184,
+      "z": -84.8003387451172,
+      "place": "outside, rear",
+      "speed_m_s": 7.50000047683716,
+      "sprinting": true,
+      "yaw_step_deg": 0.0,
+      "indoor": false,
+      "framing_switch": false,
+      "ray_changed": false,
+      "blocked": false
+    },
+    {
+      "end_us": 27193766,
+      "end_before_mark_ms": 1405.535,
+      "ms": 57.68,
+      "pitch_step_deg": -0.1083734940640042,
+      "x": 2.4882378578186,
+      "z": -89.7333374023438,
+      "place": "outside, rear",
+      "speed_m_s": 7.50000047683716,
+      "sprinting": true,
+      "yaw_step_deg": 0.0,
+      "indoor": false,
+      "framing_switch": false,
+      "ray_changed": false,
+      "blocked": false
+    },
+    {
+      "end_us": 26815265,
+      "end_before_mark_ms": 1784.036,
+      "ms": 57.465,
+      "pitch_step_deg": -0.09482185654892206,
+      "x": 1.20562291145325,
+      "z": -87.1661987304688,
+      "place": "outside, rear",
+      "speed_m_s": 7.50000095367432,
+      "sprinting": true,
+      "yaw_step_deg": 0.0,
+      "indoor": false,
+      "framing_switch": false,
+      "ray_changed": false,
+      "blocked": false
+    }
+  ],
+  "counter_readings": [
+    {
+      "before_mark_ms": 7765.36,
+      "gpu_ms": 13.1070003509521,
+      "viewport_cpu_ms": 2.51999998092651,
+      "draws": 1496,
+      "primitives": 1262802
+    },
+    {
+      "before_mark_ms": 7497.45,
+      "gpu_ms": 13.1719999313354,
+      "viewport_cpu_ms": 2.9300000667572,
+      "draws": 1416,
+      "primitives": 1261158
+    },
+    {
+      "before_mark_ms": 7239.436,
+      "gpu_ms": 13.1719999313354,
+      "viewport_cpu_ms": 2.2960000038147,
+      "draws": 1342,
+      "primitives": 1256070
+    },
+    {
+      "before_mark_ms": 6973.506,
+      "gpu_ms": 13.1070003509521,
+      "viewport_cpu_ms": 2.16499996185303,
+      "draws": 1259,
+      "primitives": 1253058
+    },
+    {
+      "before_mark_ms": 6717.826,
+      "gpu_ms": 13.0410003662109,
+      "viewport_cpu_ms": 2.04500007629395,
+      "draws": 1177,
+      "primitives": 1248282
+    },
+    {
+      "before_mark_ms": 6460.921,
+      "gpu_ms": 12.5170001983643,
+      "viewport_cpu_ms": 2.40000009536743,
+      "draws": 1103,
+      "primitives": 1239090
+    },
+    {
+      "before_mark_ms": 6203.271,
+      "gpu_ms": 12.3199996948242,
+      "viewport_cpu_ms": 2.02500009536743,
+      "draws": 1060,
+      "primitives": 1236726
+    },
+    {
+      "before_mark_ms": 5949.881,
+      "gpu_ms": 11.7299995422363,
+      "viewport_cpu_ms": 2.05999994277954,
+      "draws": 938,
+      "primitives": 1167810
+    },
+    {
+      "before_mark_ms": 5695.271,
+      "gpu_ms": 11.1409997940063,
+      "viewport_cpu_ms": 1.72599995136261,
+      "draws": 832,
+      "primitives": 1097046
+    },
+    {
+      "before_mark_ms": 5436.596,
+      "gpu_ms": 11.7959995269775,
+      "viewport_cpu_ms": 1.38100004196167,
+      "draws": 840,
+      "primitives": 1099722
+    },
+    {
+      "before_mark_ms": 5179.451,
+      "gpu_ms": 13.0410003662109,
+      "viewport_cpu_ms": 1.83599996566772,
+      "draws": 811,
+      "primitives": 1095582
+    },
+    {
+      "before_mark_ms": 4922.186,
+      "gpu_ms": 12.3199996948242,
+      "viewport_cpu_ms": 2.39499998092651,
+      "draws": 651,
+      "primitives": 889470
+    },
+    {
+      "before_mark_ms": 4664.546,
+      "gpu_ms": 11.3369998931885,
+      "viewport_cpu_ms": 1.19900000095367,
+      "draws": 596,
+      "primitives": 885822
+    },
+    {
+      "before_mark_ms": 4414.446,
+      "gpu_ms": 11.1409997940063,
+      "viewport_cpu_ms": 1.46399998664856,
+      "draws": 513,
+      "primitives": 778366
+    },
+    {
+      "before_mark_ms": 4163.886,
+      "gpu_ms": 11.9930000305176,
+      "viewport_cpu_ms": 1.7849999666214,
+      "draws": 438,
+      "primitives": 676750
+    },
+    {
+      "before_mark_ms": 3906.886,
+      "gpu_ms": 15.0729999542236,
+      "viewport_cpu_ms": 1.5349999666214,
+      "draws": 408,
+      "primitives": 672130
+    },
+    {
+      "before_mark_ms": 3647.366,
+      "gpu_ms": 14.3520002365112,
+      "viewport_cpu_ms": 1.20099997520447,
+      "draws": 357,
+      "primitives": 576886
+    },
+    {
+      "before_mark_ms": 3390.201,
+      "gpu_ms": 14.28600025177,
+      "viewport_cpu_ms": 1.68499994277954,
+      "draws": 319,
+      "primitives": 480370
+    },
+    {
+      "before_mark_ms": 3124.706,
+      "gpu_ms": 14.28600025177,
+      "viewport_cpu_ms": 1.43400001525879,
+      "draws": 289,
+      "primitives": 477718
+    },
+    {
+      "before_mark_ms": 2854.166,
+      "gpu_ms": 18.0219993591309,
+      "viewport_cpu_ms": 1.11000001430511,
+      "draws": 290,
+      "primitives": 477730
+    },
+    {
+      "before_mark_ms": 2599.656,
+      "gpu_ms": 18.3500003814697,
+      "viewport_cpu_ms": 1.24600005149841,
+      "draws": 268,
+      "primitives": 477070
+    },
+    {
+      "before_mark_ms": 2333.481,
+      "gpu_ms": 17.3010005950928,
+      "viewport_cpu_ms": 1.72500002384186,
+      "draws": 264,
+      "primitives": 476890
+    },
+    {
+      "before_mark_ms": 2078.1,
+      "gpu_ms": 19.4640007019043,
+      "viewport_cpu_ms": 1.22000002861023,
+      "draws": 269,
+      "primitives": 477346
+    },
+    {
+      "before_mark_ms": 1784.036,
+      "gpu_ms": 17.431999206543,
+      "viewport_cpu_ms": 0.970000028610229,
+      "draws": 266,
+      "primitives": 477442
+    },
+    {
+      "before_mark_ms": 1529.136,
+      "gpu_ms": 16.2520008087158,
+      "viewport_cpu_ms": 1.01499998569489,
+      "draws": 255,
+      "primitives": 476914
+    },
+    {
+      "before_mark_ms": 1219.181,
+      "gpu_ms": 16.4489994049072,
+      "viewport_cpu_ms": 0.860000014305115,
+      "draws": 269,
+      "primitives": 476950
+    },
+    {
+      "before_mark_ms": 968.105,
+      "gpu_ms": 16.9729995727539,
+      "viewport_cpu_ms": 1.875,
+      "draws": 262,
+      "primitives": 476734
+    },
+    {
+      "before_mark_ms": 713.725,
+      "gpu_ms": 15.9899997711182,
+      "viewport_cpu_ms": 1.47599995136261,
+      "draws": 256,
+      "primitives": 476502
+    },
+    {
+      "before_mark_ms": 425.91,
+      "gpu_ms": 15.4659996032715,
+      "viewport_cpu_ms": 2.11500000953674,
+      "draws": 235,
+      "primitives": 476250
+    },
+    {
+      "before_mark_ms": 177.221,
+      "gpu_ms": 17.628999710083,
+      "viewport_cpu_ms": 1.43499994277954,
+      "draws": 233,
+      "primitives": 476358
+    }
+  ],
+  "scope": "Mark timing includes the player's reaction. GPU counters are asynchronous; main-loop intervals and physical display timing can differ."
+}

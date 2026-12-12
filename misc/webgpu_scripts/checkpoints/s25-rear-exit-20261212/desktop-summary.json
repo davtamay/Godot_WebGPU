@@ -1,0 +1,162 @@
+{
+  "control": {
+    "end_xz": [
+      5.30330324172974,
+      -95.4285202026367
+    ],
+    "backing_px": [
+      822,
+      1502
+    ],
+    "anchor_width_ms": 0.23499999940395355,
+    "cadence": {
+      "history": {
+        "intervals": 440,
+        "sample_ms": 7976.010000000002,
+        "fps": 55.1654273251914,
+        "median_ms": 18.06999999999971,
+        "max_ms": 20.494000000002416,
+        "over_50_ms": 0,
+        "content_blocked_intervals": 0
+      },
+      "last_two_seconds": {
+        "intervals": 109,
+        "sample_ms": 1982.7890000000007,
+        "fps": 54.973070760428854,
+        "median_ms": 18.144000000000233,
+        "max_ms": 20.494000000002416,
+        "over_50_ms": 0,
+        "content_blocked_intervals": 0
+      },
+      "rear_at_speed": {
+        "intervals": 90,
+        "sample_ms": 1635.7890000000043,
+        "fps": 55.01932095154067,
+        "median_ms": 18.149999999999636,
+        "max_ms": 20.494000000002416,
+        "over_50_ms": 0,
+        "content_blocked_intervals": 0
+      }
+    },
+    "optional_player_marks_before_cutoff_ms": [],
+    "conditions": []
+  },
+  "trace": {
+    "end_xz": [
+      5.30330181121826,
+      -95.6784820556641
+    ],
+    "backing_px": [
+      822,
+      1502
+    ],
+    "anchor_width_ms": 0.12000000476837158,
+    "cadence": {
+      "history": {
+        "intervals": 441,
+        "sample_ms": 7986.2249999999985,
+        "fps": 55.22008207882949,
+        "median_ms": 18.05500000000029,
+        "max_ms": 25.215000000000146,
+        "over_50_ms": 0,
+        "content_blocked_intervals": 0
+      },
+      "last_two_seconds": {
+        "intervals": 110,
+        "sample_ms": 1991.744999999999,
+        "fps": 55.22795337756593,
+        "median_ms": 18.063000000000102,
+        "max_ms": 19.61999999999898,
+        "over_50_ms": 0,
+        "content_blocked_intervals": 0
+      },
+      "rear_at_speed": {
+        "intervals": 92,
+        "sample_ms": 1666.6539999999986,
+        "fps": 55.20041952318842,
+        "median_ms": 18.114999999997963,
+        "max_ms": 19.320999999999913,
+        "over_50_ms": 0,
+        "content_blocked_intervals": 0
+      }
+    },
+    "optional_player_marks_before_cutoff_ms": [],
+    "conditions": [],
+    "attribution": {
+      "history": {
+        "over_50_ms": [],
+        "largest": {
+          "ms": 25.215000000000146,
+          "ends_before_mark_ms": 6013.110000000001,
+          "end_xz": [
+            0,
+            -54.6583251953125
+          ],
+          "clock_match": true,
+          "ms_by_boundary": {
+            "outside_observed_raf": 17.21500000357628,
+            "raf_outside_godot": 0.019999995827674866,
+            "godot_other": 7.874999996423867,
+            "canvas_acquire_in_godot": 0.06000000238418579,
+            "queue_submit_in_godot": 0.04500000178813934
+          },
+          "engine_callbacks_touched": 2,
+          "long_task_overlap_ms": 0
+        }
+      },
+      "last_two_seconds": {
+        "over_50_ms": [],
+        "largest": {
+          "ms": 19.61999999999898,
+          "ends_before_mark_ms": 147.39500000000044,
+          "end_xz": [
+            5.30330181121826,
+            -95.6518249511719
+          ],
+          "clock_match": true,
+          "ms_by_boundary": {
+            "outside_observed_raf": 14.895000010728836,
+            "raf_outside_godot": 0.009999990463256836,
+            "godot_other": 4.6600000214566535,
+            "canvas_acquire_in_godot": 0.024999991059303284,
+            "queue_submit_in_godot": 0.0299999862909317
+          },
+          "engine_callbacks_touched": 2,
+          "long_task_overlap_ms": 0
+        }
+      },
+      "rear_at_speed": {
+        "over_50_ms": [],
+        "largest": {
+          "ms": 19.320999999999913,
+          "ends_before_mark_ms": 1232.2799999999988,
+          "end_xz": [
+            4.61914396286011,
+            -88.5897750854492
+          ],
+          "clock_match": true,
+          "ms_by_boundary": {
+            "outside_observed_raf": 14.609999999403954,
+            "raf_outside_godot": 0.019999995827674866,
+            "godot_other": 4.6410000077485165,
+            "canvas_acquire_in_godot": 0.024999991059303284,
+            "queue_submit_in_godot": 0.025000005960464478
+          },
+          "engine_callbacks_touched": 2,
+          "long_task_overlap_ms": 0
+        }
+      }
+    },
+    "optional_player_mark_attribution": [],
+    "unambiguous_game_clock_matches": [
+      442,
+      442
+    ]
+  },
+  "endpoint_separation_m": 0.24996185303149396,
+  "paired_conditions": {
+    "same_viewport": true,
+    "both_end_within_3m_of_original": true
+  },
+  "limits": "The control runs first. Browser and API durations are main-thread wall times. Time outside observed animation callbacks includes unobserved browser work and scheduling. The native boundary includes Godot frame-pacing early returns. The probe does not measure GPU execution, physical presentation or individual shaders."
+}

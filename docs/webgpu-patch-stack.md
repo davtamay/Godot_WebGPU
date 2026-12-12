@@ -601,6 +601,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 372 | Document and preserve the S25 diagnostic handoff | None; tooling/CI/docs/evidence snapshot |
 | 373 | Skip draws whose push constants did not fit the ring; grow it at half use | None; WebGPU driver and overflow regression (stale constants hung the GPU when SDFGI was enabled mid-game) |
 | 374 | Sample native render and compute passes during sustained WebGPU loads | Browser profiling tools, smoke test and [S25 checkpoint](webgpu-s25-renderer-checkpoint.md) |
+| 376 | Measure WebGPU frame pacing on the Stormbreak rear-exit sprint | Opt-in benchmark pages, timing analysis, regression fixtures and [phone findings](webgpu-s25-renderer-checkpoint.md#rear-exit-paired-sprint) |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
