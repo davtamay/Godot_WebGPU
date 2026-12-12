@@ -602,6 +602,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 373 | Skip draws whose push constants did not fit the ring; grow it at half use | None; WebGPU driver and overflow regression (stale constants hung the GPU when SDFGI was enabled mid-game) |
 | 374 | Sample native render and compute passes during sustained WebGPU loads | Browser profiling tools, smoke test and [S25 checkpoint](webgpu-s25-renderer-checkpoint.md) |
 | 375 | End the start-up loading screen after 20 smooth engine frames instead of a fixed second | None; WebGPU runtime library. Desktop alternating A/B: cold first usable frame -0.9 s (Mobile and Forward+, both threading modes), warm -0.35/-0.8 s; no interval over 50 ms after the screen in any run |
+| 376 | Measure synchronous pipeline creation against the first usable frame | None; startup timeline tool and its documentation |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
