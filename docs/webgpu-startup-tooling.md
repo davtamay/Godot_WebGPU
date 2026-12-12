@@ -148,6 +148,25 @@ bytes and exposes `wasm_recovery_start`, `wasm_recovery_download_end`,
 the startup record. Interrupted reads remain visible in `downloads` even after
 successful recovery. Progress restarts for replacement attempts.
 
+## First usable frame
+
+`misc/webgpu_scripts/startup-sync-timeline.mjs` loads an export in fresh browser
+profiles and reports when the engine's loading screen is removed (the first
+usable frame), the frame intervals of the next three seconds, the start-up hold
+and background compiles, and every pipeline created synchronously while
+background compiles ran. For each such create it measures the time the
+browser's GPU thread spends on it, from two `onSubmittedWorkDone` promises
+issued around the call. `WARM=1` measures a second visit in the same profile;
+`THROTTLE=4` slows the CPU as a rough stand-in for a slower device.
+
+```sh
+node misc/webgpu_scripts/startup-sync-timeline.mjs /exports/game out.json 3 15
+```
+
+Alternate baseline and candidate exports run by run; the desktop spread between
+identical cold runs is about 0.2-0.3 s. The tool measures rendered callbacks and
+the page's loading screen, not physical display presentation.
+
 ## Gameplay benchmark and phone staging
 
 After startup preparation, `capture-benchmark.mjs` runs a declared gameplay
