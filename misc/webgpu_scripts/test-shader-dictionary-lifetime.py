@@ -87,6 +87,7 @@ struct RenderingDeviceDriverWebGPU {
     HashMap<String,ZSTD_DDict *> shader_dictionaries;uint64_t shader_dictionary_bytes=0;
     bool _decompress_wgsl(const uint8_t *,uint32_t,uint32_t,uint8_t *,uint32_t);
     void _clear_shader_dictionaries();~RenderingDeviceDriverWebGPU();
+    void _free_regional_depth_clear_warm(){}
 };
 Vector<uint8_t> payload(uint8_t id,size_t size=1048576){
     Vector<uint8_t> code(35,0);code[0]=id;code[32]='a';code[33]='b';code[34]='c';

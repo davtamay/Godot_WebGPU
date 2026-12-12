@@ -421,6 +421,7 @@ public:
 
 private:
 	RegionalDepthClearWarm *regional_depth_clear_warm[2] = {};
+	void _free_regional_depth_clear_warm();
 
 	struct RenderPassInfo {
 		WGPURenderPipeline regional_depth_clear = nullptr;
