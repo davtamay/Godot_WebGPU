@@ -222,6 +222,80 @@ const WebGPUPipelinePack = (function () {
 		console.log('WebGPU: recording a pipeline pack; call __godotWebGPUSavePipelinePack() to save it.'); // eslint-disable-line no-console
 	}
 
+	// A pipeline whose shader stages (module, entry point, constants and
+	// layout) are all already compiling for an earlier request, as with a
+	// pipeline and its other-MSAA twin, is requested when those compiles
+	// finish. The browser keeps compiled stages, but two requests made
+	// together both miss that cache and compile the stages twice, contending
+	// for the compiler threads every other start-up compile needs. A request
+	// with any stage of its own goes ahead at once, so one the engine needs
+	// early is not held back by a shared stage. The same pipelines are
+	// created. Applied to the device before the pack (and the engine) use it,
+	// so it covers pack entries and the engine's own requests alike.
+	// `?nostageshare` requests everything at once, for A/B.
+	function share(device) {
+		if (window.location.search.indexOf('nostageshare') >= 0) {
+			return;
+		}
+		const ids = new WeakMap();
+		let next = 1;
+		const id = function (object) {
+			if (!object || typeof object !== 'object') {
+				return String(object);
+			}
+			let value = ids.get(object);
+			if (value === undefined) {
+				value = next++;
+				ids.set(object, value);
+			}
+			return value;
+		};
+		const compiling = new Map();
+		['createRenderPipelineAsync', 'createComputePipelineAsync'].forEach(function (name) {
+			const create = device[name];
+			if (typeof create !== 'function') {
+				return;
+			}
+			device[name] = function (desc) {
+				const stages = [];
+				['vertex', 'fragment', 'compute'].forEach(function (stage) {
+					const state = desc && desc[stage];
+					if (state) {
+						stages.push(JSON.stringify([stage, id(state['module']), state['entryPoint'] || '', state['constants'] || {}, id(desc['layout'])]));
+					}
+				});
+				const request = function () {
+					return create.call(device, desc);
+				};
+				const shared = stages.length > 0 && stages.every(function (key) {
+					return compiling.has(key);
+				});
+				const waits = [];
+				if (shared) {
+					stages.forEach(function (key) {
+						const earlier = compiling.get(key);
+						if (waits.indexOf(earlier) < 0) {
+							waits.push(earlier);
+						}
+					});
+				}
+				const result = shared ? Promise.all(waits).then(request) : request();
+				const settled = result.then(function () {}, function () {});
+				stages.forEach(function (key) {
+					if (!compiling.has(key)) {
+						compiling.set(key, settled);
+						settled.then(function () {
+							if (compiling.get(key) === settled) {
+								compiling.delete(key);
+							}
+						});
+					}
+				});
+				return result;
+			};
+		});
+	}
+
 	// Compiles the pack at `url` on `device` and makes the engine's identical
 	// requests reuse the prepared objects (see the file comment).
 	function compile(device, url, compression) {
@@ -423,15 +497,6 @@ const WebGPUPipelinePack = (function () {
 				});
 				return desc;
 			};
-			// A pipeline whose shader stages are all already compiling for
-			// earlier pipelines (the same module, entry point, constants and
-			// layout, as in a pipeline and its other-MSAA twin) is submitted when
-			// those finish. The browser keeps compiled stages, but two requests
-			// made together both miss that cache and compile the stages twice,
-			// contending for the same compiler threads as every other startup
-			// compile. A pipeline with any stage of its own starts at once, so
-			// one the engine asks for early is not held back by a shared stage.
-			const stageCompiles = new Map();
 			pack['pipelines'].forEach(function (entry, index) {
 				// Pipelines drawing to the recording's canvas format are of no
 				// use on a device with another one.
@@ -454,37 +519,10 @@ const WebGPUPipelinePack = (function () {
 					if (prepared.has(key)) {
 						return;
 					}
-					const stages = [];
-					const waits = [];
-					['vertex', 'fragment', 'compute'].forEach(function (stage) {
-						if (entry['desc'][stage]) {
-							const stageKey = JSON.stringify([stage, entry['desc'][stage], entry['desc']['layout']]);
-							stages.push(stageKey);
-							const earlier = stageCompiles.get(stageKey);
-							if (earlier && waits.indexOf(earlier) < 0) {
-								waits.push(earlier);
-							}
-						}
-					});
-					if (stages.some(function (stageKey) {
-						return !stageCompiles.has(stageKey);
-					})) {
-						waits.length = 0;
-					}
-					const submit = function () {
-						row['submitted_ms'] = performance.now();
-						const request = entry['kind'] === 'render' ? create['createRenderPipelineAsync'](desc) : create['createComputePipelineAsync'](desc);
-						row['submit_call_ms'] = performance.now() - row['submitted_ms'];
-						stats['submit_call_ms'] += row['submit_call_ms'];
-						return request;
-					};
-					promise = waits.length === 0 ? submit() : Promise.all(waits).then(submit);
-					const settled = promise.then(function () {}, function () {});
-					stages.forEach(function (stageKey) {
-						if (!stageCompiles.has(stageKey)) {
-							stageCompiles.set(stageKey, settled);
-						}
-					});
+					row['submitted_ms'] = performance.now();
+					promise = entry['kind'] === 'render' ? create['createRenderPipelineAsync'](desc) : create['createComputePipelineAsync'](desc);
+					row['submit_call_ms'] = performance.now() - row['submitted_ms'];
+					stats['submit_call_ms'] += row['submit_call_ms'];
 				} catch (e) {
 					timings.push(row);
 					finishTiming(row, e);
@@ -532,5 +570,5 @@ const WebGPUPipelinePack = (function () {
 		});
 	}
 
-	return { 'record': record, 'compile': compile };
+	return { 'record': record, 'compile': compile, 'share': share };
 }());

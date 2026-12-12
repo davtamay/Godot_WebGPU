@@ -278,6 +278,7 @@ const Engine = (function () {
 						const search = new URLSearchParams(window.location.search);
 						const recording = search.has('recordpipelines');
 						const preparing = search.get('recordpipelines') === 'prepare' && !!me.config.pipelinePack;
+						WebGPUPipelinePack['share'](device);
 						if (recording) {
 							WebGPUPipelinePack['record'](device, preparing);
 						}
