@@ -423,6 +423,15 @@ const WebGPUPipelinePack = (function () {
 				});
 				return desc;
 			};
+			// A pipeline whose shader stages are all already compiling for
+			// earlier pipelines (the same module, entry point, constants and
+			// layout, as in a pipeline and its other-MSAA twin) is submitted when
+			// those finish. The browser keeps compiled stages, but two requests
+			// made together both miss that cache and compile the stages twice,
+			// contending for the same compiler threads as every other startup
+			// compile. A pipeline with any stage of its own starts at once, so
+			// one the engine asks for early is not held back by a shared stage.
+			const stageCompiles = new Map();
 			pack['pipelines'].forEach(function (entry, index) {
 				// Pipelines drawing to the recording's canvas format are of no
 				// use on a device with another one.
@@ -445,10 +454,37 @@ const WebGPUPipelinePack = (function () {
 					if (prepared.has(key)) {
 						return;
 					}
-					row['submitted_ms'] = performance.now();
-					promise = entry['kind'] === 'render' ? create['createRenderPipelineAsync'](desc) : create['createComputePipelineAsync'](desc);
-					row['submit_call_ms'] = performance.now() - row['submitted_ms'];
-					stats['submit_call_ms'] += row['submit_call_ms'];
+					const stages = [];
+					const waits = [];
+					['vertex', 'fragment', 'compute'].forEach(function (stage) {
+						if (entry['desc'][stage]) {
+							const stageKey = JSON.stringify([stage, entry['desc'][stage], entry['desc']['layout']]);
+							stages.push(stageKey);
+							const earlier = stageCompiles.get(stageKey);
+							if (earlier && waits.indexOf(earlier) < 0) {
+								waits.push(earlier);
+							}
+						}
+					});
+					if (stages.some(function (stageKey) {
+						return !stageCompiles.has(stageKey);
+					})) {
+						waits.length = 0;
+					}
+					const submit = function () {
+						row['submitted_ms'] = performance.now();
+						const request = entry['kind'] === 'render' ? create['createRenderPipelineAsync'](desc) : create['createComputePipelineAsync'](desc);
+						row['submit_call_ms'] = performance.now() - row['submitted_ms'];
+						stats['submit_call_ms'] += row['submit_call_ms'];
+						return request;
+					};
+					promise = waits.length === 0 ? submit() : Promise.all(waits).then(submit);
+					const settled = promise.then(function () {}, function () {});
+					stages.forEach(function (stageKey) {
+						if (!stageCompiles.has(stageKey)) {
+							stageCompiles.set(stageKey, settled);
+						}
+					});
 				} catch (e) {
 					timings.push(row);
 					finishTiming(row, e);
