@@ -1,0 +1,954 @@
+{
+  "source": "stormbreak-renderer-hold.json",
+  "source_sha256": "8e24b8f9f15b0721972aeb304dc405bda7c221933221def76fc5bbca21d98779",
+  "engine": "58abe1ba3dde203c63107b024b653b51865aa628",
+  "profile": "Stress 4x",
+  "backing_px": [
+    1614,
+    650
+  ],
+  "fidelity": {
+    "contact_shadows": true,
+    "dir_shadow_size": 2048,
+    "dir_shadows": true,
+    "dof": false,
+    "fog": true,
+    "fxaa": false,
+    "glow": true,
+    "msaa": 4,
+    "positional_atlas": 4096,
+    "scale": 1,
+    "sdfgi": false,
+    "spot_shadows": true,
+    "ssao": true,
+    "ssil": true,
+    "ssr": false,
+    "taa": false
+  },
+  "scope": "Stationary laboratory hold. Window 8 fails the original untouched and fixed-position controls. All statistics comparing native passes use eligible samples 1\u20136 seconds after the switch in windows 2 and 3.",
+  "timeline": [
+    {
+      "window": 1,
+      "viewport_timing": false,
+      "exclusions": [],
+      "fps": 54.6826370992606,
+      "viewport_gpu_ms": null,
+      "native_samples": 3,
+      "central_eligible_frame_ids": [
+        415,
+        527
+      ]
+    },
+    {
+      "window": 2,
+      "viewport_timing": true,
+      "exclusions": [],
+      "fps": 49.9458586891809,
+      "viewport_gpu_ms": 14.6140003204346,
+      "native_samples": 3,
+      "central_eligible_frame_ids": [
+        760,
+        883
+      ]
+    },
+    {
+      "window": 3,
+      "viewport_timing": true,
+      "exclusions": [],
+      "fps": 30.2671239995842,
+      "viewport_gpu_ms": 30.867000579834,
+      "native_samples": 4,
+      "central_eligible_frame_ids": [
+        1014,
+        1078
+      ]
+    },
+    {
+      "window": 4,
+      "viewport_timing": false,
+      "exclusions": [],
+      "fps": 30.1057777312053,
+      "viewport_gpu_ms": null,
+      "native_samples": 3,
+      "central_eligible_frame_ids": [
+        1205,
+        1270
+      ]
+    },
+    {
+      "window": 5,
+      "viewport_timing": true,
+      "exclusions": [],
+      "fps": 29.5423622537569,
+      "viewport_gpu_ms": 30.7360000610352,
+      "native_samples": 3,
+      "central_eligible_frame_ids": [
+        1394,
+        1456
+      ]
+    },
+    {
+      "window": 6,
+      "viewport_timing": false,
+      "exclusions": [],
+      "fps": 29.6327618483185,
+      "viewport_gpu_ms": null,
+      "native_samples": 3,
+      "central_eligible_frame_ids": [
+        1584,
+        1646,
+        1708
+      ]
+    },
+    {
+      "window": 7,
+      "viewport_timing": false,
+      "exclusions": [],
+      "fps": 29.345914385533,
+      "viewport_gpu_ms": null,
+      "native_samples": 3,
+      "central_eligible_frame_ids": [
+        1771,
+        1831,
+        1894
+      ]
+    },
+    {
+      "window": 8,
+      "viewport_timing": true,
+      "exclusions": [
+        "after: 5 cumulative input events",
+        "after: player displaced 10.20 m from initial position",
+        "after: camera displaced 9.62 m from initial position"
+      ],
+      "fps": 29.8170333550992,
+      "viewport_gpu_ms": 29.4249992370605,
+      "native_samples": 2,
+      "central_eligible_frame_ids": []
+    }
+  ],
+  "adjacent_windows_native_pass_medians": {
+    "render": {
+      "window_2_ms": 9.928704,
+      "window_3_ms": 21.13536,
+      "change_ms": 11.206655999999999
+    },
+    "compute": {
+      "window_2_ms": 4.42368,
+      "window_3_ms": 9.273344000000002,
+      "change_ms": 4.8496640000000015
+    },
+    "first_to_last_pass": {
+      "window_2_ms": 14.90944,
+      "window_3_ms": 31.424512,
+      "change_ms": 16.515072
+    },
+    "hdr_scene": {
+      "window_2_ms": 5.111808,
+      "window_3_ms": 11.403264,
+      "change_ms": 6.291456
+    },
+    "depth16_2048": {
+      "window_2_ms": 0.884736,
+      "window_3_ms": 1.835008,
+      "change_ms": 0.950272
+    },
+    "depth16_4096": {
+      "window_2_ms": 1.3107199999999999,
+      "window_3_ms": 2.7525120000000003,
+      "change_ms": 1.4417920000000004
+    },
+    "largest_compute": {
+      "window_2_ms": 2.392064,
+      "window_3_ms": 4.75136,
+      "change_ms": 2.359296
+    }
+  },
+  "adjacent_window_samples": {
+    "2": [
+      {
+        "frame": 760,
+        "skipped_passes": 2,
+        "ms": {
+          "render": 9.8304,
+          "compute": 4.390912,
+          "first_to_last_pass": 14.680064,
+          "hdr_scene": 5.111808,
+          "depth16_2048": 0.786432,
+          "depth16_4096": 1.376256,
+          "largest_compute": 2.29376
+        },
+        "hdr_work": {
+          "directDraws": 437,
+          "directElements": 364755,
+          "indirectDraws": 0,
+          "bundleIds": []
+        },
+        "largest_compute_dispatches": [
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            8,
+            23,
+            11,
+            16
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            11,
+            12,
+            6,
+            64
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            13,
+            12,
+            6,
+            64
+          ],
+          [
+            14,
+            202,
+            82,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ]
+        ]
+      },
+      {
+        "frame": 883,
+        "skipped_passes": 2,
+        "ms": {
+          "render": 10.027008,
+          "compute": 4.456448,
+          "first_to_last_pass": 15.138816,
+          "hdr_scene": 5.111808,
+          "depth16_2048": 0.98304,
+          "depth16_4096": 1.245184,
+          "largest_compute": 2.490368
+        },
+        "hdr_work": {
+          "directDraws": 0,
+          "directElements": 0,
+          "indirectDraws": 0,
+          "bundleIds": [
+            60
+          ]
+        },
+        "largest_compute_dispatches": [
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            8,
+            23,
+            11,
+            16
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            11,
+            12,
+            6,
+            64
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            13,
+            12,
+            6,
+            64
+          ],
+          [
+            14,
+            202,
+            82,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ]
+        ]
+      }
+    ],
+    "3": [
+      {
+        "frame": 1014,
+        "skipped_passes": 2,
+        "ms": {
+          "render": 20.512768,
+          "compute": 8.84736,
+          "first_to_last_pass": 30.408704,
+          "hdr_scene": 11.206656,
+          "depth16_2048": 1.769472,
+          "depth16_4096": 2.686976,
+          "largest_compute": 4.521984
+        },
+        "hdr_work": {
+          "directDraws": 437,
+          "directElements": 364755,
+          "indirectDraws": 0,
+          "bundleIds": []
+        },
+        "largest_compute_dispatches": [
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            8,
+            23,
+            11,
+            16
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            11,
+            12,
+            6,
+            64
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            13,
+            12,
+            6,
+            64
+          ],
+          [
+            14,
+            202,
+            82,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ]
+        ]
+      },
+      {
+        "frame": 1078,
+        "skipped_passes": 2,
+        "ms": {
+          "render": 21.757952,
+          "compute": 9.699328000000001,
+          "first_to_last_pass": 32.44032,
+          "hdr_scene": 11.599872,
+          "depth16_2048": 1.900544,
+          "depth16_4096": 2.818048,
+          "largest_compute": 4.980736
+        },
+        "hdr_work": {
+          "directDraws": 437,
+          "directElements": 364755,
+          "indirectDraws": 0,
+          "bundleIds": []
+        },
+        "largest_compute_dispatches": [
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            7,
+            51,
+            21,
+            1
+          ],
+          [
+            8,
+            23,
+            11,
+            16
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            10,
+            51,
+            21,
+            1
+          ],
+          [
+            11,
+            12,
+            6,
+            64
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            9,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            13,
+            12,
+            6,
+            64
+          ],
+          [
+            14,
+            202,
+            82,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ],
+          [
+            12,
+            51,
+            21,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  "largest_compute_same_pipeline_and_dispatch_dimensions": true,
+  "prior_hold": {
+    "file": "../s25-renderer-20261212/s25-fixed-hold-summary.json",
+    "windows_2_3": [
+      {
+        "timing": true,
+        "start_s": 6.601804,
+        "fps": 54.9961960964367,
+        "p95_ms": 26.955,
+        "slow": 5,
+        "gpu_ms": 14.8109998703003
+      },
+      {
+        "timing": true,
+        "start_s": 13.201309,
+        "fps": 30.4629316892894,
+        "p95_ms": 75.001,
+        "slow": 38,
+        "gpu_ms": 29.818000793457
+      }
+    ]
+  },
+  "limits": "Sparse physical GPU timestamps. Render and compute totals include their listed subgroups. The probe skipped two passes per sampled frame with viewport timing enabled and zero with it disabled. GPU clocks, temperature, shader inputs, pixel coverage and presentation timing were unmeasured. The outdoor gameplay event was not recorded here."
+}
