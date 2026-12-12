@@ -1,0 +1,128 @@
+{
+  "modes": [
+    {
+      "enabled": false,
+      "fps": 36.71997763645606,
+      "frames": 886,
+      "ms": 24128.555,
+      "over_50": 111,
+      "max_ms": 88.105
+    },
+    {
+      "enabled": true,
+      "fps": 36.45707028069988,
+      "frames": 876,
+      "ms": 24028.261,
+      "over_50": 114,
+      "max_ms": 97.376
+    }
+  ],
+  "adjacentPairs": [
+    {
+      "windows": [
+        1,
+        2
+      ],
+      "first": "off",
+      "on_minus_off_fps": -1.7974763223242007,
+      "on_minus_off_p95_ms": 2.125,
+      "on_minus_off_over50_per_s": 0.8332756984308586
+    },
+    {
+      "windows": [
+        3,
+        4
+      ],
+      "first": "on",
+      "on_minus_off_fps": 1.0014028499090024,
+      "on_minus_off_p95_ms": -2.6839999999999975,
+      "on_minus_off_over50_per_s": 0.07123331811507896
+    },
+    {
+      "windows": [
+        5,
+        6
+      ],
+      "first": "on",
+      "on_minus_off_fps": -0.2974382194684999,
+      "on_minus_off_p95_ms": 0.5309999999999917,
+      "on_minus_off_over50_per_s": -0.32577264680809603
+    },
+    {
+      "windows": [
+        7,
+        8
+      ],
+      "first": "off",
+      "on_minus_off_fps": -0.060289917272800864,
+      "on_minus_off_p95_ms": 3.6700000000000017,
+      "on_minus_off_over50_per_s": 0.020971292805199195
+    }
+  ],
+  "timeline": [
+    {
+      "timing": false,
+      "start_s": 0,
+      "fps": 56.7936724187609,
+      "p95_ms": 24.83,
+      "slow": 0,
+      "gpu_ms": null
+    },
+    {
+      "timing": true,
+      "start_s": 6.601804,
+      "fps": 54.9961960964367,
+      "p95_ms": 26.955,
+      "slow": 5,
+      "gpu_ms": 14.8109998703003
+    },
+    {
+      "timing": true,
+      "start_s": 13.201309,
+      "fps": 30.4629316892894,
+      "p95_ms": 75.001,
+      "slow": 38,
+      "gpu_ms": 29.818000793457
+    },
+    {
+      "timing": false,
+      "start_s": 19.88722,
+      "fps": 29.4615288393804,
+      "p95_ms": 77.685,
+      "slow": 38,
+      "gpu_ms": null
+    },
+    {
+      "timing": true,
+      "start_s": 26.521454,
+      "fps": 30.2943041714591,
+      "p95_ms": 67.586,
+      "slow": 35,
+      "gpu_ms": 30.3430004119873
+    },
+    {
+      "timing": false,
+      "start_s": 33.178709,
+      "fps": 30.5917423909276,
+      "p95_ms": 67.055,
+      "slow": 37,
+      "gpu_ms": null
+    },
+    {
+      "timing": false,
+      "start_s": 39.820619,
+      "fps": 30.1626629322417,
+      "p95_ms": 67.595,
+      "slow": 36,
+      "gpu_ms": null
+    },
+    {
+      "timing": true,
+      "start_s": 46.430184,
+      "fps": 30.1023730149689,
+      "p95_ms": 71.265,
+      "slow": 36,
+      "gpu_ms": 30.2119998931885
+    }
+  ]
+}
