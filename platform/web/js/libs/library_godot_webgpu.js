@@ -360,8 +360,19 @@ const GodotWebGPU = {
 		SMOOTH_MS: 1000,
 		GAP_MS: 50,
 		SMOOTH_MAX_MS: 5000,
+		// That smoothness is judged in engine frames as well: once this many
+		// consecutive frames have run with nothing compiling and none of them
+		// over GAP_MS, the first-frame work is behind (shadow maps, a
+		// reflection probe's faces and filter layers, sky radiance: about a
+		// dozen frames, plus the browser's few frames in flight). Counting
+		// time instead kept the screen up for a full second after every
+		// start-up on a device that was rendering smoothly the whole time
+		// (on a desktop, a fifth to a quarter of a cold start). A slow device
+		// takes proportionally longer to show the same frames.
+		SMOOTH_FRAMES: 20,
 		last_frame: 0,
 		last_gap: 0,
+		clean_frames: 0,
 		// Each engine frame acquires the canvas texture once.
 		frame: function () {
 			const hold = GodotWebGPUHold;
@@ -371,8 +382,48 @@ const GodotWebGPU = {
 			const time = performance.now();
 			if (hold.last_frame && time - hold.last_frame > hold.GAP_MS) {
 				hold.last_gap = time;
+				hold.clean_frames = 0;
 			}
 			hold.last_frame = time;
+			if (hold.pending(time) > 0) {
+				hold.clean_frames = 0;
+				return;
+			}
+			hold.clean_frames++;
+			if (hold.clean_frames >= hold.SMOOTH_FRAMES) {
+				hold.finish();
+			}
+		},
+		// Start-up work still in progress: the frame hold, background
+		// compiles and the loader's pipeline pack. Before the first hold the
+		// scene is still loading, so it counts as pending unless no hold
+		// comes.
+		pending: function (now) {
+			const hold = GodotWebGPUHold;
+			if (hold.hold > 0) {
+				hold.seen_hold = true;
+			}
+			const compiling = hold.hold + hold.compiles + Math.max(0, window['__godotWebGPUPackPending'] || 0);
+			hold.peak = Math.max(hold.peak, compiling);
+			return hold.seen_hold || now - hold.shown_at > hold.FIRST_HOLD_MS ? compiling : 1;
+		},
+		finish: function () {
+			const hold = GodotWebGPUHold;
+			if (!hold.timer) {
+				return;
+			}
+			clearInterval(hold.timer);
+			hold.timer = 0;
+			const box = document.getElementById(hold.ID);
+			if (box) {
+				if (hold.bar) {
+					hold.bar.value = hold.bar.max;
+				}
+				// One more paint shows the full bar, then the game.
+				requestAnimationFrame(function () {
+					box.remove();
+				});
+			}
 		},
 		// The share of the bar the download left for the preparation is
 		// filled as the compiles finish: this many at most were pending.
@@ -451,13 +502,10 @@ const GodotWebGPU = {
 			// draws is compiled) and the background compiles are done. Before
 			// the first hold starts the scene is still loading, so it waits
 			// for that unless none comes.
-			if (hold.hold > 0) {
-				hold.seen_hold = true;
-			}
 			// The loader's pipeline pack (WebGPUPipelinePack) may still be
 			// compiling too.
+			const pending = hold.pending(now);
 			const compiling = hold.hold + hold.compiles + Math.max(0, window['__godotWebGPUPackPending'] || 0);
-			hold.peak = Math.max(hold.peak, compiling);
 			if (hold.label) {
 				// Stage names only: the counts rise as pipelines are queued, so
 				// the bar (which only moves forward) shows the progress.
@@ -486,7 +534,6 @@ const GodotWebGPU = {
 					hold.bar.value = value;
 				}
 			}
-			const pending = hold.seen_hold || now - hold.shown_at > hold.FIRST_HOLD_MS ? compiling : 1;
 			if (pending > 0) {
 				hold.quiet_since = 0;
 			} else if (!hold.quiet_since) {
@@ -495,16 +542,7 @@ const GodotWebGPU = {
 			const quiet = hold.quiet_since && now - hold.quiet_since >= hold.HIDE_AFTER_MS;
 			const smooth = now - hold.last_gap >= hold.SMOOTH_MS || now - hold.quiet_since >= hold.SMOOTH_MAX_MS;
 			if (!box || (quiet && smooth) || now - hold.shown_at >= hold.MAX_MS) {
-				clearInterval(hold.timer);
-				hold.timer = 0;
-				if (box) {
-					if (hold.bar) {
-						hold.bar.value = hold.bar.max;
-					}
-					setTimeout(function () {
-						box.remove();
-					}, 150);
-				}
+				hold.finish();
 			}
 		},
 	},
