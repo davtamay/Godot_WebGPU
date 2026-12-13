@@ -40,62 +40,104 @@
 			} catch (error) { emit('cache_unavailable', {error: String(error)}); }
 			return null;
 		}
+		// Partial downloads by bundle: a later attempt, or a later request for
+		// the same bundle, continues where the last one stopped. Bundle URLs
+		// name their content hash and every bundle is verified before use, so a
+		// range of the same URL is always the same bytes.
+		const partials = new Map();
+		const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+		const online = () => new Promise(resolve => {
+			const done = () => { removeEventListener('online', done); clearInterval(poll); resolve(); };
+			addEventListener('online', done);
+			const poll = setInterval(() => { if (!offline()) done(); }, 30000);
+		});
+		// Bad connections: a download that keeps bringing new bytes is never
+		// abandoned. Silent connections are closed after timeoutMs, retries wait
+		// longer each time up to 30 seconds, and none run while offline. The
+		// request fails after `retries` attempts in a row without a new byte, or
+		// on an HTTP status that a retry cannot change.
 		async function fetchBytes(id) {
 				const item = objects.get(id);
 				const started = performance.now();
+				let idleAttempts = 0, delay = 1000;
 				for (let attempt = 0; ; attempt++) {
+					if (!partials.has(id)) partials.set(id, {chunks: [], size: 0});
+					const partial = partials.get(id), reached = partial.size;
+					const restart = () => { partial.chunks = []; partial.size = 0; };
 					const controller = new AbortController();
 					// Large bundles can take longer than 30 seconds on a phone.
 					// Cancel stalled transport, not a download still making progress.
-					let idle;
+					let idle, permanent = false, corrupt = false;
 					const progress = () => {
 						clearTimeout(idle);
 						idle = setTimeout(() => controller.abort(Error('Content download stalled')), options.timeoutMs || 30000);
 					};
-					const deadline = setTimeout(() => controller.abort(Error('Content download deadline exceeded')), options.totalTimeoutMs || 300000);
+					const deadline = options.totalTimeoutMs ? setTimeout(() => controller.abort(Error('Content download deadline exceeded')), options.totalTimeoutMs) : 0;
 					progress();
 					try {
-						update(id,{phase:'downloading',loaded:0,attempt,error:null});
-						emit('download_start', {id, attempt});
-						const response = await fetch(urlFor(item), {signal: controller.signal, cache: 'no-store'});
-						if (!response.ok) throw Error(`Content HTTP ${response.status}`);
+						update(id,{phase:'downloading',loaded:partial.size,attempt,error:null});
+						emit('download_start', {id, attempt, offset: partial.size});
+						const response = await fetch(urlFor(item), {signal: controller.signal, cache: 'no-store', headers: partial.size ? {Range: `bytes=${partial.size}-`} : {}});
+						if (response.status === 206 && partial.size) {
+							const range = /^bytes (\d+)-/.exec(response.headers.get('content-range') || '');
+							if (!range || Number(range[1]) !== partial.size) {
+								response.body?.cancel().catch(() => {});
+								restart();
+								throw Error('Content range does not continue the download');
+							}
+						} else if (response.status === 200) {
+							restart(); // The whole bundle again.
+						} else {
+							response.body?.cancel().catch(() => {});
+							permanent = response.status >= 400 && response.status < 500 && ![408,416,425,429].includes(response.status);
+							if (response.status === 416) restart();
+							throw Error(`Content HTTP ${response.status}`);
+						}
 						progress();
 						// Bound the decoded body before assembling it. Never cache a partial response.
-						const reader = response.body.getReader(), chunks = [];
-						let size = 0, nextReport = performance.now();
+						const reader = response.body.getReader();
+						let nextReport = performance.now();
 						for (;;) {
 							const {value, done} = await reader.read();
 							if (done) break;
-							if ((size += value.byteLength) > item.bytes) { await reader.cancel(); throw Error('Content exceeds catalog size'); }
+							if (partial.size + value.byteLength > item.bytes) { await reader.cancel(); restart(); corrupt = true; throw Error('Content exceeds catalog size'); }
 							if (value.byteLength) progress();
-							update(id,{loaded:size,milliseconds:performance.now()-started});
+							partial.chunks.push(value);
+							partial.size += value.byteLength;
+							update(id,{loaded:partial.size,milliseconds:performance.now()-started});
 							if (performance.now() >= nextReport) {
 								emit('download_progress',{id,...progressFor(id)});
 								nextReport = performance.now()+1000;
 							}
-							chunks.push(value);
 						}
 						clearTimeout(idle);clearTimeout(deadline);
 						update(id,{phase:'verifying'});
-						const bytes = new Uint8Array(size);
+						const bytes = new Uint8Array(partial.size);
 						let at = 0;
-						for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.byteLength; }
-						await verified(bytes, item);
+						for (const chunk of partial.chunks) { bytes.set(chunk, at); at += chunk.byteLength; }
+						partials.delete(id);
+						try { await verified(bytes, item); }
+						catch (error) { corrupt = true; throw error; }
 						let persisted = false;
 						try {
 							const cache = await caches.open(cacheName);
 							await cache.put(keyFor(item), new Response(bytes, {headers: {'Content-Type': 'application/octet-stream'}}));
 							persisted = true;
 						} catch (error) { emit('cache_write_failed', {id, error: String(error)}); }
-						emit('download_verified', {id, bytes: size, persisted, milliseconds: performance.now() - started});
-						const sample = size / Math.max(.001,(performance.now()-started)/1000);
+						emit('download_verified', {id, bytes: bytes.byteLength, persisted, attempts: attempt + 1, milliseconds: performance.now() - started});
+						const sample = bytes.byteLength / Math.max(.001,(performance.now()-started)/1000);
 						throughput = measuredTransfers++ ? throughput*.7 + sample*.3 : sample;
-						update(id,{phase:'ready',loaded:size,persisted});
+						update(id,{phase:'ready',loaded:bytes.byteLength,persisted});
 						return bytes;
 					} catch (error) {
 						update(id,{phase:'failed',error:String(error)});
-						emit('download_failed',{id,attempt,error:String(error)});
-						if (attempt >= (options.retries ?? 1)) throw error;
+						emit('download_failed',{id,attempt,offset:partial.size,error:String(error)});
+						if (permanent) { partials.delete(id); throw error; }
+						if (!corrupt && partial.size > reached) { idleAttempts = 0; delay = 1000; }
+						else if (!offline() && ++idleAttempts > (options.retries ?? 7)) throw error;
+						if (offline()) await online();
+						else await new Promise(resolve => setTimeout(resolve, delay));
+						delay = Math.min(delay * 2, 30000);
 					} finally { clearTimeout(idle); clearTimeout(deadline); }
 				}
 		}
