@@ -426,6 +426,7 @@ const Engine = (function () {
 						}
 						initPromise = null;
 						me.installServiceWorker();
+						GodotBackgroundDownload.finish(me.config);
 						resolve();
 					});
 				});
@@ -451,12 +452,17 @@ const Engine = (function () {
 				const exe = this.config.executable;
 				const pack = this.config.mainPack || `${exe}.pck`;
 				this.config.args = ['--main-pack', pack].concat(this.config.args);
-				// Start and init with execName as loadPath if not inited.
+				// Start and init with execName as loadPath if not inited. A first
+				// visit may hand the large files to a background download before
+				// anything is requested (see backgroundDownload).
 				const me = this;
-				return Promise.all([
-					this.init(exe),
-					this.preloadFile(pack, pack),
-				]).then(function () {
+				const share = this.config.experimentalWebGPU && navigator['gpu'] ? WEBGPU_DOWNLOAD_SHARE : 1;
+				return GodotBackgroundDownload.prepare(this.config, share).then(function () {
+					return Promise.all([
+						me.init(exe),
+						me.preloadFile(pack, pack),
+					]);
+				}).then(function () {
 					return me.start.apply(me);
 				});
 			},
