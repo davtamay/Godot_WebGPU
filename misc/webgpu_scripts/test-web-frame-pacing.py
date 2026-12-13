@@ -96,6 +96,10 @@ void steady_rate(int refresh_hz, int fps) {
 }
 #endif
 int main() {
+#ifndef PROXY_TO_PTHREAD_ENABLED
+    // Opt-in: off unless the page asks for it.
+    assert(!auto_pace_enabled);
+#endif
     OS_Web device; os=&device;
 #ifdef PROXY_TO_PTHREAD_ENABLED
     fps_limit=30;
@@ -151,7 +155,7 @@ int main() {
         describe("28 ms then 12 ms GPU, automatic pacing", recovered);
         assert(auto_pace==1 && share(recovered, 1)==100);
     }
-    // ?autopace=0.
+    // Off (the default).
     {
         const std::vector<int> off=gpu_bound(false, 0, 28000, 10, 2);
         assert(auto_pace==1 && share(off, 2)<70);
