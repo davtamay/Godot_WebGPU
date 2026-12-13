@@ -18,8 +18,10 @@ fixture = r'''
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <cstdio>
 #include <vector>
 #define MIN std::min
+#define MAX std::max
 template<class T> struct SortArray { void sort(T *p, int n) { std::sort(p, p+n); } };
 uint64_t clock_usec = 0;
 int frames = 0, forced = 0, fps_limit = 0;
@@ -39,10 +41,50 @@ struct Main { static void force_redraw() { forced++; } };
 checks = r'''
 void tick(uint64_t now) { clock_usec=now; main_loop_callback(); }
 #ifndef PROXY_TO_PTHREAD_ENABLED
+static void _auto_pace_ab_publish(int, bool, int, double, double, double, int, double) {}
 void reset(int fps) {
     frames=forced=0; resize_requested=false; fps_limit=fps;
     target_ticks=refresh_usec=last_frame_ticks=last_callback_ticks=0;
     refresh_window_count=0;
+    auto_pace_enabled=true; auto_pace=1; auto_pace_refresh_usec=0; auto_pace_count=0;
+    auto_pace_probe_from=0; auto_pace_steady_since=0; auto_pace_probe_wait_usec=AUTO_PACE_PROBE_WAIT_MIN_USEC;
+}
+// A GPU that needs p_gpu_usec per frame on a 60 Hz display. The browser
+// delivers a callback each refresh unless two frames are already queued, and a
+// frame reaches the screen at the first refresh after its GPU work ends.
+// Returns the intervals between frames on screen from p_from_s on. From
+// p_switch_s (when set) the GPU needs p_gpu_after_usec instead.
+std::vector<int> gpu_bound(bool p_auto, int p_fps, uint64_t p_gpu_usec, double p_seconds, double p_from_s, uint64_t p_gpu_after_usec=0, double p_switch_s=0) {
+    reset(p_fps);
+    auto_pace_enabled=p_auto;
+    const uint64_t vsync=16667;
+    std::vector<uint64_t> queue;
+    uint64_t shown_last=0;
+    std::vector<int> shown;
+    for (uint64_t t=vsync; t<(uint64_t)(p_seconds*1e6); t+=vsync) {
+        while (!queue.empty() && queue.front()<=t) {
+            const uint64_t shown_at=(queue.front()+vsync-1)/vsync*vsync;
+            if (shown_last && shown_at>=(uint64_t)(p_from_s*1e6)) shown.push_back(int((shown_at-shown_last+vsync/2)/vsync));
+            shown_last=shown_at;
+            queue.erase(queue.begin());
+        }
+        if (queue.size()>=2) continue;
+        const int before=frames;
+        tick(t);
+        const uint64_t cost=(p_switch_s>0 && t>=(uint64_t)(p_switch_s*1e6)) ? p_gpu_after_usec : p_gpu_usec;
+        if (frames>before) queue.push_back(std::max(t, queue.empty() ? t : queue.back())+cost);
+    }
+    return shown;
+}
+int share(const std::vector<int> &p_shown, int p_refreshes) {
+    int n=0;
+    for (int v : p_shown) n+=v==p_refreshes;
+    return int(100.0*n/p_shown.size());
+}
+void describe(const char *p_label, const std::vector<int> &p_shown) {
+    printf("%s: %d frames shown, 1 refresh %d%%, 2 refreshes %d%%, 3 refreshes %d%%, pace %d, changes %d\n",
+            p_label, int(p_shown.size()), share(p_shown, 1), share(p_shown, 2), share(p_shown, 3), auto_pace, auto_pace_changes);
+    fflush(stdout);
 }
 void steady_rate(int refresh_hz, int fps) {
     reset(fps);
@@ -87,6 +129,33 @@ int main() {
     tick(116666); assert(frames==0);
     tick(133332); assert(frames==1);
     tick(150000); assert(frames==1); // No immediate catch-up frame.
+
+    // Automatic pacing. A GPU that keeps up is never paced.
+    for (int fps : {0, 60}) assert(share(gpu_bound(true, fps, 12000, 20, 2), 1)==100);
+    // A GPU needing 28 ms on a 60 Hz display: unpaced frames reach the screen
+    // after one refresh, then two, unevenly; paced, every second refresh, with
+    // one short probe for a faster rate in the window measured (it engages
+    // about 3 s in: 2 s to learn the refresh rate, then one 60-frame window).
+    for (int fps : {0, 60}) {
+        const std::vector<int> unpaced=gpu_bound(false, fps, 28000, 20, 2);
+        describe(fps ? "28 ms GPU, limit 60, unpaced" : "28 ms GPU, no limit, unpaced", unpaced);
+        assert(share(unpaced, 2)<70 && share(unpaced, 1)>20);
+        const std::vector<int> paced=gpu_bound(true, fps, 28000, 20, 5);
+        describe(fps ? "28 ms GPU, limit 60, automatic pacing" : "28 ms GPU, no limit, automatic pacing", paced);
+        assert(share(paced, 2)>=90);
+    }
+    // Recovery: the GPU speeds up (28 ms, then 12 ms from 10 s); a probe for
+    // a faster rate finds room within its first wait and the pace steps back.
+    {
+        const std::vector<int> recovered=gpu_bound(true, 0, 28000, 40, 30, 12000, 10);
+        describe("28 ms then 12 ms GPU, automatic pacing", recovered);
+        assert(auto_pace==1 && share(recovered, 1)==100);
+    }
+    // ?autopace=0.
+    {
+        const std::vector<int> off=gpu_bound(false, 0, 28000, 10, 2);
+        assert(auto_pace==1 && share(off, 2)<70);
+    }
 #endif
 }
 '''
