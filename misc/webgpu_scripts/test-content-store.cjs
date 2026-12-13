@@ -210,6 +210,49 @@ async function main() {
 	await Promise.all([early,all]);await until(()=>JSON.parse(api.status(live)).state!=='pending');
 	assert.equal(downloads,1);assert.equal(copies,1);assert.equal(JSON.parse(api.status(live)).state,'ready');
 	assert.throws(()=>createContentStore({...catalog,startup_prefetch:['missing']},()=>{},'https://fixture.test/'),/startup prefetch/);
-	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, planned priorities, bounded transfers, progress and demand deduplication');
+	// Bad connections. A host with ranges: every response is cut after 8
+	// bytes, and each attempt continues where the last stopped.
+	const ranged = [];
+	const cut = (offset, more = true) => new Response(new ReadableStream({start(controller) {
+		controller.enqueue(bytes.subarray(offset, offset + 8));
+		if (offset + 8 >= bytes.length || !more) controller.close();
+		else setTimeout(() => controller.error(Error('connection reset')), 5);
+	}}), offset ? {status: 206, headers: {'content-range': `bytes ${offset}-${bytes.length - 1}/${bytes.length}`}} : {});
+	const resumable = async (_url, init) => {
+		const offset = Number(/bytes=(\d+)-/.exec(init.headers?.Range || '')?.[1] || 0);
+		ranged.push(offset);
+		return cut(offset);
+	};
+	disk = new Map(); copies = 0; global.fetch = resumable;
+	api = store();
+	await api.prefetch('room');
+	assert.deepEqual(ranged, [0, 8, 16], 'each attempt resumes, though retries is 0');
+	assert.equal(disk.size, 1);
+	// A request that gave up keeps its bytes for the next request.
+	ranged.length = 0; disk = new Map();
+	let calls = 0;
+	global.fetch = async (url, init) => (++calls === 1 ? resumable(url, init) : Promise.reject(Error('unreachable')));
+	api = store();
+	await assert.rejects(api.prefetch('room'), /unreachable/);
+	global.fetch = resumable;
+	await api.prefetch('room');
+	assert.deepEqual(ranged, [0, 8, 16], 'the second request continues from byte 8');
+	assert.equal(disk.size, 1);
+	// Offline: no attempts are spent; the download waits for the connection.
+	const events = new EventTarget(), descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+	Object.defineProperty(globalThis, 'navigator', {value: {onLine: false}, configurable: true});
+	global.addEventListener = events.addEventListener.bind(events);
+	global.removeEventListener = events.removeEventListener.bind(events);
+	disk = new Map(); calls = 0;
+	global.fetch = async () => { calls++; if (navigator.onLine === false) throw Error('Failed to fetch'); return new Response(bytes); };
+	api = store();
+	const waiting = api.prefetch('room');
+	await new Promise(resolve => setTimeout(resolve, 200));
+	assert.equal(calls, 1, 'no retries while offline');
+	navigator.onLine = true; events.dispatchEvent(new Event('online'));
+	await waiting;
+	assert.equal(calls, 2);assert.equal(disk.size, 1);
+	if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor); else delete globalThis.navigator;
+	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, planned priorities, bounded transfers, progress, demand deduplication, resumed transfers and offline waits');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
