@@ -7,7 +7,7 @@ import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 
 const { chromium } = createRequire(path.join(process.cwd(), 'package.json'))('playwright');
-const source = ['features', 'preloader', 'pipeline_pack', 'startup', 'config', 'engine']
+const source = ['features', 'preloader', 'pipeline_pack', 'startup', 'background_download', 'config', 'engine']
     .map(name => fs.readFileSync(new URL('../../platform/web/js/engine/' + name + '.js', import.meta.url), 'utf8')).join('\n');
 function leb(value) {
     const bytes = [];

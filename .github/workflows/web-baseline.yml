@@ -338,6 +338,7 @@ jobs:
           npm install playwright
           npx playwright install --with-deps chromium
           node "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-content-bootstrap.mjs" "$RUNNER_TEMP/content-browser" chromium
+          node "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-background-download.mjs" "$RUNNER_TEMP/content-browser" chromium
           node "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-fullscreen-browser.mjs" "$RUNNER_TEMP/content-browser"
 
   # The checks the upstream-sync workflow runs after a replay, run on every

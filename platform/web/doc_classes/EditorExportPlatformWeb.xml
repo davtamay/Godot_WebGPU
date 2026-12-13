@@ -44,6 +44,9 @@
 		<member name="progressive_web_app/background_color" type="Color" setter="" getter="">
 			The background color used behind the web application.
 		</member>
+		<member name="progressive_web_app/background_download" type="bool" setter="" getter="">
+			When enabled, a first visit hands the large files ([code].wasm[/code], [code].pck[/code] and the pipeline pack) to the browser's Background Fetch, where available, so the download continues while the tab is hidden or closed, with the browser's own progress notification. The service worker stores the files when the download completes, so the next visit starts from the cache. Browsers without Background Fetch, and pages opened with [code]?nobgfetch[/code], download as usual.
+		</member>
 		<member name="progressive_web_app/display" type="int" setter="" getter="">
 			The [url=https://developer.mozilla.org/en-US/docs/Web/Manifest/display/]display mode[/url] to use for this progressive web application. Different browsers and platforms may not behave the same.
 			- [b]Fullscreen:[/b] Displays the app in fullscreen and hides all of the browser's UI elements.

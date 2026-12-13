@@ -160,6 +160,16 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		serviceWorker: '',
 		/**
+		 * On a first visit, hand the large files to the browser's Background
+		 * Fetch, so the download continues while the tab is hidden or closed.
+		 * Needs ``serviceWorker``; see ``GodotBackgroundDownload``.
+		 *
+		 * @ignore
+		 * @export
+		 * @type {boolean}
+		 */
+		backgroundDownload: false,
+		/**
 		 * @ignore
 		 * @export
 		 * @type {!Array<string>}
