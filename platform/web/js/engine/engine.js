@@ -283,7 +283,9 @@ const Engine = (function () {
 							WebGPUPipelinePack['record'](device, preparing);
 						}
 						if (me.config.pipelinePack && (!recording || preparing)) {
-							WebGPUPipelinePack['compile'](device, me.config.pipelinePack, me.config.compression);
+							WebGPUPipelinePack['compile'](device, me.config.pipelinePack, me.config.compression, function (url) {
+								return preloader.fetchFile(url);
+							});
 						}
 					}
 					return device;

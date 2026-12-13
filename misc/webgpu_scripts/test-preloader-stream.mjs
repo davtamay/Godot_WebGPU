@@ -8,7 +8,10 @@ async function test({ gpu = true, raw = true, failure = false } = {}) {
     let controller;
     const response = new Response(new ReadableStream({ start(c) { controller = c; } }), { headers: { 'Content-Type': 'application/wasm' } });
     const frames = [];
-    const context = { window: {}, performance, Response, ReadableStream, ArrayBuffer, fetch: async () => response, requestAnimationFrame: f => frames.push(f), setTimeout: f => setTimeout(f, 0) };
+    // A buffered download retries; every retry meets the same interruption.
+    const fetch = async () => (failure && !raw && fetches++ ? new Response(new ReadableStream({ start(c) { c.error(new Error('interrupted')); } })) : response);
+    let fetches = 0;
+    const context = { window: {}, performance, Response, ReadableStream, ArrayBuffer, fetch, requestAnimationFrame: f => frames.push(f), setTimeout: f => setTimeout(f, 0), clearTimeout, setInterval, clearInterval };
     vm.runInNewContext(source, context);
     context.Startup.begin(gpu);
     const loader = new context.Preload();
