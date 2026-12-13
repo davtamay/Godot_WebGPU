@@ -257,6 +257,7 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	if (p_preset->get("progressive_web_app/enabled")) {
 		head_include += "<link rel=\"manifest\" href=\"" + p_name + ".manifest.json\">\n";
 		config["serviceWorker"] = p_name + ".service.worker.js";
+		config["backgroundDownload"] = (bool)p_preset->get("progressive_web_app/background_download");
 	}
 
 	// Replaces HTML string
@@ -370,6 +371,43 @@ Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_prese
 		}
 	}
 	replaces["___GODOT_OPT_CACHE___"] = Variant(opt_cache_files).to_json_string();
+
+	// Large files a first visit hands to Background Fetch, as the loader
+	// requests them, with the bytes each puts on the wire so the page can show
+	// the browser's progress: the .gz copy itself with Gzip, the .br sibling a
+	// host would serve with Brotli, the original otherwise.
+	Dictionary background;
+	Array background_files;
+	if (p_preset->get("progressive_web_app/background_download")) {
+		const int compression = p_preset->get("compression/mode");
+		Vector<String> heavy = { name + ".wasm", name + ".pck" };
+		if (p_has_pipeline_pack) {
+			heavy.push_back(name + ".pipelines.pack");
+		}
+		for (const String &file : heavy) {
+			const String original = dir.path_join(file);
+			if (!FileAccess::exists(original)) {
+				continue;
+			}
+			String requested = file;
+			String on_wire = original;
+			if (compression == COMPRESSION_GZIP) {
+				requested += ".gz";
+				on_wire += ".gz";
+			} else if (compression == COMPRESSION_BROTLI && FileAccess::exists(original + ".br")) {
+				on_wire += ".br";
+			}
+			Dictionary entry;
+			entry["file"] = requested;
+			entry["bytes"] = FileAccess::get_size(original);
+			entry["wire"] = FileAccess::get_size(on_wire);
+			background_files.push_back(entry);
+		}
+	}
+	background["files"] = background_files;
+	background["title"] = proj_name;
+	background["icon"] = p_preset->get("html/export_icon") ? String(name + ".icon.png") : String(name + ".png");
+	replaces["___GODOT_BACKGROUND___"] = Variant(background).to_json_string();
 
 	const String sw_path = dir.path_join(name + ".service.worker.js");
 	Vector<uint8_t> sw;
@@ -491,6 +529,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "html/experimental_virtual_keyboard"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "progressive_web_app/enabled"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "progressive_web_app/ensure_cross_origin_isolation_headers"), true));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "progressive_web_app/background_download"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "progressive_web_app/offline_page", PROPERTY_HINT_FILE, "*.html"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "progressive_web_app/display", PROPERTY_HINT_ENUM, "Fullscreen,Standalone,Minimal UI,Browser"), 1));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "progressive_web_app/orientation", PROPERTY_HINT_ENUM, "Any,Landscape,Portrait"), 0));
@@ -737,15 +776,6 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		}
 	}
 
-	// Generate the PWA worker and manifest
-	if (pwa) {
-		err = _build_pwa(p_preset, p_path, shared_objects, file_sizes.has(base_name + ".pipelines.pack"));
-		if (err != OK) {
-			// Message is supplied by the subroutine method.
-			return err;
-		}
-	}
-
 	// Precompress the payloads a browser downloads. The originals stay in
 	// place, so a host that serves them as-is keeps working; a host that can
 	// serve the sibling (nginx brotli_static, or any rule that maps the
@@ -785,6 +815,16 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 			add_message(EXPORT_MESSAGE_INFO, TTR("Export"),
 					vformat(TTR("Wrote %s of precompressed files alongside %s of originals. Serve the compressed copies with a matching Content-Encoding header."),
 							String::humanize_size(total_compressed), String::humanize_size(total_raw)));
+		}
+	}
+
+	// Generate the PWA worker and manifest, after compression: the worker
+	// records the size of the copies a background download will fetch.
+	if (pwa) {
+		err = _build_pwa(p_preset, p_path, shared_objects, file_sizes.has(base_name + ".pipelines.pack"));
+		if (err != OK) {
+			// Message is supplied by the subroutine method.
+			return err;
 		}
 	}
 

@@ -2,6 +2,7 @@
 """Partition a validated PCK into boot + immutable scene packs, preserving every resource byte."""
 import argparse
 import hashlib
+import html
 import json
 from pathlib import Path
 import re
@@ -190,6 +191,9 @@ def main():
         raise ValueError('Unsupported HTML shell')
     config = json.loads(match[1])
     config['fileSizes']['game.pck'] = len(boot)
+    # The engine loader hands the large files to Background Fetch on a first
+    # visit; this export's worker answers from it (see background_download.js).
+    config['backgroundDownload'] = True
     if args.gpu_profile and '--gpu-profile' not in config['args']:
         config['args'].append('--gpu-profile')
     page = page[:match.start(1)] + canonical(config) + page[match.end(1):]
@@ -209,7 +213,14 @@ def main():
                      'runtime': {'file':'game.wasm','sha256':inventory['game.wasm'],'bytes':(source/'game.wasm').stat().st_size},
                      'offline': 'game.offline.html', 'isolation': config.get('ensureCrossOriginIsolationHeaders', False),
                      'files': sorted({*cached_files, *(p.name for p in output.iterdir() if p.is_file() and p.name != 'game.service.worker.js')}),
-                     'shell': cached_files}
+                     'shell': cached_files,
+                     # Large files a first visit hands to Background Fetch, with the
+                     # bytes each puts on the wire (its brotli copy, when the export
+                     # has one) so the page can show the browser's progress.
+                     'background': [{'file': name, 'bytes': (output / name).stat().st_size,
+                                     'wire': ((output / (name + '.br')) if (output / (name + '.br')).exists() else (output / name)).stat().st_size}
+                                    for name in ('game.wasm', 'game.pck', 'game.pipelines.pack') if (output / name).exists()],
+                     'title': html.unescape(title[1].strip()) if (title := re.search(r'<title>(.*?)</title>', page, re.S)) else profile['application'], 'icon': 'game.icon.png' if (output / 'game.icon.png').exists() else ''}
     worker = worker_template.replace('__CONFIG__', canonical(worker_config).replace('<', '\\u003c'))
     (output / 'game.service.worker.js').write_text(worker)
     # No stale negotiated compressed variants after transforming the shell.

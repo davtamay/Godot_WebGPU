@@ -7,17 +7,104 @@ const files = new Set(CONFIG.files);
 const scripts = new Map();
 const SCRIPT_IDLE_MS = 30000;
 const RUNTIME_CACHE = 'godot-runtime-v1';
+// Large files a first visit may hand to the browser's Background Fetch, so the
+// download continues while the tab is hidden or closed. Only the page can start
+// one; this worker answers the loader from it and stores the results.
+const BACKGROUND_ID = 'godot-download-' + CONFIG.version;
+const background = new Map((CONFIG.background || []).map(entry => [entry.file, entry]));
+// A browser can offer Background Fetch and still never download (the browser
+// Playwright bundles does). One that has not received a byte after this long
+// is cancelled and the files load the ordinary way. One that has started is
+// never cancelled: the browser pauses it while the connection is down and
+// resumes it, so it outlasts a bad connection where an ordinary download fails.
+const BACKGROUND_START_MS = CONFIG.backgroundStartMs || 60000;
+
+// Resolves once the download has gone BACKGROUND_START_MS without its first
+// byte, after cancelling it; otherwise never resolves.
+function backgroundStall(download) {
+	return new Promise(resolve => {
+		const since = Date.now();
+		const timer = setInterval(async () => {
+			if (download.result || download.downloaded > 0) { clearInterval(timer); return; }
+			if (Date.now() - since < BACKGROUND_START_MS) return;
+			clearInterval(timer);
+			await download.abort().catch(() => {});
+			resolve(null);
+		}, 1000);
+	});
+}
+
+function runtimeAddress() {
+	return new URL('/.godot-runtime/' + CONFIG.runtime.sha256, self.location.origin).href;
+}
+
+async function verifyRuntime(response) {
+	const asset = CONFIG.runtime;
+	const bytes = await response.arrayBuffer();
+	if (bytes.byteLength !== asset.bytes) throw Error('Runtime size mismatch');
+	const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2,'0')).join('');
+	if (digest !== asset.sha256) throw Error('Runtime hash mismatch');
+	return isolated(new Response(bytes,{headers:{'Content-Type':'application/wasm'}}));
+}
+
+// A failed download can still report a record as 200 OK with a cut-off body,
+// so a copy counts only with the length the export recorded: the original
+// size, or the size of the requested file itself (a .gz copy). Returns a fresh
+// response with the same headers, or null.
+async function completeCopy(name, response) {
+	const entry = background.get(name);
+	const bytes = await response.arrayBuffer();
+	if (!entry || (bytes.byteLength !== entry.bytes && bytes.byteLength !== entry.wire)) return null;
+	return new Response(bytes, {status: response.status, statusText: response.statusText, headers: response.headers});
+}
+
+// The completed background copy of one file, or null when there is none:
+// no fetch running, this file not in it, or its download failed.
+async function backgroundCopy(name) {
+	if (!background.has(name) || !self.registration.backgroundFetch) return null;
+	try {
+		const download = await self.registration.backgroundFetch.get(BACKGROUND_ID);
+		if (!download) return null;
+		const record = await download.match(new URL(name, self.registration.scope).href);
+		if (!record) return null;
+		const response = await Promise.race([record.responseReady, backgroundStall(download)]);
+		return response?.ok ? await completeCopy(name, response) : null;
+	} catch (_) { return null; }
+}
+
+// Whether a file is already stored where the loader's requests look for it.
+async function stored(name) {
+	try {
+		if (CONFIG.runtime && name === CONFIG.runtime.file) return !!(await (await caches.open(RUNTIME_CACHE)).match(runtimeAddress()));
+		return !!(await (await caches.open(CACHE)).match(new URL(name, self.registration.scope).href));
+	} catch (_) { return false; }
+}
+
+// Store one completed background download where the loader looks for it.
+async function storeBackground(name, response) {
+	if (CONFIG.runtime && name === CONFIG.runtime.file) {
+		await (await caches.open(RUNTIME_CACHE)).put(runtimeAddress(), await verifyRuntime(response));
+	} else {
+		await (await caches.open(CACHE)).put(new URL(name, self.registration.scope).href, isolated(response));
+	}
+}
+
+async function storeBackgroundRecords(download) {
+	const scope = new URL(self.registration.scope);
+	for (const record of await download.matchAll()) {
+		const name = new URL(record.request.url).pathname.slice(scope.pathname.length);
+		if (!background.has(name) || await stored(name)) continue;
+		try {
+			const response = await record.responseReady;
+			const copy = response.ok ? await completeCopy(name, response) : null;
+			if (copy) await storeBackground(name, copy);
+		} catch (_) { /* This file downloads normally next time. */ }
+	}
+}
 
 async function runtimeResponse(request, event) {
-	const asset = CONFIG.runtime;
-	const address = new URL('/.godot-runtime/' + asset.sha256, self.location.origin).href;
-	const verify = async response => {
-		const bytes = await response.arrayBuffer();
-		if (bytes.byteLength !== asset.bytes) throw Error('Runtime size mismatch');
-		const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2,'0')).join('');
-		if (digest !== asset.sha256) throw Error('Runtime hash mismatch');
-		return isolated(new Response(bytes,{headers:{'Content-Type':'application/wasm'}}));
-	};
+	const address = runtimeAddress();
+	const verify = verifyRuntime;
 	let cache;
 	try {
 		cache = await caches.open(RUNTIME_CACHE);
@@ -44,6 +131,14 @@ async function runtimeResponse(request, event) {
 			}
 		}
 	} catch (_) { /* Storage denial must not prevent an online load. */ }
+	const copy = await backgroundCopy(CONFIG.runtime.file);
+	if (copy) {
+		try {
+			const verified = await verify(copy);
+			if (cache) await cache.put(address,verified.clone()).catch(() => {});
+			return verified;
+		} catch (_) { /* Corrupt background copy: download it normally. */ }
+	}
 	const response = await fetch(request);
 	if (!response.ok) return response;
 	const result = isolated(response);
@@ -123,6 +218,12 @@ async function fetchFile(request, key, event) {
 		event.waitUntil(job.then(() => {},() => {}));
 		return (await job).clone();
 	}
+	const copy = await backgroundCopy(new URL(key).pathname.slice(new URL(self.registration.scope).pathname.length));
+	if (copy) {
+		const result = isolated(copy);
+		if (cache) await cache.put(key,result.clone()).catch(() => {});
+		return result;
+	}
 	const response = await fetch(request);
 	if (!response.ok) return response;
 	const result = isolated(response);
@@ -151,8 +252,38 @@ self.addEventListener('fetch', event => {
 	}));
 });
 
+// Chrome finished the background download, possibly after the tab was closed:
+// store every file so the next visit starts from the cache.
+self.addEventListener('backgroundfetchsuccess', event => event.waitUntil((async () => {
+	await storeBackgroundRecords(event.registration);
+	// A waiting page checks what is still missing and may fetch it again.
+	for (const client of await self.clients.matchAll({type:'window',includeUncontrolled:true})) {
+		client.postMessage({type:'godot-background-stored',id:event.registration.id});
+	}
+	await event.updateUI({title: (CONFIG.title || 'Game') + ' is ready to play'}).catch(() => {});
+})()));
+// Keep whatever did complete; the rest downloads normally on the next visit.
+self.addEventListener('backgroundfetchfail', event => event.waitUntil(storeBackgroundRecords(event.registration)));
+self.addEventListener('backgroundfetchclick', event => event.waitUntil((async () => {
+	const page = new URL(CONFIG.page, self.registration.scope).href;
+	for (const client of await self.clients.matchAll({type:'window',includeUncontrolled:true})) {
+		if (client.url.startsWith(self.registration.scope) && 'focus' in client) return client.focus();
+	}
+	return self.clients.openWindow(page);
+})()));
+
 self.addEventListener('message', event => {
 	if (event.origin !== self.location.origin) return;
+	if (event.data?.type === 'godot-background-plan' && event.ports[0]) {
+		// The large files not stored yet, for the page to hand to Background Fetch.
+		event.waitUntil((async () => {
+			const files = [];
+			for (const entry of background.values()) if (!await stored(entry.file)) files.push(entry);
+			event.ports[0].postMessage({id:BACKGROUND_ID,title:CONFIG.title || '',icon:CONFIG.icon || '',startMs:BACKGROUND_START_MS,
+				files:files.map(entry => ({url:new URL(entry.file,self.registration.scope).href,bytes:entry.bytes,wire:entry.wire}))});
+		})());
+		return;
+	}
 	if (event.data === 'claim') event.waitUntil(self.clients.claim());
 	if (event.data === 'shell') {
 		// Only small files loaded before worker control are backfilled.
