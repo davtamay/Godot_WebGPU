@@ -31,7 +31,20 @@ const cases = [
     { name: 'drop_once', drops: 1, requests: 2, ok: true },
     { name: 'drop_twice', drops: 2, requests: 3, ok: true },
     { name: 'reusable', drops: 1, reusable: true, requests: 2, ok: true },
-    { name: 'drop_always', drops: 10, requests: 5, ok: false },
+    // A host without ranges sends the whole file every time: no attempt gets
+    // further than the first, so the download stops after 8 idle attempts.
+    { name: 'drop_always', drops: 100, requests: 10, ok: false },
+    // A host with ranges: every response is cut at 64 KiB, yet each attempt
+    // continues where the last stopped and the download completes.
+    { name: 'resume', drops: 100, range: true, requests: 18, ok: true },
+    { name: 'resume_gzip', drops: 100, range: true, encoding: 'gzip', ok: true },
+    // A connection that goes silent is closed and opened again.
+    { name: 'stall', stalls: 1, requests: 2, ok: true },
+    { name: 'server_busy', statuses: [503, 503], requests: 3, ok: true },
+    // Fails at the headers, before the runtime is created: no retries.
+    { name: 'not_found', statuses: [404, 404, 404], requests: 1, modules: 0, ok: false },
+    // Offline before the first request: wait for the connection.
+    { name: 'offline', offline: true, requests: 1, ok: true },
     { name: 'brotli', drops: 1, encoding: 'br', requests: 2, ok: true },
     { name: 'gzip', drops: 1, encoding: 'gzip', requests: 2, ok: true },
     { name: 'bad_wasm', invalid: true, requests: 1, ok: false },
@@ -39,26 +52,46 @@ const cases = [
     { name: 'link_error', requests: 1, ok: false },
     { name: 'compile_type_error', requests: 1, ok: false },
 ];
-const requests = new Map();
+const requests = new Map(), served = new Map(), ranged = new Map();
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://local');
     const scenario = cases.find(c => c.name === url.pathname.split('/')[1]);
     if (scenario && /\.wasm(?:\.gz)?$/.test(url.pathname)) {
         const attempt = (requests.get(scenario.name) || 0) + 1;
         requests.set(scenario.name, attempt);
+        const status = (scenario.statuses || [])[attempt - 1];
+        if (status) {
+            res.writeHead(status, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+            res.end('unavailable');
+            return;
+        }
         const drop = attempt <= (scenario.drops || 0);
+        const stall = attempt <= (scenario.stalls || 0);
         let payload = scenario.encoding === 'gzip' ? gzip : scenario.encoding === 'br' ? brotli : bytes;
         if (scenario.invalid && !drop) payload = invalid;
         if (scenario.name === 'link_error') payload = needsImport;
-        res.writeHead(200, {
+        const headers = {
             'Content-Type': scenario.encoding === 'gzip' ? 'application/octet-stream' : 'application/wasm',
-            'Content-Length': payload.length, 'Cache-Control': 'no-store',
+            'Cache-Control': 'no-store',
             ...(scenario.encoding === 'br' ? { 'Content-Encoding': 'br' } : {}),
-        });
-        if (drop) {
-            res.write(payload.subarray(0, 65536));
+            ...(scenario.range ? { 'ETag': '"v1"', 'Accept-Ranges': 'bytes' } : {}),
+        };
+        let start = 0;
+        const range = /^bytes=(\d+)-$/.exec(req.headers.range || '');
+        if (scenario.range && range && req.headers['if-range'] === '"v1"') {
+            start = Number(range[1]);
+            ranged.set(scenario.name, (ranged.get(scenario.name) || 0) + 1);
+            headers['Content-Range'] = `bytes ${start}-${payload.length - 1}/${payload.length}`;
+        }
+        const body = payload.subarray(start);
+        res.writeHead(start ? 206 : 200, { ...headers, 'Content-Length': body.length });
+        const sent = drop || stall ? body.subarray(0, 65536) : body;
+        served.set(scenario.name, (served.get(scenario.name) || 0) + sent.length);
+        if (stall) res.write(sent); // and never finish
+        else if (drop) {
+            res.write(sent);
             setTimeout(() => res.destroy(), 150);
-        } else res.end(payload);
+        } else res.end(sent);
         return;
     }
     res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
@@ -79,6 +112,11 @@ try {
             // except for the explicit non-network TypeError negative control.
             await page.evaluate(name => {
                 Object.defineProperty(navigator, 'gpu', { value: undefined });
+                // Retry waits and the stall limit, 100 times shorter.
+                window.realSetTimeout = setTimeout;
+                const timeout = setTimeout, interval = setInterval;
+                window.setTimeout = (f, ms, ...args) => timeout(f, ms >= 1000 ? ms / 100 : ms, ...args);
+                window.setInterval = (f, ms, ...args) => interval(f, ms >= 1000 ? ms / 100 : ms, ...args);
                 window.calls = { module: 0, instantiate: 0, fs: 0 };
                 window.Godot = options => {
                     calls.module++;
@@ -95,6 +133,10 @@ try {
                 }
             }, scenario.name);
             await page.addScriptTag({ content: source });
+            if (scenario.offline) {
+                await context.setOffline(true);
+                setTimeout(() => context.setOffline(false), 1500);
+            }
             const result = await page.evaluate(async ({ name, encoding, size, reusable }) => {
                 const executable = '/' + name + '/payload';
                 const engine = new Engine({ executable, experimentalWebGPU: true, unloadAfterInit: !reusable,
@@ -102,7 +144,7 @@ try {
                 let timeout;
                 try {
                     await Promise.race([engine.init(executable), new Promise((_, reject) => {
-                        timeout = setTimeout(() => reject(new Error('startup hung')), 15000);
+                        timeout = realSetTimeout(() => reject(new Error('startup hung')), 15000);
                     })]);
                     const metrics = window.__godotWebGPUStartup;
                     if (reusable) {
@@ -114,22 +156,28 @@ try {
                     return { ok: false, error: String(error), calls, metrics: window.__godotWebGPUStartup };
                 } finally { clearTimeout(timeout); }
             }, { ...scenario, size: bytes.length });
-            Object.assign(result, { name: scenario.name, requests: requests.get(scenario.name), pageErrors: errors });
+            Object.assign(result, { name: scenario.name, requests: requests.get(scenario.name), served: served.get(scenario.name), ranged: ranged.get(scenario.name) || 0, pageErrors: errors });
             results.push(result);
             assert.equal(result.ok, scenario.ok, JSON.stringify(result));
-            assert.equal(result.requests, scenario.requests, scenario.name);
+            if (scenario.requests) assert.equal(result.requests, scenario.requests, scenario.name);
+            if (scenario.range) {
+                // Each byte crossed the network about once: no attempt began again.
+                const size = scenario.encoding === 'gzip' ? gzip.length : bytes.length;
+                assert.ok(result.ranged >= 10, scenario.name + ' resumed with ranges');
+                assert.ok(result.served <= size + 2 * 65536, `${scenario.name}: ${result.served} bytes sent for ${size}`);
+            }
             const initializations = scenario.reusable ? 2 : 1;
-            assert.equal(result.calls.module, initializations, 'Only the caller may request another runtime initialization');
+            assert.equal(result.calls.module, scenario.modules ?? initializations, 'Only the caller may request another runtime initialization');
             assert.equal(result.calls.instantiate, scenario.ok ? initializations : 0);
             assert.equal(result.calls.fs, scenario.ok ? initializations : 0);
             assert.deepEqual(errors, []);
             assert.doesNotMatch(result.error || '', /startup hung/);
-            if (scenario.ok && scenario.drops) {
+            if (scenario.ok && (scenario.drops || scenario.stalls)) {
                 assert.equal(result.metrics.wasm_recovery_mode, 'buffered');
-                assert.match(result.metrics.wasm_recovery_reason, /WebAssembly compilation aborted/);
+                assert.match(result.metrics.wasm_recovery_reason, scenario.stalls ? /abort/i : /WebAssembly compilation aborted/);
                 assert.ok(result.metrics.marks.wasm_recovery_start < result.metrics.marks.wasm_instantiate_start);
             }
-            console.log(`PASS: ${scenario.name}, ${result.requests} requests, ${result.calls.instantiate} instantiations`);
+            console.log(`PASS: ${scenario.name}, ${result.requests} requests (${result.ranged} resumed), ${result.served} bytes sent, ${result.calls.instantiate} instantiations`);
         } finally { await context.close(); }
     }
 } finally {

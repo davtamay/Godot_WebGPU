@@ -249,9 +249,10 @@ async function fetchAndCache(event, cache, isCacheable) {
 		response = ensureCrossOriginIsolationHeaders(response);
 	}
 
-	if (isCacheable) {
-		// And update the cache
-		cache.put(event.request, response.clone());
+	// And update the cache, with whole files only: a resumed download asks
+	// for the rest of a file (206), and an interrupted body fails the write.
+	if (isCacheable && response.status === 200) {
+		cache.put(event.request, response.clone()).catch(() => {});
 	}
 
 	return response;
