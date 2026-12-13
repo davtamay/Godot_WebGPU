@@ -298,7 +298,9 @@ const WebGPUPipelinePack = (function () {
 
 	// Compiles the pack at `url` on `device` and makes the engine's identical
 	// requests reuse the prepared objects (see the file comment).
-	function compile(device, url, compression) {
+	// `download`, when given, returns the pack's bytes (the engine passes its
+	// own loader, which survives a bad connection); otherwise one fetch.
+	function compile(device, url, compression, download) {
 		// The wrappers retain this map for the device's lifetime. A local array
 		// referenced only by finished promises can be collected during download.
 		const prepared = new Map();
@@ -432,7 +434,9 @@ const WebGPUPipelinePack = (function () {
 		// The gzip copy the export wrote, decoded here (as the preloader does
 		// for the game files); a host serving brotli negotiates it itself.
 		const gzip = compression === 'gzip' && typeof DecompressionStream !== 'undefined';
-		return fetch(gzip ? `${url}.gz` : url).then(function (response) {
+		const text = download ? download(url).then(function (bytes) {
+			return new TextDecoder().decode(bytes);
+		}) : fetch(gzip ? `${url}.gz` : url).then(function (response) {
 			if (!response.ok) {
 				return '';
 			}
@@ -440,7 +444,8 @@ const WebGPUPipelinePack = (function () {
 				return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).text();
 			}
 			return response.text();
-		}).then(function (text) {
+		});
+		return text.then(function (text) {
 			stats['download_end_ms'] = performance.now();
 			if (deviceLost) {
 				report();

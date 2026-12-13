@@ -1,6 +1,112 @@
 const Preloader = /** @constructor */ function () { // eslint-disable-line no-unused-vars
+	// Bad connections: a download that keeps bringing new bytes is never
+	// abandoned. A retry resumes where the last attempt stopped when the host
+	// allows it (Range with If-Range), a connection silent for STALL_MS is
+	// closed and opened again, retries wait longer each time up to
+	// RETRY_DELAY_MAX_MS, and nothing is retried while the browser is offline.
+	// A download fails only after IDLE_ATTEMPTS_MAX attempts in a row brought
+	// no new byte, or on an HTTP status that a retry cannot change.
+	const STALL_MS = 30000;
+	const RETRY_DELAY_MS = 1000;
+	const RETRY_DELAY_MAX_MS = 30000;
+	const IDLE_ATTEMPTS_MAX = 8;
+	const permanentErrors = new WeakSet();
+
+	function noop() {}
+
+	// Closes a response whose body will not be read.
+	function discard(response) {
+		if (response.body) {
+			response.body.cancel(null).catch(noop);
+		}
+	}
+
+	function httpError(file, status) {
+		const error = new Error(`Failed loading file '${file}' (HTTP ${status})`);
+		// Missing or forbidden stays that way; a timeout, rate limit or server
+		// error may not.
+		if (status >= 400 && status < 500 && status !== 408 && status !== 425 && status !== 429) {
+			permanentErrors.add(error);
+		}
+		return error;
+	}
+
+	function isOffline() {
+		return typeof navigator !== 'undefined' && navigator.onLine === false;
+	}
+
+	function whenOnline() {
+		if (!isOffline() || typeof window === 'undefined' || !window.addEventListener) {
+			return Promise.resolve();
+		}
+		return new Promise(function (resolve) {
+			let poll = 0;
+			function online() {
+				window.removeEventListener('online', online);
+				clearInterval(poll);
+				resolve();
+			}
+			window.addEventListener('online', online);
+			// In case the event is missed.
+			poll = setInterval(function () {
+				if (!isOffline()) {
+					online();
+				}
+			}, RETRY_DELAY_MAX_MS);
+		});
+	}
+
+	// Calls func(state) until it succeeds. func sets state.progressed when it
+	// received bytes no earlier attempt had.
+	function retry(func) {
+		let idle = 0;
+		let delay = RETRY_DELAY_MS;
+		function run() {
+			const state = { progressed: false };
+			return func(state).catch(function (error) {
+				if (permanentErrors.has(error)) {
+					throw error;
+				}
+				if (state.progressed) {
+					idle = 0;
+					delay = RETRY_DELAY_MS;
+				} else if (!isOffline() && ++idle >= IDLE_ATTEMPTS_MAX) {
+					throw error;
+				}
+				const wait = isOffline() ? 0 : delay;
+				delay = Math.min(delay * 2, RETRY_DELAY_MAX_MS);
+				return new Promise(function (resolve) {
+					setTimeout(resolve, wait);
+				}).then(whenOnline).then(run);
+			});
+		}
+		return run();
+	}
+
+	// Closes a connection that has been silent for STALL_MS.
+	function watchdog(controller) {
+		let timer = 0;
+		return {
+			touch: function () {
+				clearTimeout(timer);
+				if (controller) {
+					timer = setTimeout(function () {
+						controller.abort(new Error('Download stalled: no data for 30 seconds'));
+					}, STALL_MS);
+				}
+			},
+			stop: function () {
+				clearTimeout(timer);
+			},
+		};
+	}
+
+	function newController() {
+		return typeof AbortController === 'function' ? new AbortController() : null;
+	}
+
 	const responseErrors = new WeakMap();
-	function getTrackedResponse(response, load_status, preserve, timing) {
+	function getTrackedResponse(response, load_status, preserve, timing, watch) {
 		let complete;
 		const bodyError = new Promise(function (resolve) { complete = resolve; });
 		// Observe a drained clone for progress, retaining the native Response
@@ -13,6 +119,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 					return Promise.resolve();
 				}
 				if (result.value) {
+					watch.touch();
 					if (controller) {
 						controller.enqueue(result.value);
 					}
@@ -24,6 +131,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 				if (!result.done) {
 					return onloadprogress(reader, controller);
 				}
+				watch.stop();
 				load_status.done = true;
 				if (timing) {
 					timing['body_end_ms'] = performance.now();
@@ -33,6 +141,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			});
 		}
 		function failed(error) {
+			watch.stop();
 			load_status.done = true;
 			if (timing) {
 				timing['error'] = String(error);
@@ -73,14 +182,15 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	// serves files exactly as they are on disk cannot do that, and most of
 	// them are. A host that DOES negotiate has already sent the plain bytes,
 	// which the content-encoding header says, so they are passed through.
-	function fetchPayload(file) {
+	function fetchPayload(file, signal) {
+		const init = signal ? { signal: signal } : undefined;
 		if (compressedExt === '') {
-			return fetch(file);
+			return fetch(file, init);
 		}
-		return fetch(file + compressedExt).then(function (response) {
+		return fetch(file + compressedExt, init).then(function (response) {
 			if (!response.ok) {
 				// No such copy after all; the original is still there.
-				return fetch(file);
+				return fetch(file, init);
 			}
 			if (response.headers.get('content-encoding')) {
 				return response;
@@ -98,7 +208,10 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 		compressedExt = supported ? '.gz' : '';
 	};
 
-	function loadFetch(file, tracker, fileSize, raw) {
+	// The streaming path: resolves with the Response at its headers, so the
+	// WASM compiler can read the body as it arrives. A body that fails later
+	// is downloaded again by recoverResponse.
+	function loadStream(file, tracker, fileSize) {
 		const timing = WebGPUStartup['download'](file);
 		tracker[file] = {
 			total: fileSize || 0,
@@ -106,20 +219,21 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			done: false,
 		};
 		queueProgress();
-		return fetchPayload(file).then(function (response) {
+		const controller = newController();
+		const watch = watchdog(controller);
+		watch.touch();
+		return fetchPayload(file, controller ? controller.signal : null).then(function (response) {
+			watch.touch();
 			if (timing) {
 				timing['headers_ms'] = performance.now();
 				timing['url'] = response.url;
 			}
 			if (!response.ok) {
-				return Promise.reject(new Error(`Failed loading file '${file}'`));
+				throw httpError(file, response.status);
 			}
-			const tr = getTrackedResponse(response, tracker[file], raw && !!timing, timing);
-			if (raw) {
-				return Promise.resolve(tr);
-			}
-			return tr.arrayBuffer();
+			return getTrackedResponse(response, tracker[file], !!timing, timing, watch);
 		}).catch(function (error) {
+			watch.stop();
 			tracker[file].done = true;
 			if (timing) {
 				timing['error'] = String(error);
@@ -129,21 +243,191 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 		});
 	}
 
-	function retry(func, attempts = 1) {
-		function onerror(err) {
-			if (attempts <= 1) {
-				return Promise.reject(err);
+	// The whole file as an ArrayBuffer. Each retry continues from the last
+	// byte received when the host supports ranges for this file; otherwise
+	// it starts again from the beginning.
+	function loadBuffered(file, tracker, fileSize) {
+		const timing = WebGPUStartup['download'](file);
+		const status = {
+			total: fileSize || 0,
+			loaded: 0,
+			done: false,
+		};
+		tracker[file] = status;
+		queueProgress();
+		let bytes = new Uint8Array(fileSize > 0 ? fileSize : 1 << 20);
+		let length = 0; // Decoded bytes in `bytes`.
+		let wire = 0; // Bytes of the current transfer received so far.
+		let highWater = 0; // The furthest any attempt got.
+		let compressed = compressedExt;
+		let decode = false; // Gzip decoded here rather than by the browser.
+		let decoder = null;
+		let validator = '';
+		let resumable = false;
+		let attempts = 0;
+
+		function append(chunk) {
+			if (length + chunk.length > bytes.length) {
+				const grown = new Uint8Array(Math.max(bytes.length * 2, length + chunk.length));
+				grown.set(bytes.subarray(0, length));
+				bytes = grown;
 			}
-			return new Promise(function (resolve, reject) {
-				setTimeout(function () {
-					retry(func, attempts - 1).then(resolve).catch(reject);
-				}, 1000);
+			bytes.set(chunk, length);
+			length += chunk.length;
+			status.loaded = length;
+			if (timing) {
+				timing['decoded_bytes'] = length;
+			}
+		}
+
+		function newDecoder() {
+			const stream = new DecompressionStream('gzip');
+			const reader = stream.readable.getReader();
+			function pump() {
+				return reader.read().then(function (result) {
+					if (!result.done) {
+						append(result.value);
+						return pump();
+					}
+					return null;
+				});
+			}
+			const done = pump();
+			// Undecodable bytes: resuming into this decoder cannot help.
+			done.catch(function () {
+				resumable = false;
+			});
+			return { writer: stream.writable.getWriter(), done: done };
+		}
+
+		function restart() {
+			if (decoder) {
+				decoder.writer.abort().catch(noop);
+			}
+			decoder = decode ? newDecoder() : null;
+			length = 0;
+			wire = 0;
+			status.loaded = 0;
+		}
+
+		function open(signal) {
+			const headers = {};
+			if (wire > 0) {
+				headers['Range'] = `bytes=${wire}-`;
+				headers['If-Range'] = validator;
+			}
+			return fetch(compressed ? file + compressed : file, { headers: headers, signal: signal }).then(function (response) {
+				// No such copy after all; the original is still there.
+				if (compressed && wire === 0 && (response.status === 404 || response.status === 410)) {
+					compressed = '';
+					discard(response);
+					return open(signal);
+				}
+				return response;
 			});
 		}
-		return func().catch(onerror);
+
+		function attempt(state) {
+			attempts++;
+			if (wire > 0 && !resumable) {
+				restart();
+			}
+			const controller = newController();
+			const watch = watchdog(controller);
+			watch.touch();
+			return open(controller ? controller.signal : null).then(function (response) {
+				watch.touch();
+				if (timing) {
+					timing['headers_ms'] = performance.now();
+					timing['url'] = response.url;
+				}
+				if (response.status === 206 && wire > 0) {
+					const range = /^bytes (\d+)-/.exec(response.headers.get('content-range') || '');
+					if (!range || Number(range[1]) !== wire) {
+						discard(response);
+						resumable = false;
+						throw new Error(`Failed loading file '${file}' (unexpected range)`);
+					}
+					if (timing) {
+						timing['resumed_bytes'] = (timing['resumed_bytes'] || 0) + wire;
+					}
+				} else if (response.status === 200) {
+					// The whole file, from the start: also what a host without
+					// ranges sends, or one whose file changed since.
+					decode = !!compressed && !response.headers.get('content-encoding');
+					restart();
+					const etag = response.headers.get('etag') || '';
+					// If-Range accepts only a strong ETag or a date.
+					validator = etag && !etag.startsWith('W/') ? etag : response.headers.get('last-modified') || '';
+					resumable = validator !== '' && !response.headers.get('content-encoding');
+				} else {
+					discard(response);
+					if (response.status === 416) {
+						// The range no longer fits this file: start again.
+						resumable = false;
+						throw new Error(`Failed loading file '${file}' (range not satisfiable)`);
+					}
+					throw httpError(file, response.status);
+				}
+				const reader = response.body.getReader();
+				function pump() {
+					return reader.read().then(function (result) {
+						if (result.done) {
+							return null;
+						}
+						watch.touch();
+						const chunk = result.value;
+						wire += chunk.length;
+						if (wire > highWater) {
+							highWater = wire;
+							state.progressed = true;
+						}
+						if (decoder) {
+							return decoder.writer.write(chunk).then(pump);
+						}
+						append(chunk);
+						return pump();
+					});
+				}
+				return pump();
+			}).then(function () {
+				watch.stop();
+				if (decoder) {
+					return decoder.writer.close().then(function () {
+						return decoder.done;
+					});
+				}
+				return null;
+			}).catch(function (error) {
+				watch.stop();
+				if (timing) {
+					timing['retry_error'] = String(error);
+				}
+				throw error;
+			});
+		}
+
+		return retry(attempt).then(function () {
+			status.done = true;
+			if (timing) {
+				timing['body_end_ms'] = performance.now();
+				timing['attempts'] = attempts;
+			}
+			return length === bytes.length ? bytes.buffer : bytes.slice(0, length).buffer;
+		}, function (error) {
+			if (decoder) {
+				decoder.writer.abort().catch(noop);
+			}
+			status.done = true;
+			if (timing) {
+				timing['error'] = String(error);
+				timing['failed_ms'] = performance.now();
+				timing['attempts'] = attempts;
+			}
+			throw error;
+		});
 	}
 
-	const DOWNLOAD_ATTEMPTS_MAX = 4;
 	const loadingFiles = {};
 	const lastProgress = { loaded: 0, total: 0 };
 	let progressFunc = null;
@@ -195,19 +479,30 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	};
 
 	this.loadPromise = function (file, fileSize, raw = false) {
-		return retry(loadFetch.bind(null, file, loadingFiles, fileSize, raw), DOWNLOAD_ATTEMPTS_MAX);
+		if (raw) {
+			return retry(function () {
+				return loadStream(file, loadingFiles, fileSize);
+			});
+		}
+		return loadBuffered(file, loadingFiles, fileSize);
+	};
+
+	// A whole file, downloaded like the game's files but not counted in the
+	// loading bar.
+	this.fetchFile = function (file) {
+		return loadBuffered(file, {}, 0);
 	};
 
 	// A raw response resolves at headers, outside loadPromise's body retry.
-	// Only a confirmed read failure permits recovery. Buffer this replacement
-	// so subsequent interruptions use the existing bounded full-download retry.
+	// Only a confirmed read failure permits recovery, which downloads the
+	// file again in full, resuming across any further interruptions.
 	this.recoverResponse = function (response, error, file, fileSize) {
 		return (responseErrors.get(response) || Promise.resolve(null)).then(function (bodyError) {
 			if (!bodyError) {
 				throw error;
 			}
 			WebGPUStartup['mark']('wasm_recovery_start');
-			return retry(loadFetch.bind(null, file, loadingFiles, fileSize, false), DOWNLOAD_ATTEMPTS_MAX);
+			return loadBuffered(file, loadingFiles, fileSize);
 		});
 	};
 
