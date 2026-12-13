@@ -59,8 +59,9 @@ static OS_Web *os = nullptr;
 #ifndef PROXY_TO_PTHREAD_ENABLED
 static uint64_t target_ticks = 0;
 // Display refresh period as the browser delivers animation callbacks: the
-// median interval between callbacks over the last window, so delayed or
-// bunched callbacks don't move it (0 until known).
+// lower quartile of the intervals between callbacks over the last window.
+// Callbacks are never early, but a busy page makes most of them late, which
+// would drag a median up to the frame time (0 until known).
 static uint64_t refresh_usec = 0;
 static const int REFRESH_WINDOW = 120;
 static uint64_t refresh_window[REFRESH_WINDOW];
@@ -68,6 +69,178 @@ static int refresh_window_count = 0;
 static uint64_t last_callback_ticks = 0;
 // When the last frame actually ran.
 static uint64_t last_frame_ticks = 0;
+
+// Automatic pacing. When the GPU can't finish a frame within the refreshes
+// the frame limit allows (one, with no limit or a limit at the refresh rate),
+// the loop still runs a frame whenever the browser offers a callback, so
+// frames reach the screen after one refresh, then three, then two: uneven
+// motion even at a decent average. The loop then runs a frame every Nth
+// refresh instead (30 FPS on a 60 Hz display rather than an uneven 30-55),
+// and periodically tries one refresh fewer to step back up. It never paces
+// faster than the project's frame limit. ?autopace=0 on the page URL turns it
+// off.
+static bool auto_pace_enabled = true;
+// Display refreshes per frame; 1 is unpaced.
+static int auto_pace = 1;
+static uint64_t auto_pace_refresh_usec = 0;
+static const int AUTO_PACE_WINDOW = 60;
+static uint64_t auto_pace_intervals[AUTO_PACE_WINDOW];
+static int auto_pace_count = 0;
+// While trying one refresh fewer: the pace to return to if that fails.
+static int auto_pace_probe_from = 0;
+static uint64_t auto_pace_steady_since = 0;
+static uint64_t auto_pace_probe_wait_usec = 10000000;
+static const uint64_t AUTO_PACE_PROBE_WAIT_MIN_USEC = 10000000;
+static const uint64_t AUTO_PACE_PROBE_WAIT_MAX_USEC = 80000000;
+static int auto_pace_changes = 0;
+static const uint64_t AUTO_PACE_MAX_REFRESH_USEC = 21000;
+
+// ?autopaceab[=seconds]: measure the frame cadence with automatic pacing off
+// and on in alternating blocks (8 s unless given), 16 in all; the first
+// quarter of each block is not counted. Each block is published to
+// window.__godotFramePacing and logged for the test page.
+static bool auto_pace_ab = false;
+static int auto_pace_ab_block = -1;
+static uint64_t auto_pace_ab_block_start = 0;
+static const int AUTO_PACE_AB_BLOCKS = 16;
+static const bool AUTO_PACE_AB_ORDER[8] = { false, true, true, false, true, false, false, true };
+static uint64_t auto_pace_ab_block_usec = 8000000;
+static const int AUTO_PACE_AB_MAX_FRAMES = 2048;
+static uint32_t auto_pace_ab_intervals[AUTO_PACE_AB_MAX_FRAMES];
+static int auto_pace_ab_frames = 0;
+static uint64_t auto_pace_ab_measure_usec = 0;
+static uint64_t auto_pace_ab_pace_sum = 0;
+
+static bool _auto_pace_active() {
+	if (!auto_pace_enabled) {
+		return false;
+	}
+	if (auto_pace_ab && auto_pace_ab_block >= 0 && auto_pace_ab_block < AUTO_PACE_AB_BLOCKS) {
+		return AUTO_PACE_AB_ORDER[auto_pace_ab_block % 8];
+	}
+	return true;
+}
+
+static void _auto_pace_set(int p_pace) {
+	if (p_pace != auto_pace) {
+		auto_pace = p_pace;
+		auto_pace_changes++;
+	}
+}
+
+// Called with the interval since the previous frame, for every frame the
+// automatic pacing could have timed. p_floor is the refreshes per frame the
+// project's frame limit asks for.
+static void _auto_pace_observe(uint64_t p_interval, uint64_t p_now, int p_floor) {
+	const uint64_t refresh = refresh_usec;
+	if (auto_pace < p_floor) {
+		_auto_pace_set(p_floor);
+		auto_pace_probe_from = 0;
+		auto_pace_count = 0;
+		auto_pace_steady_since = p_now;
+		return;
+	}
+	if (auto_pace_refresh_usec == 0 || refresh * 5 > auto_pace_refresh_usec * 6 || refresh * 6 < auto_pace_refresh_usec * 5) {
+		// First measurement, or the browser changed refresh rate: a pace in
+		// refreshes no longer means the same frame time, so start over.
+		auto_pace_refresh_usec = refresh;
+		_auto_pace_set(p_floor);
+		auto_pace_probe_from = 0;
+		auto_pace_count = 0;
+		auto_pace_steady_since = p_now;
+		return;
+	}
+	auto_pace_intervals[auto_pace_count++] = p_interval;
+	if (auto_pace_count < AUTO_PACE_WINDOW) {
+		return;
+	}
+	auto_pace_count = 0;
+
+	// A frame is late when it reached the screen more than half a refresh
+	// after its slot.
+	int late = 0;
+	for (int i = 0; i < AUTO_PACE_WINDOW; i++) {
+		if (auto_pace_intervals[i] * 2 > (uint64_t)(2 * auto_pace + 1) * refresh) {
+			late++;
+		}
+	}
+	const int late_percent = late * 100 / AUTO_PACE_WINDOW;
+
+	if (auto_pace_probe_from > 0) {
+		// The window just measured ran at one refresh fewer.
+		if (late_percent > 15) {
+			_auto_pace_set(auto_pace_probe_from);
+			auto_pace_probe_wait_usec = MIN(auto_pace_probe_wait_usec * 2, AUTO_PACE_PROBE_WAIT_MAX_USEC);
+		} else {
+			auto_pace_probe_wait_usec = AUTO_PACE_PROBE_WAIT_MIN_USEC;
+		}
+		auto_pace_probe_from = 0;
+		auto_pace_steady_since = p_now;
+		return;
+	}
+
+	// Never pace below 20 FPS: past that, an uneven rate reads better than a
+	// slow even one.
+	const int max_pace = MAX(1, (int)(50000 / refresh));
+	if (late_percent > 30) {
+		if (auto_pace < max_pace) {
+			_auto_pace_set(auto_pace + 1);
+		}
+		auto_pace_steady_since = p_now;
+	} else if (late_percent > 5) {
+		auto_pace_steady_since = p_now;
+	} else if (auto_pace > p_floor && p_now - auto_pace_steady_since >= auto_pace_probe_wait_usec) {
+		auto_pace_probe_from = auto_pace;
+		_auto_pace_set(auto_pace - 1);
+	}
+}
+
+static void _auto_pace_ab_publish(int p_block, bool p_auto, int p_frames, double p_fps, double p_p95_ms, double p_max_ms, int p_over_50, double p_mean_pace);
+
+static void _auto_pace_ab_frame(uint64_t p_interval, uint64_t p_now, int p_pace) {
+	if (auto_pace_ab_block < 0) {
+		auto_pace_ab_block = 0;
+		auto_pace_ab_block_start = p_now;
+		return;
+	}
+	if (auto_pace_ab_block >= AUTO_PACE_AB_BLOCKS) {
+		return;
+	}
+	const uint64_t elapsed = p_now - auto_pace_ab_block_start;
+	if (elapsed < auto_pace_ab_block_usec) {
+		if (elapsed * 4 >= auto_pace_ab_block_usec && auto_pace_ab_frames < AUTO_PACE_AB_MAX_FRAMES) {
+			auto_pace_ab_intervals[auto_pace_ab_frames++] = (uint32_t)MIN(p_interval, (uint64_t)UINT32_MAX);
+			auto_pace_ab_measure_usec += p_interval;
+			auto_pace_ab_pace_sum += p_pace;
+		}
+		return;
+	}
+
+	// Block finished: publish it.
+	const int frames = auto_pace_ab_frames;
+	uint32_t p95 = 0;
+	uint32_t max_interval = 0;
+	int over_50 = 0;
+	if (frames > 0) {
+		SortArray<uint32_t> sorter;
+		sorter.sort(auto_pace_ab_intervals, frames);
+		p95 = auto_pace_ab_intervals[MIN(frames - 1, frames * 95 / 100)];
+		max_interval = auto_pace_ab_intervals[frames - 1];
+		for (int i = 0; i < frames; i++) {
+			if (auto_pace_ab_intervals[i] > 50000) {
+				over_50++;
+			}
+		}
+	}
+	const double fps = auto_pace_ab_measure_usec > 0 ? frames * 1000000.0 / auto_pace_ab_measure_usec : 0.0;
+	const double mean_pace = frames > 0 ? (double)auto_pace_ab_pace_sum / frames : 0.0;
+	_auto_pace_ab_publish(auto_pace_ab_block, AUTO_PACE_AB_ORDER[auto_pace_ab_block % 8], frames, fps, p95 / 1000.0, max_interval / 1000.0, over_50, mean_pace);
+	auto_pace_ab_block++;
+	auto_pace_ab_block_start = p_now;
+	auto_pace_ab_frames = 0;
+	auto_pace_ab_measure_usec = 0;
+	auto_pace_ab_pace_sum = 0;
+}
 #endif
 
 static bool main_started = false;
@@ -112,7 +285,7 @@ void main_loop_callback() {
 		if (refresh_window_count == REFRESH_WINDOW) {
 			SortArray<uint64_t> sorter;
 			sorter.sort(refresh_window, REFRESH_WINDOW);
-			refresh_usec = refresh_window[REFRESH_WINDOW / 2];
+			refresh_usec = refresh_window[REFRESH_WINDOW / 4];
 			refresh_window_count = 0;
 		}
 	}
@@ -128,8 +301,20 @@ void main_loop_callback() {
 	// last frame (rather than counting refreshes) also stays correct when
 	// the browser switches refresh rate.
 	int max_fps = Engine::get_singleton()->get_max_fps();
+	uint64_t paced_interval = 0;
 	uint64_t paced_tolerance = 0;
-	if (max_fps > 0 && refresh_usec > 0) {
+	// Refreshes per frame the frame limit asks for, when it is a whole number
+	// of refreshes (1 with no limit); 0 when the time-based limit applies.
+	int limit_pace = 0;
+	// Refreshes per frame actually applied, for ?autopaceab (0 = time-based).
+	int applied_pace = 0;
+	// Displays refresh at 48 Hz or faster. A longer estimate means callbacks
+	// are late because the page itself is busy, and pacing on it would only
+	// slow the game further.
+	const bool refresh_known = refresh_usec > 0 && refresh_usec <= AUTO_PACE_MAX_REFRESH_USEC;
+	if (max_fps <= 0 && refresh_known) {
+		limit_pace = 1;
+	} else if (max_fps > 0 && refresh_known) {
 		const int64_t interval = 1000000 / max_fps;
 		const int64_t refresh = (int64_t)refresh_usec;
 		// The fewest refreshes that still respect the limit (a little slack
@@ -137,8 +322,16 @@ void main_loop_callback() {
 		// more than a quarter; otherwise the time-based limit below applies.
 		const int64_t n = (interval - refresh / 16 + refresh - 1) / refresh;
 		if (n >= 1 && n <= 8 && n * refresh * 4 <= interval * 5) {
+			limit_pace = (int)n;
+			paced_interval = (uint64_t)interval;
 			paced_tolerance = MIN(refresh_usec / 2, (uint64_t)4000);
 		}
+	}
+	applied_pace = limit_pace;
+	if (limit_pace > 0 && auto_pace > limit_pace && _auto_pace_active()) {
+		paced_interval = (uint64_t)auto_pace * refresh_usec;
+		paced_tolerance = MIN(refresh_usec / 2, (uint64_t)4000);
+		applied_pace = auto_pace;
 	}
 #endif
 
@@ -146,8 +339,8 @@ void main_loop_callback() {
 	if (force_draw) {
 		Main::force_redraw();
 #ifndef PROXY_TO_PTHREAD_ENABLED
-	} else if (paced_tolerance > 0) {
-		if (current_ticks + paced_tolerance < last_frame_ticks + (uint64_t)(1000000 / max_fps)) {
+	} else if (paced_interval > 0) {
+		if (current_ticks + paced_tolerance < last_frame_ticks + paced_interval) {
 			return; // Skip frame.
 		}
 	} else if (current_ticks + FRAME_PACING_TOLERANCE_USEC < target_ticks) {
@@ -156,6 +349,18 @@ void main_loop_callback() {
 	}
 
 #ifndef PROXY_TO_PTHREAD_ENABLED
+	if (last_frame_ticks > 0 && !force_draw) {
+		const uint64_t frame_interval = current_ticks - last_frame_ticks;
+		// Long gaps (hidden tab, loading) say nothing about rendering cost.
+		if (frame_interval < 250000) {
+			if (auto_pace_ab) {
+				_auto_pace_ab_frame(frame_interval, current_ticks, applied_pace);
+			}
+			if (limit_pace > 0 && _auto_pace_active()) {
+				_auto_pace_observe(frame_interval, current_ticks, limit_pace);
+			}
+		}
+	}
 	last_frame_ticks = current_ticks;
 	if (max_fps > 0) {
 		// A tolerated early callback has current_ticks < target_ticks. Check
@@ -184,6 +389,18 @@ void main_loop_callback() {
 		emscripten_set_main_loop(exit_callback, -1, false);
 		godot_js_os_finish_async(cleanup_after_sync);
 	}
+}
+
+static void _auto_pace_ab_publish(int p_block, bool p_auto, int p_frames, double p_fps, double p_p95_ms, double p_max_ms, int p_over_50, double p_mean_pace) {
+#ifndef PROXY_TO_PTHREAD_ENABLED
+	const String record = vformat("{block:%d,auto:%s,frames:%d,fps:%.2f,p95_ms:%.2f,max_ms:%.2f,over_50:%d,mean_pace:%.2f,refresh_ms:%.3f,pace_changes:%d}",
+			p_block, p_auto ? "true" : "false", p_frames, p_fps, p_p95_ms, p_max_ms, p_over_50, p_mean_pace, refresh_usec / 1000.0, auto_pace_changes);
+	if (JavaScriptBridge::get_singleton()) {
+		// Logged from JavaScript rather than print_line: a page that observes
+		// this one wraps console.log after the engine has bound its own copy.
+		JavaScriptBridge::get_singleton()->eval("(function (r) { (window.__godotFramePacing = window.__godotFramePacing || []).push(r); console.log('Frame pacing block ' + JSON.stringify(r)); })(" + record + ");", true);
+	}
+#endif
 }
 
 void print_web_header() {
@@ -243,6 +460,21 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 		ClassDB::start_recording_instantiated();
 		print_line("Recording the classes this session creates (?recordclasses); read window.__godotRecordedClasses.");
 	}
+
+#ifndef PROXY_TO_PTHREAD_ENABLED
+	if (JavaScriptBridge::get_singleton()) {
+		if (String(JavaScriptBridge::get_singleton()->eval("new URLSearchParams(location.search).get('autopace') || ''", true)) == "0") {
+			auto_pace_enabled = false;
+			print_line("Automatic frame pacing is off (?autopace=0).");
+		}
+		const String ab = JavaScriptBridge::get_singleton()->eval("(function () { const p = new URLSearchParams(location.search); return p.has('autopaceab') ? (p.get('autopaceab') || '8') : ''; })()", true);
+		if (!ab.is_empty()) {
+			auto_pace_ab = true;
+			auto_pace_ab_block_usec = (uint64_t)(CLAMP(ab.to_float(), 2.0, 60.0) * 1000000.0);
+			print_line(vformat("Measuring frame pacing off and on in alternating %.1f s blocks (?autopaceab); read window.__godotFramePacing.", auto_pace_ab_block_usec / 1000000.0));
+		}
+	}
+#endif
 
 	int ret = Main::start();
 	os->set_exit_code(ret);
