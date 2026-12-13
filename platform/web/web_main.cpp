@@ -77,9 +77,11 @@ static uint64_t last_frame_ticks = 0;
 // motion even at a decent average. The loop then runs a frame every Nth
 // refresh instead (30 FPS on a 60 Hz display rather than an uneven 30-55),
 // and periodically tries one refresh fewer to step back up. It never paces
-// faster than the project's frame limit. ?autopace=0 on the page URL turns it
-// off.
-static bool auto_pace_enabled = true;
+// faster than the project's frame limit. Off unless ?autopace=1 (or
+// ?autopaceab) is on the page URL: on a Galaxy S25 it halved a steady 57 FPS
+// for 10 s or more after each passing hitch, and Chrome slows its callbacks
+// while the GPU is behind, so the refresh estimate is not reliable there.
+static bool auto_pace_enabled = false;
 // Display refreshes per frame; 1 is unpaced.
 static int auto_pace = 1;
 static uint64_t auto_pace_refresh_usec = 0;
@@ -463,12 +465,13 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 
 #ifndef PROXY_TO_PTHREAD_ENABLED
 	if (JavaScriptBridge::get_singleton()) {
-		if (String(JavaScriptBridge::get_singleton()->eval("new URLSearchParams(location.search).get('autopace') || ''", true)) == "0") {
-			auto_pace_enabled = false;
-			print_line("Automatic frame pacing is off (?autopace=0).");
+		if (String(JavaScriptBridge::get_singleton()->eval("new URLSearchParams(location.search).get('autopace') || ''", true)) == "1") {
+			auto_pace_enabled = true;
+			print_line("Automatic frame pacing is on (?autopace=1).");
 		}
 		const String ab = JavaScriptBridge::get_singleton()->eval("(function () { const p = new URLSearchParams(location.search); return p.has('autopaceab') ? (p.get('autopaceab') || '8') : ''; })()", true);
 		if (!ab.is_empty()) {
+			auto_pace_enabled = true;
 			auto_pace_ab = true;
 			auto_pace_ab_block_usec = (uint64_t)(CLAMP(ab.to_float(), 2.0, 60.0) * 1000000.0);
 			print_line(vformat("Measuring frame pacing off and on in alternating %.1f s blocks (?autopaceab); read window.__godotFramePacing.", auto_pace_ab_block_usec / 1000000.0));
