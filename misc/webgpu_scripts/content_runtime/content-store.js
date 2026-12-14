@@ -19,6 +19,25 @@
 				(item.scenes && (!Array.isArray(item.scenes) || item.scenes.some(path => typeof path !== 'string' || !path.startsWith('res://'))))) throw Error('Invalid bundle');
 			objects.set(id, item);
 		}
+		// Bundles of this application that the current release no longer
+		// lists are removed from the disk cache, so updates do not pile up.
+		// Keys name their content hash, so a bundle shared by both releases
+		// stays.
+		const current = new Set(Array.from(objects.values(), item => item.sha256));
+		if (typeof caches !== 'undefined') setTimeout(async () => {
+			try {
+				if (!(await caches.has(cacheName))) return;
+				const cache = await caches.open(cacheName);
+				let removed = 0;
+				for (const key of await cache.keys()) {
+					if (!current.has(new URL(key.url).pathname.split('/').pop())) {
+						await cache.delete(key);
+						removed++;
+					}
+				}
+				if (removed) emit('cache_pruned', {removed});
+			} catch (error) { emit('cache_unavailable', {error: String(error)}); }
+		}, 0);
 		const plan = catalog.prefetch || [];
 		if (!Array.isArray(plan) || new Set(plan).size !== plan.length || plan.some(id => !objects.has(id))) throw Error('Invalid prefetch plan');
 		const startupPlan = catalog.startup_prefetch || [];

@@ -9,10 +9,11 @@ async function main() {
 		room: {url: `objects/${hash}.pck`, sha256: hash, bytes: bytes.length, scene: 'res://room.tscn'},
 	}};
 	let disk = new Map(), downloads = 0, copies = 0, quota = false;
-	global.caches = {open: async () => ({
+	global.caches = {has: async () => true, open: async () => ({
 		match: async key => disk.get(key)?.clone(),
 		put: async (key, response) => { if (quota) throw Error('QuotaExceededError'); disk.set(key, response.clone()); },
-		delete: async key => disk.delete(key),
+		delete: async key => disk.delete(typeof key === 'string' ? key : key.url),
+		keys: async () => Array.from(disk.keys(), url => ({url})),
 	})};
 	const healthy = async () => { downloads++; return new Response(bytes); };
 	global.fetch = healthy;
@@ -253,6 +254,15 @@ async function main() {
 	await waiting;
 	assert.equal(calls, 2);assert.equal(disk.size, 1);
 	if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor); else delete globalThis.navigator;
-	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, planned priorities, bounded transfers, progress, demand deduplication, resumed transfers and offline waits');
+	// An update: bundles the new release no longer lists leave the disk
+	// cache when its store opens; the ones it still lists stay.
+	const stale = `https://fixture.test/.godot-content/fixture/${'f'.repeat(64)}`;
+	const kept = `https://fixture.test/.godot-content/fixture/${hash}`;
+	disk = new Map([[stale, new Response('old release')], [kept, new Response(bytes)]]);
+	store();
+	await new Promise(resolve => setTimeout(resolve, 50));
+	assert.equal(disk.has(stale), false, 'a bundle of an older release is removed');
+	assert.equal(disk.has(kept), true, 'a bundle the release lists stays');
+	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, planned priorities, bounded transfers, progress, demand deduplication, resumed transfers, offline waits and removal of older releases');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
