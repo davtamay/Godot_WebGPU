@@ -33,11 +33,14 @@ const server=http.createServer((req,res)=>{
  if(name==='/parent.js'){res.setHeader('Content-Type','text/javascript');res.end("self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));");return;}
  if(name.endsWith('/game.html')){res.setHeader('Content-Type','text/html');res.end(name.includes('/pool-')?poolHTML:html);return;}
  if(name.endsWith('/bootstrap.js')){res.setHeader('Content-Type','text/javascript');res.end(bootstrap);return;}
- if(name.endsWith('/worker.js')){res.setHeader('Content-Type','text/javascript');res.end(worker.replace('__CONFIG__',JSON.stringify(config)).replace('const SCRIPT_IDLE_MS = 30000;','const SCRIPT_IDLE_MS = 500;'));return;}
+ if(name.endsWith('/worker.js')){res.setHeader('Content-Type','text/javascript');res.end(worker.replace('__CONFIG__',JSON.stringify(config)).replace('const SCRIPT_IDLE_MS = 30000;','const SCRIPT_IDLE_MS = 500;').replace('const SCRIPT_RETRY_DELAY_MS = 1000;','const SCRIPT_RETRY_DELAY_MS = 20;').replace('const SCRIPT_RETRY_DELAY_MAX_MS = 30000;','const SCRIPT_RETRY_DELAY_MAX_MS = 40;'));return;}
  if(name.endsWith('/pool.js')){
   const attempt=counts.get(name),body='/*'+'x'.repeat(8192)+'*/postMessage("ready");';
+  // Flaky transport: the first six attempts drop before a byte arrives.
+  if(name.includes('pool-flaky')&&attempt<=6){res.destroy();return;}
+  if(name.includes('pool-missing')){res.writeHead(404).end();return;}
   res.writeHead(200,{'Content-Type':'text/javascript','Content-Length':Buffer.byteLength(body)});
-  if(name.includes('pool-permanent')||attempt===1){res.write(body.slice(0,64));if(!name.includes('pool-stall'))setTimeout(()=>res.destroy(),30);return;}
+  if(name.includes('pool-permanent')||name.includes('pool-hang')||attempt===1){res.write(body.slice(0,64));if(!name.includes('pool-stall')&&!name.includes('pool-hang'))setTimeout(()=>res.destroy(),30);return;}
   res.end(body);return;
  }
  if(name.endsWith('/core.bin')){res.end(Buffer.alloc(65536,17));return;}
@@ -92,14 +95,20 @@ try {
  const blocked=await browser.newContext({serviceWorkers:'block'});const online=await blocked.newPage();
  await online.goto(base+'/blocked/game.html');await online.waitForFunction(()=>window.done);
  assert.equal(await online.evaluate(()=>window.bytes),65536);await blocked.close();
- for(const mode of ['recover','stall','permanent']){
+ for(const mode of ['recover','stall','flaky','permanent','hang','missing']){
   const pool=await browser.newContext(),view=await pool.newPage();
   await view.goto(base+'/pool-'+mode+'/game.html');
-  await view.waitForFunction(()=>window.done||window.failure,null,{timeout:15000});
+  await view.waitForFunction(()=>window.done||window.failure,null,{timeout:30000});
   const result=await view.evaluate(()=>({done:!!window.done,failure:window.failure}));
-  assert.equal(result.done,mode!=='permanent',JSON.stringify(result));
-  assert.equal(counts.get('/pool-'+mode+'/pool.js'),mode==='permanent'?4:2,'eight workers share bounded script retries');
-  if(mode==='permanent'){
+  const fails=mode==='permanent'||mode==='hang'||mode==='missing';
+  assert.equal(result.done,!fails,JSON.stringify(result));
+  // One request per attempt however many pool workers ask: recover/stall
+  // retry once; flaky survives six drops; permanent gives up after eight
+  // attempts in a row bring no new byte; a 404 is not retried.
+  const expected={recover:2,stall:2,flaky:7,permanent:9,hang:9,missing:1}[mode];
+  assert.equal(counts.get('/pool-'+mode+'/pool.js'),expected,'eight workers share bounded script retries');
+  if(mode==='hang')assert.match(result.failure,/stalled: no data/,'a stall names itself, not a bare AbortError');
+  if(fails){
    assert.match(result.failure,/startup script could not download/);
    assert.equal(await view.evaluate(async()=>!!await caches.match(new URL('pool.js',location.href))),false);
   }else{
@@ -111,7 +120,7 @@ try {
     return true;
    });
    await pool.setOffline(true);await view.reload();await view.waitForFunction(()=>window.done);
-   assert.equal(counts.get('/pool-'+mode+'/pool.js'),2,'offline worker pool uses the complete cached script');
+   assert.equal(counts.get('/pool-'+mode+'/pool.js'),expected,'offline worker pool uses the complete cached script');
   }
   await pool.close();
  }
