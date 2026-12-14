@@ -6,6 +6,16 @@ const CACHE = PREFIX + CONFIG.version;
 const files = new Set(CONFIG.files);
 const scripts = new Map();
 const SCRIPT_IDLE_MS = 30000;
+// Startup scripts follow the engine loader's rules for bad connections:
+// back off 1 s doubling to 30 s, never count attempts made while offline, and
+// fail only after SCRIPT_IDLE_ATTEMPTS attempts in a row brought no byte past
+// the furthest one received, or on a 4xx other than 408/425/429. The browser
+// stops a worker whose request runs past 5 minutes, so the whole transfer
+// ends with a clear error before that.
+const SCRIPT_RETRY_DELAY_MS = 1000;
+const SCRIPT_RETRY_DELAY_MAX_MS = 30000;
+const SCRIPT_IDLE_ATTEMPTS = 8;
+const SCRIPT_BUDGET_MS = 270000;
 const RUNTIME_CACHE = 'godot-runtime-v1';
 // Large files a first visit may hand to the browser's Background Fetch, so the
 // download continues while the tab is hidden or closed. Only the page can start
@@ -152,31 +162,51 @@ async function scriptResponse(request) {
 	// Emscripten starts its worker pool before WASM completes and attaches
 	// worker error handlers later. Never hand it a partial script: an early
 	// transport error can otherwise disappear and leave module init pending.
-	let error;
-	for (let attempt = 0; attempt < 4; attempt++) {
+	const begin = Date.now();
+	let error, furthest = 0, idle = 0, delay = SCRIPT_RETRY_DELAY_MS;
+	const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+	for (;;) {
+		while (self.navigator.onLine === false && Date.now() - begin < SCRIPT_BUDGET_MS) await wait(1000);
+		const offlineAtStart = self.navigator.onLine === false;
 		const controller = new AbortController();
-		let timer;
-		const touch = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(), SCRIPT_IDLE_MS); };
+		let timer, received = 0;
+		const touch = () => {
+			clearTimeout(timer);
+			timer = setTimeout(() => controller.abort(new Error('Script download stalled: no data for ' + SCRIPT_IDLE_MS / 1000 + ' seconds')), SCRIPT_IDLE_MS);
+		};
 		try {
 			touch();
 			const response = await fetch(new Request(request,{signal:controller.signal}));
-			if (!response.ok) throw new Error('Script HTTP ' + response.status);
+			if (!response.ok) {
+				const failure = new Error('Script HTTP ' + response.status);
+				if (response.status >= 400 && response.status < 500 && ![408,425,429].includes(response.status)) failure.permanent = true;
+				throw failure;
+			}
 			const reader = response.body.getReader(), chunks = [];
 			while (true) {
 				const part = await reader.read();
 				if (part.done) break;
-				chunks.push(part.value);touch();
+				chunks.push(part.value);received += part.value.byteLength;touch();
 			}
 			const headers = new Headers(response.headers);
 			// Fetch already decoded the body. Do not describe the buffered bytes
 			// with the transport's compressed size or encoding.
 			headers.delete('Content-Encoding');headers.delete('Content-Length');
 			return isolated(new Response(new Blob(chunks),{status:response.status,statusText:response.statusText,headers}));
-		} catch (failure) { error = failure; }
-		finally { clearTimeout(timer); }
-		if (attempt < 3) await new Promise(resolve => setTimeout(resolve,250*(attempt+1)));
+		} catch (failure) {
+			// An abort carries the stall reason; a bare AbortError says nothing.
+			error = controller.signal.aborted && controller.signal.reason ? controller.signal.reason : failure;
+			if (failure.permanent) throw error;
+		} finally { clearTimeout(timer); }
+		if (received > furthest) {
+			furthest = received;idle = 0;delay = SCRIPT_RETRY_DELAY_MS;
+		} else if (!offlineAtStart && self.navigator.onLine !== false && ++idle >= SCRIPT_IDLE_ATTEMPTS) {
+			throw error;
+		}
+		if (Date.now() - begin + delay >= SCRIPT_BUDGET_MS) throw error;
+		await wait(self.navigator.onLine === false ? 0 : delay);
+		delay = Math.min(delay * 2, SCRIPT_RETRY_DELAY_MAX_MS);
 	}
-	throw error;
 }
 
 async function reportScriptFailure(key, error) {
