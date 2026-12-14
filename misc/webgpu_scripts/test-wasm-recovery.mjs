@@ -35,8 +35,10 @@ const cases = [
     // further than the first, so the download stops after 8 idle attempts.
     { name: 'drop_always', drops: 100, requests: 10, ok: false },
     // A host with ranges: every response is cut at 64 KiB, yet each attempt
-    // continues where the last stopped and the download completes.
-    { name: 'resume', drops: 100, range: true, requests: 18, ok: true },
+    // continues where the last stopped and the download completes. The
+    // recovery after the streamed download broke continues from the bytes
+    // that download received, so no byte is sent twice.
+    { name: 'resume', drops: 100, range: true, requests: 17, ok: true },
     { name: 'resume_gzip', drops: 100, range: true, encoding: 'gzip', ok: true },
     // A connection that goes silent is closed and opened again.
     { name: 'stall', stalls: 1, requests: 2, ok: true },
@@ -164,7 +166,7 @@ try {
                 // Each byte crossed the network about once: no attempt began again.
                 const size = scenario.encoding === 'gzip' ? gzip.length : bytes.length;
                 assert.ok(result.ranged >= 10, scenario.name + ' resumed with ranges');
-                assert.ok(result.served <= size + 2 * 65536, `${scenario.name}: ${result.served} bytes sent for ${size}`);
+                assert.equal(result.served, size, `${scenario.name}: every byte sent once`);
             }
             const initializations = scenario.reusable ? 2 : 1;
             assert.equal(result.calls.module, scenario.modules ?? initializations, 'Only the caller may request another runtime initialization');
