@@ -9,6 +9,7 @@ import re
 import shutil
 import struct
 import brotli
+import gzip
 
 HERE = Path(__file__).resolve().parent
 
@@ -180,8 +181,13 @@ def main():
         target.with_suffix('.pck.br').write_bytes(compressed_packs[key])
     (output / 'game.pck').write_bytes(boot)
     (output / 'game.pck.br').write_bytes(brotli.compress(boot, quality=11, lgwin=24))
-    for suffix in ['.gz']:
-        (output / ('game.pck' + suffix)).unlink(missing_ok=True)
+    # An export in gzip mode has the loader fetch game.pck.gz itself and decode
+    # it, which is the mode a broken download can resume in. Keep that copy
+    # in step with the new boot pack; otherwise remove any stale one.
+    if (source / 'game.pck.gz').exists():
+        (output / 'game.pck.gz').write_bytes(gzip.compress(boot, compresslevel=9, mtime=0))
+    else:
+        (output / 'game.pck.gz').unlink(missing_ok=True)
     (output / 'content-catalog.json').write_text(canonical(catalog), encoding='utf-8')
     shutil.copy2(HERE / 'content_runtime/content-store.js', output / 'content-store.js')
     shutil.copy2(HERE / 'content_runtime/content-bootstrap.js', output / 'content-bootstrap.js')
@@ -233,7 +239,7 @@ def main():
               'startup_prefetch_budget_bytes': args.startup_prefetch_budget,
               'resource_bytes_preserved': True, 'release': catalog['release'], 'engine': report['engine'],
               'original_pck_bytes': len(raw), 'boot_pck_bytes': len(boot),
-              'original_pck_brotli_bytes': (source / 'game.pck.br').stat().st_size,
+              'original_pck_brotli_bytes': (source / 'game.pck.br').stat().st_size if (source / 'game.pck.br').exists() else None,
               'boot_pck_brotli_bytes': (output / 'game.pck.br').stat().st_size,
               'bundles': catalog['bundles'], 'native_export_sha256': inventory,
               'bundle_delivery': {key: {'decoded_bytes':len(data),'brotli_bytes':(output/catalog['bundles'][key]['url']).with_suffix('.pck.br').stat().st_size,
