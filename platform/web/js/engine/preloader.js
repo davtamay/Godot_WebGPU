@@ -11,6 +11,10 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	const RETRY_DELAY_MS = 1000;
 	const RETRY_DELAY_MAX_MS = 30000;
 	const IDLE_ATTEMPTS_MAX = 8;
+	// The streamed WASM download keeps the bytes it received, up to this
+	// many, so that a recovery after its connection breaks continues from
+	// there instead of from the start.
+	const STREAM_KEEP_MAX = 64 * 1024 * 1024;
 	const permanentErrors = new WeakSet();
 
 	function noop() {}
@@ -107,7 +111,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	}
 
 	const responseErrors = new WeakMap();
-	function getTrackedResponse(response, load_status, preserve, timing, watch) {
+	function getTrackedResponse(response, load_status, preserve, timing, watch, record) {
 		let complete;
 		const bodyError = new Promise(function (resolve) { complete = resolve; });
 		// Observe a drained clone for progress, retaining the native Response
@@ -121,6 +125,9 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 				}
 				if (result.value) {
 					watch.touch();
+					if (record) {
+						record(result.value);
+					}
 					if (controller) {
 						controller.enqueue(result.value);
 					}
@@ -183,7 +190,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	// serves files exactly as they are on disk cannot do that, and most of
 	// them are. A host that DOES negotiate has already sent the plain bytes,
 	// which the content-encoding header says, so they are passed through.
-	function fetchPayload(file, signal) {
+	function fetchPayload(file, signal, keep) {
 		const init = signal ? { signal: signal } : undefined;
 		if (compressedExt === '') {
 			return fetch(file, init);
@@ -196,8 +203,36 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			if (response.headers.get('content-encoding')) {
 				return response;
 			}
-			return new Response(response.body.pipeThrough(new DecompressionStream('gzip')), { headers: response.headers });
+			let body = response.body;
+			if (keep) {
+				// Keep the compressed bytes as they arrive: a resumed transfer
+				// continues the same gzip stream from that byte.
+				keep.gzip = true;
+				body = body.pipeThrough(new TransformStream({
+					transform: function (chunk, controller) {
+						keepChunk(keep, chunk);
+						controller.enqueue(chunk);
+					},
+				}));
+			}
+			return new Response(body.pipeThrough(new DecompressionStream('gzip')), { headers: response.headers });
 		});
+	}
+
+	// What a streamed download received so far, for recoverResponse.
+	const streamKept = new WeakMap();
+	function keepChunk(keep, chunk) {
+		if (!keep.enabled) {
+			return;
+		}
+		if (keep.length + chunk.length > STREAM_KEEP_MAX) {
+			keep.enabled = false;
+			keep.chunks = [];
+			keep.length = 0;
+			return;
+		}
+		keep.chunks.push(chunk);
+		keep.length += chunk.length;
 	}
 
 	// Called by the engine before anything is fetched.
@@ -223,7 +258,8 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 		const controller = newController();
 		const watch = watchdog(controller);
 		watch.touch();
-		return fetchPayload(file, controller ? controller.signal : null).then(function (response) {
+		const keep = { enabled: true, gzip: false, chunks: [], length: 0, validator: '' };
+		return fetchPayload(file, controller ? controller.signal : null, keep).then(function (response) {
 			watch.touch();
 			if (timing) {
 				timing['headers_ms'] = performance.now();
@@ -232,7 +268,27 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			if (!response.ok) {
 				throw httpError(file, response.status);
 			}
-			return getTrackedResponse(response, tracker[file], !!timing, timing, watch);
+			// Resuming needs a strong validator and the bytes as stored on the
+			// host: a host that encodes on the fly cannot continue mid-file.
+			const etag = response.headers.get('etag') || '';
+			keep.validator = etag && !etag.startsWith('W/') ? etag : response.headers.get('last-modified') || '';
+			if (response.status !== 200 || !keep.validator || response.headers.get('content-encoding')) {
+				keep.enabled = false;
+			}
+			const record = keep.gzip ? null : function (chunk) {
+				keepChunk(keep, chunk);
+			};
+			const tracked = getTrackedResponse(response, tracker[file], !!timing, timing, watch, record);
+			streamKept.set(tracked, keep);
+			// A body that arrived whole needs no recovery: free the copy.
+			responseErrors.get(tracked).then(function (error) {
+				if (!error) {
+					keep.enabled = false;
+					keep.chunks = [];
+					keep.length = 0;
+				}
+			});
+			return tracked;
 		}).catch(function (error) {
 			watch.stop();
 			tracker[file].done = true;
@@ -247,7 +303,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	// The whole file as an ArrayBuffer. Each retry continues from the last
 	// byte received when the host supports ranges for this file; otherwise
 	// it starts again from the beginning.
-	function loadBuffered(file, tracker, fileSize) {
+	function loadBuffered(file, tracker, fileSize, seed = null) {
 		const timing = WebGPUStartup['download'](file);
 		const status = {
 			total: fileSize || 0,
@@ -299,6 +355,32 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 				resumable = false;
 			});
 			return { writer: stream.writable.getWriter(), done: done };
+		}
+
+		// Start from what an earlier streamed download of this file received.
+		function applySeed() {
+			if (!seed || !seed.enabled || !seed.length) {
+				return;
+			}
+			const chunks = seed.chunks;
+			seed.chunks = [];
+			compressed = seed.gzip ? compressedExt : '';
+			decode = seed.gzip;
+			validator = seed.validator;
+			resumable = true;
+			if (decode) {
+				decoder = newDecoder();
+				chunks.forEach(function (chunk) {
+					decoder.writer.write(chunk).catch(noop);
+				});
+			} else {
+				chunks.forEach(append);
+			}
+			wire = seed.length;
+			highWater = wire;
+			if (timing) {
+				timing['seeded_bytes'] = wire;
+			}
 		}
 
 		function restart() {
@@ -408,6 +490,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			});
 		}
 
+		applySeed();
 		return retry(attempt).then(function () {
 			status.done = true;
 			if (timing) {
@@ -507,7 +590,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 				throw error;
 			}
 			WebGPUStartup['mark']('wasm_recovery_start');
-			return loadBuffered(file, loadingFiles, fileSize);
+			return loadBuffered(file, loadingFiles, fileSize, streamKept.get(response));
 		});
 	};
 
