@@ -218,8 +218,34 @@ async function reportScriptFailure(key, error) {
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil((async () => {
 	for (const name of await caches.keys()) if (name.startsWith(PREFIX) && name !== CACHE) await caches.delete(name);
+	await pruneRuntimes().catch(() => {});
 	await self.clients.claim();
 })()));
+
+// Each app version records the engine it runs in its own cache. Engines in
+// the shared runtime cache that no stored app version records are removed,
+// so an engine update does not leave the previous engine on the device.
+const RUNTIME_REF = '/.godot-runtime-ref';
+async function pruneRuntimes() {
+	if (CONFIG.runtime) {
+		const own = await caches.open(CACHE);
+		await own.put(new URL(RUNTIME_REF, self.registration.scope).href, new Response(CONFIG.runtime.sha256));
+	}
+	const used = new Set();
+	for (const name of await caches.keys()) {
+		if (!name.startsWith('godot-app-')) continue;
+		const app = await caches.open(name);
+		for (const key of await app.keys()) {
+			if (new URL(key.url).pathname.endsWith(RUNTIME_REF)) used.add((await (await app.match(key)).text()).trim());
+		}
+	}
+	if (!(await caches.has(RUNTIME_CACHE))) return;
+	const runtimes = await caches.open(RUNTIME_CACHE);
+	for (const key of await runtimes.keys()) {
+		const hash = new URL(key.url).pathname.split('/').pop();
+		if (!used.has(hash)) await runtimes.delete(key);
+	}
+}
 
 function isolated(response) {
 	if (!CONFIG.isolation || (response.headers.get('Cross-Origin-Embedder-Policy') === 'require-corp' && response.headers.get('Cross-Origin-Opener-Policy') === 'same-origin')) return response;

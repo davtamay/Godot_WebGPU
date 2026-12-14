@@ -124,5 +124,22 @@ try {
   }
   await pool.close();
  }
- console.log('CONTENT_BOOTSTRAP_TEST passed: exact child worker, one core transfer, offline/query restart, headers, failed/truncated response exclusion, worker-disabled online fallback');
+ // An update to the engine: when a new app version takes over, engines no
+ // stored app version runs leave the shared runtime cache. One that another
+ // app on the same origin still records stays.
+ {
+  const ctx=await browser.newContext(),view=await ctx.newPage();
+  await view.goto(base+'/parent.html');await view.evaluate(()=>window.ready);
+  await view.evaluate(async digest=>{
+   const runtimes=await caches.open('godot-runtime-v1');
+   for(const hash of ['e'.repeat(64),'d'.repeat(64),digest])await runtimes.put('/.godot-runtime/'+hash,new Response('engine '+hash));
+   await (await caches.open('godot-app-other')).put('/.godot-runtime-ref',new Response('d'.repeat(64)));
+  },config.runtime.sha256);
+  await view.goto(base+'/prune/game.html');await view.waitForFunction(()=>window.done);
+  // The worker prunes while activating, before it controls the page.
+  const left=await view.evaluate(async()=>(await (await caches.open('godot-runtime-v1')).keys()).map(k=>new URL(k.url).pathname.split('/').pop()).sort());
+  assert.deepEqual(left,['d'.repeat(64),config.runtime.sha256].sort(),'only engines a stored app version records stay');
+  await ctx.close();
+ }
+ console.log('CONTENT_BOOTSTRAP_TEST passed: exact child worker, one core transfer, offline/query restart, headers, failed/truncated response exclusion, worker-disabled online fallback, engine cache pruning on update');
 } finally {await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
