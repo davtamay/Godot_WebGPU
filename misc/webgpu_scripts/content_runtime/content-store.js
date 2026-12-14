@@ -19,25 +19,6 @@
 				(item.scenes && (!Array.isArray(item.scenes) || item.scenes.some(path => typeof path !== 'string' || !path.startsWith('res://'))))) throw Error('Invalid bundle');
 			objects.set(id, item);
 		}
-		// Bundles of this application that the current release no longer
-		// lists are removed from the disk cache, so updates do not pile up.
-		// Keys name their content hash, so a bundle shared by both releases
-		// stays.
-		const current = new Set(Array.from(objects.values(), item => item.sha256));
-		if (typeof caches !== 'undefined') setTimeout(async () => {
-			try {
-				if (!(await caches.has(cacheName))) return;
-				const cache = await caches.open(cacheName);
-				let removed = 0;
-				for (const key of await cache.keys()) {
-					if (!current.has(new URL(key.url).pathname.split('/').pop())) {
-						await cache.delete(key);
-						removed++;
-					}
-				}
-				if (removed) emit('cache_pruned', {removed});
-			} catch (error) { emit('cache_unavailable', {error: String(error)}); }
-		}, 0);
 		const plan = catalog.prefetch || [];
 		if (!Array.isArray(plan) || new Set(plan).size !== plan.length || plan.some(id => !objects.has(id))) throw Error('Invalid prefetch plan');
 		const startupPlan = catalog.startup_prefetch || [];
@@ -59,6 +40,48 @@
 			} catch (error) { emit('cache_unavailable', {error: String(error)}); }
 			return null;
 		}
+		// Keep the last offline release until its replacement is fully readable.
+		// Only retire objects already present when this store opened. Later
+		// writes may belong to another release sharing the application cache.
+		const requiredKeys = new Set(Array.from(objects.values(), keyFor));
+		const objectPrefix = new URL('/.godot-content/' + catalog.application + '/', base).href;
+		const locks = root.navigator?.locks;
+		let retiredKeys = [], missingKeys = new Set(requiredKeys), checkingRelease = false;
+		async function pruneCompleteRelease() {
+			if (checkingRelease || !retiredKeys.length || missingKeys.size) return;
+			checkingRelease = true;
+			try {
+				// Two tabs running different complete releases must not both
+				// pass verification and then delete each other's bundles.
+				await locks.request(cacheName + '-prune', async () => {
+					const cache = await caches.open(cacheName);
+					for (const item of objects.values()) {
+						if (!(await cached(item))) missingKeys.add(keyFor(item));
+					}
+					if (missingKeys.size) return;
+					let removed = 0;
+					for (const key of retiredKeys) {
+						if (await cache.delete(key)) removed++;
+					}
+					retiredKeys = [];
+					if (removed) emit('cache_pruned', {removed});
+				});
+			} catch (error) { emit('cache_unavailable', {error: String(error)}); }
+			finally { checkingRelease = false; }
+		}
+		async function inspectPreviousRelease() {
+			try {
+				if (!(await caches.has(cacheName))) return;
+				const cache = await caches.open(cacheName);
+				for (const key of await cache.keys()) {
+					if (requiredKeys.has(key.url)) missingKeys.delete(key.url);
+					else if (key.url.startsWith(objectPrefix) && /^[a-f0-9]{64}$/.test(key.url.slice(objectPrefix.length))) retiredKeys.push(key);
+				}
+				await pruneCompleteRelease();
+			} catch (error) { emit('cache_unavailable', {error: String(error)}); }
+		}
+		// Without cross-tab exclusion, keep cached objects available offline.
+		if (typeof caches !== 'undefined' && locks?.request) void inspectPreviousRelease();
 		// Partial downloads by bundle: a later attempt, or a later request for
 		// the same bundle, continues where the last one stopped. Bundle URLs
 		// name their content hash and every bundle is verified before use, so a
@@ -142,6 +165,8 @@
 							const cache = await caches.open(cacheName);
 							await cache.put(keyFor(item), new Response(bytes, {headers: {'Content-Type': 'application/octet-stream'}}));
 							persisted = true;
+						missingKeys.delete(keyFor(item));
+						void pruneCompleteRelease();
 						} catch (error) { emit('cache_write_failed', {id, error: String(error)}); }
 						emit('download_verified', {id, bytes: bytes.byteLength, persisted, attempts: attempt + 1, milliseconds: performance.now() - started});
 						const sample = bytes.byteLength / Math.max(.001,(performance.now()-started)/1000);
