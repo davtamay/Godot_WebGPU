@@ -184,7 +184,9 @@ LOG="$LOGDIR/build-web-profiled.log"
 	echo "\$env:EMSDK_PYTHON = \"$PY\""
 	echo "\$env:PATH = \"$EMSDK_ROOT;$EMSDK_ROOT/upstream/emscripten;$NODE_DIR;\" + \$env:PATH"
 	echo "Set-Location \"$REPO\""
-	echo "scons platform=web target=template_release threads=$THREADS webgpu=yes use_closure_compiler=no build_profile=$PROFILE"
+	# The same flags run-local-gates.sh builds the shipped templates with, so the
+	# size reported against the previous template compares like with like.
+	echo "scons platform=web target=template_release threads=$THREADS webgpu=yes use_closure_compiler=yes production=yes optimize=size_extra lto=none build_profile=$PROFILE"
 	echo "exit \$LASTEXITCODE"
 } > "$PS1"
 echo "  building (log: $LOG)"
