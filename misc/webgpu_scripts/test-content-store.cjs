@@ -4,16 +4,26 @@ const {createHash} = require('node:crypto');
 const {createContentStore} = require('./content_runtime/content-store.js');
 
 async function main() {
+	// Older Node test runners lack the browser Web Locks API.
+	if (!globalThis.navigator?.locks) {
+		if (!globalThis.navigator) Object.defineProperty(globalThis,'navigator',{value:{},configurable:true});
+		let tail = Promise.resolve();
+		Object.defineProperty(globalThis.navigator,'locks',{configurable:true,value:{request(_name,callback) {
+			const result=tail.then(callback);
+			tail=result.catch(()=>{});
+			return result;
+		}}});
+	}
 	const bytes = Buffer.from('verified content fixture'), hash = createHash('sha256').update(bytes).digest('hex');
 	const catalog = {version: 1, application: 'fixture', release: 'a'.repeat(64), bundles: {
 		room: {url: `objects/${hash}.pck`, sha256: hash, bytes: bytes.length, scene: 'res://room.tscn'},
 	}};
-	let disk = new Map(), downloads = 0, copies = 0, quota = false;
+	let disk = new Map(), downloads = 0, copies = 0, quota = false, inspected;
 	global.caches = {has: async () => true, open: async () => ({
 		match: async key => disk.get(key)?.clone(),
 		put: async (key, response) => { if (quota) throw Error('QuotaExceededError'); disk.set(key, response.clone()); },
 		delete: async key => disk.delete(typeof key === 'string' ? key : key.url),
-		keys: async () => Array.from(disk.keys(), url => ({url})),
+		keys: async () => { const keys=Array.from(disk.keys(), url => ({url})); inspected?.(); return keys; },
 	})};
 	const healthy = async () => { downloads++; return new Response(bytes); };
 	global.fetch = healthy;
@@ -43,8 +53,12 @@ async function main() {
 	nextCatalog.release = 'b'.repeat(64);
 	nextCatalog.bundles.room.sha256 = 'c'.repeat(64);
 	nextCatalog.bundles.room.url = `objects/${'c'.repeat(64)}.pck`;
+	const inspectedCandidate = new Promise(resolve => { inspected = resolve; });
 	const candidate = createContentStore(nextCatalog, () => assert.fail('bad bytes copied'), 'https://fixture.test/release/game.html', {retries: 0});
 	await assert.rejects(candidate.downloadAll(), /offline/);
+	await inspectedCandidate;
+	await new Promise(resolve => setImmediate(resolve));
+	inspected = undefined;
 	assert.equal(disk.size, oldDisk.size);
 	await api.downloadAll();
 	// Poisoned cached content is removed, re-fetched, verified, then repaired.
@@ -254,15 +268,49 @@ async function main() {
 	await waiting;
 	assert.equal(calls, 2);assert.equal(disk.size, 1);
 	if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor); else delete globalThis.navigator;
-	// An update: bundles the new release no longer lists leave the disk
-	// cache when its store opens; the ones it still lists stay.
+	// A complete release can reclaim old objects on open.
 	const stale = `https://fixture.test/.godot-content/fixture/${'f'.repeat(64)}`;
 	const kept = `https://fixture.test/.godot-content/fixture/${hash}`;
 	disk = new Map([[stale, new Response('old release')], [kept, new Response(bytes)]]);
 	store();
-	await new Promise(resolve => setTimeout(resolve, 50));
-	assert.equal(disk.has(stale), false, 'a bundle of an older release is removed');
+	await until(() => !disk.has(stale));
 	assert.equal(disk.has(kept), true, 'a bundle the release lists stays');
+	// Both an absent bundle and a corrupt cached replacement must leave
+	// the previous release available. An unrelated later write also survives.
+	const extra = Buffer.from('second bundle'), extraHash = createHash('sha256').update(extra).digest('hex');
+	const extraKey = 'https://fixture.test/.godot-content/fixture/' + extraHash;
+	const newerKey = 'https://fixture.test/.godot-content/fixture/' + 'e'.repeat(64);
+	const foreignKey = 'https://fixture.test/.godot-metadata/' + 'd'.repeat(64);
+	const update = structuredClone(catalog);
+	update.release = 'b'.repeat(64);
+	update.bundles.extra = {url:'objects/' + extraHash + '.pck',sha256:extraHash,bytes:extra.length,scene:''};
+	for (const corrupt of [false,true]) {
+		disk = new Map([[stale,new Response('old release')],[kept,new Response(bytes)],[foreignKey,new Response('metadata')]]);
+		if (corrupt) disk.set(extraKey,new Response('damaged'));
+		const scanned = new Promise(resolve => { inspected=resolve; });
+		const replacement = createContentStore(update,()=>{},'https://fixture.test/',{retries:0});
+		await scanned;
+		inspected=undefined;
+		if (corrupt) await until(()=>!disk.has(extraKey));
+		disk.set(newerKey,new Response('other release'));
+		global.fetch = async()=>{throw Error('offline');};
+		await assert.rejects(replacement.downloadAll(),/offline/);
+		assert.ok(disk.has(stale),'failed replacement keeps the previous release');
+		global.fetch=async()=>new Response(extra);
+		await replacement.prefetch('extra');
+		await until(()=>!disk.has(stale));
+		for(const key of [kept,extraKey,newerKey,foreignKey]) assert.ok(disk.has(key),key);
+		assert.equal((await replacement.coverage()).contentComplete,true);
+	}
+	// Two tabs can open with both complete releases on disk. At least one
+	// complete verified release must remain after both finish maintenance.
+	disk = new Map([[kept,new Response(bytes)],[extraKey,new Response(extra)]]);
+	const other = {...update,bundles:{extra:update.bundles.extra}};
+	store();
+	createContentStore(other,()=>{},'https://fixture.test/',{retries:0});
+	await until(()=>disk.size<=1);
+	await navigator.locks.request('godot-content-v1-fixture-prune',()=>{});
+	assert.equal(disk.size,1,'concurrent pruning preserves a complete offline release');
 	console.log('CONTENT_STORE_TEST passed: integrity, recovery, deadlines, planned priorities, bounded transfers, progress, demand deduplication, resumed transfers, offline waits and removal of older releases');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
