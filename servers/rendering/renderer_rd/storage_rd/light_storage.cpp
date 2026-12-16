@@ -702,21 +702,32 @@ void LightStorage::_update_omni_light_texture() {
 	static_assert(offsetof(LightData, attenuation) == offsetof(LightData, color) + 3 * sizeof(float));
 	constexpr size_t texel_size = 4 * sizeof(float);
 	uint8_t *texels = omni_light_texels.ptrw();
-	bool changed = false;
+	uint32_t first_dirty = 0;
+	uint32_t dirty_count = 0;
 	for (uint32_t i = 0; i < omni_light_count; i++) {
 		const uint8_t *light = reinterpret_cast<const uint8_t *>(&omni_lights[i]);
 		uint8_t *row = texels + i * 2 * texel_size;
 		const uint8_t *position_range = light + offsetof(LightData, position);
 		const uint8_t *color_attenuation = light + offsetof(LightData, color);
-		if (memcmp(row, position_range, texel_size) || memcmp(row + texel_size, color_attenuation, texel_size)) {
+		const bool dirty = i >= omni_light_texture_valid_rows || memcmp(row, position_range, texel_size) || memcmp(row + texel_size, color_attenuation, texel_size);
+		if (dirty) {
+			if (dirty_count == 0) {
+				first_dirty = i;
+			}
 			memcpy(row, position_range, texel_size);
 			memcpy(row + texel_size, color_attenuation, texel_size);
-			changed = true;
+			dirty_count++;
+		}
+		if (dirty_count && (!dirty || i + 1 == omni_light_count)) {
+			if (RD::get_singleton()->texture_update_rows(omni_light_texture, first_dirty, dirty_count, omni_light_texels) != OK) {
+				// Retry active rows on the next view, including any staged before the failure.
+				omni_light_texture_valid_rows = 0;
+				return;
+			}
+			dirty_count = 0;
 		}
 	}
-	if (changed) {
-		RD::get_singleton()->texture_update(omni_light_texture, 0, omni_light_texels);
-	}
+	omni_light_texture_valid_rows = MAX(omni_light_texture_valid_rows, omni_light_count);
 }
 
 void LightStorage::free_light_data() {
@@ -724,6 +735,7 @@ void LightStorage::free_light_data() {
 		RD::get_singleton()->free_rid(omni_light_texture);
 		omni_light_texture = RID();
 		omni_light_texels.clear();
+		omni_light_texture_valid_rows = 0;
 	}
 
 	if (directional_light_buffer.is_valid()) {

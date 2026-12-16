@@ -2372,6 +2372,15 @@ Error RenderingDevice::_texture_initialize(RID p_texture, uint32_t p_layer, cons
 }
 
 Error RenderingDevice::texture_update(RID p_texture, uint32_t p_layer, const Vector<uint8_t> &p_data) {
+	return _texture_update(p_texture, p_layer, p_data, 0, 0);
+}
+
+Error RenderingDevice::texture_update_rows(RID p_texture, uint32_t p_first_row, uint32_t p_row_count, const Vector<uint8_t> &p_data) {
+	ERR_FAIL_COND_V(p_row_count == 0, ERR_INVALID_PARAMETER);
+	return _texture_update(p_texture, 0, p_data, p_first_row, p_row_count);
+}
+
+Error RenderingDevice::_texture_update(RID p_texture, uint32_t p_layer, const Vector<uint8_t> &p_data, uint32_t p_first_row, uint32_t p_row_count) {
 	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
 
 	ERR_FAIL_COND_V_MSG(draw_list.active, ERR_INVALID_PARAMETER, "Updating textures is forbidden during creation of a draw list.");
@@ -2382,6 +2391,7 @@ Error RenderingDevice::texture_update(RID p_texture, uint32_t p_layer, const Vec
 	ERR_FAIL_NULL_V(texture, ERR_INVALID_PARAMETER);
 
 	if (texture->owner != RID()) {
+		ERR_FAIL_COND_V(p_row_count != 0, ERR_INVALID_PARAMETER);
 		p_texture = texture->owner;
 		texture = texture_owner.get_or_null(texture->owner);
 		ERR_FAIL_NULL_V(texture, ERR_BUG); // This is a bug.
@@ -2403,13 +2413,17 @@ Error RenderingDevice::texture_update(RID p_texture, uint32_t p_layer, const Vec
 	ERR_FAIL_COND_V_MSG(required_size != (uint32_t)p_data.size(), ERR_INVALID_PARAMETER,
 			"Required size for texture update (" + itos(required_size) + ") does not match data supplied size (" + itos(p_data.size()) + ").");
 
+	uint32_t block_w, block_h;
+	get_compressed_image_format_block_dimensions(texture->format, block_w, block_h);
+	if (p_row_count) {
+		ERR_FAIL_COND_V(texture->type != TEXTURE_TYPE_2D || texture->mipmaps != 1 || block_w != 1 || block_h != 1, ERR_INVALID_PARAMETER);
+		ERR_FAIL_COND_V(p_first_row >= texture->height || p_row_count > texture->height - p_first_row, ERR_INVALID_PARAMETER);
+	}
+
 	// Clear the texture if the driver requires it during its first use.
 	_texture_check_pending_clear(p_texture, texture);
 
 	_check_transfer_worker_texture(texture);
-
-	uint32_t block_w, block_h;
-	get_compressed_image_format_block_dimensions(texture->format, block_w, block_h);
 
 	uint32_t pixel_size = get_image_format_pixel_size(texture->format);
 	uint32_t block_size = get_compressed_image_format_block_byte_size(texture->format);
@@ -2436,15 +2450,16 @@ Error RenderingDevice::texture_update(RID p_texture, uint32_t p_layer, const Vec
 		const uint8_t *read_ptr_mipmap = read_ptr + mipmap_offset;
 		tight_mip_size = image_total - mipmap_offset;
 
+		const uint32_t end_row = p_row_count ? p_first_row + p_row_count : height;
 		for (uint32_t z = 0; z < depth; z++) {
 			const uint8_t *read_ptr_mipmap_layer = read_ptr_mipmap + (tight_mip_size / depth) * z;
-			for (uint32_t y = 0; y < height; y += region_size) {
+			for (uint32_t y = p_first_row; y < end_row; y += region_size) {
 				for (uint32_t x = 0; x < width; x += region_size) {
 					uint32_t region_w = MIN(region_size, width - x);
-					uint32_t region_h = MIN(region_size, height - y);
+					uint32_t region_h = MIN(region_size, end_row - y);
 
 					uint32_t region_logic_w = MIN(region_size, logic_width - x);
-					uint32_t region_logic_h = MIN(region_size, logic_height - y);
+					uint32_t region_logic_h = MIN(region_h, logic_height - y);
 
 					uint32_t region_pitch = get_compressed_image_format_pixels_shifted(texture->format, region_w * pixel_size * block_w);
 					uint32_t pitch_step = driver->api_trait_get(RDD::API_TRAIT_TEXTURE_DATA_ROW_PITCH_STEP);

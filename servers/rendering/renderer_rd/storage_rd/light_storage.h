@@ -199,6 +199,7 @@ private:
 	RID omni_light_buffer;
 	RID omni_light_texture;
 	Vector<uint8_t> omni_light_texels;
+	uint32_t omni_light_texture_valid_rows = 0;
 	void _update_omni_light_texture();
 	RID spot_light_buffer;
 	RID area_light_buffer;
