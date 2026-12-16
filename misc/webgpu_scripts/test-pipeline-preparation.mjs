@@ -25,6 +25,27 @@ function fixture(data=body,head=header,status=200){
     const descriptor=()=>({layout:device.createPipelineLayout({bindGroupLayouts:[device.createBindGroupLayout({entries:body.bgls[0]})]}),compute:{module:device.createShaderModule({code:body.modules[0]}),entryPoint:'main',constants:{m:7,p:3}}});
     return {context,window,device,calls,moduleCalls,descriptor,release(reject=false){blocked=false;for(const row of waiting.splice(0))reject?row.reject(new Error('preparation failed')):row.resolve();},lose};
 }
+const repeated = '/* material π */\r\n// literal \\n and a quote "\n';
+const chunkBody = structuredClone(body);
+chunkBody.modules[0] = repeated + repeated + body.modules[0];
+const pieces = JSON.stringify(chunkBody).split('\\n');
+const unique = [...new Set(pieces)];
+const runs = pieces.flatMap(s => [unique.indexOf(s), 1]);
+const packedHeader = JSON.stringify(header) + '\nGODOT_WGSL_LINE_PACK_V1\n';
+const compact = fixture();
+compact.context.fetch = async () => new Response(packedHeader + JSON.stringify([unique, runs]));
+await compact.context.Pack.compile(compact.device, 'pack');
+assert.equal(compact.moduleCalls[0].desc.code, chunkBody.modules[0]);
+assert.deepEqual(JSON.parse(JSON.stringify(compact.calls[0].desc.compute.constants)), body.pipelines[0].desc.compute.constants);
+compact.release();
+for (const bad of [[['x'],[0,2]], [['x'],[-1,1]], [['x'],[0,-1]], [['a'.repeat(1024*1024)],Array(34).fill([0,1]).flat()]]) {
+    const invalid = fixture();
+    invalid.context.fetch = async () => new Response(packedHeader + JSON.stringify(bad));
+    await invalid.context.Pack.compile(invalid.device,'pack');
+    assert.equal(invalid.moduleCalls.length,0);
+    assert.equal(invalid.window.__godotWebGPUPackPending,0);
+}
+
 const f=fixture();await f.context.Pack.compile(f.device,'pack');
 assert.equal(f.calls.length,1);assert.equal(f.window.__godotWebGPUPackPending,1);
 assert.deepEqual(JSON.parse(JSON.stringify(f.calls[0].desc.compute.constants)),{m:7,p:3},'Constants are not object references');

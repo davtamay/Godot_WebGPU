@@ -34,7 +34,6 @@
 #include "run_icon_svg.gen.h"
 
 #include "core/config/project_settings.h"
-#include "core/io/compression.h"
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
 #include "core/io/zip_io.h"
@@ -49,6 +48,7 @@
 #ifdef BROTLI_ENABLED
 #include <brotli/encode.h>
 #endif
+#include <zlib.h>
 
 namespace {
 // Values of the "compression/mode" export option.
@@ -57,6 +57,89 @@ enum WebCompressionMode {
 	COMPRESSION_GZIP,
 	COMPRESSION_BROTLI,
 };
+
+Error gzip_export_bytes(const Vector<uint8_t> &p_src, Vector<uint8_t> &r_dst) {
+	ERR_FAIL_COND_V(uint64_t(p_src.size()) > UINT32_MAX, ERR_OUT_OF_MEMORY);
+	z_stream stream = {};
+	ERR_FAIL_COND_V(deflateInit2(&stream, Z_BEST_COMPRESSION, Z_DEFLATED, MAX_WBITS + 16, 8, Z_DEFAULT_STRATEGY) != Z_OK, ERR_CANT_CREATE);
+	const uint64_t bound = deflateBound(&stream, p_src.size());
+	if (bound < uint64_t(p_src.size()) || bound > UINT32_MAX || r_dst.resize(bound) != OK) {
+		deflateEnd(&stream);
+		return ERR_OUT_OF_MEMORY;
+	}
+	stream.next_in = (Bytef *)p_src.ptr();
+	stream.avail_in = p_src.size();
+	stream.next_out = r_dst.ptrw();
+	stream.avail_out = bound;
+	const int result = deflate(&stream, Z_FINISH);
+	const uint64_t written = stream.total_out;
+	deflateEnd(&stream);
+	ERR_FAIL_COND_V(result != Z_STREAM_END, ERR_INVALID_DATA);
+	r_dst.resize(written);
+	return OK;
+}
+
+// The pipeline recorder writes one JSON header line followed by a JSON body.
+// Work on the serialized text so every descriptor and shader reaches WebGPU
+// exactly as recorded. Most repeated sequences start on escaped WGSL newlines.
+Vector<uint8_t> compact_pipeline_pack(const Vector<uint8_t> &p_source, bool p_gzip) {
+	String source;
+	if (source.append_utf8((const char *)p_source.ptr(), p_source.size()) != OK) {
+		return {};
+	}
+	const int header_end = source.find_char('\n');
+	if (header_end < 0) {
+		return {};
+	}
+	const String body = source.substr(header_end + 1);
+	const String separator = "\\n";
+	if (!body.begins_with("{") || body.count(separator) >= 262144) {
+		return {};
+	}
+	const Vector<String> lines = body.split(separator);
+	Vector<String> pool;
+	Vector<int32_t> spans;
+	HashMap<String, int> pairs;
+	for (int i = 0; i < lines.size();) {
+		const int *match = i + 1 < lines.size() ? pairs.getptr(lines[i] + separator + lines[i + 1]) : nullptr;
+		int start = pool.size();
+		int count = 1;
+		if (match) {
+			start = *match;
+			count = 2;
+			while (start + count < pool.size() && i + count < lines.size() && pool[start + count] == lines[i + count]) {
+				count++;
+			}
+		} else {
+			pool.push_back(lines[i]);
+			if (start > 0) {
+				pairs.insert(pool[start - 1] + separator + pool[start], start - 1);
+			}
+		}
+		const int end = spans.size();
+		if (end && spans[end - 2] + spans[end - 1] == start) {
+			spans.write[end - 1] += count;
+		} else {
+			spans.push_back(start);
+			spans.push_back(count);
+		}
+		i += count;
+	}
+	Array table;
+	table.push_back(pool);
+	table.push_back(spans);
+	Vector<uint8_t> candidate = (source.substr(0, header_end + 1) + "GODOT_WGSL_LINE_PACK_V1\n" + JSON::stringify(table)).to_utf8_buffer();
+	if (candidate.size() >= p_source.size()) {
+		return {};
+	}
+	if (p_gzip) {
+		Vector<uint8_t> original_gzip, candidate_gzip;
+		if (gzip_export_bytes(p_source, original_gzip) != OK || gzip_export_bytes(candidate, candidate_gzip) != OK || candidate_gzip.size() >= original_gzip.size()) {
+			return {};
+		}
+	}
+	return candidate;
+}
 } // namespace
 #include "editor/themes/editor_scale.h"
 #include "scene/resources/image_texture.h"
@@ -138,18 +221,10 @@ Error EditorExportPlatformWeb::_precompress_file(const String &p_path, int p_mod
 	String extension;
 	if (p_mode == COMPRESSION_GZIP) {
 		extension = ".gz";
-		// The export is a release step, so trade time for bytes; the level is a
-		// global default that other callers rely on, hence the restore.
-		const int previous_level = Compression::gzip_level;
-		Compression::gzip_level = 9;
-		const int64_t bound = Compression::get_max_compressed_buffer_size(src.size(), Compression::MODE_GZIP);
-		dst.resize(bound);
-		const int64_t written = Compression::compress(dst.ptrw(), src.ptr(), src.size(), Compression::MODE_GZIP);
-		Compression::gzip_level = previous_level;
-		if (written < 0) {
-			return ERR_INVALID_DATA;
+		const Error err = gzip_export_bytes(src, dst);
+		if (err != OK) {
+			return err;
 		}
-		dst.resize(written);
 	} else {
 #ifdef BROTLI_ENABLED
 		extension = ".br";
@@ -720,13 +795,24 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("res://webgpu_pipelines.pack was recorded with another engine build, so it was not exported. Record it again with ?recordpipelines."));
 		} else {
 			const String pack_path = base_path + ".pipelines.pack";
-			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
-			error = da->copy(ProjectSettings::get_singleton()->globalize_path(pipeline_pack), pack_path);
+			const int compression = p_preset->get("compression/mode");
+			Vector<uint8_t> compact;
+			if (compression != COMPRESSION_BROTLI && pack->get_length() <= 32 * 1024 * 1024 &&
+					FileAccess::get_file_as_string(base_path + ".js").contains("GODOT_WGSL_LINE_PACK_V1")) {
+				pack->seek(0);
+				compact = compact_pipeline_pack(pack->get_buffer(pack->get_length()), compression == COMPRESSION_GZIP);
+			}
+			if (compact.is_empty()) {
+				Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+				error = da->copy(ProjectSettings::get_singleton()->globalize_path(pipeline_pack), pack_path);
+			} else {
+				error = _write_or_error(compact.ptr(), compact.size(), pack_path);
+			}
 			if (error != OK) {
 				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not write file: \"%s\"."), pack_path.get_file()));
 				return error;
 			}
-			file_sizes[base_name + ".pipelines.pack"] = (uint64_t)pack->get_length();
+			file_sizes[base_name + ".pipelines.pack"] = compact.is_empty() ? pack->get_length() : uint64_t(compact.size());
 		}
 	}
 

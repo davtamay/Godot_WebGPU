@@ -35,6 +35,44 @@ const WebGPUPipelinePack = (function () {
 		});
 	}
 
+	// Exported packs can share repeated sequences of WGSL lines. Reconstruct
+	// the original JSON text, including descriptor numbers and escaped strings.
+	function unpackBody(text) {
+		const marker = 'GODOT_WGSL_LINE_PACK_V1\n';
+		if (!text.startsWith(marker)) {
+			return JSON.parse(text);
+		}
+		const table = JSON.parse(text.slice(marker.length));
+		const lines = table[0];
+		const spans = table[1];
+		const limit = 32 * 1024 * 1024;
+		if (!Array.isArray(lines) || !Array.isArray(spans) || !lines.length || lines.length > 262144 || spans.length > 524288 || spans.length % 2) {
+			throw new Error('Invalid pipeline pack line table');
+		}
+		const ends = new Float64Array(lines.length + 1);
+		for (let i = 0; i < lines.length; i++) {
+			if (typeof lines[i] !== 'string') {
+				throw new Error('Invalid pipeline pack line');
+			}
+			ends[i + 1] = ends[i] + lines[i].length + 2;
+		}
+		const parts = [];
+		let length = -2;
+		for (let i = 0; i < spans.length; i += 2) {
+			const first = spans[i];
+			const count = spans[i + 1];
+			if (!Number.isInteger(first) || !Number.isInteger(count) || first < 0 || count < 1 || first + count > lines.length) {
+				throw new Error('Invalid pipeline pack span');
+			}
+			length += ends[first + count] - ends[first];
+			if (length > limit) {
+				throw new Error('Pipeline pack expansion exceeds the export limit');
+			}
+			parts.push(lines.slice(first, first + count).join('\\n'));
+		}
+		return JSON.parse(parts.join('\\n'));
+	}
+
 	// Replaces each wrapped object (shader module, layout) with what `refOf`
 	// returns for it, drops labels and unset members, and sorts keys, so two
 	// descriptors with the same content give the same text.
@@ -457,12 +495,12 @@ const WebGPUPipelinePack = (function () {
 				return;
 			}
 			const header = JSON.parse(text.slice(0, split));
-			const pack = JSON.parse(text.slice(split + 1));
 			if (header['features'].join() !== shaderFeatures(device).join()) {
 				console.log('WebGPU: the pipeline pack was recorded on a device with other features; compiling as the game needs instead.'); // eslint-disable-line no-console
 				report();
 				return;
 			}
+			const pack = unpackBody(text.slice(split + 1));
 			const canvas = navigator['gpu']['getPreferredCanvasFormat']();
 			codeIndex = new Map(pack['modules'].map(function (code, i) {
 				return [code, i];
