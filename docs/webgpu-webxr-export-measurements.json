@@ -1,0 +1,405 @@
+{
+  "units": "Bytes of encoded HTTP response body, timings in milliseconds. Coverage is workload-specific.",
+  "chromeColdLink": {
+    "downMbit": 20,
+    "latencyMs": 40,
+    "independentProfiles": 8,
+    "pairs": 4,
+    "serviceWorker": false
+  },
+  "recordingComparison": {
+    "chrome": "159.0.8154.59",
+    "pipelines": 90,
+    "modules": 103,
+    "originalSha256": "c30aff395ba6a93de14e50295956085c4d24dbfc319d17416b1b66a3a5a4442f",
+    "rows": [
+      {
+        "arm": "stock",
+        "sceneReadyMs": 11462.38,
+        "usableObservedMs": 13398.7,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 716530,
+        "bodyBytes": 26323601
+      },
+      {
+        "arm": "compact",
+        "sceneReadyMs": 11313.33,
+        "usableObservedMs": 13225.36,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 259846,
+        "bodyBytes": 25866917
+      },
+      {
+        "arm": "compact",
+        "sceneReadyMs": 11293.34,
+        "usableObservedMs": 13238.21,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 259846,
+        "bodyBytes": 25866917
+      },
+      {
+        "arm": "stock",
+        "sceneReadyMs": 11471.39,
+        "usableObservedMs": 13417.44,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 716530,
+        "bodyBytes": 26323601
+      },
+      {
+        "arm": "compact",
+        "sceneReadyMs": 11296.09,
+        "usableObservedMs": 13212.75,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 259846,
+        "bodyBytes": 25866917
+      },
+      {
+        "arm": "stock",
+        "sceneReadyMs": 11463.5,
+        "usableObservedMs": 13410.71,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 716530,
+        "bodyBytes": 26323601
+      },
+      {
+        "arm": "stock",
+        "sceneReadyMs": 11466.0,
+        "usableObservedMs": 13401.93,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 716530,
+        "bodyBytes": 26323601
+      },
+      {
+        "arm": "compact",
+        "sceneReadyMs": 11294.06,
+        "usableObservedMs": 13236.85,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 259846,
+        "bodyBytes": 25866917
+      }
+    ]
+  },
+  "transportComparison": {
+    "chrome": "159.0.8154.59",
+    "pipelines": 90,
+    "modules": 103,
+    "originalSha256": "c30aff395ba6a93de14e50295956085c4d24dbfc319d17416b1b66a3a5a4442f",
+    "rows": [
+      {
+        "arm": "gzip",
+        "sceneReadyMs": 10803.7,
+        "usableObservedMs": 12785.82,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 259846,
+        "bodyBytes": 24682571
+      },
+      {
+        "arm": "brotli",
+        "sceneReadyMs": 9569.19,
+        "usableObservedMs": 11545.43,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 110400,
+        "bodyBytes": 21224520
+      },
+      {
+        "arm": "brotli",
+        "sceneReadyMs": 9561.96,
+        "usableObservedMs": 11535.58,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 110400,
+        "bodyBytes": 21224520
+      },
+      {
+        "arm": "gzip",
+        "sceneReadyMs": 10620.25,
+        "usableObservedMs": 12602.64,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 259846,
+        "bodyBytes": 24682571
+      },
+      {
+        "arm": "brotli",
+        "sceneReadyMs": 9491.34,
+        "usableObservedMs": 11473.03,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 110400,
+        "bodyBytes": 21224520
+      },
+      {
+        "arm": "gzip",
+        "sceneReadyMs": 10801.52,
+        "usableObservedMs": 12805.82,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 259846,
+        "bodyBytes": 24682571
+      },
+      {
+        "arm": "gzip",
+        "sceneReadyMs": 10768.4,
+        "usableObservedMs": 12768.57,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 259846,
+        "bodyBytes": 24682571
+      },
+      {
+        "arm": "brotli",
+        "sceneReadyMs": 9464.68,
+        "usableObservedMs": 11419.23,
+        "compiled": 90,
+        "failed": 0,
+        "packWire": 110400,
+        "bodyBytes": 21224520
+      }
+    ]
+  },
+  "lightingFixtureGzip": {
+    "godot": {
+      "responseBodies": 16402077,
+      "uniqueUrlBytes": 15817389,
+      "uniqueAssets": {
+        "/lighting-parity-393/godot/run.html": 2530,
+        "/lighting-parity-393/godot/index.png": 19459,
+        "/lighting-parity-393/godot/index.js": 73086,
+        "/lighting-parity-393/godot/index.wasm": 10552606,
+        "/lighting-parity-393/godot/index.pck": 5165827,
+        "/lighting-parity-393/godot/index.audio.position.worklet.js": 1148,
+        "/lighting-parity-393/godot/index.audio.worklet.js": 2733
+      }
+    },
+    "godotPrepared": {
+      "responseBodies": 12401090,
+      "uniqueUrlBytes": 11816402,
+      "uniqueAssets": {
+        "/lighting-parity-393/godot/run.html": 2530,
+        "/lighting-parity-393/godot/index.png": 19459,
+        "/lighting-parity-393/godot/index.js": 73086,
+        "/lighting-parity-393/godot/index.wasm": 10552606,
+        "/lighting-parity-393/godot/index.pck": 1164840,
+        "/lighting-parity-393/godot/index.audio.position.worklet.js": 1148,
+        "/lighting-parity-393/godot/index.audio.worklet.js": 2733
+      }
+    },
+    "playcanvas": {
+      "responseBodies": 1777254,
+      "uniqueUrlBytes": 1777254,
+      "uniqueAssets": {
+        "/lighting-parity-393/pc/run.html": 512,
+        "/lighting-parity-393/pc/scene.js": 4699,
+        "/matched-lights/playcanvas/playcanvas.js": 823480,
+        "/matched-lights/light_workloads.json": 4844,
+        "/playcanvas-math/godot-dfg.rgba16f": 18258,
+        "/matched-lights/playcanvas/lib/twgsl/twgsl.js": 20375,
+        "/matched-lights/playcanvas/lib/glslang/glslang.js": 5897,
+        "/matched-lights/playcanvas/lib/glslang/glslang.wasm": 301882,
+        "/matched-lights/playcanvas/lib/twgsl/twgsl.wasm": 594949,
+        "/lighting-parity-393/pc/depth.js": 2358
+      }
+    }
+  },
+  "lightingFixtureBrotli": {
+    "godot": {
+      "responseBodies": 12261188,
+      "uniqueUrlBytes": 11761860,
+      "uniqueAssets": {
+        "/lighting-parity-393/godot/run.html": 1972,
+        "/lighting-parity-393/godot/index.png": 19366,
+        "/lighting-parity-393/godot/index.js": 62416,
+        "/lighting-parity-393/godot/index.wasm": 7528596,
+        "/lighting-parity-393/godot/index.pck": 4146384,
+        "/lighting-parity-393/godot/index.audio.position.worklet.js": 874,
+        "/lighting-parity-393/godot/index.audio.worklet.js": 2252
+      }
+    },
+    "godotPrepared": {
+      "responseBodies": 8493887,
+      "uniqueUrlBytes": 7994559,
+      "uniqueAssets": {
+        "/lighting-parity-393/godot/run.html": 1972,
+        "/lighting-parity-393/godot/index.png": 19366,
+        "/lighting-parity-393/godot/index.js": 62416,
+        "/lighting-parity-393/godot/index.wasm": 7528596,
+        "/lighting-parity-393/godot/index.pck": 379083,
+        "/lighting-parity-393/godot/index.audio.position.worklet.js": 874,
+        "/lighting-parity-393/godot/index.audio.worklet.js": 2252
+      }
+    },
+    "playcanvas": {
+      "responseBodies": 1346448,
+      "uniqueUrlBytes": 1346448,
+      "uniqueAssets": {
+        "/lighting-parity-393/pc/run.html": 344,
+        "/lighting-parity-393/pc/scene.js": 4112,
+        "/matched-lights/playcanvas/playcanvas.js": 615001,
+        "/matched-lights/light_workloads.json": 4392,
+        "/playcanvas-math/godot-dfg.rgba16f": 13446,
+        "/matched-lights/playcanvas/lib/twgsl/twgsl.js": 18055,
+        "/matched-lights/playcanvas/lib/glslang/glslang.js": 5220,
+        "/matched-lights/playcanvas/lib/glslang/glslang.wasm": 232503,
+        "/matched-lights/playcanvas/lib/twgsl/twgsl.wasm": 451338,
+        "/lighting-parity-393/pc/depth.js": 2037
+      }
+    }
+  },
+  "originalHandRun": {
+    "frames": 900,
+    "hands": 2,
+    "poseBuffers": 1800,
+    "radiusBuffers": 1800,
+    "jointLists": 1800,
+    "enumerations": 1800,
+    "batchCalls": 3600
+  },
+  "candidateHandRun": {
+    "frames": 900,
+    "hands": 2,
+    "poseBuffers": 2,
+    "radiusBuffers": 2,
+    "jointLists": 2,
+    "enumerations": 2,
+    "batchCalls": 3600
+  },
+  "compatibility": {
+    "canonical": {
+      "sourceBytes": 4478926,
+      "exportedBytes": 1632157,
+      "gzipBytes": 259845,
+      "sha256": "c8013ea54b9292495ee23f3e3318783df9708521b7be4b3ddd815bef3644215c"
+    },
+    "bom": {
+      "sourceBytes": 4478929,
+      "exportedBytes": 4478929,
+      "gzipBytes": 716541,
+      "sha256": "80d0da0498d26736a6833be17d011ede3c110075663ed778f2923a8d4813350f"
+    },
+    "nul": {
+      "sourceBytes": 4478931,
+      "exportedBytes": 4478931,
+      "gzipBytes": 716535,
+      "sha256": "002620c6bf85232df9d80b5555683403548a3e72bf9e3d66eb7434b39598b9d6"
+    },
+    "older": {
+      "sourceBytes": 4478926,
+      "exportedBytes": 4478926,
+      "gzipBytes": 716530,
+      "sha256": "32d29638a31973c787a09e9217bdbad361e6316e991dcc1e5a3eb14842e8f593"
+    },
+    "editor": "4.9.dev.custom_build.e182dd6c0"
+  },
+  "binaryenFunctionSharing": {
+    "production": {
+      "bytes": 31657687,
+      "sha256": "a5c8989508ed112a7b6f1159451e8dc27821a193781cb36bbdf1fc6bb8522212",
+      "gzip": 10447697,
+      "brotli": 7529721
+    },
+    "roundtrip": {
+      "bytes": 31708428,
+      "sha256": "97481d40c93274618e956c2daa06375782e84e31f5fa2b4d092f481ccf978fcc",
+      "gzip": 10492619,
+      "brotli": 7562979
+    },
+    "merged": {
+      "bytes": 30650456,
+      "sha256": "83e958faffcdb856222a39799df7cdd61ab1a7515c41ebcb99dff0715280de89",
+      "gzip": 10398987,
+      "brotli": 7537641
+    }
+  },
+  "xrEmulation": {
+    "checksPassed": 13,
+    "backend": "IWER, compiled WebGL base layer"
+  },
+  "verifiedExports": {
+    "verified-release": {
+      "engine": "cc02ed71a6efa45220aa9435912c0f5d8fc40b39",
+      "editor": "4.9.dev.custom_build.cc02ed71a",
+      "template": "9334cd14d4c7e1c0ecb22e09187edb73047fbcb11f5a8d1aafec0846fdba8050",
+      "renderer": "forward_plus",
+      "compiled": 90,
+      "reused": 89,
+      "offlineFiles": 11,
+      "browserErrors": []
+    },
+    "brotli-release": {
+      "engine": "cc02ed71a6efa45220aa9435912c0f5d8fc40b39",
+      "editor": "4.9.dev.custom_build.cc02ed71a",
+      "template": "9334cd14d4c7e1c0ecb22e09187edb73047fbcb11f5a8d1aafec0846fdba8050",
+      "renderer": "forward_plus",
+      "compiled": 90,
+      "reused": 89,
+      "offlineFiles": 11,
+      "browserErrors": []
+    },
+    "checkpoint-release": {
+      "engine": "e182dd6c0d5859341e5d7517e690244eab9f6bd3",
+      "editor": "4.9.dev.custom_build.e182dd6c0",
+      "template": "bac8fee817264566d48898b44707db184eb938fa44bbee8b232ed76e38a9c842",
+      "renderer": "forward_plus",
+      "compiled": 90,
+      "reused": 89,
+      "offlineFiles": 11,
+      "browserErrors": []
+    }
+  },
+  "linkAttribution": {
+    "releaseWasmSha256": "a5c8989508ed112a7b6f1159451e8dc27821a193781cb36bbdf1fc6bb8522212",
+    "preBinaryen": 36218304,
+    "byArchive": [
+      [
+        "libscene.a",
+        10656220
+      ],
+      [
+        "libservers.a",
+        6448600
+      ],
+      [
+        "libcore.a",
+        5160612
+      ],
+      [
+        "libmodule_jolt_physics.a",
+        1428534
+      ],
+      [
+        "libmodule_raycast.a",
+        1189739
+      ],
+      [
+        "libdrivers.a",
+        1164107
+      ],
+      [
+        "libmodule_gltf.a",
+        853247
+      ],
+      [
+        "libharfbuzz_builtin.a",
+        823062
+      ],
+      [
+        "libmodule_visual_shader.a",
+        759338
+      ],
+      [
+        "libmodule_gdscript.a",
+        752002
+      ]
+    ]
+  }
+}
