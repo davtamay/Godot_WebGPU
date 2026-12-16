@@ -518,10 +518,23 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 #endif
 		inout hvec3 diffuse_light, inout hvec3 specular_light) {
 
+#ifdef USE_OMNI_LIGHT_TEXTURE
+	vec4 position_range = uintBitsToFloat(texelFetch(usampler2D(omni_light_tex, SAMPLER_NEAREST_CLAMP), ivec2(0, int(idx)), 0));
+	vec4 color_attenuation = uintBitsToFloat(texelFetch(usampler2D(omni_light_tex, SAMPLER_NEAREST_CLAMP), ivec2(1, int(idx)), 0));
+	vec3 omni_position = position_range.xyz;
+	float omni_inv_radius = position_range.w;
+	vec3 omni_color = color_attenuation.xyz;
+	float omni_decay = color_attenuation.w;
+#else
+	vec3 omni_position = omni_lights.data[idx].position;
+	float omni_inv_radius = omni_lights.data[idx].inv_radius;
+	vec3 omni_color = omni_lights.data[idx].color;
+	float omni_decay = omni_lights.data[idx].attenuation;
+#endif
 	// Omni light attenuation.
-	vec3 light_rel_vec = omni_lights.data[idx].position - vertex;
+	vec3 light_rel_vec = omni_position - vertex;
 	float light_length = length(light_rel_vec);
-	half omni_attenuation = get_omni_attenuation(light_length, omni_lights.data[idx].inv_radius, omni_lights.data[idx].attenuation);
+	half omni_attenuation = get_omni_attenuation(light_length, omni_inv_radius, omni_decay);
 
 	// Compute size.
 	half size = half(0.0);
@@ -572,7 +585,7 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 			vec3 v0 = abs(basis_normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
 			vec3 tangent = normalize(cross(v0, basis_normal));
 			vec3 bitangent = normalize(cross(tangent, basis_normal));
-			float z_norm = 1.0 - shadow_len * omni_lights.data[idx].inv_radius;
+			float z_norm = 1.0 - shadow_len * omni_inv_radius;
 
 			tangent *= omni_lights.data[idx].soft_shadow_size * omni_lights.data[idx].soft_shadow_scale;
 			bitangent *= omni_lights.data[idx].soft_shadow_size * omni_lights.data[idx].soft_shadow_scale;
@@ -611,7 +624,7 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 				tangent *= penumbra;
 				bitangent *= penumbra;
 
-				z_norm += omni_lights.data[idx].inv_radius * omni_lights.data[idx].shadow_bias;
+				z_norm += omni_inv_radius * omni_lights.data[idx].shadow_bias;
 
 				shadow = half(0.0);
 
@@ -656,14 +669,14 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 			shadow_sample.z = 1.0 + abs(shadow_sample.z);
 			vec2 pos = shadow_sample.xy / shadow_sample.z;
 			float depth = shadow_len - omni_lights.data[idx].shadow_bias;
-			depth *= omni_lights.data[idx].inv_radius;
+			depth *= omni_inv_radius;
 			depth = 1.0 - depth;
 			shadow = mix(half(1.0), sample_omni_pcf_shadow(shadow_atlas, omni_lights.data[idx].soft_shadow_scale / shadow_sample.z, pos, uv_rect, flip_offset, depth, taa_frame_count), half(omni_lights.data[idx].shadow_opacity));
 		}
 	}
 #endif
 
-	vec3 color = omni_lights.data[idx].color;
+	vec3 color = omni_color;
 
 #ifdef LIGHT_TRANSMITTANCE_USED
 	half transmittance_z = transmittance_depth; //no transmittance by default
@@ -691,13 +704,13 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 
 		shadow_sample.z = 1.0 + abs(shadow_sample.z);
 		vec2 pos = shadow_sample.xy / shadow_sample.z;
-		float depth = shadow_len * omni_lights.data[idx].inv_radius;
+		float depth = shadow_len * omni_inv_radius;
 		depth = 1.0 - depth;
 
 		pos = pos * 0.5 + 0.5;
 		pos = uv_rect.xy + pos * uv_rect.zw;
 		float shadow_z = textureLod(sampler2D(shadow_atlas, SAMPLER_LINEAR_CLAMP), pos, 0.0).r;
-		transmittance_z = half((depth - shadow_z) / omni_lights.data[idx].inv_radius);
+		transmittance_z = half((depth - shadow_z) / omni_inv_radius);
 	}
 #endif // !SHADOWS_DISABLED
 #endif // LIGHT_TRANSMITTANCE_USED

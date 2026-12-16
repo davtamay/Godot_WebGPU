@@ -3537,6 +3537,14 @@ void RenderForwardClustered::_update_render_base_uniform_set() {
 			uniforms.push_back(u);
 		}
 
+		if (light_storage->get_omni_light_texture().is_valid()) {
+			RD::Uniform u;
+			u.binding = 21;
+			u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+			u.append_id(light_storage->get_omni_light_texture());
+			uniforms.push_back(u);
+		}
+
 		render_base_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, scene_shader.default_shader_rd, SCENE_UNIFORM_SET);
 	}
 }
@@ -5369,6 +5377,9 @@ RenderForwardClustered::RenderForwardClustered() {
 		}
 #endif
 
+		if (GLOBAL_GET("rendering/lights_and_shadows/forward_plus/omni_light_texture") && RendererRD::LightStorage::get_singleton()->enable_omni_light_texture(get_max_elements())) {
+			defines += "\n#define USE_OMNI_LIGHT_TEXTURE\n";
+		}
 		scene_shader.init(defines);
 	}
 

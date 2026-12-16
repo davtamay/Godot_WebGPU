@@ -680,7 +680,52 @@ void LightStorage::light_instance_mark_visible(RID p_light_instance) {
 
 /* LIGHT DATA */
 
+bool LightStorage::enable_omni_light_texture(uint32_t p_capacity) {
+	RD *rd = RD::get_singleton();
+	if (p_capacity == 0 || p_capacity > rd->limit_get(RD::LIMIT_MAX_TEXTURE_SIZE_2D)) {
+		return false;
+	}
+	RD::TextureFormat format;
+	format.width = 2;
+	format.height = p_capacity;
+	// Integer texels transport the original float bits without requiring float32 filtering.
+	format.format = RD::DATA_FORMAT_R32G32B32A32_UINT;
+	format.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_UPDATE_BIT;
+	omni_light_texels.resize_initialized(p_capacity * 8 * sizeof(float));
+	Vector<Vector<uint8_t>> initial_data = { omni_light_texels };
+	omni_light_texture = rd->texture_create(format, RD::TextureView(), initial_data);
+	return omni_light_texture.is_valid();
+}
+
+void LightStorage::_update_omni_light_texture() {
+	static_assert(offsetof(LightData, inv_radius) == offsetof(LightData, position) + 3 * sizeof(float));
+	static_assert(offsetof(LightData, attenuation) == offsetof(LightData, color) + 3 * sizeof(float));
+	constexpr size_t texel_size = 4 * sizeof(float);
+	uint8_t *texels = omni_light_texels.ptrw();
+	bool changed = false;
+	for (uint32_t i = 0; i < omni_light_count; i++) {
+		const uint8_t *light = reinterpret_cast<const uint8_t *>(&omni_lights[i]);
+		uint8_t *row = texels + i * 2 * texel_size;
+		const uint8_t *position_range = light + offsetof(LightData, position);
+		const uint8_t *color_attenuation = light + offsetof(LightData, color);
+		if (memcmp(row, position_range, texel_size) || memcmp(row + texel_size, color_attenuation, texel_size)) {
+			memcpy(row, position_range, texel_size);
+			memcpy(row + texel_size, color_attenuation, texel_size);
+			changed = true;
+		}
+	}
+	if (changed) {
+		RD::get_singleton()->texture_update(omni_light_texture, 0, omni_light_texels);
+	}
+}
+
 void LightStorage::free_light_data() {
+	if (omni_light_texture.is_valid()) {
+		RD::get_singleton()->free_rid(omni_light_texture);
+		omni_light_texture = RID();
+		omni_light_texels.clear();
+	}
+
 	if (directional_light_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(directional_light_buffer);
 		directional_light_buffer = RID();
@@ -1327,6 +1372,9 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 
 	//update without barriers
 	if (omni_light_count) {
+		if (omni_light_texture.is_valid()) {
+			_update_omni_light_texture();
+		}
 		RD::get_singleton()->buffer_update(omni_light_buffer, 0, sizeof(LightData) * omni_light_count, omni_lights);
 	}
 

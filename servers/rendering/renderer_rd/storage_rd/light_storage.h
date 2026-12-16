@@ -197,6 +197,9 @@ private:
 	LightInstanceDepthSort *spot_light_sort = nullptr;
 	LightInstanceDepthSort *area_light_sort = nullptr;
 	RID omni_light_buffer;
+	RID omni_light_texture;
+	Vector<uint8_t> omni_light_texels;
+	void _update_omni_light_texture();
 	RID spot_light_buffer;
 	RID area_light_buffer;
 	// Compact scene bindings: the three light arrays also live in one buffer
@@ -850,6 +853,8 @@ public:
 
 	void free_light_data();
 	void set_max_lights(const uint32_t p_max_lights);
+	bool enable_omni_light_texture(uint32_t p_capacity);
+	RID get_omni_light_texture() const { return omni_light_texture; }
 	RID get_omni_light_buffer() { return omni_light_buffer; }
 	RID get_spot_light_buffer() { return spot_light_buffer; }
 	RID get_area_light_buffer() { return area_light_buffer; }

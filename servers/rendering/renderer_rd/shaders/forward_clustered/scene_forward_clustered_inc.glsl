@@ -362,6 +362,9 @@ layout(set = 0, binding = 17) uniform texture2D dfg;
 layout(set = 0, binding = 18) uniform texture2DArray ltc_luts; // binding 19 freed
 
 layout(set = 0, binding = 20) uniform texture2D area_light_atlas;
+#ifdef USE_OMNI_LIGHT_TEXTURE
+layout(set = 0, binding = 21) uniform utexture2D omni_light_tex;
+#endif
 /* Set 1: Render Pass (changes per render pass) */
 
 layout(set = 1, binding = 0, std140) uniform SceneDataBlock {
