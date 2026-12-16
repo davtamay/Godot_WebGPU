@@ -2308,6 +2308,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	if (current_cluster_builder) {
 		base_specialization.cluster_has_area_light = current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_AREA_LIGHT) != 0;
+		base_specialization.skip_spot_lights = using_webgpu && current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_SPOT_LIGHT) == 0;
 	}
 	base_specialization.skip_omni_shadows = !light_storage->has_omni_shadows();
 	base_specialization.skip_spot_shadows = !light_storage->has_spot_shadows();
@@ -5300,7 +5301,8 @@ void RenderForwardClustered::_update_shader_quality_settings() {
 
 RenderForwardClustered::RenderForwardClustered() {
 	singleton = this;
-	prefer_opaque_sky_pass = RD::get_singleton()->get_device_api_name() == "WebGPU" && OS::get_singleton()->has_feature("web_android");
+	using_webgpu = RD::get_singleton()->get_device_api_name() == "WebGPU";
+	prefer_opaque_sky_pass = using_webgpu && OS::get_singleton()->has_feature("web_android");
 
 	/* SCENE SHADER */
 

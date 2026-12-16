@@ -2855,7 +2855,7 @@ void fragment_shader(in SceneData scene_data) {
 		}
 	}
 
-	{ //spot lights
+	if (!sc_skip_spot_lights()) { // Spot lights.
 
 		uint cluster_spot_offset = cluster_offset + implementation_data.cluster_type_size;
 
