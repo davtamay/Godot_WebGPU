@@ -48,8 +48,33 @@ static _FORCE_INLINE_ void store_camera(const Projection &p_mtx, float *p_array)
 	}
 }
 
+RID SSEffects::GatherPipelines::get(RID p_shader, int p_quality, PipelineDeferredRD &p_fallback) {
+	ERR_FAIL_INDEX_V(p_quality, 3, p_fallback.get_rid());
+	RID &pipeline = by_quality[p_quality];
+	if (pipeline.is_null()) {
+		RD::PipelineSpecializationConstant quality;
+		quality.constant_id = 0;
+		quality.type = RD::PIPELINE_SPECIALIZATION_CONSTANT_TYPE_INT;
+		quality.int_value = p_quality;
+		pipeline = RD::get_singleton()->compute_pipeline_create(p_shader, { quality });
+	}
+	return pipeline.is_valid() ? pipeline : p_fallback.get_rid();
+}
+
+void SSEffects::GatherPipelines::free() {
+	for (RID pipeline : by_quality) {
+		if (pipeline.is_valid()) {
+			RD::get_singleton()->free_rid(pipeline);
+		}
+	}
+}
+
 SSEffects::SSEffects() {
 	singleton = this;
+
+	// The editor bakes the same shader as the Web export. Only WebGPU requests overrides.
+	const bool bake_gather_quality = GLOBAL_GET("rendering/environment/screen_space_effects/specialize_gather_quality");
+	specialize_gather_quality = bake_gather_quality && RD::get_singleton()->get_device_api_name() == "WebGPU";
 
 	// Initialize depth buffer for screen space effects
 	{
@@ -104,7 +129,7 @@ SSEffects::SSEffects() {
 
 	{
 		Vector<String> ssil_modes;
-		ssil_modes.push_back("\n");
+		ssil_modes.push_back(bake_gather_quality ? "\n#define SPECIALIZE_GATHER_QUALITY\n" : "\n");
 		ssil_modes.push_back("\n#define SSIL_BASE\n");
 		ssil_modes.push_back("\n#define ADAPTIVE\n");
 
@@ -193,7 +218,7 @@ SSEffects::SSEffects() {
 		{
 			Vector<String> ssao_modes;
 
-			ssao_modes.push_back("\n");
+			ssao_modes.push_back(bake_gather_quality ? "\n#define SPECIALIZE_GATHER_QUALITY\n" : "\n");
 			ssao_modes.push_back("\n#define SSAO_BASE\n");
 			ssao_modes.push_back("\n#define ADAPTIVE\n");
 
@@ -501,6 +526,7 @@ SSEffects::~SSEffects() {
 
 	{
 		// Cleanup SSIL
+		ssil.gather_pipelines.free();
 		for (int i = 0; i < SSIL_MAX; i++) {
 			ssil.pipelines[i].free();
 		}
@@ -516,6 +542,7 @@ SSEffects::~SSEffects() {
 
 	{
 		// Cleanup SSAO
+		ssao.gather_pipelines.free();
 		for (int i = 0; i < SSAO_MAX; i++) {
 			ssao.pipelines[i].free();
 		}
@@ -960,7 +987,8 @@ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_rende
 
 			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssil.pipelines[SSIL_GATHER_ADAPTIVE].get_rid());
 		} else {
-			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssil.pipelines[SSIL_GATHER].get_rid());
+			RID pipeline = specialize_gather_quality ? ssil.gather_pipelines.get(shader, ssil.gather_push_constant.quality, ssil.pipelines[SSIL_GATHER]) : ssil.pipelines[SSIL_GATHER].get_rid();
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, pipeline);
 		}
 
 		gather_ssil(compute_list, deinterleaved_slices, edges_slices, p_settings, false, gather_uniform_set, importance_map_uniform_set, projection_uniform_set);
@@ -1347,7 +1375,8 @@ void SSEffects::generate_ssao(Ref<RenderSceneBuffersRD> p_render_buffers, SSAORe
 			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssao.pipelines[SSAO_GATHER_ADAPTIVE].get_rid());
 			RD::get_singleton()->draw_command_end_label(); // Importance Map
 		} else {
-			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssao.pipelines[SSAO_GATHER].get_rid());
+			RID pipeline = specialize_gather_quality ? ssao.gather_pipelines.get(shader, ssao.gather_push_constant.quality, ssao.pipelines[SSAO_GATHER]) : ssao.pipelines[SSAO_GATHER].get_rid();
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, pipeline);
 		}
 
 		gather_ssao(compute_list, ao_deinterleaved_slices, p_settings, false, gather_uniform_set, importance_map_uniform_set);

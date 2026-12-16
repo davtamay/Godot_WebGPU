@@ -415,6 +415,14 @@ void generate_SSIL(out vec3 r_color, out vec4 r_edges, out float r_obscurance, o
 	r_weight = weight_sum;
 }
 
+#ifdef SPECIALIZE_GATHER_QUALITY
+// A missing override must retain the live push-constant value.
+layout(constant_id = 0) const int gather_quality = -1;
+#define GATHER_QUALITY (gather_quality >= 0 ? gather_quality : params.quality)
+#else
+#define GATHER_QUALITY params.quality
+#endif
+
 void main() {
 	vec3 out_color;
 	float out_obscurance;
@@ -432,7 +440,7 @@ void main() {
 	imageStore(dest_image, ssC, vec4(out_color, out_obscurance));
 	imageStore(edges_weights_image, ssC, vec4(out_weight / (float(SSIL_ADAPTIVE_TAP_BASE_COUNT) * 4.0)));
 #else
-	generate_SSIL(out_color, out_edges, out_obscurance, out_weight, uv, params.quality, false); // pass in quality levels
+	generate_SSIL(out_color, out_edges, out_obscurance, out_weight, uv, GATHER_QUALITY, false);
 
 	imageStore(dest_image, ssC, vec4(out_color, out_obscurance));
 	imageStore(edges_weights_image, ssC, vec4(pack_edges(out_edges)));

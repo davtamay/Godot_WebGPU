@@ -456,6 +456,14 @@ void generate_SSAO_shadows_internal(out float r_shadow_term, out vec4 r_edges, o
 	r_weight = weight_sum;
 }
 
+#ifdef SPECIALIZE_GATHER_QUALITY
+// A missing override must retain the live push-constant value.
+layout(constant_id = 0) const int gather_quality = -1;
+#define GATHER_QUALITY (gather_quality >= 0 ? gather_quality : params.quality)
+#else
+#define GATHER_QUALITY params.quality
+#endif
+
 void main() {
 	float out_shadow_term;
 	float out_weight;
@@ -471,8 +479,8 @@ void main() {
 
 	imageStore(dest_image, ivec2(gl_GlobalInvocationID.xy), vec4(out_shadow_term, out_weight / (float(SSAO_ADAPTIVE_TAP_BASE_COUNT) * 4.0), 0.0, 0.0));
 #else
-	generate_SSAO_shadows_internal(out_shadow_term, out_edges, out_weight, uv, params.quality, false); // pass in quality levels
-	if (params.quality == 0) {
+	generate_SSAO_shadows_internal(out_shadow_term, out_edges, out_weight, uv, GATHER_QUALITY, false);
+	if (GATHER_QUALITY == 0) {
 		out_edges = vec4(1.0);
 	}
 

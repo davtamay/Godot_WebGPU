@@ -178,7 +178,16 @@ public:
 	void screen_space_contact_shadows(Ref<RenderSceneBuffersRD> p_render_buffers, SSCSRenderBuffers &p_sscs_buffers, const SSCSSettings &p_settings, const Projection *p_projections, Vector3 p_light_direction, uint32_t p_light_index, float p_blur, float p_taa_frame_count);
 
 private:
+	// Non-adaptive gathers use 3, 5 or 12 pairs of samples. Very Low and Low share index 0.
+	struct GatherPipelines {
+		RID by_quality[3];
+		RID get(RID p_shader, int p_quality, PipelineDeferredRD &p_fallback);
+		void free();
+	};
+
 	/* Settings */
+
+	bool specialize_gather_quality = false;
 
 	RSE::EnvironmentSSAOQuality ssao_quality = RSE::ENV_SSAO_QUALITY_MEDIUM;
 	bool ssao_half_size = false;
@@ -336,6 +345,7 @@ private:
 		RID interleave_shader_version;
 
 		PipelineDeferredRD pipelines[SSIL_MAX];
+		GatherPipelines gather_pipelines;
 	} ssil;
 
 	void gather_ssil(RD::ComputeListID p_compute_list, const RID *p_ssil_slices, const RID *p_edges_slices, const SSILSettings &p_settings, bool p_adaptive_base_pass, RID p_gather_uniform_set, RID p_importance_map_uniform_set, RID p_projection_uniform_set);
@@ -430,6 +440,7 @@ private:
 		RID interleave_shader_version;
 
 		PipelineDeferredRD pipelines[SSAO_MAX];
+		GatherPipelines gather_pipelines;
 	} ssao;
 
 	void gather_ssao(RD::ComputeListID p_compute_list, const RID *p_ao_slices, const SSAOSettings &p_settings, bool p_adaptive_base_pass, RID p_gather_uniform_set, RID p_importance_map_uniform_set);

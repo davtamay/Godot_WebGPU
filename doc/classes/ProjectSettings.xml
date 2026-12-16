@@ -2970,6 +2970,9 @@
 		<member name="rendering/environment/glow/upscale_mode.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/environment/glow/upscale_mode] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/environment/screen_space_effects/specialize_gather_quality" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the WebGPU driver specializes the screen-space ambient occlusion and indirect lighting gather pipelines for the selected quality. This can reduce GPU time at the cost of compiling a pipeline when a different quality is first used. Ultra retains its adaptive sampling path.
+		</member>
 		<member name="rendering/environment/screen_space_reflection/half_size" type="bool" setter="" getter="" default="true" keywords="resolution">
 			If [code]true[/code], screen-space reflections will be rendered at half size and then upscaled before being added to the scene. This is faster but may look pixelated or cause flickering. If [code]false[/code], screen-space reflections will be rendered at full size.
 		</member>
