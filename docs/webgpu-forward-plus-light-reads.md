@@ -1,6 +1,6 @@
 # Forward+ point-light reads on frozen pixels
 
-The [dirty light-row follow-up](webgpu-forward-plus-dirty-light-rows.md) covers sparse uploads, exact HDR checks and the S25 gameplay protocol.
+The [dirty light-row follow-up](webgpu-forward-plus-dirty-light-rows.md) records the completed S25 test. The standard path was faster in both gameplay orders. Keep the texture path experimental.
 
 On the RTX 5080, putting the two most frequently used point-light records in a texture recovered 60.7–60.9% of the 64-light opaque-pass gap between Godot and PlayCanvas running Godot's light equations. It recovered 9.1% at two lights and zero at zero lights. In the compiled Godot web export, the corresponding change saved 86.016 µs at 64 lights in both run orders. The candidate is an opt-in engine setting. Whole-viewport results with a moving light varied by run order.
 
@@ -46,7 +46,7 @@ A separate test opened one export at a time, kept normal render bundles enabled,
 | 64 stationary lights | 1.482 → 1.432 | 1.596 → 1.433 |
 | 64 lights, one moving | 1.973 → 1.512 | 1.489 → 1.562 |
 
-The moving case reversed direction at both counts. In the instrumented 64-light run, each change uploaded the configured 512-light texture, 16 KiB in eight buffer-to-texture copies. Stationary data skipped repeat uploads. The renderer also needs one extra sampled-texture binding. The next engine experiment is to update just the dirty light rows and time a moving view in both orders, with a material at the texture-binding limit and an S25 run before considering a default change. The present results establish a desktop fragment-pass saving. They do not establish S25 gameplay performance or sprint-hitch attribution.
+The moving case reversed direction at both counts. In the instrumented 64-light run, each change uploaded the configured 512-light texture, 16 KiB in eight buffer-to-texture copies. Stationary data skipped repeat uploads. The renderer also needs one extra sampled-texture binding. The [follow-up](webgpu-forward-plus-dirty-light-rows.md) tested sparse row updates and completed both S25 gameplay orders. This desktop saving did not yield a repeatable phone benefit. A material at the texture-binding limit remains untested.
 
 ## Measurement and reproduction
 
