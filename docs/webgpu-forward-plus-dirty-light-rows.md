@@ -62,7 +62,9 @@ Run `python misc/webgpu_scripts/checkpoints/forward-plus-dirty-light-rows/verify
 
 At 30.08 seconds on the archived workstation route, the ten interleaved `CopyShaderRD` dispatches wrote two separate RGBA16F textures. In one-based order, dispatches 1, 2, 4, 6, 8 and 10 built [the six-level SSIL history](../servers/rendering/renderer_rd/effects/ss_effects.cpp#L424). Dispatches 3, 5, 7 and 9 built [four glow levels](../servers/rendering/renderer_rd/renderer_scene_render_rd.cpp#L617). Both started from the same scene color. The binding audit captured the source and destination texture identities, mip indices and dimensions. The phone measured only the entire pass.
 
-The first operation writes a sanitized 1614 × 650 history image. The next reads its four texels per output to make level 1 at 807 × 325. This accounts for 8,392,800 bytes of logical reads per frame. Cache hits and actual hardware traffic were not measured. Test producing both levels together in the engine with a workstation replay first. A candidate must preserve [the four-tap addition order and non-finite handling](../servers/rendering/renderer_rd/shaders/effects/copy.glsl#L82), RGBA16F rounding, all edge texels at odd sizes, temporal history and the separate glow inputs. Reject mismatched pixels or a regression in the full pass. No gain is assumed. Keep the original HDR values and High settings as acceptance checks. Use the saved controls to flag drift and compare changes on the same frozen frames before considering any device validation. No repeat of this S25 comparison is planned.
+The first operation writes a sanitized 1614 × 650 history image. The next reads four texels per output to make level 1 at 807 × 325. This accounts for 8,392,800 bytes of logical reads per frame. Cache hits and actual hardware traffic were not measured.
+
+The [completed workstation follow-up](webgpu-ssil-history.md) combined the two operations using a 16 × 8 shared tile. The earlier one-thread-per-block implementation regressed. Use the exported tiled variant and saved inputs for further comparisons. The S25 light-row comparison is complete.
 
 ## Download recovery history
 
