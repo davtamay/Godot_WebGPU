@@ -86,6 +86,7 @@ const GodotWebXR = {
 		view_count: 1,
 		// One-shot latch so a joint-count mismatch reports once, not per frame.
 		hand_joint_overflow_reported: false,
+		hand_buffers: null,
 		input_sources: new Array(16),
 		touches: new Array(5),
 		onsimpleevent: null,
@@ -1227,19 +1228,28 @@ const GodotWebXR = {
 			// in the animation-frame callback, that killed everything after
 			// it: on-device this presented as a session whose UI half-renders
 			// and responds to nothing, in VR and AR alike.
-			let joints = Array.from(input_source.hand.values());
-			if (joints.length > 25) {
-				if (!GodotWebXR.hand_joint_overflow_reported) {
+			const hand = input_source.hand;
+			if (!GodotWebXR.hand_buffers) {
+				GodotWebXR.hand_buffers = new WeakMap();
+			}
+			let buffers = GodotWebXR.hand_buffers.get(hand);
+			if (!buffers) {
+				// Joint spaces belong to this XRHand. Pose and radius values
+				// still come from the current frame, including after tracking loss.
+				const joints = Array.from(hand.values());
+				if (joints.length > 25 && !GodotWebXR.hand_joint_overflow_reported) {
 					GodotWebXR.hand_joint_overflow_reported = true;
 					GodotRuntime.print(`WebXR: this runtime reports ${joints.length} hand joints; using the first 25.`);
 				}
-				joints = joints.slice(0, 25);
+				if (joints.length >= 25) {
+					joints.length = 25;
+					buffers = { joints, poses: new Float32Array(25 * 16), radii: new Float32Array(25) };
+					GodotWebXR.hand_buffers.set(hand, buffers);
+				}
 			}
-			const hand_joint_array = new Float32Array(25 * 16);
-			const hand_radii_array = new Float32Array(25);
-			if (frame.fillPoses(joints, space, hand_joint_array) && frame.fillJointRadii(joints, hand_radii_array)) {
-				GodotRuntime.heapCopy(HEAPF32, hand_joint_array, r_hand_joints);
-				GodotRuntime.heapCopy(HEAPF32, hand_radii_array, r_hand_radii);
+			if (buffers && frame.fillPoses(buffers.joints, space, buffers.poses) && frame.fillJointRadii(buffers.joints, buffers.radii)) {
+				GodotRuntime.heapCopy(HEAPF32, buffers.poses, r_hand_joints);
+				GodotRuntime.heapCopy(HEAPF32, buffers.radii, r_hand_radii);
 				has_hand_data = true;
 			}
 		}
