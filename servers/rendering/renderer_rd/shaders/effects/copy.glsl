@@ -6,7 +6,11 @@
 
 #include "../oct_inc.glsl"
 
+#ifdef MODE_SSIL_HISTORY
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
+#else
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+#endif
 
 #define FLAG_HORIZONTAL (1 << 0)
 #define FLAG_USE_BLUR_SECTION (1 << 1)
@@ -69,11 +73,44 @@ shared vec4 local_cache[256];
 shared vec4 temp_cache[128];
 #endif
 
+#ifdef MODE_SSIL_HISTORY
+layout(rgba16f, set = 3, binding = 1) uniform restrict writeonly image2D history_mip;
+
+shared vec4 history_tile[128];
+#endif
+
 void main() {
 	// Pixel being shaded
 	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
 
-#ifndef MODE_GAUSSIAN_BLUR // Gaussian blur needs the extra threads
+#ifdef MODE_SSIL_HISTORY
+	// Copy adjacent texels and share their sanitized values. All invocations,
+	// including out-of-bounds lanes in edge tiles, must reach the barrier.
+	ivec2 size = params.section.zw;
+	vec4 color = texelFetch(source_color, min(pos, size - 1), 0);
+	color = mix(color, vec4(100.0, 100.0, 100.0, 1.0), isinf(color));
+	color = mix(color, vec4(100.0, 100.0, 100.0, 1.0), isnan(color));
+	history_tile[gl_LocalInvocationIndex] = color;
+	if (all(lessThan(pos, size))) {
+		imageStore(dest_buffer, pos, color);
+	}
+	barrier();
+
+	// The first 32 lanes produce an 8x4 tile in the same order as MODE_MIPMAP.
+	// An odd trailing row or column belongs only to level zero.
+	if (gl_LocalInvocationIndex < 32u) {
+		ivec2 local_pos = ivec2(gl_LocalInvocationIndex % 8u, gl_LocalInvocationIndex / 8u);
+		ivec2 mip_pos = ivec2(gl_WorkGroupID.xy) * ivec2(8, 4) + local_pos;
+		if (all(lessThan(mip_pos, size / 2))) {
+			int i = local_pos.y * 32 + local_pos.x * 2;
+			vec4 sum = history_tile[i];
+			sum += history_tile[i + 16];
+			sum += history_tile[i + 1];
+			sum += history_tile[i + 17];
+			imageStore(history_mip, mip_pos, sum * 0.25);
+		}
+	}
+#elif !defined(MODE_GAUSSIAN_BLUR) // Gaussian blur needs the extra threads
 	if (any(greaterThanEqual(pos, params.section.zw))) { //too large, do nothing
 		return;
 	}

@@ -3003,6 +3003,9 @@
 		<member name="rendering/environment/ssil/fadeout_to" type="float" setter="" getter="" default="300.0">
 			Distance at which the screen-space indirect lighting is fully faded out. Use this to hide screen-space indirect lighting from far away.
 		</member>
+		<member name="rendering/environment/ssil/fuse_history_copy" type="bool" setter="" getter="" default="false">
+			On WebGPU, combines the full-resolution screen-space indirect lighting history copy and its first mipmap into a single compute dispatch when both use RGBA16F. All history levels are preserved. Performance depends on the GPU.
+		</member>
 		<member name="rendering/environment/ssil/half_size" type="bool" setter="" getter="" default="true" keywords="resolution">
 			If [code]true[/code], screen-space indirect lighting will be rendered at half size and then upscaled before being added to the scene. This is significantly faster but may miss small details and may result in some objects appearing to glow at their edges.
 		</member>

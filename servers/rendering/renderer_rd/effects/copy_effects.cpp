@@ -102,12 +102,18 @@ CopyEffects::CopyEffects(BitField<RasterEffects> p_raster_effects) {
 		copy_modes.push_back("\n#define MODE_OCTMAP_TO_PANORAMA\n");
 		copy_modes.push_back("\n#define MODE_OCTMAP_ARRAY_TO_PANORAMA\n");
 
+		// The exporting editor and the Web template must bake the same variant list.
+		if (GLOBAL_GET("rendering/environment/ssil/fuse_history_copy")) {
+			copy_modes.push_back("\n#define MODE_SSIL_HISTORY\n");
+			copy.fuse_ssil_history = RD::get_singleton()->get_device_api_name() == "WebGPU";
+		}
+
 		copy.shader.initialize(copy_modes);
 		memset(&copy.push_constant, 0, sizeof(CopyPushConstant));
 
 		copy.shader_version = copy.shader.version_create();
 
-		for (int i = 0; i < COPY_MODE_MAX; i++) {
+		for (int i = 0; i < copy_modes.size(); i++) {
 			if (copy.shader.is_variant_enabled(i)) {
 #ifdef WEBGPU_ENABLED
 				// Baked caches may hold no data for variants the platform
@@ -983,6 +989,41 @@ void CopyEffects::gaussian_glow_upsample_raster(RID p_source_rd_texture, RID p_d
 
 	RD::get_singleton()->draw_list_draw(draw_list, false, 1u, 3u);
 	RD::get_singleton()->draw_list_end();
+}
+
+bool CopyEffects::copy_ssil_history(RID p_source, RID p_history, RID p_mip, const Size2i &p_size) {
+	RD *rd = RD::get_singleton();
+	if (!copy.fuse_ssil_history) {
+		return false;
+	}
+	RID pipeline = copy.pipelines[COPY_MODE_SSIL_HISTORY].get_rid();
+	if (pipeline.is_null()) {
+		return false;
+	}
+
+	RID shader = copy.shader.version_get_shader(copy.shader_version, COPY_MODE_SSIL_HISTORY);
+	UniformSetCacheRD *cache = UniformSetCacheRD::get_singleton();
+	RID sampler = MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	RD::Uniform source(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, p_source }));
+	RD::Uniform history(RD::UNIFORM_TYPE_IMAGE, 0, p_history);
+	RD::Uniform mip(RD::UNIFORM_TYPE_IMAGE, 1, p_mip);
+	RID input_set = cache->get_cache(shader, 0, source);
+	RID output_set = cache->get_cache(shader, 3, history, mip);
+	if (input_set.is_null() || output_set.is_null()) {
+		return false;
+	}
+
+	CopyPushConstant params = {};
+	params.section[2] = p_size.width;
+	params.section[3] = p_size.height;
+	RD::ComputeListID list = rd->compute_list_begin();
+	rd->compute_list_bind_compute_pipeline(list, pipeline);
+	rd->compute_list_bind_uniform_set(list, input_set, 0);
+	rd->compute_list_bind_uniform_set(list, output_set, 3);
+	rd->compute_list_set_push_constant(list, &params, sizeof(params));
+	rd->compute_list_dispatch_threads(list, p_size.width, p_size.height, 1);
+	rd->compute_list_end();
+	return true;
 }
 
 void CopyEffects::make_mipmap(RID p_source_rd_texture, RID p_dest_texture, const Size2i &p_size) {

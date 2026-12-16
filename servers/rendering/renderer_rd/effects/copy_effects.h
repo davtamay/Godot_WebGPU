@@ -122,6 +122,7 @@ private:
 		COPY_MODE_LINEARIZE_DEPTH,
 		COPY_MODE_OCTMAP_TO_PANORAMA,
 		COPY_MODE_OCTMAP_ARRAY_TO_PANORAMA,
+		COPY_MODE_SSIL_HISTORY,
 		COPY_MODE_MAX,
 
 	};
@@ -164,6 +165,7 @@ private:
 	};
 
 	struct Copy {
+		bool fuse_ssil_history = false;
 		CopyPushConstant push_constant;
 		CopyShaderRD shader;
 		RID shader_version;
@@ -380,6 +382,8 @@ public:
 	void gaussian_glow_downsample_raster(RID p_source_rd_texture, RID p_dest_texture, float p_luminance_multiplier, const Size2i &p_size, float p_strength = 1.0, bool p_first_pass = false, float p_luminance_cap = 16.0, float p_exposure = 1.0, float p_bloom = 0.0, float p_hdr_bleed_threshold = 1.0, float p_hdr_bleed_scale = 1.0);
 	void gaussian_glow_upsample_raster(RID p_source_rd_texture, RID p_dest_texture, RID p_blend_texture, float p_luminance_multiplier, const Size2i &p_source_size, const Size2i &p_dest_size, float p_level, float p_base_strength, bool p_use_debanding);
 
+	bool can_fuse_ssil_history() const { return copy.fuse_ssil_history; }
+	bool copy_ssil_history(RID p_source, RID p_history, RID p_mip, const Size2i &p_size);
 	void make_mipmap(RID p_source_rd_texture, RID p_dest_texture, const Size2i &p_size);
 	void make_mipmap_raster(RID p_source_rd_texture, RID p_dest_texture, const Size2i &p_size);
 

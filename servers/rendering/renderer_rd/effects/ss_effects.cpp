@@ -438,6 +438,14 @@ void SSEffects::copy_internal_texture_to_last_frame(Ref<RenderSceneBuffersRD> p_
 			Size2i dest_size = RD::get_singleton()->texture_size(dest);
 
 			if (m == 0 && source_size == dest_size) {
+				// Matching formats avoid skipping an intermediate rounding step. Leave SSR-only
+				// histories and degenerate dimensions on their original path.
+				if (p_copy_effects.can_fuse_ssil_history() && mipmaps > 1 && source_size.width >= 2 && source_size.height >= 2 &&
+						p_render_buffers->get_base_data_format() == RD::DATA_FORMAT_R16G16B16A16_SFLOAT &&
+						p_copy_effects.copy_ssil_history(source, dest, p_render_buffers->get_texture_slice(RB_SCOPE_SSLF, RB_LAST_FRAME, v, 1), source_size)) {
+					m++; // Both levels were written. The next iteration reads mip 1.
+					continue;
+				}
 				p_copy_effects.copy_to_rect(source, dest, Rect2i(Vector2i(), source_size), false, false, false, false, false, true);
 			} else {
 				p_copy_effects.make_mipmap(source, dest, dest_size);
