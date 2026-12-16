@@ -1,0 +1,58 @@
+{
+  "engine": "0c2b4e31749b4fab38fad7b52ecffb7caa5c5482",
+  "browser": "159.0.8154.59",
+  "rowBytes": 32,
+  "lightCapacity": 512,
+  "correctness": {
+    "fixed": {
+      "hdr": "589e7cd89570d5664ee077e9377f6fe3980e9ca684789387b3da8920993f0d3f",
+      "regionCountsByFirstRowAndHeight": {
+        "0-512": 1,
+        "0-64": 1
+      }
+    },
+    "move": {
+      "hdr": "ddc1027443bcd87b132cdb613947303c65c5584ef91e205d4b2aa1bbe36d6161",
+      "regionCountsByFirstRowAndHeight": {
+        "0-512": 1,
+        "0-64": 1,
+        "63-1": 308
+      }
+    },
+    "sparse": {
+      "hdr": "5615e8a0bbcb9d2333d92144e33a966a7a607789886c9946d9c87639153f5aea",
+      "regionCountsByFirstRowAndHeight": {
+        "0-512": 1,
+        "0-64": 1,
+        "8-2": 308,
+        "51-1": 308
+      }
+    }
+  },
+  "negativeControl": {
+    "expected": "ddc1027443bcd87b132cdb613947303c65c5584ef91e205d4b2aa1bbe36d6161",
+    "redirected": "f72770676c0258806c71b3d49ec02f4d36046490988cc5a3ed0d6a9cce20d685"
+  },
+  "desktopGameplayCopyHistogramByRows": {
+    "3": 2631,
+    "512": 1,
+    "1": 227,
+    "2": 252
+  },
+  "desktopGameplayOutcome": {
+    "content_wait_seconds": 0,
+    "position": [
+      0,
+      0.00083971832646057,
+      -85.998291015625
+    ],
+    "route_seconds": 64.0028559999974,
+    "saved": 6,
+    "stage": 2
+  },
+  "equalPackEntries": {
+    "fixture": 15,
+    "game": 2979
+  },
+  "desktopRoundTripTests": 2
+}

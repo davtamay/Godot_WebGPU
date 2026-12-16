@@ -1,5 +1,7 @@
 # Forward+ point-light reads on frozen pixels
 
+The [dirty light-row follow-up](webgpu-forward-plus-dirty-light-rows.md) covers sparse uploads, exact HDR checks and the S25 gameplay protocol.
+
 On the RTX 5080, putting the two most frequently used point-light records in a texture recovered 60.7–60.9% of the 64-light opaque-pass gap between Godot and PlayCanvas running Godot's light equations. It recovered 9.1% at two lights and zero at zero lights. In the compiled Godot web export, the corresponding change saved 86.016 µs at 64 lights in both run orders. The candidate is an opt-in engine setting. Whole-viewport results with a moving light varied by run order.
 
 ## Attribution
