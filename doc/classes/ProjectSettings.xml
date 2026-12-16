@@ -3207,6 +3207,9 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/lights_and_shadows/forward_plus/omni_light_texture" type="bool" setter="" getter="" default="false">
+			Enables an experimental Forward+ shader that reads the position, inverse range, color, and attenuation of [OmniLight3D] lights from two full-precision texels. This uses one additional sampled texture and uploads its contents when visible light data changes. Performance depends on the GPU and the number of overlapping lights. Requires restarting the project and re-exporting web builds.
+		</member>
 		<member name="rendering/lights_and_shadows/multi_bounce_occlusion/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
 			[b]Note:[/b] Multi-bounce occlusion is only supported in the Forward+ rendering method.
