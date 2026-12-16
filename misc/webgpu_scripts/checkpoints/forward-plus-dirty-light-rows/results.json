@@ -54,5 +54,12 @@
     "fixture": 15,
     "game": 2979
   },
-  "desktopRoundTripTests": 2
+  "desktopRoundTripTests": 2,
+  "resumableDelivery": {
+    "distinctOriginalFiles": 5,
+    "verifiedParts": 315,
+    "totalCompressedBytes": 40871242,
+    "originalFourCompressedPackAndEnginePairsBytes": 91054957,
+    "completeDesktopLegs": 8
+  }
 }
