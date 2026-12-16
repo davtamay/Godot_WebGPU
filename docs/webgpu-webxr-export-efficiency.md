@@ -4,6 +4,14 @@ The strongest measured delivery opportunity is the size of the engine that start
 
 The [portable measurement record](webgpu-webxr-export-measurements.json) includes every cold-start observation, the per-asset wire sizes, tested binary hashes, exported build identities and hand-buffer counts. Workstation links below lead to the full captures and reproduction tools.
 
+## Which gains come from the engine
+
+Two changes apply through shared engine code. The Web exporter and loader automatically compact eligible startup pipeline recordings when a project supplies one. The WebXR runtime reuses hand-tracking buffers for projects using tracked hands. Both changes work with the game's own scripts, materials and scenes. Their measured outcomes are cold-start delivery and hand-tracking allocations. Steady-state lighting performance has its own GPU timing comparison.
+
+The 1.27-second cold-start saving measured below came from selecting the existing Brotli export option and serving the precompressed assets with the matching HTTP encoding. The shader dictionary is applied by the engine repository's optional release preparation tool. Keep these gains attributed to their respective delivery paths. Stormbreak and the independent lighting fixture supply workloads and fidelity checks for the engine comparison.
+
+I also recorded the independent 64-light project, then ran the editor's ordinary Web release export directly with gzip. Compared with the same project's original recording at the same gzip level, transfer fell from 214,031 to 144,372 bytes (32.5%). The new representation reconstructed the entire recording exactly. Chrome compiled all 17 pipelines and the ordinary launch had zero browser errors. The source project's input hashes remained identical. In a separate optional PWA check, the cached game launched and all nine listed files verified, but Chrome's offline request for the default site favicon failed with project-icon export disabled. This second-project check covers portability of the exporter. It makes no gameplay frame-rate estimate. [Recording and verification summary](C:/Users/davta/work/perlight-20261214/export-audit/engine-scope-20261216-031610/summary.json)
+
 ## What the exports actually transferred
 
 The workstation served the same frozen-lighting workload to Chrome with a fresh profile per engine and identical level-9 HTTP gzip. The server counted response bodies, including requests made by workers. The Godot executable and project and the PlayCanvas 2.23.3 distribution were checked against the fixture manifest. Both engines reached 64 overlapping lights. Shared benchmark instrumentation is excluded below. MB means one million bytes. [Browser and server records](C:/Users/davta/work/perlight-20261214/export-audit/fixture-transfer.json) · [Fixture manifest](C:/Users/davta/work/perlight-20261214/cross-engine/manifest.json)
