@@ -1,0 +1,470 @@
+{
+  "unit": "microseconds per opaque pass",
+  "camera": "2118x853",
+  "covered": 1331726,
+  "detailedControls": {
+    "forward": {
+      "0": {
+        "godot": {
+          "sweep": 35.499,
+          "pairOnly": 35.499,
+          "hotFields": 35.499,
+          "wide": 10.923,
+          "texels": 10.923,
+          "compact": 10.923,
+          "wideLessTexels": 0.0,
+          "wideLessCompact": 0.0,
+          "pairOnlySaving": -2.731,
+          "hotFieldsSaving": -2.731
+        },
+        "pcMath": {
+          "sweep": 10.923,
+          "pairOnly": 10.923,
+          "hotFields": 10.923,
+          "wide": 10.923,
+          "texels": 10.923,
+          "compact": 10.923,
+          "wideLessTexels": 0.0,
+          "wideLessCompact": 0.0,
+          "pairOnlySaving": 0.0,
+          "hotFieldsSaving": 0.0
+        },
+        "nativeGap": 24.576,
+        "incrementalNativeGap": 0.0,
+        "pairOnlyGap": 24.576,
+        "pairOnlyGapClosed": -2.731,
+        "pairOnlyIncrementalGapClosed": 0.0,
+        "hotFieldsGap": 24.576,
+        "hotFieldsGapClosed": -2.731,
+        "hotFieldsIncrementalGapClosed": 0.0,
+        "sharedKernelNativeLayoutGap": 0.0,
+        "sharedKernelCommonLayoutGap": 0.0
+      },
+      "2": {
+        "godot": {
+          "sweep": 54.613,
+          "pairOnly": 54.613,
+          "hotFields": 57.344,
+          "wide": 27.307,
+          "texels": 24.576,
+          "compact": 27.307,
+          "wideLessTexels": 2.731,
+          "wideLessCompact": 0.0,
+          "pairOnlySaving": 0.0,
+          "hotFieldsSaving": -2.731
+        },
+        "pcMath": {
+          "sweep": 24.576,
+          "pairOnly": 27.307,
+          "hotFields": 30.037,
+          "wide": 21.845,
+          "texels": 19.115,
+          "compact": 21.845,
+          "wideLessTexels": 2.731,
+          "wideLessCompact": 0.0,
+          "pairOnlySaving": -2.731,
+          "hotFieldsSaving": -2.731
+        },
+        "nativeGap": 30.037,
+        "incrementalNativeGap": 5.461,
+        "pairOnlyGap": 27.307,
+        "pairOnlyGapClosed": 2.731,
+        "pairOnlyIncrementalGapClosed": 2.731,
+        "hotFieldsGap": 27.307,
+        "hotFieldsGapClosed": 0.0,
+        "hotFieldsIncrementalGapClosed": 2.731,
+        "sharedKernelNativeLayoutGap": 8.192,
+        "sharedKernelCommonLayoutGap": 5.461
+      },
+      "64": {
+        "godot": {
+          "sweep": 760.491,
+          "pairOnly": 729.088,
+          "hotFields": 770.048,
+          "wide": 499.712,
+          "texels": 436.907,
+          "compact": 505.173,
+          "wideLessTexels": 65.536,
+          "wideLessCompact": 0.0,
+          "pairOnlySaving": 31.403,
+          "hotFieldsSaving": -8.192
+        },
+        "pcMath": {
+          "sweep": 588.459,
+          "pairOnly": 660.821,
+          "hotFields": 671.744,
+          "wide": 477.867,
+          "texels": 416.427,
+          "compact": 472.405,
+          "wideLessTexels": 60.075,
+          "wideLessCompact": 5.461,
+          "pairOnlySaving": -70.997,
+          "hotFieldsSaving": -81.92
+        },
+        "nativeGap": 172.032,
+        "incrementalNativeGap": 147.456,
+        "pairOnlyGap": 68.267,
+        "pairOnlyGapClosed": 103.765,
+        "pairOnlyIncrementalGapClosed": 105.131,
+        "hotFieldsGap": 98.304,
+        "hotFieldsGapClosed": 73.728,
+        "hotFieldsIncrementalGapClosed": 76.459,
+        "sharedKernelNativeLayoutGap": 84.651,
+        "sharedKernelCommonLayoutGap": 30.037
+      }
+    },
+    "reverse": {
+      "0": {
+        "pcMath": {
+          "sweep": 10.923,
+          "pairOnly": 10.923,
+          "hotFields": 10.923,
+          "wide": 10.923,
+          "texels": 10.923,
+          "compact": 10.923,
+          "wideLessTexels": 0.0,
+          "wideLessCompact": 0.0,
+          "pairOnlySaving": 0.0,
+          "hotFieldsSaving": 0.0
+        },
+        "godot": {
+          "sweep": 35.499,
+          "pairOnly": 35.499,
+          "hotFields": 35.499,
+          "wide": 10.923,
+          "texels": 10.923,
+          "compact": 10.923,
+          "wideLessTexels": 0.0,
+          "wideLessCompact": 0.0,
+          "pairOnlySaving": 0.0,
+          "hotFieldsSaving": -2.731
+        },
+        "nativeGap": 24.576,
+        "incrementalNativeGap": 0.0,
+        "pairOnlyGap": 24.576,
+        "pairOnlyGapClosed": -1.365,
+        "pairOnlyIncrementalGapClosed": 0.0,
+        "hotFieldsGap": 27.307,
+        "hotFieldsGapClosed": -2.731,
+        "hotFieldsIncrementalGapClosed": 0.0,
+        "sharedKernelNativeLayoutGap": 0.0,
+        "sharedKernelCommonLayoutGap": 0.0
+      },
+      "2": {
+        "pcMath": {
+          "sweep": 24.576,
+          "pairOnly": 27.307,
+          "hotFields": 27.307,
+          "wide": 21.845,
+          "texels": 19.115,
+          "compact": 21.845,
+          "wideLessTexels": 2.731,
+          "wideLessCompact": 0.0,
+          "pairOnlySaving": -2.731,
+          "hotFieldsSaving": -2.731
+        },
+        "godot": {
+          "sweep": 54.613,
+          "pairOnly": 54.613,
+          "hotFields": 57.344,
+          "wide": 27.307,
+          "texels": 24.576,
+          "compact": 27.307,
+          "wideLessTexels": 2.731,
+          "wideLessCompact": 0.0,
+          "pairOnlySaving": 0.0,
+          "hotFieldsSaving": -2.731
+        },
+        "nativeGap": 30.037,
+        "incrementalNativeGap": 5.461,
+        "pairOnlyGap": 27.307,
+        "pairOnlyGapClosed": 2.731,
+        "pairOnlyIncrementalGapClosed": 4.096,
+        "hotFieldsGap": 30.037,
+        "hotFieldsGapClosed": 2.731,
+        "hotFieldsIncrementalGapClosed": 2.731,
+        "sharedKernelNativeLayoutGap": 8.192,
+        "sharedKernelCommonLayoutGap": 5.461
+      },
+      "64": {
+        "pcMath": {
+          "sweep": 589.824,
+          "pairOnly": 660.821,
+          "hotFields": 679.936,
+          "wide": 477.867,
+          "texels": 415.061,
+          "compact": 477.867,
+          "wideLessTexels": 60.075,
+          "wideLessCompact": 0.0,
+          "pairOnlySaving": -70.997,
+          "hotFieldsSaving": -90.112
+        },
+        "godot": {
+          "sweep": 753.664,
+          "pairOnly": 726.357,
+          "hotFields": 770.048,
+          "wide": 499.712,
+          "texels": 436.907,
+          "compact": 502.443,
+          "wideLessTexels": 65.536,
+          "wideLessCompact": 0.0,
+          "pairOnlySaving": 27.307,
+          "hotFieldsSaving": -16.384
+        },
+        "nativeGap": 163.84,
+        "incrementalNativeGap": 139.264,
+        "pairOnlyGap": 65.536,
+        "pairOnlyGapClosed": 98.304,
+        "pairOnlyIncrementalGapClosed": 99.669,
+        "hotFieldsGap": 91.477,
+        "hotFieldsGapClosed": 73.728,
+        "hotFieldsIncrementalGapClosed": 76.459,
+        "sharedKernelNativeLayoutGap": 87.381,
+        "sharedKernelCommonLayoutGap": 24.576
+      }
+    }
+  },
+  "nativeShaderTexture": {
+    "forward": {
+      "0": {
+        "godot": 35.499,
+        "pcGodotMath": 10.923,
+        "godotTexture": 35.499,
+        "baselineGap": 24.576,
+        "godotSavings": 0.0,
+        "remainingGap": 24.576,
+        "positionOnlySavings": 0.0,
+        "colorOnlySavings": 0.0,
+        "percentOfGap": 0.0
+      },
+      "2": {
+        "godot": 54.613,
+        "pcGodotMath": 24.576,
+        "godotTexture": 51.883,
+        "baselineGap": 30.037,
+        "godotSavings": 2.731,
+        "remainingGap": 27.307,
+        "positionOnlySavings": 0.0,
+        "colorOnlySavings": 0.0,
+        "percentOfGap": 9.1
+      },
+      "64": {
+        "godot": 761.856,
+        "pcGodotMath": 588.459,
+        "godotTexture": 655.36,
+        "baselineGap": 174.763,
+        "godotSavings": 106.496,
+        "remainingGap": 66.901,
+        "positionOnlySavings": 46.421,
+        "colorOnlySavings": 57.344,
+        "percentOfGap": 60.9
+      }
+    },
+    "reverse": {
+      "0": {
+        "godot": 35.499,
+        "pcGodotMath": 10.923,
+        "godotTexture": 35.499,
+        "baselineGap": 24.576,
+        "godotSavings": 0.0,
+        "remainingGap": 24.576,
+        "positionOnlySavings": 0.0,
+        "colorOnlySavings": 0.0,
+        "percentOfGap": 0.0
+      },
+      "2": {
+        "godot": 54.613,
+        "pcGodotMath": 24.576,
+        "godotTexture": 51.883,
+        "baselineGap": 30.037,
+        "godotSavings": 2.731,
+        "remainingGap": 27.307,
+        "positionOnlySavings": 1.365,
+        "colorOnlySavings": 2.731,
+        "percentOfGap": 9.1
+      },
+      "64": {
+        "godot": 753.664,
+        "pcGodotMath": 589.824,
+        "godotTexture": 655.36,
+        "baselineGap": 166.571,
+        "godotSavings": 101.035,
+        "remainingGap": 65.536,
+        "positionOnlySavings": 40.96,
+        "colorOnlySavings": 51.883,
+        "percentOfGap": 60.7
+      }
+    }
+  },
+  "inputs": {
+    "forward.json": "6d35f6bcb0117de346ae3869a96df402667334bcfa9dd8858b4a86765c853d47",
+    "reverse.json": "7cf775e4aa5bc7646c1c972686d795cd3f037e1b505f25af405ed28929a90182",
+    "texture-forward.json": "ef4e9aab1ab7ff335c5de1ce99ca12d0b7181d2f6b6873e4060340e6ac4ee356",
+    "texture-reverse.json": "4afd21686e2e54fd6932a16fd4f75319cffc1236ab1afb3e8f141651543b4b94",
+    "probe.mjs": "0ef7a0dd47a1b7fca65230e7b4f0efa287bd8349e34192a089f3438db61d5e4b",
+    "run.mjs": "ececaf410c62fab38a302004900c877fcec61cc69c9ce10107a17debdf593827",
+    "fault.log": "156a682380694cf13f0900cdb6117187a212b5528427c1be7f99ac98716faf2f"
+  },
+  "compiledExport": {
+    "forward": {
+      "64": {
+        "off": 770.048,
+        "on": 684.032,
+        "pairedSaving": 86.016,
+        "hash": "589e7cd89570d5664ee077e9377f6fe3980e9ca684789387b3da8920993f0d3f"
+      },
+      "2": {
+        "off": 57.344,
+        "on": 53.248,
+        "pairedSaving": 2.048,
+        "hash": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c"
+      },
+      "0": {
+        "off": 34.816,
+        "on": 32.768,
+        "pairedSaving": 2.048,
+        "hash": "d9f8fa8f9698dd18e239c92aff8b88c560cecccb3d5398f6587f0408f8622e7a"
+      }
+    },
+    "reverse": {
+      "0": {
+        "off": 34.816,
+        "on": 32.768,
+        "pairedSaving": 1.024,
+        "hash": "d9f8fa8f9698dd18e239c92aff8b88c560cecccb3d5398f6587f0408f8622e7a"
+      },
+      "2": {
+        "off": 56.32,
+        "on": 53.248,
+        "pairedSaving": 2.048,
+        "hash": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c"
+      },
+      "64": {
+        "off": 770.048,
+        "on": 684.032,
+        "pairedSaving": 86.016,
+        "hash": "589e7cd89570d5664ee077e9377f6fe3980e9ca684789387b3da8920993f0d3f"
+      }
+    }
+  },
+  "shaderBakeRecheck": {
+    "off": {
+      "identicalShaderCacheEntries": 159
+    },
+    "on": {
+      "identicalShaderCacheEntries": 159
+    }
+  },
+  "liveViewport": [
+    {
+      "order": "off-on",
+      "arm": "off",
+      "n": 2,
+      "feature": "move",
+      "gpuMs": 0.792,
+      "samples": 63,
+      "fps": 22
+    },
+    {
+      "order": "off-on",
+      "arm": "on",
+      "n": 2,
+      "feature": "move",
+      "gpuMs": 0.538,
+      "samples": 71,
+      "fps": 24.7
+    },
+    {
+      "order": "off-on",
+      "arm": "off",
+      "n": 64,
+      "feature": "",
+      "gpuMs": 1.482,
+      "samples": 72,
+      "fps": 25
+    },
+    {
+      "order": "off-on",
+      "arm": "on",
+      "n": 64,
+      "feature": "",
+      "gpuMs": 1.432,
+      "samples": 57,
+      "fps": 20
+    },
+    {
+      "order": "off-on",
+      "arm": "off",
+      "n": 64,
+      "feature": "move",
+      "gpuMs": 1.973,
+      "samples": 74,
+      "fps": 25.6
+    },
+    {
+      "order": "off-on",
+      "arm": "on",
+      "n": 64,
+      "feature": "move",
+      "gpuMs": 1.512,
+      "samples": 54,
+      "fps": 18.9
+    },
+    {
+      "order": "on-off",
+      "arm": "on",
+      "n": 64,
+      "feature": "move",
+      "gpuMs": 1.562,
+      "samples": 62,
+      "fps": 21.6
+    },
+    {
+      "order": "on-off",
+      "arm": "off",
+      "n": 64,
+      "feature": "move",
+      "gpuMs": 1.489,
+      "samples": 64,
+      "fps": 22.3
+    },
+    {
+      "order": "on-off",
+      "arm": "on",
+      "n": 64,
+      "feature": "",
+      "gpuMs": 1.433,
+      "samples": 64,
+      "fps": 22.3
+    },
+    {
+      "order": "on-off",
+      "arm": "off",
+      "n": 64,
+      "feature": "",
+      "gpuMs": 1.596,
+      "samples": 72,
+      "fps": 24.9
+    },
+    {
+      "order": "on-off",
+      "arm": "on",
+      "n": 2,
+      "feature": "move",
+      "gpuMs": 0.521,
+      "samples": 67,
+      "fps": 23.2
+    },
+    {
+      "order": "on-off",
+      "arm": "off",
+      "n": 2,
+      "feature": "move",
+      "gpuMs": 0.5,
+      "samples": 73,
+      "fps": 25.3
+    }
+  ],
+  "timedEngine": "170d21cf75639bd9920c28346db4a0b26498cd71",
+  "verifiedEngine": "85cc37731590111802d4d25ca57cacc64db6e292"
+}

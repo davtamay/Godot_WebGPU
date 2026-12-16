@@ -1,5 +1,7 @@
 # WebGPU export, lighting and WebXR performance review
 
+See the [Forward+ point-light read comparison](webgpu-forward-plus-light-reads.md) for the measured cost of light access on identical pixels and the compiled engine A/B.
+
 The strongest measured delivery opportunity is the size of the engine that starts a small game. The strongest rendering opportunity depends on light density. A visible sprint hitch is a third measurement, involving when the browser presents the frame. Optimizing any one of these has a different payoff. The engine changes from this review are local commits `79a0761602`, `cc02ed71a6` and compatibility follow-up `e182dd6c0d`, based on the standalone empty-spotlight change `1db8e2caf2`.
 
 The [portable measurement record](webgpu-webxr-export-measurements.json) includes every cold-start observation, the per-asset wire sizes, tested binary hashes, exported build identities and hand-buffer counts. Workstation links below lead to the full captures and reproduction tools.
