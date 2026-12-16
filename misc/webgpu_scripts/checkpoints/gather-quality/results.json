@@ -1,0 +1,270 @@
+{
+  "diagnostic": {
+    "forest": {
+      "SsaoShaderRD": {
+        "samples": 111,
+        "meanUs": 30.70154954954955
+      },
+      "SsilShaderRD": {
+        "samples": 178,
+        "meanUs": 67.3768988764045
+      }
+    },
+    "laboratory": {
+      "SsaoShaderRD": {
+        "samples": 149,
+        "meanUs": 37.826147651006714
+      },
+      "SsilShaderRD": {
+        "samples": 221,
+        "meanUs": 61.68094117647059
+      }
+    },
+    "extraction": {
+      "SsaoShaderRD": {
+        "samples": 142,
+        "meanUs": 51.6903661971831
+      },
+      "SsilShaderRD": {
+        "samples": 142,
+        "meanUs": 71.07425352112676
+      }
+    }
+  },
+  "forward": {
+    "both": {
+      "stockUs": 73.728,
+      "candidateUs": 69.376,
+      "pairedSavingUs": 4.60799999999999,
+      "byFrameUs": {
+        "stock-10": 4.096000000000004,
+        "stock-30": 4.095999999999989,
+        "stock-42": 4.608000000000004,
+        "stock-56": 5.11999999999999,
+        "fused-10": 4.60799999999999,
+        "fused-30": 4.60799999999999,
+        "fused-42": 4.60799999999999,
+        "fused-56": 4.096000000000004
+      },
+      "positiveBlocks": 192
+    },
+    "ssao": {
+      "stockUs": 21.504,
+      "candidateUs": 19.968,
+      "pairedSavingUs": 2.0479999999999983,
+      "byFrameUs": {
+        "stock-10": 2.048000000000002,
+        "stock-30": 2.048000000000002,
+        "stock-42": 2.0479999999999983,
+        "stock-56": 2.0479999999999983,
+        "fused-10": 2.048000000000002,
+        "fused-30": 1.5360000000000014,
+        "fused-42": 2.048000000000002,
+        "fused-56": 2.048000000000002
+      },
+      "positiveBlocks": 192
+    },
+    "ssil": {
+      "stockUs": 51.456,
+      "candidateUs": 49.408,
+      "pairedSavingUs": 2.0479999999999947,
+      "byFrameUs": {
+        "stock-10": 1.024000000000001,
+        "stock-30": 2.0479999999999947,
+        "stock-42": 2.0479999999999947,
+        "stock-56": 2.5600000000000023,
+        "fused-10": 2.048000000000002,
+        "fused-30": 1.791999999999998,
+        "fused-42": 1.7919999999999945,
+        "fused-56": 1.5360000000000014
+      },
+      "positiveBlocks": 192
+    }
+  },
+  "reverse": {
+    "both": {
+      "stockUs": 74.24,
+      "candidateUs": 69.376,
+      "pairedSavingUs": 4.60799999999999,
+      "byFrameUs": {
+        "fused-56": 4.60799999999999,
+        "fused-42": 4.095999999999989,
+        "fused-30": 4.60799999999999,
+        "fused-10": 5.11999999999999,
+        "stock-56": 4.60799999999999,
+        "stock-42": 4.60799999999999,
+        "stock-30": 4.60799999999999,
+        "stock-10": 4.608000000000004
+      },
+      "positiveBlocks": 192
+    },
+    "ssao": {
+      "stockUs": 21.504,
+      "candidateUs": 19.968,
+      "pairedSavingUs": 2.0479999999999983,
+      "byFrameUs": {
+        "fused-56": 2.048000000000002,
+        "fused-42": 2.048000000000002,
+        "fused-30": 1.5360000000000014,
+        "fused-10": 2.0479999999999983,
+        "stock-56": 1.7920000000000016,
+        "stock-42": 1.7920000000000016,
+        "stock-30": 1.5360000000000014,
+        "stock-10": 2.048000000000002
+      },
+      "positiveBlocks": 192
+    },
+    "ssil": {
+      "stockUs": 51.456,
+      "candidateUs": 49.664,
+      "pairedSavingUs": 2.0479999999999947,
+      "byFrameUs": {
+        "fused-56": 1.5360000000000014,
+        "fused-42": 2.0479999999999947,
+        "fused-30": 1.7919999999999945,
+        "fused-10": 2.5600000000000023,
+        "stock-56": 1.5360000000000014,
+        "stock-42": 2.0479999999999947,
+        "stock-30": 2.0479999999999947,
+        "stock-10": 1.5360000000000014
+      },
+      "positiveBlocks": 192
+    }
+  },
+  "control": {
+    "both": {
+      "stockUs": 75.52,
+      "candidateUs": 75.52,
+      "pairedSavingUs": 0.0,
+      "byFrameUs": {
+        "stock-10": 0.0,
+        "stock-30": 0.0,
+        "stock-42": 0.0,
+        "stock-56": 0.0,
+        "fused-10": 0.0,
+        "fused-30": 0.0,
+        "fused-42": 0.0,
+        "fused-56": 0.0
+      },
+      "positiveBlocks": 41
+    }
+  },
+  "gameplay": {
+    "over33": [
+      38,
+      28,
+      20,
+      33
+    ],
+    "over50": [
+      13,
+      6,
+      2,
+      2
+    ],
+    "warmupMs": [
+      9863.460000000005,
+      9800.326,
+      9738.821000000002,
+      9927.479999999996
+    ],
+    "route": {
+      "ms": [
+        31.46671733333332,
+        31.34973379383636,
+        31.283062036055156,
+        31.282677094379608
+      ],
+      "stockMs": 31.374697213856464,
+      "candidateMs": 31.31639791494576,
+      "pairedSavingMs": [
+        0.11698353949696028,
+        -0.00038494167554858905
+      ]
+    },
+    "forest": {
+      "ms": [
+        31.5070195439739,
+        31.557924836601295,
+        31.352313311688295,
+        31.352
+      ],
+      "stockMs": 31.42950977198695,
+      "candidateMs": 31.455119074144797,
+      "pairedSavingMs": [
+        -0.050905292627394516,
+        -0.00031331168829495937
+      ]
+    },
+    "laboratory": {
+      "ms": [
+        31.49341796875,
+        31.2513470967742,
+        31.249869677419397,
+        31.2513966408268
+      ],
+      "stockMs": 31.3724073047884,
+      "candidateMs": 31.250608387096797,
+      "pairedSavingMs": [
+        0.24207087197579824,
+        0.0015269634074037697
+      ]
+    },
+    "extraction": {
+      "ms": [
+        31.3749290060852,
+        31.2463737373738,
+        31.2488505050505,
+        31.2451797979798
+      ],
+      "stockMs": 31.3100544020325,
+      "candidateMs": 31.24761212121215,
+      "pairedSavingMs": [
+        0.12855526871139844,
+        -0.0036707070706967215
+      ]
+    }
+  },
+  "cadence": [
+    {
+      "arm": "empty",
+      "frames": 95,
+      "medianIntervalMs": 31.247500002384186,
+      "meanIntervalMs": 32.625212766071584,
+      "medianRafTimestampStepMs": 31.247499999999974,
+      "canvasAcquisitions": 0,
+      "medianCallbackMs": null,
+      "medianAcquisitionIntervalMs": null
+    },
+    {
+      "arm": "stock",
+      "frames": 191,
+      "medianIntervalMs": 31.26749999821186,
+      "meanIntervalMs": 31.416631578928545,
+      "medianRafTimestampStepMs": 31.262500000000728,
+      "canvasAcquisitions": 191,
+      "medianCallbackMs": 7.125,
+      "medianAcquisitionIntervalMs": 31.27250000834465
+    },
+    {
+      "arm": "fused",
+      "frames": 193,
+      "medianIntervalMs": 31.237499997019768,
+      "meanIntervalMs": 31.25192708335817,
+      "medianRafTimestampStepMs": 31.23750000000109,
+      "canvasAcquisitions": 193,
+      "medianCallbackMs": 7.4849999994039536,
+      "medianAcquisitionIntervalMs": 31.094999998807907
+    },
+    {
+      "arm": "empty",
+      "frames": 101,
+      "medianIntervalMs": 31.274999998509884,
+      "meanIntervalMs": 30.967099999934433,
+      "medianRafTimestampStepMs": 31.259999999999877,
+      "canvasAcquisitions": 0,
+      "medianCallbackMs": null,
+      "medianAcquisitionIntervalMs": null
+    }
+  ]
+}
