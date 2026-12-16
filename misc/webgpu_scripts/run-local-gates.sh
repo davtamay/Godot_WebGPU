@@ -323,6 +323,11 @@ fi
 # Every other drive injects at the XR tracker level, above the JS glue, so this
 # is the one check of the glue short of a headset. GL path only: see the harness.
 phase "WebXR glue"
+if "$NODE" misc/webgpu_scripts/test-xr-hand-buffers.mjs > "$LOGDIR/xr-hand-buffers.log" 2>&1; then
+	pass "WebXR hand buffers"
+else
+	fail "WebXR hand buffers" "see $LOGDIR/xr-hand-buffers.log"
+fi
 IWER_PATH="$TESTBED/vendor/iwer-2.7.0/iwer.min.js"
 if [ -f "$IWER_PATH" ]; then
 	GLUE_DIR="$LOGDIR/glue"

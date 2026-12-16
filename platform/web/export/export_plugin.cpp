@@ -44,6 +44,11 @@
 #include "editor/file_system/editor_paths.h"
 #include "editor/import/resource_importer_texture_settings.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/themes/editor_scale.h"
+#include "scene/resources/image_texture.h"
+
+#include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For mono.
+#include "modules/svg/image_loader_svg.h"
 
 #ifdef BROTLI_ENABLED
 #include <brotli/encode.h>
@@ -83,6 +88,11 @@ Error gzip_export_bytes(const Vector<uint8_t> &p_src, Vector<uint8_t> &r_dst) {
 // Work on the serialized text so every descriptor and shader reaches WebGPU
 // exactly as recorded. Most repeated sequences start on escaped WGSL newlines.
 Vector<uint8_t> compact_pipeline_pack(const Vector<uint8_t> &p_source, bool p_gzip) {
+	// The recorder always starts with the header object. Keep other inputs
+	// verbatim, including BOMs and literal NULs handled specially by String.
+	if (p_source.is_empty() || p_source[0] != '{' || p_source.has(0)) {
+		return {};
+	}
 	String source;
 	if (source.append_utf8((const char *)p_source.ptr(), p_source.size()) != OK) {
 		return {};
@@ -141,11 +151,6 @@ Vector<uint8_t> compact_pipeline_pack(const Vector<uint8_t> &p_source, bool p_gz
 	return candidate;
 }
 } // namespace
-#include "editor/themes/editor_scale.h"
-#include "scene/resources/image_texture.h"
-
-#include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For mono.
-#include "modules/svg/image_loader_svg.h"
 
 Error EditorExportPlatformWeb::_extract_template(const String &p_template, const String &p_dir, const String &p_name, bool pwa) {
 	Ref<FileAccess> io_fa;
