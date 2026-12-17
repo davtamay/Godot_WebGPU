@@ -41,6 +41,11 @@ class Workflow(unittest.TestCase):
             startup.rendering_method('[rendering]\nrenderer/rendering_method.web="gl_compatibility"\n')
 
     def test_invalid_profiles(self):
+        for value in (True, False):
+            startup.validate_profile([{'name': 'switch', 'record_fallbacks': value}])
+        for value in (1, None, 'false'):
+            with self.assertRaises(ValueError):
+                startup.validate_profile([{'name': 'switch', 'record_fallbacks': value}])
         for profile in [[], [{'name': 'same'}, {'name': 'same'}], [{'name': 'x', 'actions': [{'type': 'eval'}]}],
                         [{'name': 'x', 'actions': [{'type': 'tap', 'x': 1, 'y': 2}]}]]:
             with self.assertRaises(ValueError):

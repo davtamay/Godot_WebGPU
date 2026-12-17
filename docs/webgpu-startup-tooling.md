@@ -60,6 +60,18 @@ replay must have clean diagnostics.
 ]
 ```
 
+For scenarios that change render targets during play, you can add
+`"record_fallbacks": true` to the scenario object. A temporary fallback shader
+can finish compiling after the specialized pipeline has taken over. In that
+case a normal recording misses the fallback's first bind. This option lets
+the desktop recorder wait for those compiles during the first pass only.
+Keep `nocompileskip` out of the scenario query and player URLs. Preparation
+and verification use normal scheduling. The option defaults to false.
+
+Extra pipelines add download and startup work. Measure both costs and
+exercise the transition on the exported build. See the
+[WebGPU motion and fallback tests](webgpu-forward-motion.md).
+
 Supported actions are `key` (Playwright key name), `click`/`tap` (viewport pixel
 coordinates), `resize` (width/height), and `wait` (ms). Set `touch: true` for taps.
 Actions start after engine preparation finishes; `duration_ms` then captures

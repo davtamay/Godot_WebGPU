@@ -47,6 +47,12 @@ try {
         assert.ok(scenario && typeof scenario === 'object' && typeof scenario.name === 'string');
         const query = new URLSearchParams(scenario.query || '');
         assert.ok(!query.has('recordpipelines'), 'The workflow owns recording mode');
+        if (scenario.record_fallbacks === true) {
+            // A transient ubershader may never bind during asynchronous recording.
+            // Wait only in the desktop recording pass. Replay must exercise normal scheduling.
+            assert.ok(!query.toString().includes('nocompileskip'), 'Leave nocompileskip out of the scenario query when recording fallbacks');
+            if (mode === 'record') query.set('nocompileskip', '1');
+        }
         if (mode !== 'verify') query.set('recordpipelines', mode === 'prepare' ? 'prepare' : 'fresh');
         const context = await browser.newContext({ viewport: scenario.viewport || { width: 1280, height: 720 },
             hasTouch: !!scenario.touch, serviceWorkers: mode === 'verify' ? 'allow' : 'block' });

@@ -189,6 +189,8 @@ def validate_profile(profile):
         if not isinstance(name, str) or not name or name in names:
             raise ValueError('Each coverage scenario needs a unique name')
         names.add(name)
+        if not isinstance(scenario.get('record_fallbacks', False), bool):
+            raise ValueError('record_fallbacks must be a boolean')
         if scenario.get('duration_ms', 1000) < 0:
             raise ValueError('Coverage duration must be nonnegative')
         for action in scenario.get('actions', []):
