@@ -181,6 +181,12 @@ private:
 		// conversion and screen-space depth downsampling). These need an
 		// unfilterable texture binding and a non-filtering sampler.
 		bool combined_slots_read_depth = false;
+		bool subsurface_scattering = false;
+		bool combined_slot_reads_depth(uint32_t p_set, uint32_t p_binding) const {
+			// Subsurface scattering samples depth at pixel centers in set 2.
+			// Its diffuse samples in set 0 need linear filtering at fractional offsets.
+			return combined_slots_read_depth || (subsurface_scattering && p_set == 2 && p_binding == 0);
+		}
 		// Every sampled-texture layout entry's declared sample type and view
 		// dimension (set << 32 | binding). A bound texture of another class
 		// (an integer texture in a float slot or the reverse - typically a
