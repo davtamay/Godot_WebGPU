@@ -1,0 +1,417 @@
+{
+  "build": {
+    "engine": "fadc8e0f0fd4ae312303cb131a0a04396cf03629",
+    "template": "325f213f77909c4cbed879b5b8b86babe3bf08542b549fffacc95c6ef42aa0f2",
+    "delta": "1e4b4dd42a6dd758215d54199ce93ce8e2a7ccd8265d9ebc96509c05b88586ff",
+    "on": {
+      "index.html": "b24e8a9f4a36744e409da6ae56d6453a68d9a77f2d119f2abd7df26f649bcf9e",
+      "index.pck": "4aa4a9bc75d4e7a5538d7688d6e53c243b86f79cc4b21461fd5f82f510e27d2c",
+      "index.js": "c4ad88694e3a7863e1660fb273592353dc96b8d61be5ad149a5c49b7be2ce38c",
+      "index.wasm": "9ff8ddc09f46e123ae0f590ea2511a873072d6bd1d4eab82d8d76fbd4d776d70"
+    },
+    "off": {
+      "index.html": "88130f1f08d4908805aa27ae47e26ac218c0fa1e6fca0c68b0c46fbdcaf856bb",
+      "index.pck": "5e6ca9a32e18daaf4c8b086cca9009a55cf5dad8db762d22ad480e8d258e606e",
+      "index.js": "c4ad88694e3a7863e1660fb273592353dc96b8d61be5ad149a5c49b7be2ce38c",
+      "index.wasm": "9ff8ddc09f46e123ae0f590ea2511a873072d6bd1d4eab82d8d76fbd4d776d70"
+    }
+  },
+  "priorWasm": "c48dd8828b002f84cf382d4e4d55e5fe1ddd4a02f85ca16ddbc1d21b74dc919a",
+  "browser": "159.0.8154.59",
+  "forward": {
+    "0": {
+      "hdr": "04f0433039e33bf2ee204689ff3a74d273cd9e5c2a448ca24cc8296306ce7ca3",
+      "diagnosticSavingUs": {
+        "lit": 0.0,
+        "repeat": 0.0,
+        "sh": 2.56,
+        "opacity": 2.048,
+        "one": 0.0,
+        "env": 6.144,
+        "one+sh": 2.048,
+        "env+sh": 7.68,
+        "one+env+sh": 8.192,
+        "mask+env+sh": 9.216,
+        "brdf": 1.024,
+        "sunoff": 11.264,
+        "point": 5.12,
+        "point+env": 10.24,
+        "point+sh": 8.192,
+        "point+env+sh": 11.264,
+        "point+env+sh+mask": 12.288,
+        "flat": 21.504
+      },
+      "diagnosticImageChanged": [
+        "brdf",
+        "flat",
+        "sunoff"
+      ],
+      "passUs": {
+        "old": 31.744,
+        "withOmni": 23.552,
+        "current": 31.744,
+        "godot": 19.456,
+        "pc": 11.264,
+        "pcMath": 11.264
+      },
+      "pairedUs": {
+        "oldMinusgodot": 11.264,
+        "currentMinusgodot": 11.264,
+        "withOmniMinusgodot": 3.584,
+        "godotMinuspc": 8.192,
+        "godotMinuspcMath": 9.216,
+        "oldMinuspc": 19.456
+      },
+      "pairedPercent": 36.667,
+      "fasterRounds": 48
+    },
+    "2": {
+      "hdr": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45",
+      "diagnosticSavingUs": {
+        "lit": 0.0,
+        "repeat": 0.0,
+        "sh": 2.048,
+        "opacity": 1.024,
+        "one": 0.0,
+        "env": 4.096,
+        "one+sh": 2.048,
+        "env+sh": 7.168,
+        "one+env+sh": 7.168,
+        "mask+env+sh": 6.144,
+        "brdf": 2.048,
+        "sunoff": 9.216
+      },
+      "diagnosticImageChanged": [
+        "brdf",
+        "sunoff"
+      ],
+      "passUs": {
+        "old": 51.2,
+        "withOmni": 45.056,
+        "current": 52.224,
+        "godot": 45.056,
+        "pc": 25.6,
+        "pcMath": 30.72
+      },
+      "pairedUs": {
+        "oldMinusgodot": 6.144,
+        "currentMinusgodot": 7.168,
+        "withOmniMinusgodot": 0.0,
+        "godotMinuspc": 18.432,
+        "godotMinuspcMath": 13.312,
+        "oldMinuspc": 25.6
+      },
+      "pairedPercent": 12.0,
+      "fasterRounds": 48
+    },
+    "64": {
+      "hdr": "3d276fb9a49e094617ae121db2871da4c1a66e7b0e0626b37e79dd671e7581ac",
+      "diagnosticSavingUs": {
+        "lit": 0.0,
+        "repeat": 0.0,
+        "sh": -4.096,
+        "opacity": -5.12,
+        "one": 0.0,
+        "env": -48.128,
+        "one+sh": -4.096,
+        "env+sh": 4.096,
+        "one+env+sh": 4.096,
+        "mask+env+sh": -32.768,
+        "brdf": 12.288,
+        "sunoff": -11.264
+      },
+      "diagnosticImageChanged": [
+        "brdf",
+        "sunoff"
+      ],
+      "passUs": {
+        "old": 699.392,
+        "withOmni": 695.296,
+        "current": 701.44,
+        "godot": 694.272,
+        "pc": 466.944,
+        "pcMath": 583.68
+      },
+      "pairedUs": {
+        "oldMinusgodot": 4.096,
+        "currentMinusgodot": 7.168,
+        "withOmniMinusgodot": 0.0,
+        "godotMinuspc": 228.352,
+        "godotMinuspcMath": 111.616,
+        "oldMinuspc": 232.448
+      },
+      "pairedPercent": 0.587,
+      "fasterRounds": 47
+    },
+    "remaining": {
+      "medianUs": {
+        "godot.lit": 20.48,
+        "pc.lit": 10.24,
+        "godot.noSun": 13.312,
+        "pc.noSun": 10.24,
+        "godot.flat": 10.24,
+        "pc.flat": 10.24,
+        "godot.shared": 361.472,
+        "pc.shared": 361.472
+      },
+      "pairedGapUs": {
+        "lit": 10.24,
+        "noSun": 3.072,
+        "flat": 0.0,
+        "shared": 0.0
+      },
+      "sunDeltaUs": {
+        "godot": 7.168,
+        "pc": 0.0
+      }
+    }
+  },
+  "reverse": {
+    "64": {
+      "hdr": "3d276fb9a49e094617ae121db2871da4c1a66e7b0e0626b37e79dd671e7581ac",
+      "diagnosticSavingUs": {
+        "lit": 0.0,
+        "repeat": 0.0,
+        "sh": -4.096,
+        "opacity": -5.12,
+        "one": 0.0,
+        "env": -48.128,
+        "one+sh": -4.096,
+        "env+sh": 4.096,
+        "one+env+sh": 4.096,
+        "mask+env+sh": -32.768,
+        "brdf": 12.288,
+        "sunoff": -11.264
+      },
+      "diagnosticImageChanged": [
+        "brdf",
+        "sunoff"
+      ],
+      "passUs": {
+        "old": 699.392,
+        "withOmni": 695.296,
+        "current": 702.464,
+        "godot": 695.296,
+        "pc": 466.944,
+        "pcMath": 583.68
+      },
+      "pairedUs": {
+        "oldMinusgodot": 4.096,
+        "currentMinusgodot": 7.168,
+        "withOmniMinusgodot": 0.0,
+        "godotMinuspc": 228.352,
+        "godotMinuspcMath": 111.616,
+        "oldMinuspc": 232.448
+      },
+      "pairedPercent": 0.586,
+      "fasterRounds": 46
+    },
+    "2": {
+      "hdr": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45",
+      "diagnosticSavingUs": {
+        "lit": 0.0,
+        "repeat": 0.0,
+        "sh": 2.048,
+        "opacity": 1.024,
+        "one": 0.0,
+        "env": 4.096,
+        "one+sh": 2.048,
+        "env+sh": 7.168,
+        "one+env+sh": 7.168,
+        "mask+env+sh": 6.144,
+        "brdf": 2.048,
+        "sunoff": 9.216
+      },
+      "diagnosticImageChanged": [
+        "brdf",
+        "sunoff"
+      ],
+      "passUs": {
+        "old": 51.2,
+        "withOmni": 45.056,
+        "current": 52.224,
+        "godot": 45.056,
+        "pc": 26.624,
+        "pcMath": 31.744
+      },
+      "pairedUs": {
+        "oldMinusgodot": 7.168,
+        "currentMinusgodot": 7.168,
+        "withOmniMinusgodot": 0.0,
+        "godotMinuspc": 18.432,
+        "godotMinuspcMath": 13.312,
+        "oldMinuspc": 25.6
+      },
+      "pairedPercent": 13.725,
+      "fasterRounds": 48
+    },
+    "0": {
+      "hdr": "04f0433039e33bf2ee204689ff3a74d273cd9e5c2a448ca24cc8296306ce7ca3",
+      "diagnosticSavingUs": {
+        "lit": 0.0,
+        "repeat": 0.0,
+        "sh": 3.072,
+        "opacity": 2.048,
+        "one": 0.0,
+        "env": 6.144,
+        "one+sh": 3.072,
+        "env+sh": 8.192,
+        "one+env+sh": 8.192,
+        "mask+env+sh": 9.216,
+        "brdf": 1.024,
+        "sunoff": 11.264,
+        "point": 5.12,
+        "point+env": 10.24,
+        "point+sh": 8.192,
+        "point+env+sh": 11.264,
+        "point+env+sh+mask": 12.288,
+        "flat": 21.504
+      },
+      "diagnosticImageChanged": [
+        "brdf",
+        "flat",
+        "sunoff"
+      ],
+      "passUs": {
+        "old": 31.744,
+        "withOmni": 23.552,
+        "current": 31.744,
+        "godot": 20.48,
+        "pc": 11.264,
+        "pcMath": 11.264
+      },
+      "pairedUs": {
+        "oldMinusgodot": 11.264,
+        "currentMinusgodot": 11.264,
+        "withOmniMinusgodot": 3.072,
+        "godotMinuspc": 8.192,
+        "godotMinuspcMath": 8.192,
+        "oldMinuspc": 20.48
+      },
+      "pairedPercent": 35.484,
+      "fasterRounds": 48
+    },
+    "remaining": {
+      "medianUs": {
+        "godot.lit": 20.48,
+        "pc.lit": 10.24,
+        "godot.noSun": 13.312,
+        "pc.noSun": 10.24,
+        "godot.flat": 10.24,
+        "pc.flat": 10.24,
+        "godot.shared": 361.472,
+        "pc.shared": 360.448
+      },
+      "pairedGapUs": {
+        "lit": 10.24,
+        "noSun": 3.072,
+        "flat": 0.0,
+        "shared": 1.024
+      },
+      "sunDeltaUs": {
+        "godot": 7.168,
+        "pc": 0.0
+      }
+    }
+  },
+  "features": {
+    "sun,second": {
+      "flags": 1,
+      "hdr": "1ad37154a2f2668a95b765aa521af249670c34892a33d6ce9d9e0c3896abf90d"
+    },
+    "sun,decal": {
+      "flags": 1,
+      "hdr": "e24f38146832c3b2eae5a0e616cf54155c3ff472467df5d217460e856afd17ea"
+    },
+    "sun,probe": {
+      "flags": 1,
+      "hdr": "a8b26b803ff5dab6b879d2618413e601dd83455d7d5d1b396c07a7702c492bcd"
+    },
+    "sun,spot": {
+      "flags": 12,
+      "hdr": "a4e3e12e379c7167c26665e29a5ebea168da969ca9e99eaf29cf3f8eb599bcac"
+    },
+    "sun,map": {
+      "flags": 13,
+      "hdr": "9d5d1ef3f7695bfaa6a6dd0cafb669e7cce13ad8630006975053b45842a11942"
+    },
+    "sun,fog": {
+      "flags": 5,
+      "hdr": "48d7791ff9e420e426c787ddaefc7c7573ee602374e91dca0df05e643a75e35f"
+    },
+    "sun,ssr": {
+      "flags": 5,
+      "hdr": "e2d11dbf0d5b74064e2e69562f440057237aaf27b95446205d0d81a96514e161"
+    },
+    "sun,shadow": {
+      "flags": 13,
+      "hdr": "93198ccca20b5a80b54e629ca0641bd5ad6bc60d7e4c4bb0e9350cf5374c8b00"
+    },
+    "sun,skyhigh": {
+      "flags": 5,
+      "hdr": "e74d7c9b69b6100df424f0d5bed12f3d65795569389b4a7d080a9ee5f8aa09b5"
+    },
+    "sun,cast": {
+      "flags": 5,
+      "hdr": "d2067ded292c58cbbe10e49bb761fbeb1f8b4567a328c41727e6e6d5dac6ab3d"
+    },
+    "sun,cast,zero": {
+      "flags": 13,
+      "hdr": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45"
+    },
+    "sun,cast,tiny": {
+      "flags": 5,
+      "hdr": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45"
+    },
+    "sun,mask": {
+      "flags": 13,
+      "hdr": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c"
+    },
+    "sun": {
+      "flags": 13,
+      "hdr": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45"
+    },
+    "no sun": {
+      "flags": 1,
+      "hdr": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c"
+    }
+  },
+  "transition": [
+    {
+      "mark": 50,
+      "flags": [
+        1
+      ],
+      "hash": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c"
+    },
+    {
+      "mark": 130,
+      "flags": [
+        13
+      ],
+      "hash": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45"
+    },
+    {
+      "mark": 210,
+      "flags": [
+        29
+      ],
+      "hash": "04f0433039e33bf2ee204689ff3a74d273cd9e5c2a448ca24cc8296306ce7ca3"
+    },
+    {
+      "mark": 290,
+      "flags": [
+        13
+      ],
+      "hash": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45"
+    },
+    {
+      "mark": 370,
+      "flags": [
+        1
+      ],
+      "hash": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c"
+    }
+  ],
+  "archive": "ea831432babb079094701a2cd70d6ee60fca2afe7ddbf289c4177650f46d34fa"
+}
