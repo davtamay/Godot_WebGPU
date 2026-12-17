@@ -2334,16 +2334,17 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	uint32_t opaque_pass_uniform_buffer_index = _setup_environment(p_render_data, is_reflection_probe, screen_size, screen_size, p_default_bg_color, true, using_motion_pass);
 
-	// Only the opaque and motion lists share these uniforms. One bit covers the
-	// entire group so each combination of missing features does not need a pipeline.
+	// Only the opaque and motion lists share these uniforms. Both specializations
+	// omit the two cluster walks, so check the lists built for this view.
 	SceneShaderForwardClustered::ShaderSpecialization opaque_specialization = base_specialization;
-	if (specialize_simple_views && current_cluster_builder) {
+	if ((specialize_simple_views || specialize_single_directional_light) && current_cluster_builder &&
+			current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_DECAL) == 0 &&
+			current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_REFLECTION_PROBE) == 0) {
 		// RESOLVE_SSR describes the buffer layout even when no reflections are enabled.
 		const uint32_t active_effects = scene_state.ubo.ss_effects_flags & ~SCREEN_SPACE_EFFECTS_FLAGS_RESOLVE_SSR;
-		opaque_specialization.simple_view = p_render_data->directional_light_count == 0 &&
-				!p_render_data->scene_data->has_fog_or_cubemap() && active_effects == 0 &&
-				current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_DECAL) == 0 &&
-				current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_REFLECTION_PROBE) == 0;
+		opaque_specialization.simple_view = specialize_simple_views && p_render_data->directional_light_count == 0 &&
+				!p_render_data->scene_data->has_fog_or_cubemap() && active_effects == 0;
+		opaque_specialization.single_directional_light = specialize_single_directional_light && p_render_data->directional_light_count == 1;
 	}
 
 	RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, p_render_data, is_multiview, radiance_texture, samplers, opaque_pass_uniform_buffer_index, true);
@@ -5323,6 +5324,7 @@ RenderForwardClustered::RenderForwardClustered() {
 	singleton = this;
 	using_webgpu = RD::get_singleton()->get_device_api_name() == "WebGPU";
 	specialize_simple_views = using_webgpu && GLOBAL_GET("rendering/lights_and_shadows/forward_plus/specialize_simple_views");
+	specialize_single_directional_light = using_webgpu && GLOBAL_GET("rendering/lights_and_shadows/forward_plus/specialize_single_directional_light");
 	prefer_opaque_sky_pass = using_webgpu && OS::get_singleton()->has_feature("web_android");
 
 	/* SCENE SHADER */

@@ -1181,7 +1181,11 @@ void fragment_shader(in SceneData scene_data) {
 		scene_data.directional_light_count = 0u;
 		scene_data.flags &= ~uint(SCENE_DATA_FLAGS_USE_FOG | SCENE_DATA_FLAGS_USE_AMBIENT_CUBEMAP | SCENE_DATA_FLAGS_USE_REFLECTION_CUBEMAP);
 		ss_effects_flags = 0u;
+	} else if (sc_single_directional_light()) {
+		// Keep the shadow and lighting loops in sync, including their layer and bake filters.
+		scene_data.directional_light_count = 1u;
 	}
+	bool skip_decals_and_probes = sc_simple_view() || sc_single_directional_light();
 
 	uint instance_index = instance_index_interp;
 
@@ -1568,7 +1572,7 @@ void fragment_shader(in SceneData scene_data) {
 	vec3 vertex_ddx = dFdx(vertex);
 	vec3 vertex_ddy = dFdy(vertex);
 
-	if (!sc_simple_view()) { // process decals
+	if (!skip_decals_and_probes) { // process decals
 
 		uint cluster_decal_offset = cluster_offset + implementation_data.cluster_type_size * 3;
 
@@ -2118,7 +2122,7 @@ void fragment_shader(in SceneData scene_data) {
 		ao_light_affect = mix(ao_light_affect, max(ao_light_affect, implementation_data.ssao_light_affect), implementation_data.ssao_ao_affect);
 	}
 
-	if (!sc_simple_view()) { // process reflections
+	if (!skip_decals_and_probes) { // process reflections
 
 		vec4 reflection_accum = vec4(0.0, 0.0, 0.0, 0.0);
 		vec4 ambient_accum = vec4(0.0, 0.0, 0.0, 0.0);

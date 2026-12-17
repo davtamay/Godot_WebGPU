@@ -175,6 +175,7 @@ private:
 	bool prefer_opaque_sky_pass = false;
 	bool using_webgpu = false;
 	bool specialize_simple_views = false;
+	bool specialize_single_directional_light = false;
 	RID render_base_uniform_set;
 
 	uint64_t lightmap_texture_array_version = 0xFFFFFFFF;

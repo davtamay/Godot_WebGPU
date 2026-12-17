@@ -3222,6 +3222,9 @@
 		<member name="rendering/lights_and_shadows/forward_plus/specialize_simple_views" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the WebGPU Forward+ renderer can use a specialized opaque shader when a view has no decals, reflection probes, directional lights, environment cubemaps, distance fog or screen-space lighting effects. The renderer selects the regular shader whenever any of these features are present. This can reduce GPU time at the cost of compiling additional pipelines. Requires restarting the project and re-exporting web builds.
 		</member>
+		<member name="rendering/lights_and_shadows/forward_plus/specialize_single_directional_light" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the WebGPU Forward+ renderer can specialize the opaque shader for views with exactly one directional light and no decals or reflection probes. This keeps sky reflections, screen-space effects and shadows available. The renderer uses the regular path when the view no longer qualifies. GPU time can decrease at the cost of extra pipeline compilation. Requires restarting the project and re-exporting web builds.
+		</member>
 		<member name="rendering/lights_and_shadows/multi_bounce_occlusion/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
 			[b]Note:[/b] Multi-bounce occlusion is only supported in the Forward+ rendering method.
