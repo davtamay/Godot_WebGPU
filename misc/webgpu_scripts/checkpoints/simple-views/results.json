@@ -1,0 +1,483 @@
+{
+  "archive": "b859accb8b17401da07301014655e0cb4ad3a858cabfe554c2506a74f0763fb2",
+  "build": {
+    "engine": "09c4ac6e7b9fb34044e808d04cd755372419efd2",
+    "template": "441b2652e2166c6976c2993c7fd8012f65ffae29a46e2b28ad7c4776ea3cf4f6",
+    "delta": "ce12b8b6e78d591a988d3a78e5fd72ec8dea81b0210f89bd6ed34ad17b6a32f6",
+    "on": {
+      "index.html": "45dae8c5f2409b300120b0de0e0f63b15dcd09898d9d51ad1815085546956be8",
+      "index.pck": "982980ab47930b133d78a2dabbf3dd6fd1de86fa0a656dd762c524c6c730fb8c",
+      "index.js": "c4ad88694e3a7863e1660fb273592353dc96b8d61be5ad149a5c49b7be2ce38c",
+      "index.wasm": "3c4ac3d51d9110dcef9bd62ec19417dcf463672a380495941024e3e2f7da2b48"
+    },
+    "off": {
+      "index.html": "f0f9c6470d7c4d4e744ad2b6e5ae0181a580fca8e3f2b2f1af6e99fa816cfd92",
+      "index.pck": "bf1ad9e674370d4e36df2cd8e528cc80d267d085e1d0a540173e37a5b0d46b01",
+      "index.js": "c4ad88694e3a7863e1660fb273592353dc96b8d61be5ad149a5c49b7be2ce38c",
+      "index.wasm": "3c4ac3d51d9110dcef9bd62ec19417dcf463672a380495941024e3e2f7da2b48"
+    }
+  },
+  "previousHighFramesOutsideSelector": {
+    "forest": 36,
+    "laboratory": 42
+  },
+  "forward": {
+    "replayUs": {
+      "0": {
+        "godot": 34.816,
+        "m1": 20.48,
+        "m12": 28.672,
+        "m13": 14.336,
+        "m15": 12.288,
+        "m2": 32.768,
+        "m3": 20.48,
+        "m4": 28.672,
+        "m5": 14.336,
+        "m7": 14.336,
+        "m8": 32.768,
+        "m9": 18.432,
+        "playcanvas": 10.24
+      },
+      "2": {
+        "godot": 55.296,
+        "m1": 43.008,
+        "m12": 49.152,
+        "m13": 36.864,
+        "m15": 34.816,
+        "m2": 53.248,
+        "m3": 43.008,
+        "m4": 49.152,
+        "m5": 36.864,
+        "m7": 36.864,
+        "m8": 53.248,
+        "m9": 40.96,
+        "playcanvas": 18.432
+      },
+      "64": {
+        "godot": 759.808,
+        "m1": 759.808,
+        "m12": 739.328,
+        "m13": 731.136,
+        "m15": 727.04,
+        "m2": 755.712,
+        "m3": 743.424,
+        "m4": 739.328,
+        "m5": 755.712,
+        "m7": 741.376,
+        "m8": 749.568,
+        "m9": 735.232,
+        "playcanvas": 419.84
+      }
+    },
+    "native": {
+      "0": {
+        "medianUs": {
+          "generic": 34.816,
+          "current": 34.816,
+          "lit": 16.384,
+          "repeat": 16.384,
+          "off": 34.816
+        },
+        "pairedUs": {
+          "generic": 18.432,
+          "current": 18.432,
+          "repeat": 0.0,
+          "off": 18.432
+        }
+      },
+      "2": {
+        "medianUs": {
+          "generic": 59.392,
+          "current": 57.344,
+          "lit": 38.912,
+          "repeat": 38.912,
+          "off": 55.296
+        },
+        "pairedUs": {
+          "generic": 20.48,
+          "current": 18.432,
+          "repeat": 0.0,
+          "off": 18.432
+        }
+      },
+      "64": {
+        "medianUs": {
+          "generic": 790.528,
+          "current": 763.904,
+          "lit": 698.368,
+          "repeat": 698.368,
+          "off": 763.904
+        },
+        "pairedUs": {
+          "generic": 90.112,
+          "current": 65.536,
+          "repeat": 0.0,
+          "off": 65.536
+        }
+      },
+      "16": {
+        "medianUs": {
+          "generic": 223.232,
+          "current": 215.04,
+          "lit": 186.368,
+          "repeat": 186.368,
+          "off": 215.04
+        },
+        "pairedUs": {
+          "generic": 34.816,
+          "current": 28.672,
+          "repeat": 0.0,
+          "off": 28.672
+        }
+      },
+      "1": {
+        "medianUs": {
+          "generic": 49.152,
+          "current": 47.104,
+          "lit": 28.672,
+          "repeat": 28.672,
+          "off": 47.104
+        },
+        "pairedUs": {
+          "generic": 20.48,
+          "current": 18.432,
+          "repeat": 0.0,
+          "off": 18.432
+        }
+      }
+    },
+    "direct": {
+      "0": {
+        "medianUs": {
+          "generic": 34.816,
+          "current": 34.816,
+          "godot": 16.384,
+          "pc": 10.24,
+          "pcMath": 10.24
+        },
+        "pairedUs": {
+          "generic": 20.48,
+          "current": 18.432,
+          "pc": -6.144,
+          "pcMath": -6.144
+        },
+        "gapsUs": {
+          "currentMinuspc": 24.576,
+          "godotMinuspc": 6.144,
+          "godotMinuspcMath": 6.144,
+          "pcMathMinuspc": 0.0
+        }
+      },
+      "2": {
+        "medianUs": {
+          "generic": 59.392,
+          "current": 57.344,
+          "godot": 38.912,
+          "pc": 22.528,
+          "pcMath": 28.672
+        },
+        "pairedUs": {
+          "generic": 20.48,
+          "current": 18.432,
+          "pc": -16.384,
+          "pcMath": -10.24
+        },
+        "gapsUs": {
+          "currentMinuspc": 34.816,
+          "godotMinuspc": 16.384,
+          "godotMinuspcMath": 10.24,
+          "pcMathMinuspc": 6.144
+        }
+      },
+      "64": {
+        "medianUs": {
+          "generic": 790.528,
+          "current": 763.904,
+          "godot": 700.416,
+          "pc": 436.224,
+          "pcMath": 577.536
+        },
+        "pairedUs": {
+          "generic": 90.112,
+          "current": 65.536,
+          "pc": -262.144,
+          "pcMath": -122.88
+        },
+        "gapsUs": {
+          "currentMinuspc": 327.68,
+          "godotMinuspc": 262.144,
+          "godotMinuspcMath": 122.88,
+          "pcMathMinuspc": 140.288
+        }
+      }
+    }
+  },
+  "reverse": {
+    "replayUs": {
+      "0": {
+        "godot": 34.816,
+        "m1": 20.48,
+        "m12": 28.672,
+        "m13": 14.336,
+        "m15": 12.288,
+        "m2": 32.768,
+        "m3": 20.48,
+        "m4": 28.672,
+        "m5": 14.336,
+        "m7": 14.336,
+        "m8": 34.816,
+        "m9": 18.432,
+        "playcanvas": 10.24
+      },
+      "2": {
+        "godot": 55.296,
+        "m1": 43.008,
+        "m12": 49.152,
+        "m13": 36.864,
+        "m15": 34.816,
+        "m2": 53.248,
+        "m3": 43.008,
+        "m4": 49.152,
+        "m5": 38.912,
+        "m7": 36.864,
+        "m8": 53.248,
+        "m9": 40.96,
+        "playcanvas": 18.432
+      },
+      "64": {
+        "godot": 759.808,
+        "m1": 763.904,
+        "m12": 735.232,
+        "m13": 731.136,
+        "m15": 724.992,
+        "m2": 761.856,
+        "m3": 751.616,
+        "m4": 739.328,
+        "m5": 755.712,
+        "m7": 743.424,
+        "m8": 749.568,
+        "m9": 729.088,
+        "playcanvas": 421.888
+      }
+    },
+    "native": {
+      "1": {
+        "medianUs": {
+          "generic": 49.152,
+          "current": 47.104,
+          "lit": 28.672,
+          "repeat": 28.672,
+          "off": 47.104
+        },
+        "pairedUs": {
+          "generic": 20.48,
+          "current": 18.432,
+          "repeat": 0.0,
+          "off": 18.432
+        }
+      },
+      "16": {
+        "medianUs": {
+          "generic": 221.184,
+          "current": 215.04,
+          "lit": 186.368,
+          "repeat": 186.368,
+          "off": 215.04
+        },
+        "pairedUs": {
+          "generic": 34.816,
+          "current": 28.672,
+          "repeat": 0.0,
+          "off": 28.672
+        }
+      },
+      "64": {
+        "medianUs": {
+          "generic": 790.528,
+          "current": 763.904,
+          "lit": 698.368,
+          "repeat": 698.368,
+          "off": 763.904
+        },
+        "pairedUs": {
+          "generic": 90.112,
+          "current": 65.536,
+          "repeat": 0.0,
+          "off": 65.536
+        }
+      },
+      "2": {
+        "medianUs": {
+          "generic": 59.392,
+          "current": 57.344,
+          "lit": 38.912,
+          "repeat": 38.912,
+          "off": 55.296
+        },
+        "pairedUs": {
+          "generic": 20.48,
+          "current": 18.432,
+          "repeat": 0.0,
+          "off": 18.432
+        }
+      },
+      "0": {
+        "medianUs": {
+          "generic": 34.816,
+          "current": 34.816,
+          "lit": 16.384,
+          "repeat": 16.384,
+          "off": 34.816
+        },
+        "pairedUs": {
+          "generic": 20.48,
+          "current": 18.432,
+          "repeat": 0.0,
+          "off": 18.432
+        }
+      }
+    },
+    "direct": {
+      "64": {
+        "medianUs": {
+          "generic": 790.528,
+          "current": 763.904,
+          "godot": 700.416,
+          "pc": 436.224,
+          "pcMath": 577.536
+        },
+        "pairedUs": {
+          "generic": 90.112,
+          "current": 65.536,
+          "pc": -262.144,
+          "pcMath": -122.88
+        },
+        "gapsUs": {
+          "currentMinuspc": 327.68,
+          "godotMinuspc": 262.144,
+          "godotMinuspcMath": 122.88,
+          "pcMathMinuspc": 140.288
+        }
+      },
+      "2": {
+        "medianUs": {
+          "generic": 59.392,
+          "current": 55.296,
+          "godot": 38.912,
+          "pc": 22.528,
+          "pcMath": 28.672
+        },
+        "pairedUs": {
+          "generic": 20.48,
+          "current": 18.432,
+          "pc": -16.384,
+          "pcMath": -9.216
+        },
+        "gapsUs": {
+          "currentMinuspc": 32.768,
+          "godotMinuspc": 16.384,
+          "godotMinuspcMath": 9.216,
+          "pcMathMinuspc": 6.144
+        }
+      },
+      "0": {
+        "medianUs": {
+          "generic": 34.816,
+          "current": 32.768,
+          "godot": 16.384,
+          "pc": 10.24,
+          "pcMath": 10.24
+        },
+        "pairedUs": {
+          "generic": 18.432,
+          "current": 18.432,
+          "pc": -6.144,
+          "pcMath": -6.144
+        },
+        "gapsUs": {
+          "currentMinuspc": 22.528,
+          "godotMinuspc": 6.144,
+          "godotMinuspcMath": 6.144,
+          "pcMathMinuspc": 0.0
+        }
+      }
+    }
+  },
+  "features": {
+    "color": {
+      "active": true,
+      "hash": "35a960208de6239e71611679d5fb77d53ff362796e3b3ad83c933485d9e00fcb"
+    },
+    "ssr": {
+      "active": false,
+      "hash": "9d3d12134db68ff757657d1065b8670475908a5c92ec6ff4eb862acf27d39814"
+    },
+    "ssil": {
+      "active": false,
+      "hash": "03f77a40dbad711b4f9a867b5b138d4f671d4f33ae98e3d4d8fcf0a6aeac556f"
+    },
+    "ao": {
+      "active": false,
+      "hash": "cbd70976f4efe97f374f29de1f587cc1383986f3f10457312b04f02636e167e7"
+    },
+    "spot": {
+      "active": true,
+      "hash": "493446f794bda9b9a75a8f01c81605fffcd42d10a15527e59ac773e29eb5c98e"
+    },
+    "shadow": {
+      "active": true,
+      "hash": "edfc7a4d49d89307681f35cb2022fca63400c0da360db24ed3365c7ec1372572"
+    },
+    "map": {
+      "active": true,
+      "hash": "a2761c3327963a61f5ab3715959632bb7a6ee04db393a458ea11e744d1879903"
+    },
+    "decal": {
+      "active": false,
+      "hash": "ce8e5d2548be464d4bfc5e73d8c527d1764dd2d5dd85f396844f5ad4ff07931a"
+    },
+    "probe": {
+      "active": false,
+      "hash": "08547d47324c132f3d266f90690bdf8a22bc453f7ad24aa17f21c74ae29dafbc"
+    },
+    "sun": {
+      "active": false,
+      "hash": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45"
+    },
+    "fog": {
+      "active": false,
+      "hash": "b9e6e15f4dd7b30f6352c46ee265357c25bbe9b97e68283f3449c4416b7f1cda"
+    },
+    "skyambient": {
+      "active": false,
+      "hash": "b520e25d90792d8ce001828429dbcfd030d2637e0109433a4800ae49fa2e1790"
+    },
+    "skyreflections": {
+      "active": false,
+      "hash": "6c372438347f3fa9c044b5d91dcb56afc6cf78ca66a686b22398687ffe7e8f12"
+    }
+  },
+  "switch": [
+    {
+      "mark": 50,
+      "flags": [
+        3
+      ],
+      "hash": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c"
+    },
+    {
+      "mark": 130,
+      "flags": [
+        1
+      ],
+      "hash": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45"
+    },
+    {
+      "mark": 210,
+      "flags": [
+        3
+      ],
+      "hash": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c"
+    }
+  ]
+}
