@@ -526,6 +526,11 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		pipeline_key.ubershader = 0;
 
 		bool emulate_point_size = shader->uses_point_size && scene_shader.emulate_point_size;
+		if constexpr (p_pass_mode == PASS_MODE_COLOR && (p_color_pass_flags & (COLOR_PASS_FLAG_MOTION_VECTORS | COLOR_PASS_FLAG_TRANSPARENT | COLOR_PASS_FLAG_MULTIVIEW)) == 0) {
+			// Auto-batching increments the instance record index. MultiMesh transforms share one record.
+			pipeline_specialization.shared_draw_metadata = p_params->draw_metadata && !emulate_point_size && element_info.repeat == 1 &&
+					(surf->owner->instance_count == 1 || pipeline_specialization.multimesh) && !(surf->owner->base_flags & INSTANCE_DATA_FLAG_PARTICLES);
+		}
 
 		const RD::PolygonCullMode cull_mode = shader->get_cull_mode_from_cull_variant(cull_variant);
 		RID vertex_array_rd;
@@ -629,6 +634,17 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 				push_constant.multimesh_motion_vectors_previous_offset = 0;
 			}
 
+			if constexpr (p_pass_mode == PASS_MODE_COLOR && (p_color_pass_flags & (COLOR_PASS_FLAG_MOTION_VECTORS | COLOR_PASS_FLAG_TRANSPARENT | COLOR_PASS_FLAG_MULTIVIEW)) == 0) {
+				// These two words are only needed by material baking and motion vectors respectively.
+				// Keep the current transform offset and the byte size of each slot unchanged.
+				if (pipeline_specialization.shared_draw_metadata && !pipeline_key.ubershader) {
+					const DrawMetadata &metadata = p_params->draw_metadata[i];
+					push_constant.uv_offset = metadata.flags;
+					push_constant.multimesh_motion_vectors_previous_offset = metadata.layer_mask;
+				} else {
+					push_constant.uv_offset = 0;
+				}
+			}
 			size_t push_constant_size = 0;
 			if (pipeline_key.ubershader) {
 				push_constant_size = sizeof(SceneState::PushConstant);
@@ -872,6 +888,11 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
 
 	uint32_t repeats = 0;
 	GeometryInstanceSurfaceDataCache *prev_surface = nullptr;
+	DrawMetadata *snapshot = nullptr;
+	if (specialize_draw_metadata && p_render_list == RENDER_LIST_OPAQUE && element_total > 0) {
+		opaque_metadata.resize(p_offset + element_total);
+		snapshot = opaque_metadata.ptr();
+	}
 	for (uint32_t i = 0; i < element_total; i++) {
 		GeometryInstanceSurfaceDataCache *surface = rl->elements[i + p_offset];
 		GeometryInstanceForwardClustered *inst = surface->owner;
@@ -928,6 +949,10 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
 		instance_data.set_uv_scale(uv_scale);
 
 		scene_state.curr_gpu_ptr[p_render_list][i + p_offset] = instance_data;
+		if (snapshot) {
+			// The owner's flags_cache can change when the shadow lists are built.
+			snapshot[i + p_offset] = { instance_data.flags, instance_data.layer_mask };
+		}
 
 		const bool cant_repeat = instance_data.flags & INSTANCE_DATA_FLAG_MULTIMESH || inst->mesh_instance.is_valid();
 
@@ -2377,6 +2402,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			uint32_t opaque_color_pass_flags = using_motion_pass ? (color_pass_flags & ~uint32_t(COLOR_PASS_FLAG_MOTION_VECTORS)) : color_pass_flags;
 			RID opaque_framebuffer = using_motion_pass ? rb_data->get_color_pass_fb(opaque_color_pass_flags) : color_framebuffer;
 			RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_COLOR, opaque_color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, opaque_specialization, !is_reflection_probe);
+			if (specialize_draw_metadata && !is_reflection_probe && !is_multiview && !(opaque_color_pass_flags & COLOR_PASS_FLAG_MOTION_VECTORS) &&
+					opaque_metadata.size() == render_list[RENDER_LIST_OPAQUE].elements.size()) {
+				render_list_params.draw_metadata = opaque_metadata.ptr();
+			}
 			RD::FramebufferFormatID fb_format = RD::get_singleton()->framebuffer_get_format(opaque_framebuffer);
 			render_list_params.framebuffer_format = fb_format;
 			RD::DrawListID draw_list = RD::get_singleton()->draw_list_begin(opaque_framebuffer, RD::DrawFlags(load_color ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_COLOR_ALL) | (depth_pre_pass ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_DEPTH), c, 0.0f, 0u, p_render_data->render_region);
@@ -5403,6 +5432,9 @@ RenderForwardClustered::RenderForwardClustered() {
 
 		if (GLOBAL_GET("rendering/lights_and_shadows/forward_plus/forward_instance_metadata")) {
 			defines += "\n#define FORWARD_INSTANCE_METADATA\n";
+		} else if (GLOBAL_GET("rendering/lights_and_shadows/forward_plus/specialize_draw_metadata")) {
+			defines += "\n#define SPECIALIZE_DRAW_METADATA\n";
+			specialize_draw_metadata = using_webgpu;
 		}
 		if (GLOBAL_GET("rendering/lights_and_shadows/forward_plus/omni_light_texture") && RendererRD::LightStorage::get_singleton()->enable_omni_light_texture(get_max_elements())) {
 			defines += "\n#define USE_OMNI_LIGHT_TEXTURE\n";

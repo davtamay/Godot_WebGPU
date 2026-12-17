@@ -176,6 +176,12 @@ private:
 	bool using_webgpu = false;
 	bool specialize_simple_views = false;
 	bool specialize_single_directional_light = false;
+	bool specialize_draw_metadata = false;
+	struct DrawMetadata {
+		uint32_t flags;
+		uint32_t layer_mask;
+	};
+	LocalVector<DrawMetadata> opaque_metadata;
 	RID render_base_uniform_set;
 
 	uint64_t lightmap_texture_array_version = 0xFFFFFFFF;
@@ -229,6 +235,7 @@ private:
 	struct RenderListParameters {
 		GeometryInstanceSurfaceDataCache **elements = nullptr;
 		RenderElementInfo *element_info = nullptr;
+		const DrawMetadata *draw_metadata = nullptr;
 		int element_count = 0;
 		bool reverse_cull = false;
 		PassMode pass_mode = PASS_MODE_COLOR;

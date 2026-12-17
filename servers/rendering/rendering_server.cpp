@@ -3686,6 +3686,7 @@ void RenderingServer::init() {
 
 	GLOBAL_DEF_RST("rendering/lights_and_shadows/use_physical_light_units", false);
 	GLOBAL_DEF_RST("rendering/lights_and_shadows/forward_plus/forward_instance_metadata", false);
+	GLOBAL_DEF_RST("rendering/lights_and_shadows/forward_plus/specialize_draw_metadata", false);
 	GLOBAL_DEF_RST("rendering/lights_and_shadows/forward_plus/omni_light_texture", false);
 	GLOBAL_DEF_RST("rendering/lights_and_shadows/forward_plus/specialize_simple_views", false);
 	GLOBAL_DEF_RST("rendering/lights_and_shadows/forward_plus/specialize_single_directional_light", false);

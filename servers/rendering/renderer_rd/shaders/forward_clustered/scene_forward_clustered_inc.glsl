@@ -198,6 +198,12 @@ bool sc_skip_volumetric_fog_and_gi_buffers() {
 	return ((sc_packed_1() >> 16) & 1U) != 0;
 }
 
+#ifdef SPECIALIZE_DRAW_METADATA
+bool sc_shared_draw_metadata() {
+	return ((sc_packed_1() >> 17) & 1U) != 0;
+}
+#endif
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;

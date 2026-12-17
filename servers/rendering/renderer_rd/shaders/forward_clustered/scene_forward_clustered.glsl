@@ -1208,8 +1208,14 @@ void fragment_shader(in SceneData scene_data) {
 #define FRAGMENT_INSTANCE_LAYER_MASK instance_metadata_interp.z
 #else
 	uint instance_index = instance_index_interp;
+#if defined(SPECIALIZE_DRAW_METADATA) && !defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED) && !defined(MOTION_VECTORS) && !defined(UBERSHADER)
+	// Reuse the material-baking and previous-motion slots only for eligible opaque draws.
+#define FRAGMENT_INSTANCE_FLAGS (sc_shared_draw_metadata() ? draw_call.uv_offset : instances.data[instance_index].flags)
+#define FRAGMENT_INSTANCE_LAYER_MASK (sc_shared_draw_metadata() ? draw_call.multimesh_motion_vectors_previous_offset : instances.data[instance_index].layer_mask)
+#else
 #define FRAGMENT_INSTANCE_FLAGS instances.data[instance_index].flags
 #define FRAGMENT_INSTANCE_LAYER_MASK instances.data[instance_index].layer_mask
+#endif
 #endif
 
 #ifdef PREMUL_ALPHA_USED
