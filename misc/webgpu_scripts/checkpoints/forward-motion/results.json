@@ -1,0 +1,140 @@
+{
+  "packs": {
+    "motion-fix": {
+      "on": {
+        "pipelines": 9,
+        "bytes": 494568
+      },
+      "off": {
+        "pipelines": 9,
+        "bytes": 396062
+      }
+    },
+    "depth": {
+      "on": {
+        "pipelines": 12,
+        "bytes": 598276
+      },
+      "off": {
+        "pipelines": 12,
+        "bytes": 570114
+      }
+    }
+  },
+  "runs": {
+    "depth/stable": {
+      "on": {
+        "passes": 390,
+        "missing": 0,
+        "images": 36
+      },
+      "off": {
+        "passes": 390,
+        "missing": 0,
+        "images": 36
+      }
+    },
+    "depth/specular": {
+      "on": {
+        "passes": 650,
+        "missing": 0,
+        "images": 60
+      },
+      "off": {
+        "passes": 650,
+        "missing": 0,
+        "images": 60
+      }
+    },
+    "depth/record": {
+      "on": {
+        "passes": 520,
+        "missing": 0,
+        "images": 48
+      },
+      "off": {
+        "passes": 520,
+        "missing": 0,
+        "images": 48
+      }
+    },
+    "depth/warm": {
+      "on": {
+        "passes": 520,
+        "missing": 0,
+        "images": 48
+      },
+      "off": {
+        "passes": 520,
+        "missing": 0,
+        "images": 48
+      }
+    },
+    "depth/omit": {
+      "off": {
+        "passes": 520,
+        "missing": 1,
+        "images": 48
+      },
+      "on": {
+        "passes": 520,
+        "missing": 1,
+        "images": 48
+      }
+    },
+    "depth/repeat": {
+      "off": {
+        "passes": 520,
+        "missing": 0,
+        "images": 48
+      },
+      "on": {
+        "passes": 520,
+        "missing": 0,
+        "images": 48
+      }
+    },
+    "motion-fix/record": {
+      "on": {
+        "passes": 520,
+        "missing": 63,
+        "images": 48
+      },
+      "off": {
+        "passes": 520,
+        "missing": 66,
+        "images": 48
+      }
+    },
+    "motion-fix/warm": {
+      "on": {
+        "passes": 520,
+        "missing": 1,
+        "images": 48
+      },
+      "off": {
+        "passes": 520,
+        "missing": 1,
+        "images": 48
+      }
+    },
+    "depth/automatic": {
+      "on": {
+        "passes": 520,
+        "missing": 0,
+        "images": 48
+      }
+    }
+  },
+  "automatic": {
+    "pack": "cd899aacd704e41fbec2055d84438aab446259903abe710016ef4f15ada49df7",
+    "prepared": 20
+  },
+  "mission": {
+    "saved": 6,
+    "postWarmupMaxMs": 23.339,
+    "warmupMaxMs": 3720.02,
+    "tailCallbackMaxMs": 19.88
+  },
+  "archiveSha256": "59bba7963ef78e73a8bbf63ef59e8c702b83fb58df092c3600ccf4e8cf83346e"
+}

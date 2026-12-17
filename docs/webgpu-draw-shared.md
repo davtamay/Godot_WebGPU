@@ -77,6 +77,8 @@ The laboratory result is smaller than the repeat variability. This test cannot e
 
 ## Changes during play
 
+The [motion and fallback follow-up](webgpu-forward-motion.md) tests the corrections separately from these original measurements.
+
 A separate scene switches between one mesh, two auto-batched meshes with different layer masks, swapped masks, changed scale, MultiMesh, shadows, temporal anti-aliasing (TAA) and the original mesh again. We captured ticks 1, 2, 48 and 52 of 16 states with render bundles disabled for inspection. The original template, new template with the setting off and new template with it on produced the same 60 nonempty HDR samples. At the first MultiMesh transition the generic fallback handled the draw before specialization finished. The subsequent masked and restored MultiMesh draws used the new path.
 
 **The four remaining samples failed a visibility check in all three builds.** Switching TAA on changes the framebuffer, and the driver can skip scene draws until a matching pipeline is ready. All three builds only cleared the attachments at those sample points. Waiting for compilation in a desktop diagnostic restored geometry and gave identical color hashes on all 64 samples. The velocity target remained at its clear value in all three even with geometry. The second problem concerns the WebGPU motion-vector output layout. The wait switch is unsafe as a production workaround on devices susceptible to compiler hangs. It is absent from the live mission runs.
