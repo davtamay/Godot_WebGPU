@@ -1,0 +1,2043 @@
+{
+  "browser": "159.0.8154.59",
+  "engine": "79bbe29430ca5d039c1882946652157235a9cd53",
+  "orders": {
+    "forward": {
+      "0": {
+        "frames": [
+          {
+            "width": 745,
+            "height": 300,
+            "lights": 0,
+            "covered": 164675,
+            "visits": {
+              "godot": [
+                0,
+                0
+              ],
+              "pc": [
+                0,
+                0
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 2.304,
+              "pc.lit": 1.408,
+              "pcMath.both": 1.536,
+              "godot.buffer": 2.304,
+              "godot.direct": 1.28,
+              "pc.direct": 1.28,
+              "godot.empty": 0.192,
+              "pc.empty": 0.384,
+              "godot.repeat": 2.304,
+              "pc.repeat": 1.344
+            },
+            "nativeGap": 0.96,
+            "sameEquationsGap": 0.768,
+            "equationChange": 0.128,
+            "flatGap": 0.0,
+            "emptyGap": -0.128,
+            "godotShading": 1.024,
+            "pcShading": 0.0,
+            "excessShading": 1.024,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.128,
+              "pc": 0.128
+            }
+          },
+          {
+            "width": 1490,
+            "height": 600,
+            "lights": 0,
+            "covered": 659428,
+            "visits": {
+              "godot": [
+                0,
+                0
+              ],
+              "pc": [
+                0,
+                0
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 9.216,
+              "pc.lit": 4.864,
+              "pcMath.both": 5.888,
+              "godot.buffer": 9.216,
+              "godot.direct": 4.864,
+              "pc.direct": 4.864,
+              "godot.empty": 0.512,
+              "pc.empty": 0.768,
+              "godot.repeat": 9.216,
+              "pc.repeat": 4.736
+            },
+            "nativeGap": 4.352,
+            "sameEquationsGap": 3.328,
+            "equationChange": 1.28,
+            "flatGap": 0.0,
+            "emptyGap": -0.256,
+            "godotShading": 4.352,
+            "pcShading": 0.0,
+            "excessShading": 4.352,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.128
+            }
+          },
+          {
+            "width": 2235,
+            "height": 900,
+            "lights": 0,
+            "covered": 1483186,
+            "visits": {
+              "godot": [
+                0,
+                0
+              ],
+              "pc": [
+                0,
+                0
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 20.48,
+              "pc.lit": 11.264,
+              "pcMath.both": 13.824,
+              "godot.buffer": 20.48,
+              "godot.direct": 10.752,
+              "pc.direct": 11.264,
+              "godot.empty": 1.024,
+              "pc.empty": 1.792,
+              "godot.repeat": 20.48,
+              "pc.repeat": 11.264
+            },
+            "nativeGap": 9.344,
+            "sameEquationsGap": 6.656,
+            "equationChange": 2.816,
+            "flatGap": -0.512,
+            "emptyGap": -0.768,
+            "godotShading": 9.856,
+            "pcShading": 0.0,
+            "excessShading": 9.984,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.256
+            }
+          },
+          {
+            "width": 2980,
+            "height": 1200,
+            "lights": 0,
+            "covered": 2636318,
+            "visits": {
+              "godot": [
+                0,
+                0
+              ],
+              "pc": [
+                0,
+                0
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 36.608,
+              "pc.lit": 19.712,
+              "pcMath.both": 25.088,
+              "godot.buffer": 36.608,
+              "godot.direct": 18.176,
+              "pc.direct": 19.712,
+              "godot.empty": 1.536,
+              "pc.empty": 5.632,
+              "godot.repeat": 36.352,
+              "pc.repeat": 19.712
+            },
+            "nativeGap": 16.896,
+            "sameEquationsGap": 11.52,
+            "equationChange": 5.376,
+            "flatGap": -1.536,
+            "emptyGap": -3.968,
+            "godotShading": 18.432,
+            "pcShading": 0.0,
+            "excessShading": 18.176,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": -0.256,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.256,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 2118,
+            "height": 853,
+            "lights": 0,
+            "covered": 1331726,
+            "visits": {
+              "godot": [
+                0,
+                0
+              ],
+              "pc": [
+                0,
+                0
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 18.432,
+              "pc.lit": 9.984,
+              "pcMath.both": 12.032,
+              "godot.buffer": 18.432,
+              "godot.direct": 9.984,
+              "pc.direct": 9.984,
+              "godot.empty": 1.024,
+              "pc.empty": 1.536,
+              "godot.repeat": 18.432,
+              "pc.repeat": 10.24
+            },
+            "nativeGap": 8.448,
+            "sameEquationsGap": 6.4,
+            "equationChange": 2.048,
+            "flatGap": -0.256,
+            "emptyGap": -0.768,
+            "godotShading": 8.704,
+            "pcShading": 0.0,
+            "excessShading": 8.704,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.256
+            }
+          }
+        ],
+        "fits": {
+          "nativeGap": {
+            "usPerMillionCovered": 6.406,
+            "interceptUs": -0.02919,
+            "r2": 0.99968,
+            "holdoutResidualUs": -0.05385
+          },
+          "sameEquationsGap": {
+            "usPerMillionCovered": 4.29378,
+            "interceptUs": 0.26131,
+            "r2": 0.99845,
+            "holdoutResidualUs": 0.42055
+          },
+          "flatGap": {
+            "usPerMillionCovered": -0.65035,
+            "interceptUs": 0.29177,
+            "r2": 0.94177,
+            "holdoutResidualUs": 0.31832
+          },
+          "emptyGap": {
+            "usPerMillionCovered": -1.55963,
+            "interceptUs": 0.64755,
+            "r2": 0.8637,
+            "holdoutResidualUs": 0.66145
+          },
+          "excessShading": {
+            "usPerMillionCovered": 6.94345,
+            "interceptUs": -0.19742,
+            "r2": 0.99985,
+            "holdoutResidualUs": -0.34535
+          }
+        },
+        "area": [
+          {
+            "span": 264,
+            "covered": 175032,
+            "medianUs": {
+              "godot.lit": 3.072,
+              "pc.lit": 2.304,
+              "pcMath.both": 2.56,
+              "godot.direct": 2.304,
+              "pc.direct": 2.56,
+              "godot.repeat": 3.072
+            },
+            "nativeGap": 0.768,
+            "flatGap": -0.256,
+            "sameEquationsGap": 0.512,
+            "repeatSpread": 0.0
+          },
+          {
+            "span": 530,
+            "covered": 351390,
+            "medianUs": {
+              "godot.lit": 5.12,
+              "pc.lit": 3.584,
+              "pcMath.both": 3.84,
+              "godot.direct": 3.584,
+              "pc.direct": 3.584,
+              "godot.repeat": 5.12
+            },
+            "nativeGap": 1.536,
+            "flatGap": 0.0,
+            "sameEquationsGap": 1.28,
+            "repeatSpread": 0.0
+          },
+          {
+            "span": 1060,
+            "covered": 702554,
+            "medianUs": {
+              "godot.lit": 9.728,
+              "pc.lit": 6.144,
+              "pcMath.both": 6.656,
+              "godot.direct": 5.376,
+              "pc.direct": 6.144,
+              "godot.repeat": 9.856
+            },
+            "nativeGap": 3.584,
+            "flatGap": -0.768,
+            "sameEquationsGap": 3.072,
+            "repeatSpread": 0.256
+          },
+          {
+            "span": 2118,
+            "covered": 1331726,
+            "medianUs": {
+              "godot.lit": 18.432,
+              "pc.lit": 9.984,
+              "pcMath.both": 12.032,
+              "godot.direct": 9.728,
+              "pc.direct": 9.984,
+              "godot.repeat": 18.432
+            },
+            "nativeGap": 8.448,
+            "flatGap": -0.256,
+            "sameEquationsGap": 6.4,
+            "repeatSpread": 0.0
+          }
+        ],
+        "factor": {
+          "us": {
+            "lit": 18.432,
+            "repeat": 18.432,
+            "flags": 17.92,
+            "layer": 17.92,
+            "both": 16.896,
+            "white": 17.92,
+            "white+both": 16.384,
+            "unroll": 18.432,
+            "unroll+both": 16.896,
+            "white+unroll+both": 16.384
+          },
+          "savingUs": {
+            "repeat": 0.0,
+            "flags": 0.512,
+            "layer": 0.512,
+            "both": 1.536,
+            "white": 0.768,
+            "white+both": 2.048,
+            "unroll": 0.0,
+            "unroll+both": 1.536,
+            "white+unroll+both": 2.048
+          },
+          "wins": {
+            "repeat": 3,
+            "flags": 30,
+            "layer": 30,
+            "both": 30,
+            "white": 30,
+            "white+both": 30,
+            "unroll": 4,
+            "unroll+both": 30,
+            "white+unroll+both": 30
+          },
+          "spread": 0.0
+        }
+      },
+      "4": {
+        "frames": [
+          {
+            "width": 745,
+            "height": 300,
+            "lights": 4,
+            "covered": 164675,
+            "visits": {
+              "godot": [
+                59471,
+                14883
+              ],
+              "pc": [
+                55776,
+                14883
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 3.072,
+              "pc.lit": 1.664,
+              "pcMath.both": 2.048,
+              "godot.buffer": 3.136,
+              "godot.direct": 1.28,
+              "pc.direct": 1.408,
+              "godot.empty": 0.256,
+              "pc.empty": 0.384,
+              "godot.repeat": 3.072,
+              "pc.repeat": 1.664
+            },
+            "nativeGap": 1.408,
+            "sameEquationsGap": 1.024,
+            "equationChange": 0.384,
+            "flatGap": 0.0,
+            "emptyGap": -0.128,
+            "godotShading": 1.792,
+            "pcShading": 0.256,
+            "excessShading": 1.472,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.128
+            }
+          },
+          {
+            "width": 1490,
+            "height": 600,
+            "lights": 4,
+            "covered": 659428,
+            "visits": {
+              "godot": [
+                202258,
+                59631
+              ],
+              "pc": [
+                222150,
+                59631
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 12.032,
+              "pc.lit": 6.4,
+              "pcMath.both": 7.936,
+              "godot.buffer": 12.032,
+              "godot.direct": 4.864,
+              "pc.direct": 4.864,
+              "godot.empty": 0.512,
+              "pc.empty": 0.768,
+              "godot.repeat": 12.032,
+              "pc.repeat": 6.4
+            },
+            "nativeGap": 5.632,
+            "sameEquationsGap": 3.84,
+            "equationChange": 1.792,
+            "flatGap": 0.0,
+            "emptyGap": -0.256,
+            "godotShading": 7.168,
+            "pcShading": 1.536,
+            "excessShading": 5.76,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 2235,
+            "height": 900,
+            "lights": 4,
+            "covered": 1483186,
+            "visits": {
+              "godot": [
+                420855,
+                134055
+              ],
+              "pc": [
+                500135,
+                134055
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 26.368,
+              "pc.lit": 15.104,
+              "pcMath.both": 18.432,
+              "godot.buffer": 26.624,
+              "godot.direct": 10.496,
+              "pc.direct": 11.264,
+              "godot.empty": 1.024,
+              "pc.empty": 1.792,
+              "godot.repeat": 26.368,
+              "pc.repeat": 15.104
+            },
+            "nativeGap": 11.264,
+            "sameEquationsGap": 7.936,
+            "equationChange": 3.328,
+            "flatGap": -0.768,
+            "emptyGap": -0.768,
+            "godotShading": 15.872,
+            "pcShading": 3.84,
+            "excessShading": 12.032,
+            "bufferCost": 0.256,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.256,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 2980,
+            "height": 1200,
+            "lights": 4,
+            "covered": 2636318,
+            "visits": {
+              "godot": [
+                725607,
+                238269
+              ],
+              "pc": [
+                887781,
+                238269
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 47.104,
+              "pc.lit": 27.136,
+              "pcMath.both": 33.536,
+              "godot.buffer": 47.36,
+              "godot.direct": 18.432,
+              "pc.direct": 19.712,
+              "godot.empty": 1.536,
+              "pc.empty": 5.376,
+              "godot.repeat": 46.848,
+              "pc.repeat": 27.136
+            },
+            "nativeGap": 19.968,
+            "sameEquationsGap": 13.568,
+            "equationChange": 6.4,
+            "flatGap": -1.536,
+            "emptyGap": -3.84,
+            "godotShading": 28.672,
+            "pcShading": 7.168,
+            "excessShading": 21.504,
+            "bufferCost": 0.256,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.256,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 2118,
+            "height": 853,
+            "lights": 4,
+            "covered": 1331726,
+            "visits": {
+              "godot": [
+                384410,
+                120342
+              ],
+              "pc": [
+                450012,
+                120342
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 23.808,
+              "pc.lit": 13.312,
+              "pcMath.both": 16.384,
+              "godot.buffer": 24.064,
+              "godot.direct": 9.984,
+              "pc.direct": 10.24,
+              "godot.empty": 1.024,
+              "pc.empty": 1.536,
+              "godot.repeat": 23.808,
+              "pc.repeat": 13.312
+            },
+            "nativeGap": 10.496,
+            "sameEquationsGap": 7.424,
+            "equationChange": 3.072,
+            "flatGap": -0.256,
+            "emptyGap": -0.768,
+            "godotShading": 13.824,
+            "pcShading": 3.072,
+            "excessShading": 10.752,
+            "bufferCost": 0.256,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.0
+            }
+          }
+        ],
+        "fits": {
+          "nativeGap": {
+            "usPerMillionCovered": 7.42225,
+            "interceptUs": 0.39483,
+            "r2": 0.99906,
+            "holdoutResidualUs": 0.21677
+          },
+          "sameEquationsGap": {
+            "usPerMillionCovered": 5.04051,
+            "interceptUs": 0.36242,
+            "r2": 0.99923,
+            "holdoutResidualUs": 0.349
+          },
+          "flatGap": {
+            "usPerMillionCovered": -0.66843,
+            "interceptUs": 0.25011,
+            "r2": 0.9647,
+            "holdoutResidualUs": 0.38405
+          },
+          "emptyGap": {
+            "usPerMillionCovered": -1.50844,
+            "interceptUs": 0.61629,
+            "r2": 0.86737,
+            "holdoutResidualUs": 0.62455
+          },
+          "excessShading": {
+            "usPerMillionCovered": 8.05003,
+            "interceptUs": 0.24295,
+            "r2": 0.99966,
+            "holdoutResidualUs": -0.21139
+          }
+        },
+        "factor": {
+          "us": {
+            "lit": 24.064,
+            "repeat": 24.064,
+            "flags": 23.552,
+            "layer": 23.552,
+            "both": 22.784,
+            "white": 23.552,
+            "white+both": 22.272,
+            "unroll": 24.064,
+            "unroll+both": 22.784,
+            "white+unroll+both": 22.528
+          },
+          "savingUs": {
+            "repeat": 0.0,
+            "flags": 0.512,
+            "layer": 0.512,
+            "both": 1.28,
+            "white": 0.512,
+            "white+both": 1.536,
+            "unroll": 0.0,
+            "unroll+both": 1.28,
+            "white+unroll+both": 1.536
+          },
+          "wins": {
+            "repeat": 9,
+            "flags": 28,
+            "layer": 27,
+            "both": 30,
+            "white": 28,
+            "white+both": 30,
+            "unroll": 6,
+            "unroll+both": 29,
+            "white+unroll+both": 30
+          },
+          "spread": 0.128
+        }
+      },
+      "14": {
+        "frames": [
+          {
+            "width": 745,
+            "height": 300,
+            "lights": 14,
+            "covered": 164675,
+            "visits": {
+              "godot": [
+                298340,
+                113379
+              ],
+              "pc": [
+                544753,
+                113376
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 4.48,
+              "pc.lit": 3.584,
+              "pcMath.both": 3.84,
+              "godot.buffer": 4.608,
+              "godot.direct": 1.28,
+              "pc.direct": 1.408,
+              "godot.empty": 0.256,
+              "pc.empty": 0.384,
+              "godot.repeat": 4.48,
+              "pc.repeat": 3.584
+            },
+            "nativeGap": 0.896,
+            "sameEquationsGap": 0.64,
+            "equationChange": 0.384,
+            "flatGap": 0.0,
+            "emptyGap": -0.128,
+            "godotShading": 3.2,
+            "pcShading": 2.176,
+            "excessShading": 1.024,
+            "bufferCost": 0.128,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 1490,
+            "height": 600,
+            "lights": 14,
+            "covered": 659428,
+            "visits": {
+              "godot": [
+                1071617,
+                453765
+              ],
+              "pc": [
+                2182134,
+                453766
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 16.896,
+              "pc.lit": 13.312,
+              "pcMath.both": 14.72,
+              "godot.buffer": 17.408,
+              "godot.direct": 4.864,
+              "pc.direct": 4.736,
+              "godot.empty": 0.512,
+              "pc.empty": 0.768,
+              "godot.repeat": 16.896,
+              "pc.repeat": 13.312
+            },
+            "nativeGap": 3.584,
+            "sameEquationsGap": 2.304,
+            "equationChange": 1.28,
+            "flatGap": 0.0,
+            "emptyGap": -0.256,
+            "godotShading": 12.032,
+            "pcShading": 8.704,
+            "excessShading": 3.456,
+            "bufferCost": 0.512,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 2235,
+            "height": 900,
+            "lights": 14,
+            "covered": 1483186,
+            "visits": {
+              "godot": [
+                2309313,
+                1020790
+              ],
+              "pc": [
+                4907587,
+                1020790
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 37.376,
+              "pc.lit": 30.72,
+              "pcMath.both": 33.28,
+              "godot.buffer": 38.656,
+              "godot.direct": 10.752,
+              "pc.direct": 11.264,
+              "godot.empty": 1.024,
+              "pc.empty": 1.792,
+              "godot.repeat": 37.376,
+              "pc.repeat": 30.72
+            },
+            "nativeGap": 6.656,
+            "sameEquationsGap": 4.096,
+            "equationChange": 2.816,
+            "flatGap": -0.64,
+            "emptyGap": -0.768,
+            "godotShading": 26.624,
+            "pcShading": 19.2,
+            "excessShading": 7.424,
+            "bufferCost": 1.28,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.256
+            }
+          },
+          {
+            "width": 2980,
+            "height": 1200,
+            "lights": 14,
+            "covered": 2636318,
+            "visits": {
+              "godot": [
+                4016977,
+                1814427
+              ],
+              "pc": [
+                8725254,
+                1814428
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 66.56,
+              "pc.lit": 55.552,
+              "pcMath.both": 60.416,
+              "godot.buffer": 68.352,
+              "godot.direct": 18.432,
+              "pc.direct": 19.968,
+              "godot.empty": 1.536,
+              "pc.empty": 5.632,
+              "godot.repeat": 65.792,
+              "pc.repeat": 55.808
+            },
+            "nativeGap": 10.752,
+            "sameEquationsGap": 6.016,
+            "equationChange": 4.864,
+            "flatGap": -1.28,
+            "emptyGap": -3.968,
+            "godotShading": 47.872,
+            "pcShading": 35.84,
+            "excessShading": 12.032,
+            "bufferCost": 2.048,
+            "repeatDelta": {
+              "godot": -0.384,
+              "pc": 0.128
+            },
+            "repeatSpread": {
+              "godot": 0.512,
+              "pc": 0.512
+            }
+          },
+          {
+            "width": 2118,
+            "height": 853,
+            "lights": 14,
+            "covered": 1331726,
+            "visits": {
+              "godot": [
+                2087558,
+                916633
+              ],
+              "pc": [
+                4407445,
+                916634
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 33.536,
+              "pc.lit": 27.136,
+              "pcMath.both": 29.44,
+              "godot.buffer": 34.816,
+              "godot.direct": 9.984,
+              "pc.direct": 10.24,
+              "godot.empty": 1.024,
+              "pc.empty": 1.664,
+              "godot.repeat": 33.536,
+              "pc.repeat": 26.88
+            },
+            "nativeGap": 6.656,
+            "sameEquationsGap": 4.096,
+            "equationChange": 2.56,
+            "flatGap": -0.256,
+            "emptyGap": -0.768,
+            "godotShading": 23.808,
+            "pcShading": 16.896,
+            "excessShading": 6.784,
+            "bufferCost": 1.28,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.256
+            }
+          }
+        ],
+        "fits": {
+          "nativeGap": {
+            "usPerMillionCovered": 3.90539,
+            "interceptUs": 0.64533,
+            "r2": 0.99313,
+            "holdoutResidualUs": 0.80977
+          },
+          "sameEquationsGap": {
+            "usPerMillionCovered": 2.11983,
+            "interceptUs": 0.6441,
+            "r2": 0.97915,
+            "holdoutResidualUs": 0.62887
+          },
+          "flatGap": {
+            "usPerMillionCovered": -0.55703,
+            "interceptUs": 0.20843,
+            "r2": 0.9647,
+            "holdoutResidualUs": 0.27738
+          },
+          "emptyGap": {
+            "usPerMillionCovered": -1.55963,
+            "interceptUs": 0.64755,
+            "r2": 0.8637,
+            "holdoutResidualUs": 0.66145
+          },
+          "excessShading": {
+            "usPerMillionCovered": 4.45337,
+            "interceptUs": 0.48008,
+            "r2": 0.9973,
+            "holdoutResidualUs": 0.37326
+          }
+        },
+        "factor": {
+          "us": {
+            "lit": 33.792,
+            "repeat": 33.792,
+            "flags": 33.28,
+            "layer": 33.536,
+            "both": 32.512,
+            "white": 34.304,
+            "white+both": 33.408,
+            "unroll": 33.792,
+            "unroll+both": 32.512,
+            "white+unroll+both": 33.28
+          },
+          "savingUs": {
+            "repeat": 0.0,
+            "flags": 0.512,
+            "layer": 0.256,
+            "both": 1.28,
+            "white": -0.512,
+            "white+both": 0.512,
+            "unroll": 0.0,
+            "unroll+both": 1.28,
+            "white+unroll+both": 0.512
+          },
+          "wins": {
+            "repeat": 4,
+            "flags": 30,
+            "layer": 23,
+            "both": 30,
+            "white": 0,
+            "white+both": 27,
+            "unroll": 6,
+            "unroll+both": 30,
+            "white+unroll+both": 29
+          },
+          "spread": 0.0
+        }
+      }
+    },
+    "reverse": {
+      "0": {
+        "frames": [
+          {
+            "width": 745,
+            "height": 300,
+            "lights": 0,
+            "covered": 164675,
+            "visits": {
+              "godot": [
+                0,
+                0
+              ],
+              "pc": [
+                0,
+                0
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 2.304,
+              "pc.lit": 1.408,
+              "pcMath.both": 1.536,
+              "godot.buffer": 2.304,
+              "godot.direct": 1.28,
+              "pc.direct": 1.28,
+              "godot.empty": 0.128,
+              "pc.empty": 0.384,
+              "godot.repeat": 2.304,
+              "pc.repeat": 1.408
+            },
+            "nativeGap": 1.024,
+            "sameEquationsGap": 0.768,
+            "equationChange": 0.128,
+            "flatGap": 0.0,
+            "emptyGap": -0.128,
+            "godotShading": 1.024,
+            "pcShading": 0.0,
+            "excessShading": 1.024,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.128,
+              "pc": 0.128
+            }
+          },
+          {
+            "width": 1490,
+            "height": 600,
+            "lights": 0,
+            "covered": 659428,
+            "visits": {
+              "godot": [
+                0,
+                0
+              ],
+              "pc": [
+                0,
+                0
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 9.216,
+              "pc.lit": 4.864,
+              "pcMath.both": 5.888,
+              "godot.buffer": 9.216,
+              "godot.direct": 4.864,
+              "pc.direct": 4.736,
+              "godot.empty": 0.512,
+              "pc.empty": 1.024,
+              "godot.repeat": 9.216,
+              "pc.repeat": 4.864
+            },
+            "nativeGap": 4.352,
+            "sameEquationsGap": 3.072,
+            "equationChange": 1.28,
+            "flatGap": 0.0,
+            "emptyGap": -0.512,
+            "godotShading": 4.352,
+            "pcShading": 0.0,
+            "excessShading": 4.352,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 2235,
+            "height": 900,
+            "lights": 0,
+            "covered": 1483186,
+            "visits": {
+              "godot": [
+                0,
+                0
+              ],
+              "pc": [
+                0,
+                0
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 20.48,
+              "pc.lit": 11.264,
+              "pcMath.both": 13.824,
+              "godot.buffer": 20.48,
+              "godot.direct": 10.496,
+              "pc.direct": 11.264,
+              "godot.empty": 1.024,
+              "pc.empty": 1.792,
+              "godot.repeat": 20.48,
+              "pc.repeat": 11.264
+            },
+            "nativeGap": 9.472,
+            "sameEquationsGap": 6.656,
+            "equationChange": 2.816,
+            "flatGap": -0.768,
+            "emptyGap": -0.768,
+            "godotShading": 9.984,
+            "pcShading": -0.256,
+            "excessShading": 9.984,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.256
+            }
+          },
+          {
+            "width": 2980,
+            "height": 1200,
+            "lights": 0,
+            "covered": 2636318,
+            "visits": {
+              "godot": [
+                0,
+                0
+              ],
+              "pc": [
+                0,
+                0
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 36.608,
+              "pc.lit": 19.712,
+              "pcMath.both": 25.088,
+              "godot.buffer": 36.352,
+              "godot.direct": 18.176,
+              "pc.direct": 19.712,
+              "godot.empty": 1.536,
+              "pc.empty": 6.4,
+              "godot.repeat": 36.352,
+              "pc.repeat": 19.712
+            },
+            "nativeGap": 16.64,
+            "sameEquationsGap": 11.52,
+            "equationChange": 5.376,
+            "flatGap": -1.28,
+            "emptyGap": -4.864,
+            "godotShading": 18.176,
+            "pcShading": 0.0,
+            "excessShading": 18.176,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.256,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 2118,
+            "height": 853,
+            "lights": 0,
+            "covered": 1331726,
+            "visits": {
+              "godot": [
+                0,
+                0
+              ],
+              "pc": [
+                0,
+                0
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 18.432,
+              "pc.lit": 10.24,
+              "pcMath.both": 12.288,
+              "godot.buffer": 18.432,
+              "godot.direct": 9.728,
+              "pc.direct": 10.24,
+              "godot.empty": 1.024,
+              "pc.empty": 1.664,
+              "godot.repeat": 18.432,
+              "pc.repeat": 10.24
+            },
+            "nativeGap": 8.192,
+            "sameEquationsGap": 6.144,
+            "equationChange": 2.048,
+            "flatGap": -0.384,
+            "emptyGap": -0.768,
+            "godotShading": 8.704,
+            "pcShading": 0.0,
+            "excessShading": 8.448,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.256
+            }
+          }
+        ],
+        "fits": {
+          "nativeGap": {
+            "usPerMillionCovered": 6.2931,
+            "interceptUs": 0.09435,
+            "r2": 0.99981,
+            "holdoutResidualUs": -0.28303
+          },
+          "sameEquationsGap": {
+            "usPerMillionCovered": 4.33592,
+            "interceptUs": 0.14523,
+            "r2": 0.99966,
+            "holdoutResidualUs": 0.22451
+          },
+          "flatGap": {
+            "usPerMillionCovered": -0.56606,
+            "interceptUs": 0.1876,
+            "r2": 0.95129,
+            "holdoutResidualUs": 0.18224
+          },
+          "emptyGap": {
+            "usPerMillionCovered": -1.87577,
+            "interceptUs": 0.75027,
+            "r2": 0.8387,
+            "holdoutResidualUs": 0.97974
+          },
+          "excessShading": {
+            "usPerMillionCovered": 6.94345,
+            "interceptUs": -0.19742,
+            "r2": 0.99985,
+            "holdoutResidualUs": -0.60135
+          }
+        },
+        "area": [
+          {
+            "span": 264,
+            "covered": 175032,
+            "medianUs": {
+              "godot.lit": 3.072,
+              "pc.lit": 2.56,
+              "pcMath.both": 2.56,
+              "godot.direct": 2.304,
+              "pc.direct": 2.304,
+              "godot.repeat": 3.072
+            },
+            "nativeGap": 0.768,
+            "flatGap": -0.256,
+            "sameEquationsGap": 0.512,
+            "repeatSpread": 0.0
+          },
+          {
+            "span": 530,
+            "covered": 351390,
+            "medianUs": {
+              "godot.lit": 5.12,
+              "pc.lit": 3.584,
+              "pcMath.both": 3.84,
+              "godot.direct": 3.584,
+              "pc.direct": 3.84,
+              "godot.repeat": 5.12
+            },
+            "nativeGap": 1.536,
+            "flatGap": 0.0,
+            "sameEquationsGap": 1.28,
+            "repeatSpread": 0.0
+          },
+          {
+            "span": 1060,
+            "covered": 702554,
+            "medianUs": {
+              "godot.lit": 9.984,
+              "pc.lit": 6.144,
+              "pcMath.both": 6.656,
+              "godot.direct": 5.376,
+              "pc.direct": 6.144,
+              "godot.repeat": 9.728
+            },
+            "nativeGap": 3.712,
+            "flatGap": -0.768,
+            "sameEquationsGap": 3.072,
+            "repeatSpread": 0.0
+          },
+          {
+            "span": 2118,
+            "covered": 1331726,
+            "medianUs": {
+              "godot.lit": 18.432,
+              "pc.lit": 10.24,
+              "pcMath.both": 12.032,
+              "godot.direct": 9.728,
+              "pc.direct": 10.112,
+              "godot.repeat": 18.432
+            },
+            "nativeGap": 8.192,
+            "flatGap": -0.256,
+            "sameEquationsGap": 6.4,
+            "repeatSpread": 0.0
+          }
+        ],
+        "factor": {
+          "us": {
+            "lit": 18.432,
+            "repeat": 18.432,
+            "flags": 18.176,
+            "layer": 17.92,
+            "both": 17.024,
+            "white": 17.92,
+            "white+both": 16.384,
+            "unroll": 18.432,
+            "unroll+both": 17.152,
+            "white+unroll+both": 16.384
+          },
+          "savingUs": {
+            "repeat": 0.0,
+            "flags": 0.512,
+            "layer": 0.512,
+            "both": 1.536,
+            "white": 0.768,
+            "white+both": 2.176,
+            "unroll": 0.0,
+            "unroll+both": 1.536,
+            "white+unroll+both": 2.048
+          },
+          "wins": {
+            "repeat": 9,
+            "flags": 28,
+            "layer": 28,
+            "both": 30,
+            "white": 30,
+            "white+both": 30,
+            "unroll": 11,
+            "unroll+both": 30,
+            "white+unroll+both": 30
+          },
+          "spread": 0.256
+        }
+      },
+      "4": {
+        "frames": [
+          {
+            "width": 745,
+            "height": 300,
+            "lights": 4,
+            "covered": 164675,
+            "visits": {
+              "godot": [
+                59471,
+                14883
+              ],
+              "pc": [
+                55776,
+                14883
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 3.072,
+              "pc.lit": 1.664,
+              "pcMath.both": 2.048,
+              "godot.buffer": 3.136,
+              "godot.direct": 1.28,
+              "pc.direct": 1.344,
+              "godot.empty": 0.256,
+              "pc.empty": 0.384,
+              "godot.repeat": 3.072,
+              "pc.repeat": 1.664
+            },
+            "nativeGap": 1.536,
+            "sameEquationsGap": 1.024,
+            "equationChange": 0.512,
+            "flatGap": -0.064,
+            "emptyGap": -0.128,
+            "godotShading": 1.792,
+            "pcShading": 0.256,
+            "excessShading": 1.536,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 1490,
+            "height": 600,
+            "lights": 4,
+            "covered": 659428,
+            "visits": {
+              "godot": [
+                202258,
+                59631
+              ],
+              "pc": [
+                222150,
+                59631
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 12.032,
+              "pc.lit": 6.4,
+              "pcMath.both": 8.192,
+              "godot.buffer": 12.032,
+              "godot.direct": 4.864,
+              "pc.direct": 4.736,
+              "godot.empty": 0.512,
+              "pc.empty": 0.768,
+              "godot.repeat": 12.032,
+              "pc.repeat": 6.4
+            },
+            "nativeGap": 5.632,
+            "sameEquationsGap": 3.84,
+            "equationChange": 1.792,
+            "flatGap": 0.0,
+            "emptyGap": -0.256,
+            "godotShading": 7.168,
+            "pcShading": 1.536,
+            "excessShading": 5.632,
+            "bufferCost": 0.0,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 2235,
+            "height": 900,
+            "lights": 4,
+            "covered": 1483186,
+            "visits": {
+              "godot": [
+                420855,
+                134055
+              ],
+              "pc": [
+                500135,
+                134055
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 26.368,
+              "pc.lit": 15.104,
+              "pcMath.both": 18.432,
+              "godot.buffer": 26.624,
+              "godot.direct": 10.752,
+              "pc.direct": 11.264,
+              "godot.empty": 1.024,
+              "pc.empty": 1.792,
+              "godot.repeat": 26.368,
+              "pc.repeat": 15.104
+            },
+            "nativeGap": 11.264,
+            "sameEquationsGap": 7.936,
+            "equationChange": 3.328,
+            "flatGap": -0.64,
+            "emptyGap": -0.768,
+            "godotShading": 15.872,
+            "pcShading": 3.84,
+            "excessShading": 12.032,
+            "bufferCost": 0.256,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.256,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 2980,
+            "height": 1200,
+            "lights": 4,
+            "covered": 2636318,
+            "visits": {
+              "godot": [
+                725607,
+                238269
+              ],
+              "pc": [
+                887781,
+                238269
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 46.976,
+              "pc.lit": 27.136,
+              "pcMath.both": 33.536,
+              "godot.buffer": 47.104,
+              "godot.direct": 18.176,
+              "pc.direct": 19.712,
+              "godot.empty": 1.536,
+              "pc.empty": 6.4,
+              "godot.repeat": 46.848,
+              "pc.repeat": 27.136
+            },
+            "nativeGap": 19.968,
+            "sameEquationsGap": 13.568,
+            "equationChange": 6.4,
+            "flatGap": -1.536,
+            "emptyGap": -4.864,
+            "godotShading": 28.672,
+            "pcShading": 7.424,
+            "excessShading": 21.248,
+            "bufferCost": 0.256,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.256,
+              "pc": 0.256
+            }
+          },
+          {
+            "width": 2118,
+            "height": 853,
+            "lights": 4,
+            "covered": 1331726,
+            "visits": {
+              "godot": [
+                384410,
+                120342
+              ],
+              "pc": [
+                450012,
+                120342
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 23.808,
+              "pc.lit": 13.312,
+              "pcMath.both": 16.384,
+              "godot.buffer": 24.064,
+              "godot.direct": 9.728,
+              "pc.direct": 10.112,
+              "godot.empty": 1.024,
+              "pc.empty": 1.664,
+              "godot.repeat": 23.808,
+              "pc.repeat": 13.312
+            },
+            "nativeGap": 10.496,
+            "sameEquationsGap": 7.424,
+            "equationChange": 3.072,
+            "flatGap": -0.256,
+            "emptyGap": -0.768,
+            "godotShading": 14.08,
+            "pcShading": 3.072,
+            "excessShading": 10.752,
+            "bufferCost": 0.256,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.128
+            }
+          }
+        ],
+        "fits": {
+          "nativeGap": {
+            "usPerMillionCovered": 7.3831,
+            "interceptUs": 0.47522,
+            "r2": 0.9993,
+            "holdoutResidualUs": 0.18852
+          },
+          "sameEquationsGap": {
+            "usPerMillionCovered": 5.04051,
+            "interceptUs": 0.36242,
+            "r2": 0.99923,
+            "holdoutResidualUs": 0.349
+          },
+          "flatGap": {
+            "usPerMillionCovered": -0.63982,
+            "interceptUs": 0.23075,
+            "r2": 0.94407,
+            "holdoutResidualUs": 0.36531
+          },
+          "emptyGap": {
+            "usPerMillionCovered": -1.91791,
+            "interceptUs": 0.86635,
+            "r2": 0.84296,
+            "holdoutResidualUs": 0.91978
+          },
+          "excessShading": {
+            "usPerMillionCovered": 7.94916,
+            "interceptUs": 0.28762,
+            "r2": 0.99993,
+            "holdoutResidualUs": -0.12172
+          }
+        },
+        "factor": {
+          "us": {
+            "lit": 24.064,
+            "repeat": 24.064,
+            "flags": 23.552,
+            "layer": 23.552,
+            "both": 22.784,
+            "white": 23.552,
+            "white+both": 22.4,
+            "unroll": 24.064,
+            "unroll+both": 22.784,
+            "white+unroll+both": 22.272
+          },
+          "savingUs": {
+            "repeat": 0.0,
+            "flags": 0.512,
+            "layer": 0.256,
+            "both": 1.28,
+            "white": 0.256,
+            "white+both": 1.536,
+            "unroll": 0.0,
+            "unroll+both": 1.28,
+            "white+unroll+both": 1.536
+          },
+          "wins": {
+            "repeat": 9,
+            "flags": 26,
+            "layer": 25,
+            "both": 30,
+            "white": 27,
+            "white+both": 30,
+            "unroll": 7,
+            "unroll+both": 29,
+            "white+unroll+both": 29
+          },
+          "spread": 0.256
+        }
+      },
+      "14": {
+        "frames": [
+          {
+            "width": 745,
+            "height": 300,
+            "lights": 14,
+            "covered": 164675,
+            "visits": {
+              "godot": [
+                298340,
+                113379
+              ],
+              "pc": [
+                544753,
+                113376
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 4.48,
+              "pc.lit": 3.584,
+              "pcMath.both": 3.968,
+              "godot.buffer": 4.608,
+              "godot.direct": 1.28,
+              "pc.direct": 1.28,
+              "godot.empty": 0.256,
+              "pc.empty": 0.384,
+              "godot.repeat": 4.48,
+              "pc.repeat": 3.584
+            },
+            "nativeGap": 0.896,
+            "sameEquationsGap": 0.512,
+            "equationChange": 0.384,
+            "flatGap": 0.0,
+            "emptyGap": -0.128,
+            "godotShading": 3.2,
+            "pcShading": 2.24,
+            "excessShading": 0.896,
+            "bufferCost": 0.128,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.0
+            }
+          },
+          {
+            "width": 1490,
+            "height": 600,
+            "lights": 14,
+            "covered": 659428,
+            "visits": {
+              "godot": [
+                1071617,
+                453765
+              ],
+              "pc": [
+                2182134,
+                453766
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 16.896,
+              "pc.lit": 13.312,
+              "pcMath.both": 14.848,
+              "godot.buffer": 17.408,
+              "godot.direct": 4.864,
+              "pc.direct": 4.608,
+              "godot.empty": 0.512,
+              "pc.empty": 0.768,
+              "godot.repeat": 16.896,
+              "pc.repeat": 13.312
+            },
+            "nativeGap": 3.584,
+            "sameEquationsGap": 2.048,
+            "equationChange": 1.28,
+            "flatGap": 0.0,
+            "emptyGap": -0.256,
+            "godotShading": 12.032,
+            "pcShading": 8.704,
+            "excessShading": 3.584,
+            "bufferCost": 0.512,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.0,
+              "pc": 0.128
+            }
+          },
+          {
+            "width": 2235,
+            "height": 900,
+            "lights": 14,
+            "covered": 1483186,
+            "visits": {
+              "godot": [
+                2309313,
+                1020790
+              ],
+              "pc": [
+                4907587,
+                1020790
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 37.376,
+              "pc.lit": 30.72,
+              "pcMath.both": 33.28,
+              "godot.buffer": 38.4,
+              "godot.direct": 10.752,
+              "pc.direct": 11.264,
+              "godot.empty": 1.024,
+              "pc.empty": 1.792,
+              "godot.repeat": 37.376,
+              "pc.repeat": 30.72
+            },
+            "nativeGap": 6.656,
+            "sameEquationsGap": 4.096,
+            "equationChange": 2.56,
+            "flatGap": -0.512,
+            "emptyGap": -0.768,
+            "godotShading": 26.624,
+            "pcShading": 19.456,
+            "excessShading": 7.424,
+            "bufferCost": 1.024,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.256,
+              "pc": 0.256
+            }
+          },
+          {
+            "width": 2980,
+            "height": 1200,
+            "lights": 14,
+            "covered": 2636318,
+            "visits": {
+              "godot": [
+                4016977,
+                1814427
+              ],
+              "pc": [
+                8725254,
+                1814428
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 66.304,
+              "pc.lit": 55.296,
+              "pcMath.both": 60.16,
+              "godot.buffer": 67.84,
+              "godot.direct": 18.432,
+              "pc.direct": 19.712,
+              "godot.empty": 1.536,
+              "pc.empty": 6.4,
+              "godot.repeat": 65.792,
+              "pc.repeat": 55.168
+            },
+            "nativeGap": 10.752,
+            "sameEquationsGap": 6.144,
+            "equationChange": 4.736,
+            "flatGap": -1.28,
+            "emptyGap": -4.608,
+            "godotShading": 47.872,
+            "pcShading": 35.584,
+            "excessShading": 12.288,
+            "bufferCost": 1.664,
+            "repeatDelta": {
+              "godot": -0.128,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.384,
+              "pc": 0.256
+            }
+          },
+          {
+            "width": 2118,
+            "height": 853,
+            "lights": 14,
+            "covered": 1331726,
+            "visits": {
+              "godot": [
+                2087558,
+                916633
+              ],
+              "pc": [
+                4407445,
+                916634
+              ]
+            },
+            "medianUs": {
+              "godot.lit": 33.792,
+              "pc.lit": 27.136,
+              "pcMath.both": 29.44,
+              "godot.buffer": 34.816,
+              "godot.direct": 9.984,
+              "pc.direct": 10.24,
+              "godot.empty": 0.768,
+              "pc.empty": 1.792,
+              "godot.repeat": 33.536,
+              "pc.repeat": 26.88
+            },
+            "nativeGap": 6.656,
+            "sameEquationsGap": 4.096,
+            "equationChange": 2.56,
+            "flatGap": -0.256,
+            "emptyGap": -0.768,
+            "godotShading": 23.808,
+            "pcShading": 16.896,
+            "excessShading": 6.912,
+            "bufferCost": 1.024,
+            "repeatDelta": {
+              "godot": 0.0,
+              "pc": 0.0
+            },
+            "repeatSpread": {
+              "godot": 0.256,
+              "pc": 0.256
+            }
+          }
+        ],
+        "fits": {
+          "nativeGap": {
+            "usPerMillionCovered": 3.90539,
+            "interceptUs": 0.64533,
+            "r2": 0.99313,
+            "holdoutResidualUs": 0.80977
+          },
+          "sameEquationsGap": {
+            "usPerMillionCovered": 2.25231,
+            "interceptUs": 0.41637,
+            "r2": 0.98578,
+            "holdoutResidualUs": 0.68017
+          },
+          "flatGap": {
+            "usPerMillionCovered": -0.54799,
+            "interceptUs": 0.22926,
+            "r2": 0.95804,
+            "holdoutResidualUs": 0.24451
+          },
+          "emptyGap": {
+            "usPerMillionCovered": -1.81555,
+            "interceptUs": 0.80384,
+            "r2": 0.84813,
+            "holdoutResidualUs": 0.84597
+          },
+          "excessShading": {
+            "usPerMillionCovered": 4.57382,
+            "interceptUs": 0.39521,
+            "r2": 0.99754,
+            "holdoutResidualUs": 0.42572
+          }
+        },
+        "factor": {
+          "us": {
+            "lit": 33.792,
+            "repeat": 33.792,
+            "flags": 33.28,
+            "layer": 33.536,
+            "both": 32.64,
+            "white": 34.56,
+            "white+both": 33.28,
+            "unroll": 33.792,
+            "unroll+both": 32.64,
+            "white+unroll+both": 33.28
+          },
+          "savingUs": {
+            "repeat": 0.0,
+            "flags": 0.512,
+            "layer": 0.256,
+            "both": 1.28,
+            "white": -0.512,
+            "white+both": 0.768,
+            "unroll": 0.0,
+            "unroll+both": 1.28,
+            "white+unroll+both": 0.512
+          },
+          "wins": {
+            "repeat": 12,
+            "flags": 26,
+            "layer": 19,
+            "both": 30,
+            "white": 1,
+            "white+both": 29,
+            "unroll": 8,
+            "unroll+both": 30,
+            "white+unroll+both": 30
+          },
+          "spread": 0.256
+        }
+      }
+    }
+  },
+  "compiled": {
+    "build": {
+      "engine": "261f526df58fe8601381fd89713f8d80cf300ad7",
+      "template": "3c654134bf647d9d0a86948d66a37364792c204f840e97759736063c0b811fc9",
+      "delta": "95666efe930012022a36ac2d5a2f06a533a7a1c37e23599cd4f6fa025db4ac86",
+      "on": {
+        "index.html": "5efe2e91cdecd48b6cf3f89dd9ba25c7020578765bd34482e0001e2ba6d590a7",
+        "index.pck": "d449d3835fdfd2ecd8b457e0098a1cbb23d4e3c36167ceaaefcbf86361af56f8",
+        "index.js": "c4ad88694e3a7863e1660fb273592353dc96b8d61be5ad149a5c49b7be2ce38c",
+        "index.wasm": "6487a9e1fd196562754a1bce6d9f03a4bb94589a9a983f1d0e843a2a84db7e89"
+      },
+      "off": {
+        "index.html": "2a353813879053f91156411283348caba51581aaf626651115be8a73a388856c",
+        "index.pck": "52211819159896bd7d8b64c1d8c0db4d5f516acc5aa49681fa5fcf75ad920092",
+        "index.js": "c4ad88694e3a7863e1660fb273592353dc96b8d61be5ad149a5c49b7be2ce38c",
+        "index.wasm": "6487a9e1fd196562754a1bce6d9f03a4bb94589a9a983f1d0e843a2a84db7e89"
+      }
+    },
+    "forward": {
+      "0": {
+        "us": {
+          "off": 18.432,
+          "on": 16.896
+        },
+        "saved": 1.536,
+        "percent": 8.33333,
+        "wins": 35,
+        "repeatSpread": {
+          "on": 0.256,
+          "off": 0.0
+        }
+      },
+      "4": {
+        "us": {
+          "off": 24.064,
+          "on": 22.784
+        },
+        "saved": 1.28,
+        "percent": 5.37634,
+        "wins": 39,
+        "repeatSpread": {
+          "on": 0.256,
+          "off": 0.512
+        }
+      },
+      "14": {
+        "us": {
+          "off": 34.048,
+          "on": 32.512
+        },
+        "saved": 1.536,
+        "percent": 4.47761,
+        "wins": 38,
+        "repeatSpread": {
+          "on": 0.256,
+          "off": 0.64
+        }
+      }
+    },
+    "reverse": {
+      "14": {
+        "us": {
+          "off": 34.048,
+          "on": 32.768
+        },
+        "saved": 1.28,
+        "percent": 3.77364,
+        "wins": 38,
+        "repeatSpread": {
+          "on": 0.384,
+          "off": 0.256
+        }
+      },
+      "4": {
+        "us": {
+          "off": 24.064,
+          "on": 22.784
+        },
+        "saved": 1.28,
+        "percent": 5.31915,
+        "wins": 35,
+        "repeatSpread": {
+          "on": 0.256,
+          "off": 0.256
+        }
+      },
+      "0": {
+        "us": {
+          "off": 18.56,
+          "on": 17.152
+        },
+        "saved": 1.536,
+        "percent": 8.33333,
+        "wins": 40,
+        "repeatSpread": {
+          "on": 0.256,
+          "off": 0.0
+        }
+      }
+    },
+    "features": {
+      "sun,mask": "d9f8fa8f9698dd18e239c92aff8b88c560cecccb3d5398f6587f0408f8622e7a",
+      "sun,split": "3fe17aef6cbe730188b55a161ca51858ed4c93ce82e17ec628eba3b77ebcd217",
+      "no sun": "d9f8fa8f9698dd18e239c92aff8b88c560cecccb3d5398f6587f0408f8622e7a",
+      "sun,map": "184b00cf94b9a20bd50d6ca875c623d4a02469133ae05371e421cc9e177936b6",
+      "sun,spot": "8791e3aa6e4f4595b491dda23ea786878c467e94a2527f140e15d3670a546170",
+      "sun,cast": "f402ea5ea60cd0f926feb109b64eac29fbdbb624e8e64f91f11e76622f3e84eb",
+      "sun,second": "98b2498859099be2bc23d72aca77765613c1cc61ce5b272bcf6848902ee29772",
+      "sun,volume": "c12c82fe09afdd4b0ba490db11b8dd57c6c2e8913baff25a2071a0e882e86228",
+      "sun,skyhigh": "a3d40e17b0c3491212c9a6313550d708ddd765a0964b195d9268051963d49e22"
+    }
+  },
+  "archive": "943c32839da77a7283040ccdb44aff5abf14a3356865a74d9ae7d249e0762903"
+}

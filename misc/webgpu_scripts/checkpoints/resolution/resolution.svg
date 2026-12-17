@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 522" role="img" aria-labelledby="title desc">
+<title id="title">Sun-only GPU pass time difference by pixel count</title>
+<desc id="desc">Godot minus PlayCanvas. The shaded pass gap grows with pixel count. The flat-color difference stays near or below zero.</desc>
+<rect width="1020" height="522" rx="10" fill="#ffffff"/>
+<text x="40" y="43" font-family="Segoe UI,Arial,sans-serif" font-size="26" fill="#10243D" font-weight="700" text-anchor="start">The sun-only gap grows with shaded area</text>
+<text x="40" y="73" font-family="Segoe UI,Arial,sans-serif" font-size="16" fill="#324762" font-weight="400" text-anchor="start">Godot minus PlayCanvas in microseconds per opaque pass. Positive values favor PlayCanvas.</text>
+<path d="M86 399.0L775 399.0" fill="none" stroke="#748294" stroke-width="1.6"/>
+<text x="71" y="404.0" font-family="Segoe UI,Arial,sans-serif" font-size="14" fill="#324762" font-weight="400" text-anchor="end">0</text>
+<path d="M86 337.0L775 337.0" fill="none" stroke="#c5d0df" stroke-width="1"/>
+<text x="71" y="342.0" font-family="Segoe UI,Arial,sans-serif" font-size="14" fill="#324762" font-weight="400" text-anchor="end">4</text>
+<path d="M86 275.0L775 275.0" fill="none" stroke="#c5d0df" stroke-width="1"/>
+<text x="71" y="280.0" font-family="Segoe UI,Arial,sans-serif" font-size="14" fill="#324762" font-weight="400" text-anchor="end">8</text>
+<path d="M86 213.0L775 213.0" fill="none" stroke="#c5d0df" stroke-width="1"/>
+<text x="71" y="218.0" font-family="Segoe UI,Arial,sans-serif" font-size="14" fill="#324762" font-weight="400" text-anchor="end">12</text>
+<path d="M86 151.0L775 151.0" fill="none" stroke="#c5d0df" stroke-width="1"/>
+<text x="71" y="156.0" font-family="Segoe UI,Arial,sans-serif" font-size="14" fill="#324762" font-weight="400" text-anchor="end">16</text>
+<text x="86.0" y="456" font-family="Segoe UI,Arial,sans-serif" font-size="14" fill="#324762" font-weight="400" text-anchor="middle">0</text>
+<text x="208.14" y="456" font-family="Segoe UI,Arial,sans-serif" font-size="14" fill="#324762" font-weight="400" text-anchor="middle">0.5</text>
+<text x="330.29" y="456" font-family="Segoe UI,Arial,sans-serif" font-size="14" fill="#324762" font-weight="400" text-anchor="middle">1</text>
+<text x="452.43" y="456" font-family="Segoe UI,Arial,sans-serif" font-size="14" fill="#324762" font-weight="400" text-anchor="middle">1.5</text>
+<text x="574.57" y="456" font-family="Segoe UI,Arial,sans-serif" font-size="14" fill="#324762" font-weight="400" text-anchor="middle">2</text>
+<text x="696.71" y="456" font-family="Segoe UI,Arial,sans-serif" font-size="14" fill="#324762" font-weight="400" text-anchor="middle">2.5</text>
+<text x="430" y="484" font-family="Segoe UI,Arial,sans-serif" font-size="16" fill="#20304b" font-weight="600" text-anchor="middle">Millions of covered pixels</text>
+<text x="40" y="509" font-family="Segoe UI,Arial,sans-serif" font-size="13" fill="#4b6076" font-weight="400" text-anchor="start">RTX 5080   /   Chrome 159   /   Mean of two session medians   /   Open circles show the independent reference frame</text>
+<path d="M126.23 383.62L247.09 331.54" fill="none" stroke="#165fbb" stroke-width="3"/>
+<path d="M247.09 331.54L448.32 253.18" fill="none" stroke="#165fbb" stroke-width="3"/>
+<path d="M448.32 253.18L730.01 139.1" fill="none" stroke="#165fbb" stroke-width="3"/>
+<circle cx="126.23" cy="383.62" r="5" stroke="#165fbb" stroke-width="2.8" fill="#165fbb"/>
+<circle cx="247.09" cy="331.54" r="5" stroke="#165fbb" stroke-width="2.8" fill="#165fbb"/>
+<circle cx="448.32" cy="253.18" r="5" stroke="#165fbb" stroke-width="2.8" fill="#165fbb"/>
+<circle cx="730.01" cy="139.1" r="5" stroke="#165fbb" stroke-width="2.8" fill="#165fbb"/>
+<circle cx="411.32" cy="270.04" r="5" stroke="#165fbb" stroke-width="2.8" fill="#fff"/>
+<text x="747.01" y="144.1" font-family="Segoe UI,Arial,sans-serif" font-size="16" fill="#165fbb" font-weight="600" text-anchor="start">Standard lighting</text>
+<path d="M126.23 387.1L247.09 349.4" fill="none" stroke="#a24314" stroke-width="3"/>
+<path d="M247.09 349.4L448.32 295.83" fill="none" stroke="#a24314" stroke-width="3"/>
+<path d="M448.32 295.83L730.01 220.44" fill="none" stroke="#a24314" stroke-width="3"/>
+<circle cx="126.23" cy="387.1" r="5" stroke="#a24314" stroke-width="2.8" fill="#a24314"/>
+<circle cx="247.09" cy="349.4" r="5" stroke="#a24314" stroke-width="2.8" fill="#a24314"/>
+<circle cx="448.32" cy="295.83" r="5" stroke="#a24314" stroke-width="2.8" fill="#a24314"/>
+<circle cx="730.01" cy="220.44" r="5" stroke="#a24314" stroke-width="2.8" fill="#a24314"/>
+<circle cx="411.32" cy="301.78" r="5" stroke="#a24314" stroke-width="2.8" fill="#fff"/>
+<text x="747.01" y="225.44" font-family="Segoe UI,Arial,sans-serif" font-size="16" fill="#a24314" font-weight="600" text-anchor="start">Godot equations in both</text>
+<path d="M126.23 399.0L247.09 399.0" fill="none" stroke="#04786d" stroke-width="3"/>
+<path d="M247.09 399.0L448.32 408.92" fill="none" stroke="#04786d" stroke-width="3"/>
+<path d="M448.32 408.92L730.01 420.82" fill="none" stroke="#04786d" stroke-width="3"/>
+<circle cx="126.23" cy="399.0" r="5" stroke="#04786d" stroke-width="2.8" fill="#04786d"/>
+<circle cx="247.09" cy="399.0" r="5" stroke="#04786d" stroke-width="2.8" fill="#04786d"/>
+<circle cx="448.32" cy="408.92" r="5" stroke="#04786d" stroke-width="2.8" fill="#04786d"/>
+<circle cx="730.01" cy="420.82" r="5" stroke="#04786d" stroke-width="2.8" fill="#04786d"/>
+<circle cx="411.32" cy="403.96" r="5" stroke="#04786d" stroke-width="2.8" fill="#fff"/>
+<text x="747.01" y="425.82" font-family="Segoe UI,Arial,sans-serif" font-size="16" fill="#04786d" font-weight="600" text-anchor="start">Flat color in both</text>
+</svg>
