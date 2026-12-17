@@ -141,6 +141,7 @@ public:
 				uint32_t skip_spot_shadows : 1;
 				uint32_t skip_area_shadows : 1;
 				uint32_t skip_spot_lights : 1;
+				uint32_t simple_view : 1;
 			};
 		};
 
