@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="892" viewBox="0 0 1040 892" role="img" aria-labelledby="title desc">
+<title id="title">Flat instance metadata in Forward+ by geometry and shader</title>
+<desc id="desc">The faster cases use simple geometry. The widest shader and the densest meshes show a slowdown of up to 4.71 percent. Two points per row show each run order.</desc>
+<rect width="1040" height="892" fill="#f8fafc"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#142e44">
+<text x="30" y="40" fill="#142e44" font-size="26" font-weight="700" text-anchor="start">When does passing instance data through the vertex shader help?</text>
+<text x="30" y="69" fill="#546778" font-size="16" font-weight="400" text-anchor="start">Forward+ opaque GPU time   /   1,274,382 covered pixels   /   One sun   /   GeForce RTX 5080</text>
+<text x="30" y="108" fill="#142e44" font-size="14" font-weight="600" text-anchor="start">Material and sun coverage</text>
+<text x="306" y="108" fill="#142e44" font-size="14" font-weight="600" text-anchor="end">Triangles</text>
+<text x="422" y="108" fill="#aa3b21" font-size="14" font-weight="600" text-anchor="middle">Slower</text>
+<text x="708" y="108" fill="#007365" font-size="14" font-weight="600" text-anchor="middle">Faster</text>
+<text x="997" y="108" fill="#142e44" font-size="14" font-weight="600" text-anchor="end">Mean of two orders</text>
+<text x="394.0" y="132" fill="#546778" font-size="13" font-weight="400" text-anchor="middle">-4%</text>
+<path d="M394.0 140 L394.0 806" stroke="#d4dfe6" stroke-width="1"/>
+<text x="460.0" y="132" fill="#546778" font-size="13" font-weight="400" text-anchor="middle">-2%</text>
+<path d="M460.0 140 L460.0 806" stroke="#d4dfe6" stroke-width="1"/>
+<text x="526.0" y="132" fill="#546778" font-size="13" font-weight="400" text-anchor="middle">0%</text>
+<path d="M526.0 140 L526.0 806" stroke="#8396a8" stroke-width="1.8"/>
+<text x="592.0" y="132" fill="#546778" font-size="13" font-weight="400" text-anchor="middle">+2%</text>
+<path d="M592.0 140 L592.0 806" stroke="#d4dfe6" stroke-width="1"/>
+<text x="658.0" y="132" fill="#546778" font-size="13" font-weight="400" text-anchor="middle">+4%</text>
+<path d="M658.0 140 L658.0 806" stroke="#d4dfe6" stroke-width="1"/>
+<text x="724.0" y="132" fill="#546778" font-size="13" font-weight="400" text-anchor="middle">+6%</text>
+<path d="M724.0 140 L724.0 806" stroke="#d4dfe6" stroke-width="1"/>
+<text x="790.0" y="132" fill="#546778" font-size="13" font-weight="400" text-anchor="middle">+8%</text>
+<path d="M790.0 140 L790.0 806" stroke="#d4dfe6" stroke-width="1"/>
+<text x="856.0" y="132" fill="#546778" font-size="13" font-weight="400" text-anchor="middle">+10%</text>
+<path d="M856.0 140 L856.0 806" stroke="#d4dfe6" stroke-width="1"/>
+<rect x="21" y="141" width="998" height="28" rx="4" fill="#e7eef4"/>
+<text x="30" y="160" fill="#142e44" font-size="15" font-weight="700" text-anchor="start">One mesh</text>
+<text x="31" y="189" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Standard</text>
+<text x="306" y="189" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">2</text>
+<path d="M526.0 184 L790.0 184" stroke="#007365" stroke-width="2.5"/>
+<circle cx="790.99" cy="184" r="5" stroke="#007365" stroke-width="2" fill="#f8fafc"/>
+<circle cx="789.01" cy="184" r="3" fill="#007365"/>
+<text x="996" y="189" fill="#007365" font-size="15" font-weight="600" text-anchor="end">+8.0%</text>
+<text x="31" y="216" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Standard</text>
+<text x="306" y="216" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">8,192</text>
+<path d="M526.0 211 L775.15 211" stroke="#007365" stroke-width="2.5"/>
+<circle cx="766.24" cy="211" r="5" stroke="#007365" stroke-width="2" fill="#f8fafc"/>
+<circle cx="784.06" cy="211" r="3" fill="#007365"/>
+<text x="996" y="216" fill="#007365" font-size="15" font-weight="600" text-anchor="end">+7.6%</text>
+<text x="31" y="243" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Standard</text>
+<text x="306" y="243" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">32,768</text>
+<path d="M526.0 238 L771.68 238" stroke="#007365" stroke-width="2.5"/>
+<circle cx="769.21" cy="238" r="5" stroke="#007365" stroke-width="2" fill="#f8fafc"/>
+<circle cx="774.16" cy="238" r="3" fill="#007365"/>
+<text x="996" y="243" fill="#007365" font-size="15" font-weight="600" text-anchor="end">+7.4%</text>
+<text x="31" y="270" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Standard</text>
+<text x="306" y="270" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">131,072</text>
+<path d="M526.0 265 L741.82 265" stroke="#007365" stroke-width="2.5"/>
+<circle cx="741.82" cy="265" r="5" stroke="#007365" stroke-width="2" fill="#f8fafc"/>
+<circle cx="741.82" cy="265" r="3" fill="#007365"/>
+<text x="996" y="270" fill="#007365" font-size="15" font-weight="600" text-anchor="end">+6.5%</text>
+<text x="31" y="297" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Standard</text>
+<text x="306" y="297" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">524,288</text>
+<path d="M526.0 292 L394.0 292" stroke="#aa3b21" stroke-width="2.5"/>
+<circle cx="394.0" cy="292" r="5" stroke="#aa3b21" stroke-width="2" fill="#f8fafc"/>
+<circle cx="394.0" cy="292" r="3" fill="#aa3b21"/>
+<text x="996" y="297" fill="#aa3b21" font-size="15" font-weight="600" text-anchor="end">-4.0%</text>
+<text x="31" y="324" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Custom</text>
+<text x="306" y="324" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">2</text>
+<path d="M526.0 319 L728.62 319" stroke="#007365" stroke-width="2.5"/>
+<circle cx="739.18" cy="319" r="5" stroke="#007365" stroke-width="2" fill="#f8fafc"/>
+<circle cx="718.06" cy="319" r="3" fill="#007365"/>
+<text x="996" y="324" fill="#007365" font-size="15" font-weight="600" text-anchor="end">+6.1%</text>
+<text x="31" y="351" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Custom</text>
+<text x="306" y="351" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">8,192</text>
+<path d="M526.0 346 L732.25 346" stroke="#007365" stroke-width="2.5"/>
+<circle cx="732.25" cy="346" r="5" stroke="#007365" stroke-width="2" fill="#f8fafc"/>
+<circle cx="732.25" cy="346" r="3" fill="#007365"/>
+<text x="996" y="351" fill="#007365" font-size="15" font-weight="600" text-anchor="end">+6.2%</text>
+<text x="31" y="378" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Custom</text>
+<text x="306" y="378" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">131,072</text>
+<path d="M526.0 373 L538.04 373" stroke="#546778" stroke-width="2.5"/>
+<circle cx="533.92" cy="373" r="5" stroke="#546778" stroke-width="2" fill="#f8fafc"/>
+<circle cx="542.17" cy="373" r="3" fill="#546778"/>
+<text x="996" y="378" fill="#546778" font-size="15" font-weight="600" text-anchor="end">Unclear</text>
+<text x="31" y="405" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Custom</text>
+<text x="306" y="405" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">524,288</text>
+<path d="M526.0 400 L385.91 400" stroke="#aa3b21" stroke-width="2.5"/>
+<circle cx="385.42" cy="400" r="5" stroke="#aa3b21" stroke-width="2" fill="#f8fafc"/>
+<circle cx="386.41" cy="400" r="3" fill="#aa3b21"/>
+<text x="996" y="405" fill="#aa3b21" font-size="15" font-weight="600" text-anchor="end">-4.2%</text>
+<text x="31" y="432" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Wide</text>
+<text x="306" y="432" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">2</text>
+<path d="M526.0 427 L645.46 427" stroke="#007365" stroke-width="2.5"/>
+<circle cx="641.83" cy="427" r="5" stroke="#007365" stroke-width="2" fill="#f8fafc"/>
+<circle cx="649.09" cy="427" r="3" fill="#007365"/>
+<text x="996" y="432" fill="#007365" font-size="15" font-weight="600" text-anchor="end">+3.6%</text>
+<text x="31" y="459" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Wide</text>
+<text x="306" y="459" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">8,192</text>
+<path d="M526.0 454 L603.22 454" stroke="#007365" stroke-width="2.5"/>
+<circle cx="610.15" cy="454" r="5" stroke="#007365" stroke-width="2" fill="#f8fafc"/>
+<circle cx="596.29" cy="454" r="3" fill="#007365"/>
+<text x="996" y="459" fill="#007365" font-size="15" font-weight="600" text-anchor="end">+2.3%</text>
+<text x="31" y="486" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Wide</text>
+<text x="306" y="486" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">131,072</text>
+<path d="M526.0 481 L405.88 481" stroke="#aa3b21" stroke-width="2.5"/>
+<circle cx="404.89" cy="481" r="5" stroke="#aa3b21" stroke-width="2" fill="#f8fafc"/>
+<circle cx="406.87" cy="481" r="3" fill="#aa3b21"/>
+<text x="996" y="486" fill="#aa3b21" font-size="15" font-weight="600" text-anchor="end">-3.6%</text>
+<text x="31" y="513" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Wide</text>
+<text x="306" y="513" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">524,288</text>
+<path d="M526.0 508 L370.74 508" stroke="#aa3b21" stroke-width="2.5"/>
+<circle cx="370.9" cy="508" r="5" stroke="#aa3b21" stroke-width="2" fill="#f8fafc"/>
+<circle cx="370.57" cy="508" r="3" fill="#aa3b21"/>
+<text x="996" y="513" fill="#aa3b21" font-size="15" font-weight="600" text-anchor="end">-4.7%</text>
+<rect x="21" y="540" width="998" height="28" rx="4" fill="#e7eef4"/>
+<text x="30" y="559" fill="#142e44" font-size="15" font-weight="700" text-anchor="start">2,048 instances in two MultiMesh draws</text>
+<text x="31" y="588" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Standard</text>
+<text x="306" y="588" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">4,096</text>
+<path d="M526.0 583 L774.65 583" stroke="#007365" stroke-width="2.5"/>
+<circle cx="775.48" cy="583" r="5" stroke="#007365" stroke-width="2" fill="#f8fafc"/>
+<circle cx="773.83" cy="583" r="3" fill="#007365"/>
+<text x="996" y="588" fill="#007365" font-size="15" font-weight="600" text-anchor="end">+7.5%</text>
+<text x="31" y="615" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Standard · half lit</text>
+<text x="306" y="615" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">4,096</text>
+<path d="M526.0 610 L820.19 610" stroke="#007365" stroke-width="2.5"/>
+<circle cx="820.69" cy="610" r="5" stroke="#007365" stroke-width="2" fill="#f8fafc"/>
+<circle cx="819.7" cy="610" r="3" fill="#007365"/>
+<text x="996" y="615" fill="#007365" font-size="15" font-weight="600" text-anchor="end">+8.9%</text>
+<text x="31" y="642" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Standard</text>
+<text x="306" y="642" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">262,144</text>
+<path d="M526.0 637 L509.83 637" stroke="#546778" stroke-width="2.5"/>
+<circle cx="526.0" cy="637" r="5" stroke="#546778" stroke-width="2" fill="#f8fafc"/>
+<circle cx="493.66" cy="637" r="3" fill="#546778"/>
+<text x="996" y="642" fill="#546778" font-size="15" font-weight="600" text-anchor="end">Unclear</text>
+<text x="31" y="669" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Standard · half lit</text>
+<text x="306" y="669" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">262,144</text>
+<path d="M526.0 664 L458.68 664" stroke="#546778" stroke-width="2.5"/>
+<circle cx="458.68" cy="664" r="5" stroke="#546778" stroke-width="2" fill="#f8fafc"/>
+<circle cx="458.68" cy="664" r="3" fill="#546778"/>
+<text x="996" y="669" fill="#546778" font-size="15" font-weight="600" text-anchor="end">Unclear</text>
+<text x="31" y="696" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Custom</text>
+<text x="306" y="696" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">4,096</text>
+<path d="M526.0 691 L741.0 691" stroke="#007365" stroke-width="2.5"/>
+<circle cx="744.13" cy="691" r="5" stroke="#007365" stroke-width="2" fill="#f8fafc"/>
+<circle cx="737.86" cy="691" r="3" fill="#007365"/>
+<text x="996" y="696" fill="#007365" font-size="15" font-weight="600" text-anchor="end">+6.5%</text>
+<text x="31" y="723" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Custom</text>
+<text x="306" y="723" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">262,144</text>
+<path d="M526.0 718 L438.38 718" stroke="#aa3b21" stroke-width="2.5"/>
+<circle cx="448.45" cy="718" r="5" stroke="#aa3b21" stroke-width="2" fill="#f8fafc"/>
+<circle cx="428.32" cy="718" r="3" fill="#aa3b21"/>
+<text x="996" y="723" fill="#aa3b21" font-size="15" font-weight="600" text-anchor="end">-2.7%</text>
+<text x="31" y="750" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Custom · half lit</text>
+<text x="306" y="750" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">262,144</text>
+<path d="M526.0 745 L416.77 745" stroke="#aa3b21" stroke-width="2.5"/>
+<circle cx="426.67" cy="745" r="5" stroke="#aa3b21" stroke-width="2" fill="#f8fafc"/>
+<circle cx="406.87" cy="745" r="3" fill="#aa3b21"/>
+<text x="996" y="750" fill="#aa3b21" font-size="15" font-weight="600" text-anchor="end">-3.3%</text>
+<text x="31" y="777" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Wide</text>
+<text x="306" y="777" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">262,144</text>
+<path d="M526.0 772 L391.36 772" stroke="#aa3b21" stroke-width="2.5"/>
+<circle cx="391.36" cy="772" r="5" stroke="#aa3b21" stroke-width="2" fill="#f8fafc"/>
+<circle cx="391.36" cy="772" r="3" fill="#aa3b21"/>
+<text x="996" y="777" fill="#aa3b21" font-size="15" font-weight="600" text-anchor="end">-4.1%</text>
+<text x="31" y="804" fill="#142e44" font-size="15" font-weight="400" text-anchor="start">Wide · half lit</text>
+<text x="306" y="804" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">262,144</text>
+<path d="M526.0 799 L401.1 799" stroke="#aa3b21" stroke-width="2.5"/>
+<circle cx="406.21" cy="799" r="5" stroke="#aa3b21" stroke-width="2" fill="#f8fafc"/>
+<circle cx="395.98" cy="799" r="3" fill="#aa3b21"/>
+<text x="996" y="804" fill="#aa3b21" font-size="15" font-weight="600" text-anchor="end">-3.8%</text>
+<path d="M26 812 L1014 812" stroke="#d4dfe6" stroke-width="1"/>
+<text x="30" y="843" fill="#546778" font-size="15" font-weight="400" text-anchor="start">Open circles show forward order. Solid dots show reverse order. Gray marks indicate an unclear difference.</text>
+<text x="30" y="868" fill="#546778" font-size="15" font-weight="400" text-anchor="start">Each point uses 32 paired rounds. Positive values mean less GPU time with metadata enabled.</text>
+</g></svg>

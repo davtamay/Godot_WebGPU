@@ -75,7 +75,9 @@ We rebuilt the Windows editor and production Web template and exported the same 
 
 The sun-only result accounts for roughly 18% of the earlier native gap in this fixture. The compiled comparison uses separate sessions from the PlayCanvas comparison. A 1.536 µs saving is about 0.0015 ms per opaque pass. Moving the two fields addresses part of the cost. The rest of the gap remains unresolved.
 
-The paired feature checks include all geometry excluded by the sun mask, only one box excluded, no sun, a material map, a spotlight, a shadowed sun, a second sun, volumetric fog and a sky with SSAO and SSIL. The disabled and enabled HDR outputs matched byte for byte. The fully masked sun produced the no-sun image. The split mask produced a distinct image from both extremes. The gain is unproven on high-vertex-count scenes, maximum custom varying usage, mobile devices, multiview, MultiMesh, transparent surfaces or other drivers. No full repository CI run was performed. Leave this experimental until those costs and interfaces are verified.
+The paired feature checks include all geometry excluded by the sun mask, only one box excluded, no sun, a material map, a spotlight, a shadowed sun, a second sun, volumetric fog and a sky with SSAO and SSIL. The disabled and enabled HDR outputs matched byte for byte. The fully masked sun produced the no-sun image. The split mask produced a distinct image from both extremes. No full repository CI run was performed.
+
+The [follow-up stress test](webgpu-instance-metadata-stress.md) found regressions on dense meshes and custom shaders with many varyings, including MultiMesh draws. Keep the setting off by default. Mobile devices, multiview, transparent surfaces and other drivers still need separate validation.
 
 ## Test design
 
