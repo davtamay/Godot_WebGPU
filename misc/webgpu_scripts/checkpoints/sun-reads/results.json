@@ -1,0 +1,527 @@
+{
+  "engine": "79bbe29430ca5d039c1882946652157235a9cd53",
+  "browser": "159.0.8154.59",
+  "cases": {
+    "local-64": {
+      "boundary": {
+        "pixel": [
+          1439,
+          591
+        ],
+        "light": 10,
+        "floor": [
+          3.4015220496793797,
+          0,
+          2.0218684553859756
+        ],
+        "distanceMinusRadius": 8.112214023192621e-06,
+        "godotOnlyCandidates": 2979706,
+        "playCanvasOnlyCandidates": 12272318
+      },
+      "forward": {
+        "passUs": {
+          "old": 95.232,
+          "repeat": 88.064,
+          "buffer": 95.232,
+          "godot": 88.064,
+          "pc": 90.624,
+          "pcMath": 90.368
+        },
+        "pairedUs": {
+          "old minus godot": 7.168,
+          "buffer minus godot": 6.912,
+          "repeat minus godot": 0.0,
+          "old minus pc": 4.608,
+          "old minus pcMath": 4.864,
+          "godot minus pc": -2.304,
+          "godot minus pcMath": -2.048
+        },
+        "percentSaved": 7.5067,
+        "absoluteRepeatUs": 0.768,
+        "fasterThan": {
+          "old": 48,
+          "repeat": 15,
+          "buffer": 48,
+          "pc": 48,
+          "pcMath": 48
+        }
+      },
+      "images": {
+        "old": "3cf493f82e2f7a5a43352eb907ec67605fe389ea0108e2f2c78b5ceef6fccbb0",
+        "godot": "3cf493f82e2f7a5a43352eb907ec67605fe389ea0108e2f2c78b5ceef6fccbb0",
+        "pc": "3b4ae81c688b0981d5d797a66de5f3dffee4cf3370ed727606e6df7e340ece29",
+        "pcMath": "faaaad55666cb2482d900b0632a8f3b784b566c6955465278e19cf2267feff93",
+        "both": "3306fe4b069627a23e44f165dff8c41fa02d80d7638729fd3b36fdd2a0b5cedd"
+      },
+      "lights": {
+        "godot": {
+          "tested": 12789011,
+          "inRange": 5454636,
+          "testedPerPixel": 9.6033,
+          "inRangePerPixel": 4.0959,
+          "maxRGBErrorMillionths": 0.059600830078125
+        },
+        "pc": {
+          "tested": 22081623,
+          "inRange": 5454637,
+          "testedPerPixel": 16.5812,
+          "inRangePerPixel": 4.0959,
+          "maxRGBErrorMillionths": 143.75
+        }
+      },
+      "reverse": {
+        "passUs": {
+          "old": 95.232,
+          "repeat": 88.192,
+          "buffer": 94.976,
+          "godot": 88.064,
+          "pc": 90.624,
+          "pcMath": 90.368
+        },
+        "pairedUs": {
+          "old minus godot": 7.168,
+          "buffer minus godot": 6.912,
+          "repeat minus godot": 0.128,
+          "old minus pc": 4.608,
+          "old minus pcMath": 4.864,
+          "godot minus pc": -2.56,
+          "godot minus pcMath": -2.304
+        },
+        "percentSaved": 7.5067,
+        "absoluteRepeatUs": 0.256,
+        "fasterThan": {
+          "old": 48,
+          "repeat": 24,
+          "buffer": 48,
+          "pc": 48,
+          "pcMath": 48
+        }
+      }
+    },
+    "overlap-2": {
+      "forward": {
+        "passUs": {
+          "old": 43.52,
+          "repeat": 41.984,
+          "buffer": 43.52,
+          "godot": 41.984,
+          "pc": 26.112,
+          "pcMath": 32.512
+        },
+        "pairedUs": {
+          "old minus godot": 1.536,
+          "buffer minus godot": 1.536,
+          "repeat minus godot": 0.0,
+          "old minus pc": 17.408,
+          "old minus pcMath": 11.008,
+          "godot minus pc": 15.872,
+          "godot minus pcMath": 9.472
+        },
+        "percentSaved": 3.4884,
+        "absoluteRepeatUs": 0.256,
+        "fasterThan": {
+          "old": 48,
+          "repeat": 19,
+          "buffer": 48,
+          "pc": 0,
+          "pcMath": 0
+        }
+      },
+      "images": {
+        "old": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45",
+        "godot": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45",
+        "pc": "00539e83f06030b8684509f74f45ae20656c719118b436343e046021a7793ec0",
+        "pcMath": "412fa0301c48491cf9ce44b5ae2a43f880bcee811155765b70c763994fdaac91",
+        "both": "e9f59cbd4dc2054bdc306391992f9a7c64e9f96ed53d0a3e8e2c663ccf72eb46"
+      },
+      "lights": {
+        "godot": {
+          "tested": 2663452,
+          "inRange": 2663452,
+          "testedPerPixel": 2.0,
+          "inRangePerPixel": 2.0,
+          "maxRGBErrorMillionths": 0
+        },
+        "pc": {
+          "tested": 2663452,
+          "inRange": 2663452,
+          "testedPerPixel": 2.0,
+          "inRangePerPixel": 2.0,
+          "maxRGBErrorMillionths": 123.75
+        }
+      },
+      "reverse": {
+        "passUs": {
+          "old": 43.52,
+          "repeat": 41.984,
+          "buffer": 43.52,
+          "godot": 42.112,
+          "pc": 26.112,
+          "pcMath": 32.512
+        },
+        "pairedUs": {
+          "old minus godot": 1.536,
+          "buffer minus godot": 1.536,
+          "repeat minus godot": 0.0,
+          "old minus pc": 17.664,
+          "old minus pcMath": 11.264,
+          "godot minus pc": 16.128,
+          "godot minus pcMath": 9.728
+        },
+        "percentSaved": 3.5294,
+        "absoluteRepeatUs": 0.512,
+        "fasterThan": {
+          "old": 47,
+          "repeat": 15,
+          "buffer": 46,
+          "pc": 0,
+          "pcMath": 0
+        }
+      }
+    },
+    "overlap-64": {
+      "forward": {
+        "passUs": {
+          "old": 692.224,
+          "repeat": 641.024,
+          "buffer": 692.224,
+          "godot": 641.024,
+          "pc": 465.92,
+          "pcMath": 553.984
+        },
+        "pairedUs": {
+          "old minus godot": 51.2,
+          "buffer minus godot": 51.2,
+          "repeat minus godot": 0.0,
+          "old minus pc": 226.304,
+          "old minus pcMath": 138.752,
+          "godot minus pc": 174.08,
+          "godot minus pcMath": 87.04
+        },
+        "percentSaved": 7.4294,
+        "absoluteRepeatUs": 1.024,
+        "fasterThan": {
+          "old": 48,
+          "repeat": 15,
+          "buffer": 48,
+          "pc": 0,
+          "pcMath": 0
+        }
+      },
+      "images": {
+        "old": "3d276fb9a49e094617ae121db2871da4c1a66e7b0e0626b37e79dd671e7581ac",
+        "godot": "3d276fb9a49e094617ae121db2871da4c1a66e7b0e0626b37e79dd671e7581ac",
+        "pc": "08dcc6ddae2efeab0289885a764a43559e4c0fbff7f73860d02bc834c68ae6f5",
+        "pcMath": "3bf8f9485d1c2645cb41d4c9528b1a72ef27320f7de57e2f80011935275c3269",
+        "both": "607d3f7d6ed02c191521937f6209d511d7858330993f06d8613790ad23bbb2b2"
+      },
+      "lights": {
+        "godot": {
+          "tested": 85230464,
+          "inRange": 85230464,
+          "testedPerPixel": 64.0,
+          "inRangePerPixel": 64.0,
+          "maxRGBErrorMillionths": 0.059600830078125
+        },
+        "pc": {
+          "tested": 85230464,
+          "inRange": 85230464,
+          "testedPerPixel": 64.0,
+          "inRangePerPixel": 64.0,
+          "maxRGBErrorMillionths": 143.75
+        }
+      },
+      "reverse": {
+        "passUs": {
+          "old": 693.248,
+          "repeat": 641.024,
+          "buffer": 693.248,
+          "godot": 641.024,
+          "pc": 466.944,
+          "pcMath": 553.984
+        },
+        "pairedUs": {
+          "old minus godot": 52.224,
+          "buffer minus godot": 51.712,
+          "repeat minus godot": 0.0,
+          "old minus pc": 226.304,
+          "old minus pcMath": 139.264,
+          "godot minus pc": 174.08,
+          "godot minus pcMath": 87.04
+        },
+        "percentSaved": 7.5332,
+        "absoluteRepeatUs": 1.024,
+        "fasterThan": {
+          "old": 48,
+          "repeat": 15,
+          "buffer": 48,
+          "pc": 0,
+          "pcMath": 0
+        }
+      }
+    },
+    "overlap-0": {
+      "forward": {
+        "passUs": {
+          "old": 18.432,
+          "repeat": 18.432,
+          "buffer": 18.56,
+          "godot": 18.432,
+          "pc": 10.24,
+          "pcMath": 12.032
+        },
+        "pairedUs": {
+          "old minus godot": 0.0,
+          "buffer minus godot": 0.0,
+          "repeat minus godot": 0.0,
+          "old minus pc": 8.192,
+          "old minus pcMath": 6.4,
+          "godot minus pc": 8.448,
+          "godot minus pcMath": 6.4
+        },
+        "percentSaved": 0.0,
+        "absoluteRepeatUs": 0.256,
+        "fasterThan": {
+          "old": 7,
+          "repeat": 15,
+          "buffer": 16,
+          "pc": 0,
+          "pcMath": 0
+        }
+      },
+      "images": {
+        "old": "04f0433039e33bf2ee204689ff3a74d273cd9e5c2a448ca24cc8296306ce7ca3",
+        "godot": "04f0433039e33bf2ee204689ff3a74d273cd9e5c2a448ca24cc8296306ce7ca3",
+        "pc": "e0264eefdc94204e356ffcf5b99c87cb8f68e4ed07d359d1eb39cd6dfac9af75",
+        "pcMath": "e0264eefdc94204e356ffcf5b99c87cb8f68e4ed07d359d1eb39cd6dfac9af75",
+        "both": "aab36fba390fab65362dae14e6c8bd564fad0936af3616fe2cd5d759c69d61e1"
+      },
+      "lights": {
+        "godot": {
+          "tested": 0,
+          "inRange": 0,
+          "testedPerPixel": 0.0,
+          "inRangePerPixel": 0.0,
+          "maxRGBErrorMillionths": 0
+        },
+        "pc": {
+          "tested": 0,
+          "inRange": 0,
+          "testedPerPixel": 0.0,
+          "inRangePerPixel": 0.0,
+          "maxRGBErrorMillionths": 0
+        }
+      },
+      "reverse": {
+        "passUs": {
+          "old": 18.432,
+          "repeat": 18.432,
+          "buffer": 18.432,
+          "godot": 18.432,
+          "pc": 10.24,
+          "pcMath": 12.032
+        },
+        "pairedUs": {
+          "old minus godot": 0.0,
+          "buffer minus godot": 0.0,
+          "repeat minus godot": 0.0,
+          "old minus pc": 8.448,
+          "old minus pcMath": 6.4,
+          "godot minus pc": 8.448,
+          "godot minus pcMath": 6.4
+        },
+        "percentSaved": 0.0,
+        "absoluteRepeatUs": 0.0,
+        "fasterThan": {
+          "old": 5,
+          "repeat": 9,
+          "buffer": 5,
+          "pc": 0,
+          "pcMath": 0
+        }
+      }
+    },
+    "local-4": {
+      "forward": {
+        "passUs": {
+          "old": 24.064,
+          "repeat": 23.808,
+          "buffer": 24.064,
+          "godot": 24.064,
+          "pc": 13.312,
+          "pcMath": 16.384
+        },
+        "pairedUs": {
+          "old minus godot": 0.0,
+          "buffer minus godot": 0.0,
+          "repeat minus godot": 0.0,
+          "old minus pc": 10.752,
+          "old minus pcMath": 7.68,
+          "godot minus pc": 10.752,
+          "godot minus pcMath": 7.68
+        },
+        "percentSaved": 0.0,
+        "absoluteRepeatUs": 0.256,
+        "fasterThan": {
+          "old": 21,
+          "repeat": 8,
+          "buffer": 21,
+          "pc": 0,
+          "pcMath": 0
+        }
+      },
+      "images": {
+        "old": "3bed3a2da88aa3849486cae0d70be2d61eb487b237b34d94a8dedfc4875609c6",
+        "godot": "3bed3a2da88aa3849486cae0d70be2d61eb487b237b34d94a8dedfc4875609c6",
+        "pc": "a117e803d409731c53c0dc1d1316f232d16986b85165e616466a9ec7784a12a4",
+        "pcMath": "ecb14186afc71dd10a54797af2a4e2e33b0383e68195965b0199014bddf69c48",
+        "both": "138feee0cb7ad1d330f21fe1537eb36e8fbbb869d59cc486dd2076892e41c285"
+      },
+      "lights": {
+        "godot": {
+          "tested": 384410,
+          "inRange": 120342,
+          "testedPerPixel": 0.2887,
+          "inRangePerPixel": 0.0904,
+          "maxRGBErrorMillionths": 0
+        },
+        "pc": {
+          "tested": 450012,
+          "inRange": 120342,
+          "testedPerPixel": 0.3379,
+          "inRangePerPixel": 0.0904,
+          "maxRGBErrorMillionths": 123.75
+        }
+      },
+      "reverse": {
+        "passUs": {
+          "old": 24.064,
+          "repeat": 24.064,
+          "buffer": 24.064,
+          "godot": 24.064,
+          "pc": 13.312,
+          "pcMath": 16.384
+        },
+        "pairedUs": {
+          "old minus godot": 0.0,
+          "buffer minus godot": 0.0,
+          "repeat minus godot": 0.0,
+          "old minus pc": 10.752,
+          "old minus pcMath": 7.68,
+          "godot minus pc": 10.752,
+          "godot minus pcMath": 7.68
+        },
+        "percentSaved": 0.0,
+        "absoluteRepeatUs": 0.256,
+        "fasterThan": {
+          "old": 17,
+          "repeat": 8,
+          "buffer": 14,
+          "pc": 0,
+          "pcMath": 0
+        }
+      }
+    },
+    "local-14": {
+      "boundary": {
+        "pixel": [
+          1439,
+          591
+        ],
+        "light": 10,
+        "floor": [
+          3.4015220496793797,
+          0,
+          2.0218684553859756
+        ],
+        "distanceMinusRadius": 8.112214023192621e-06,
+        "godotOnlyCandidates": 428733,
+        "playCanvasOnlyCandidates": 2748620
+      },
+      "forward": {
+        "passUs": {
+          "old": 34.816,
+          "repeat": 33.792,
+          "buffer": 34.816,
+          "godot": 33.792,
+          "pc": 27.136,
+          "pcMath": 29.44
+        },
+        "pairedUs": {
+          "old minus godot": 1.024,
+          "buffer minus godot": 1.024,
+          "repeat minus godot": 0.0,
+          "old minus pc": 7.936,
+          "old minus pcMath": 5.376,
+          "godot minus pc": 6.656,
+          "godot minus pcMath": 4.352
+        },
+        "percentSaved": 2.9412,
+        "absoluteRepeatUs": 0.256,
+        "fasterThan": {
+          "old": 48,
+          "repeat": 19,
+          "buffer": 48,
+          "pc": 0,
+          "pcMath": 0
+        }
+      },
+      "images": {
+        "old": "2f2a2e415b9560e9d9f85761daf58baf19312d8b03daa98bd581adf7205dfdca",
+        "godot": "2f2a2e415b9560e9d9f85761daf58baf19312d8b03daa98bd581adf7205dfdca",
+        "pc": "09ee71cea49ba3dc29b58c5148f51a5e8563b329fe1c06f0d15139184025bbc0",
+        "pcMath": "710eb737374958cb4ca29f348ed849aa7580d992b53b5678eaeca7e5ba01e039",
+        "both": "91edfee7c6bcca400c5a0138e77a6ed6c6e92fbc1caceb2071744fb456040043"
+      },
+      "lights": {
+        "godot": {
+          "tested": 2087558,
+          "inRange": 916633,
+          "testedPerPixel": 1.5676,
+          "inRangePerPixel": 0.6883,
+          "maxRGBErrorMillionths": 0.059600830078125
+        },
+        "pc": {
+          "tested": 4407445,
+          "inRange": 916634,
+          "testedPerPixel": 3.3096,
+          "inRangePerPixel": 0.6883,
+          "maxRGBErrorMillionths": 123.75
+        }
+      },
+      "reverse": {
+        "passUs": {
+          "old": 34.816,
+          "repeat": 33.792,
+          "buffer": 34.816,
+          "godot": 33.92,
+          "pc": 27.136,
+          "pcMath": 29.696
+        },
+        "pairedUs": {
+          "old minus godot": 1.024,
+          "buffer minus godot": 1.024,
+          "repeat minus godot": 0.0,
+          "old minus pc": 7.808,
+          "old minus pcMath": 5.376,
+          "godot minus pc": 6.784,
+          "godot minus pcMath": 4.352
+        },
+        "percentSaved": 2.9412,
+        "absoluteRepeatUs": 0.256,
+        "fasterThan": {
+          "old": 47,
+          "repeat": 7,
+          "buffer": 47,
+          "pc": 0,
+          "pcMath": 0
+        }
+      }
+    }
+  },
+  "priorVisits": {
+    "forest": 0.22,
+    "laboratory": 1.91
+  },
+  "archive": "e331e68639d6f6c47aff7d04b4b345f1b8e159f4954de202217c1738ab5ee437"
+}
