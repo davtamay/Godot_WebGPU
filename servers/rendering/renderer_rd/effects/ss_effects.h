@@ -187,6 +187,7 @@ private:
 
 	/* Settings */
 
+	bool batch_blur_layers = false;
 	bool specialize_gather_quality = false;
 
 	RSE::EnvironmentSSAOQuality ssao_quality = RSE::ENV_SSAO_QUALITY_MEDIUM;

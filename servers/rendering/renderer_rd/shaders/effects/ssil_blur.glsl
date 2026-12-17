@@ -26,11 +26,23 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
+#if defined(BATCH_BLUR_LAYERS) && !defined(MODE_NON_SMART)
+#define BLUR_UV(uv) vec3(uv, float(gl_GlobalInvocationID.z))
+#define BLUR_TEXEL(pos) ivec3(pos, int(gl_GlobalInvocationID.z))
+layout(set = 0, binding = 0) uniform sampler2DArray source_ssil;
+
+layout(rgba16f, set = 1, binding = 0) uniform restrict writeonly image2DArray dest_image;
+
+layout(r8, set = 2, binding = 0) uniform restrict readonly image2DArray source_edges;
+#else
+#define BLUR_UV(uv) uv
+#define BLUR_TEXEL(pos) pos
 layout(set = 0, binding = 0) uniform sampler2D source_ssil;
 
 layout(rgba16f, set = 1, binding = 0) uniform restrict writeonly image2D dest_image;
 
 layout(r8, set = 2, binding = 0) uniform restrict readonly image2D source_edges;
+#endif
 
 layout(push_constant, std430) uniform Params {
 	float edge_sharpness;
@@ -59,17 +71,17 @@ void add_sample(vec4 p_ssil_value, float p_edge_value, inout vec4 r_sum, inout f
 
 #ifdef MODE_WIDE
 vec4 sample_blurred_wide(ivec2 p_pos, vec2 p_coord) {
-	vec4 ssil_value = textureLodOffset(source_ssil, vec2(p_coord), 0.0, ivec2(0, 0));
-	vec4 ssil_valueL = textureLodOffset(source_ssil, vec2(p_coord), 0.0, ivec2(-2, 0));
-	vec4 ssil_valueT = textureLodOffset(source_ssil, vec2(p_coord), 0.0, ivec2(0, -2));
-	vec4 ssil_valueR = textureLodOffset(source_ssil, vec2(p_coord), 0.0, ivec2(2, 0));
-	vec4 ssil_valueB = textureLodOffset(source_ssil, vec2(p_coord), 0.0, ivec2(0, 2));
+	vec4 ssil_value = textureLodOffset(source_ssil, BLUR_UV(vec2(p_coord)), 0.0, ivec2(0, 0));
+	vec4 ssil_valueL = textureLodOffset(source_ssil, BLUR_UV(vec2(p_coord)), 0.0, ivec2(-2, 0));
+	vec4 ssil_valueT = textureLodOffset(source_ssil, BLUR_UV(vec2(p_coord)), 0.0, ivec2(0, -2));
+	vec4 ssil_valueR = textureLodOffset(source_ssil, BLUR_UV(vec2(p_coord)), 0.0, ivec2(2, 0));
+	vec4 ssil_valueB = textureLodOffset(source_ssil, BLUR_UV(vec2(p_coord)), 0.0, ivec2(0, 2));
 
-	vec4 edgesLRTB = unpack_edges(imageLoad(source_edges, p_pos).r);
-	edgesLRTB.x *= unpack_edges(imageLoad(source_edges, p_pos + ivec2(-2, 0)).r).y;
-	edgesLRTB.z *= unpack_edges(imageLoad(source_edges, p_pos + ivec2(0, -2)).r).w;
-	edgesLRTB.y *= unpack_edges(imageLoad(source_edges, p_pos + ivec2(2, 0)).r).x;
-	edgesLRTB.w *= unpack_edges(imageLoad(source_edges, p_pos + ivec2(0, 2)).r).z;
+	vec4 edgesLRTB = unpack_edges(imageLoad(source_edges, BLUR_TEXEL(p_pos)).r);
+	edgesLRTB.x *= unpack_edges(imageLoad(source_edges, BLUR_TEXEL(p_pos + ivec2(-2, 0))).r).y;
+	edgesLRTB.z *= unpack_edges(imageLoad(source_edges, BLUR_TEXEL(p_pos + ivec2(0, -2))).r).w;
+	edgesLRTB.y *= unpack_edges(imageLoad(source_edges, BLUR_TEXEL(p_pos + ivec2(2, 0))).r).x;
+	edgesLRTB.w *= unpack_edges(imageLoad(source_edges, BLUR_TEXEL(p_pos + ivec2(0, 2))).r).z;
 
 	float sum_weight = 0.8;
 	vec4 sum = ssil_value * sum_weight;
@@ -89,13 +101,13 @@ vec4 sample_blurred_wide(ivec2 p_pos, vec2 p_coord) {
 
 #ifdef MODE_SMART
 vec4 sample_blurred(ivec2 p_pos, vec2 p_coord) {
-	vec4 vC = textureLodOffset(source_ssil, vec2(p_coord), 0.0, ivec2(0, 0));
-	vec4 vL = textureLodOffset(source_ssil, vec2(p_coord), 0.0, ivec2(-1, 0));
-	vec4 vT = textureLodOffset(source_ssil, vec2(p_coord), 0.0, ivec2(0, -1));
-	vec4 vR = textureLodOffset(source_ssil, vec2(p_coord), 0.0, ivec2(1, 0));
-	vec4 vB = textureLodOffset(source_ssil, vec2(p_coord), 0.0, ivec2(0, 1));
+	vec4 vC = textureLodOffset(source_ssil, BLUR_UV(vec2(p_coord)), 0.0, ivec2(0, 0));
+	vec4 vL = textureLodOffset(source_ssil, BLUR_UV(vec2(p_coord)), 0.0, ivec2(-1, 0));
+	vec4 vT = textureLodOffset(source_ssil, BLUR_UV(vec2(p_coord)), 0.0, ivec2(0, -1));
+	vec4 vR = textureLodOffset(source_ssil, BLUR_UV(vec2(p_coord)), 0.0, ivec2(1, 0));
+	vec4 vB = textureLodOffset(source_ssil, BLUR_UV(vec2(p_coord)), 0.0, ivec2(0, 1));
 
-	float packed_edges = imageLoad(source_edges, p_pos).r;
+	float packed_edges = imageLoad(source_edges, BLUR_TEXEL(p_pos)).r;
 	vec4 edgesLRTB = unpack_edges(packed_edges);
 
 	float sum_weight = 0.5;
@@ -140,5 +152,5 @@ void main() {
 	vec4 sampled = sample_blurred_wide(ssC, (vec2(gl_GlobalInvocationID.xy) + vec2(0.5, 0.5)) * params.half_screen_pixel_size);
 #endif
 #endif // MODE_NON_SMART
-	imageStore(dest_image, ssC, sampled);
+	imageStore(dest_image, BLUR_TEXEL(ssC), sampled);
 }

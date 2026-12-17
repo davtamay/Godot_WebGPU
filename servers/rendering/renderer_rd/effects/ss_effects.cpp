@@ -76,6 +76,10 @@ SSEffects::SSEffects() {
 	const bool bake_gather_quality = GLOBAL_GET("rendering/environment/screen_space_effects/specialize_gather_quality");
 	specialize_gather_quality = bake_gather_quality && RD::get_singleton()->get_device_api_name() == "WebGPU";
 
+	// Bake and bind the same array view types. Very Low uses only layers 0 and 3.
+	batch_blur_layers = GLOBAL_GET("rendering/environment/screen_space_effects/batch_blur_layers");
+	const String blur_defines = batch_blur_layers ? "\n#define BATCH_BLUR_LAYERS\n" : "";
+
 	// Initialize depth buffer for screen space effects
 	{
 		Vector<String> downsampler_modes;
@@ -179,7 +183,7 @@ SSEffects::SSEffects() {
 		ssil_modes.push_back("\n#define MODE_SMART\n");
 		ssil_modes.push_back("\n#define MODE_WIDE\n");
 
-		ssil.blur_shader.initialize(ssil_modes);
+		ssil.blur_shader.initialize(ssil_modes, blur_defines);
 
 		ssil.blur_shader_version = ssil.blur_shader.version_create();
 		for (int i = SSIL_BLUR_PASS; i <= SSIL_BLUR_PASS_WIDE; i++) {
@@ -271,7 +275,7 @@ SSEffects::SSEffects() {
 			ssao_modes.push_back("\n#define MODE_SMART\n");
 			ssao_modes.push_back("\n#define MODE_WIDE\n");
 
-			ssao.blur_shader.initialize(ssao_modes);
+			ssao.blur_shader.initialize(ssao_modes, blur_defines);
 
 			ssao.blur_shader_version = ssao.blur_shader.version_create();
 
@@ -1003,59 +1007,38 @@ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_rende
 
 		int blur_passes = ssil_quality > RSE::ENV_SSIL_QUALITY_VERY_LOW ? ssil_blur_passes : 1;
 
-		shader = ssil.blur_shader.version_get_shader(ssil.blur_shader_version, 0);
+		const bool very_low = ssil_quality == RSE::ENV_SSIL_QUALITY_VERY_LOW;
+		const bool layered = batch_blur_layers && !very_low;
+		const RID sampler = very_low ? default_sampler : ss_effects.mirror_sampler;
 
 		for (int pass = 0; pass < blur_passes; pass++) {
 			int blur_pipeline = SSIL_BLUR_PASS;
-			if (ssil_quality > RSE::ENV_SSIL_QUALITY_VERY_LOW) {
-				blur_pipeline = SSIL_BLUR_PASS_SMART;
-				if (pass < blur_passes - 2) {
-					blur_pipeline = SSIL_BLUR_PASS_WIDE;
-				}
+			if (!very_low) {
+				blur_pipeline = pass < blur_passes - 2 ? SSIL_BLUR_PASS_WIDE : SSIL_BLUR_PASS_SMART;
 			}
-
 			RID blur_shader = ssil.blur_shader.version_get_shader(ssil.blur_shader_version, blur_pipeline - SSIL_BLUR_PASS);
 
-			for (int i = 0; i < 4; i++) {
-				if ((ssil_quality == RSE::ENV_SSIL_QUALITY_VERY_LOW) && ((i == 1) || (i == 2))) {
+			// Adjacent layers are independent within a pass. The next pass still waits for all four.
+			for (int i = 0; i < (layered ? 1 : 4); i++) {
+				if (very_low && (i == 1 || i == 2)) {
 					continue;
 				}
 
-				RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssil.pipelines[blur_pipeline].get_rid());
-				if (pass % 2 == 0) {
-					if (ssil_quality == RSE::ENV_SSIL_QUALITY_VERY_LOW) {
-						RD::Uniform u_ssil_slice(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ default_sampler, deinterleaved_slices[i] }));
-						RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 0, u_ssil_slice), 0);
-					} else {
-						RD::Uniform u_ssil_slice(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ ss_effects.mirror_sampler, deinterleaved_slices[i] }));
-						RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 0, u_ssil_slice), 0);
-					}
-
-					RD::Uniform u_ssil_pong_slice(RD::UNIFORM_TYPE_IMAGE, 0, Vector<RID>({ deinterleaved_pong_slices[i] }));
-					RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 1, u_ssil_pong_slice), 1);
-				} else {
-					if (ssil_quality == RSE::ENV_SSIL_QUALITY_VERY_LOW) {
-						RD::Uniform u_ssil_pong_slice(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ default_sampler, deinterleaved_pong_slices[i] }));
-						RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 0, u_ssil_pong_slice), 0);
-					} else {
-						RD::Uniform u_ssil_pong_slice(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ ss_effects.mirror_sampler, deinterleaved_pong_slices[i] }));
-						RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 0, u_ssil_pong_slice), 0);
-					}
-
-					RD::Uniform u_ssil_slice(RD::UNIFORM_TYPE_IMAGE, 0, Vector<RID>({ deinterleaved_slices[i] }));
-					RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 1, u_ssil_slice), 1);
+				RID src = layered ? deinterleaved : deinterleaved_slices[i];
+				RID dst = layered ? deinterleaved_pong : deinterleaved_pong_slices[i];
+				if (pass % 2 != 0) {
+					SWAP(src, dst);
 				}
 
-				RD::Uniform u_edges_slice(RD::UNIFORM_TYPE_IMAGE, 0, Vector<RID>({ edges_slices[i] }));
-				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 2, u_edges_slice), 2);
-
+				RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssil.pipelines[blur_pipeline].get_rid());
+				RD::Uniform source(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, src }));
+				RD::Uniform destination(RD::UNIFORM_TYPE_IMAGE, 0, Vector<RID>({ dst }));
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 0, source), 0);
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 1, destination), 1);
+				RD::Uniform edge_image(RD::UNIFORM_TYPE_IMAGE, 0, Vector<RID>({ layered ? edges : edges_slices[i] }));
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 2, edge_image), 2);
 				RD::get_singleton()->compute_list_set_push_constant(compute_list, &ssil.blur_push_constant, sizeof(SSILBlurPushConstant));
-
-				// Use the size of the actual buffer we're processing here or we won't cover the entire image.
-				int x_groups = p_ssil_buffers.buffer_width;
-				int y_groups = p_ssil_buffers.buffer_height;
-
-				RD::get_singleton()->compute_list_dispatch_threads(compute_list, x_groups, y_groups, 1);
+				RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_ssil_buffers.buffer_width, p_ssil_buffers.buffer_height, layered ? 4 : 1);
 			}
 
 			RD::get_singleton()->compute_list_add_barrier(compute_list);
@@ -1394,51 +1377,36 @@ void SSEffects::generate_ssao(Ref<RenderSceneBuffersRD> p_render_buffers, SSAORe
 
 		int blur_passes = ssao_quality > RSE::ENV_SSAO_QUALITY_VERY_LOW ? ssao_blur_passes : 1;
 
-		shader = ssao.blur_shader.version_get_shader(ssao.blur_shader_version, 0);
+		const bool very_low = ssao_quality == RSE::ENV_SSAO_QUALITY_VERY_LOW;
+		const bool layered = batch_blur_layers && !very_low;
+		const RID sampler = very_low ? default_sampler : ss_effects.mirror_sampler;
 
 		for (int pass = 0; pass < blur_passes; pass++) {
 			int blur_pipeline = SSAO_BLUR_PASS;
-			if (ssao_quality > RSE::ENV_SSAO_QUALITY_VERY_LOW) {
-				if (pass < blur_passes - 2) {
-					blur_pipeline = SSAO_BLUR_PASS_WIDE;
-				} else {
-					blur_pipeline = SSAO_BLUR_PASS_SMART;
-				}
+			if (!very_low) {
+				blur_pipeline = pass < blur_passes - 2 ? SSAO_BLUR_PASS_WIDE : SSAO_BLUR_PASS_SMART;
 			}
+			RID blur_shader = ssao.blur_shader.version_get_shader(ssao.blur_shader_version, blur_pipeline - SSAO_BLUR_PASS);
 
-			for (int i = 0; i < 4; i++) {
-				if ((ssao_quality == RSE::ENV_SSAO_QUALITY_VERY_LOW) && ((i == 1) || (i == 2))) {
+			// Adjacent layers are independent within a pass. The next pass still waits for all four.
+			for (int i = 0; i < (layered ? 1 : 4); i++) {
+				if (very_low && (i == 1 || i == 2)) {
 					continue;
 				}
 
-				RID blur_shader = ssao.blur_shader.version_get_shader(ssao.blur_shader_version, blur_pipeline - SSAO_BLUR_PASS);
-				RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssao.pipelines[blur_pipeline].get_rid());
-				if (pass % 2 == 0) {
-					if (ssao_quality == RSE::ENV_SSAO_QUALITY_VERY_LOW) {
-						RD::Uniform u_ao_slices_with_sampler(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ default_sampler, ao_deinterleaved_slices[i] }));
-						RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 0, u_ao_slices_with_sampler), 0);
-					} else {
-						RD::Uniform u_ao_slices_with_sampler(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ ss_effects.mirror_sampler, ao_deinterleaved_slices[i] }));
-						RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 0, u_ao_slices_with_sampler), 0);
-					}
-
-					RD::Uniform u_ao_pong_slices(RD::UNIFORM_TYPE_IMAGE, 0, Vector<RID>({ ao_pong_slices[i] }));
-					RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 1, u_ao_pong_slices), 1);
-				} else {
-					if (ssao_quality == RSE::ENV_SSAO_QUALITY_VERY_LOW) {
-						RD::Uniform u_ao_pong_slices_with_sampler(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ default_sampler, ao_pong_slices[i] }));
-						RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 0, u_ao_pong_slices_with_sampler), 0);
-					} else {
-						RD::Uniform u_ao_pong_slices_with_sampler(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ ss_effects.mirror_sampler, ao_pong_slices[i] }));
-						RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 0, u_ao_pong_slices_with_sampler), 0);
-					}
-
-					RD::Uniform u_ao_slices(RD::UNIFORM_TYPE_IMAGE, 0, Vector<RID>({ ao_deinterleaved_slices[i] }));
-					RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 1, u_ao_slices), 1);
+				RID src = layered ? ao_deinterleaved : ao_deinterleaved_slices[i];
+				RID dst = layered ? ao_pong : ao_pong_slices[i];
+				if (pass % 2 != 0) {
+					SWAP(src, dst);
 				}
-				RD::get_singleton()->compute_list_set_push_constant(compute_list, &ssao.blur_push_constant, sizeof(SSAOBlurPushConstant));
 
-				RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_ssao_buffers.buffer_width, p_ssao_buffers.buffer_height, 1);
+				RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssao.pipelines[blur_pipeline].get_rid());
+				RD::Uniform source(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, src }));
+				RD::Uniform destination(RD::UNIFORM_TYPE_IMAGE, 0, Vector<RID>({ dst }));
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 0, source), 0);
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(blur_shader, 1, destination), 1);
+				RD::get_singleton()->compute_list_set_push_constant(compute_list, &ssao.blur_push_constant, sizeof(SSAOBlurPushConstant));
+				RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_ssao_buffers.buffer_width, p_ssao_buffers.buffer_height, layered ? 4 : 1);
 			}
 
 			RD::get_singleton()->compute_list_add_barrier(compute_list);

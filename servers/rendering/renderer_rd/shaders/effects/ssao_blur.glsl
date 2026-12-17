@@ -25,9 +25,19 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
+#if defined(BATCH_BLUR_LAYERS) && !defined(MODE_NON_SMART)
+#define BLUR_UV(uv) vec3(uv, float(gl_GlobalInvocationID.z))
+#define BLUR_TEXEL(pos) ivec3(pos, int(gl_GlobalInvocationID.z))
+layout(set = 0, binding = 0) uniform sampler2DArray source_ssao;
+
+layout(rg8, set = 1, binding = 0) uniform restrict writeonly image2DArray dest_image;
+#else
+#define BLUR_UV(uv) uv
+#define BLUR_TEXEL(pos) pos
 layout(set = 0, binding = 0) uniform sampler2D source_ssao;
 
 layout(rg8, set = 1, binding = 0) uniform restrict writeonly image2D dest_image;
+#endif
 
 layout(push_constant, std430) uniform Params {
 	float edge_sharpness;
@@ -56,11 +66,11 @@ void add_sample(float p_ssao_value, float p_edge_value, inout float r_sum, inout
 
 #ifdef MODE_WIDE
 vec2 sample_blurred_wide(vec2 p_coord) {
-	vec2 vC = textureLodOffset(source_ssao, vec2(p_coord), 0.0, ivec2(0, 0)).xy;
-	vec2 vL = textureLodOffset(source_ssao, vec2(p_coord), 0.0, ivec2(-2, 0)).xy;
-	vec2 vT = textureLodOffset(source_ssao, vec2(p_coord), 0.0, ivec2(0, -2)).xy;
-	vec2 vR = textureLodOffset(source_ssao, vec2(p_coord), 0.0, ivec2(2, 0)).xy;
-	vec2 vB = textureLodOffset(source_ssao, vec2(p_coord), 0.0, ivec2(0, 2)).xy;
+	vec2 vC = textureLodOffset(source_ssao, BLUR_UV(vec2(p_coord)), 0.0, ivec2(0, 0)).xy;
+	vec2 vL = textureLodOffset(source_ssao, BLUR_UV(vec2(p_coord)), 0.0, ivec2(-2, 0)).xy;
+	vec2 vT = textureLodOffset(source_ssao, BLUR_UV(vec2(p_coord)), 0.0, ivec2(0, -2)).xy;
+	vec2 vR = textureLodOffset(source_ssao, BLUR_UV(vec2(p_coord)), 0.0, ivec2(2, 0)).xy;
+	vec2 vB = textureLodOffset(source_ssao, BLUR_UV(vec2(p_coord)), 0.0, ivec2(0, 2)).xy;
 
 	float packed_edges = vC.y;
 	vec4 edgesLRTB = unpack_edges(packed_edges);
@@ -93,11 +103,11 @@ vec2 sample_blurred_wide(vec2 p_coord) {
 
 #ifdef MODE_SMART
 vec2 sample_blurred(vec3 p_pos, vec2 p_coord) {
-	float packed_edges = texelFetch(source_ssao, ivec2(p_pos.xy), 0).y;
+	float packed_edges = texelFetch(source_ssao, BLUR_TEXEL(ivec2(p_pos.xy)), 0).y;
 	vec4 edgesLRTB = unpack_edges(packed_edges);
 
-	vec4 valuesUL = textureGather(source_ssao, vec2(p_coord - params.half_screen_pixel_size * 0.5));
-	vec4 valuesBR = textureGather(source_ssao, vec2(p_coord + params.half_screen_pixel_size * 0.5));
+	vec4 valuesUL = textureGather(source_ssao, BLUR_UV(vec2(p_coord - params.half_screen_pixel_size * 0.5)));
+	vec4 valuesBR = textureGather(source_ssao, BLUR_UV(vec2(p_coord + params.half_screen_pixel_size * 0.5)));
 
 	float ssao_value = valuesUL.y;
 	float ssao_valueL = valuesUL.x;
@@ -150,5 +160,5 @@ void main() {
 #endif
 
 #endif
-	imageStore(dest_image, ivec2(ssC), vec4(sampled, 0.0, 0.0));
+	imageStore(dest_image, BLUR_TEXEL(ivec2(ssC)), vec4(sampled, 0.0, 0.0));
 }
