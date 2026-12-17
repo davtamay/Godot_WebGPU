@@ -189,6 +189,10 @@ bool sc_skip_omni_lights() {
 	return ((sc_packed_1() >> 15) & 1U) != 0;
 }
 
+bool sc_skip_volumetric_fog_and_gi_buffers() {
+	return ((sc_packed_1() >> 16) & 1U) != 0;
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;

@@ -2350,6 +2350,8 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		if (opaque_specialization.single_directional_light && simple_environment &&
 				light_storage->has_single_unshadowed_directional_light(p_render_data->directional_light_count)) {
 			opaque_specialization.unshadowed_simple_view = true;
+			// Match the current pass UBO and the opaque GI flag passed to _fill_render_list().
+			opaque_specialization.skip_volumetric_fog_and_gi_buffers = !scene_state.ubo.volumetric_fog_enabled && !using_sdfgi && !using_voxelgi;
 			opaque_specialization.skip_omni_lights = current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_OMNI_LIGHT) == 0;
 		}
 	}
