@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="650" viewBox="0 0 1060 650" role="img" aria-labelledby="title desc">
+<title id="title">Forward+ instance metadata by geometry and shader</title>
+<desc id="desc">Compared with the same baseline, the new draw constants path improves the dense cases where extra vertex varyings previously cost time.</desc>
+<rect width="1060" height="650" fill="#f8fafc"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#142e44">
+<text x="29" y="41" fill="#142e44" font-size="25" font-weight="700" text-anchor="start">Passing instance data once per draw avoids the dense-mesh penalty</text>
+<text x="29" y="70" fill="#526679" font-size="16" font-weight="400" text-anchor="start">Forward+ opaque pass   /   Selected fixtures with identical baseline HDR hashes   /   GeForce RTX 5080</text>
+<circle cx="37" cy="102" r="5.4" fill="#f8fafc" stroke="#7e539e" stroke-width="2.4"/>
+<text x="53" y="108" fill="#7e539e" font-size="16" font-weight="600" text-anchor="start">Extra vertex varyings</text>
+<circle cx="280" cy="102" r="5.4" fill="#00776b" stroke="#00776b" stroke-width="2.4"/>
+<text x="297" y="108" fill="#00776b" font-size="16" font-weight="600" text-anchor="start">Draw constants</text>
+<text x="1031" y="108" fill="#526679" font-size="15" font-weight="400" text-anchor="end">Positive values mean less GPU time</text>
+<text x="30" y="150" fill="#142e44" font-size="15" font-weight="600" text-anchor="start">Material</text>
+<text x="285" y="150" fill="#142e44" font-size="15" font-weight="600" text-anchor="end">Triangles</text>
+<text x="930" y="150" fill="#7e539e" font-size="15" font-weight="600" text-anchor="end">Varyings</text>
+<text x="1030" y="150" fill="#00776b" font-size="15" font-weight="600" text-anchor="end">Draw</text>
+<text x="332" y="150" fill="#526679" font-size="14" font-weight="400" text-anchor="middle">-6%</text>
+<path d="M332 163 L332 563" stroke="#dae3eb" stroke-width="1"/>
+<text x="410" y="150" fill="#526679" font-size="14" font-weight="400" text-anchor="middle">-3%</text>
+<path d="M410 163 L410 563" stroke="#dae3eb" stroke-width="1"/>
+<text x="488" y="150" fill="#526679" font-size="14" font-weight="400" text-anchor="middle">0%</text>
+<path d="M488 163 L488 563" stroke="#92a4b5" stroke-width="2"/>
+<text x="566" y="150" fill="#526679" font-size="14" font-weight="400" text-anchor="middle">+3%</text>
+<path d="M566 163 L566 563" stroke="#dae3eb" stroke-width="1"/>
+<text x="644" y="150" fill="#526679" font-size="14" font-weight="400" text-anchor="middle">+6%</text>
+<path d="M644 163 L644 563" stroke="#dae3eb" stroke-width="1"/>
+<text x="722" y="150" fill="#526679" font-size="14" font-weight="400" text-anchor="middle">+9%</text>
+<path d="M722 163 L722 563" stroke="#dae3eb" stroke-width="1"/>
+<text x="800" y="150" fill="#526679" font-size="14" font-weight="400" text-anchor="middle">+12%</text>
+<path d="M800 163 L800 563" stroke="#dae3eb" stroke-width="1"/>
+<text x="30" y="190" fill="#142e44" font-size="16" font-weight="400" text-anchor="start">Standard</text>
+<text x="285" y="190" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">2</text>
+<path d="M696.0 185 L601.1 185" stroke="#9eafbf" stroke-width="2.5"/>
+<circle cx="696.0" cy="185" r="5.4" fill="#f8fafc" stroke="#7e539e" stroke-width="2.4"/>
+<circle cx="601.1" cy="185" r="5.4" fill="#00776b" stroke="#00776b" stroke-width="2.4"/>
+<text x="930" y="190" fill="#7e539e" font-size="16" font-weight="500" text-anchor="end">+8.0%</text>
+<text x="1030" y="190" fill="#00776b" font-size="16" font-weight="700" text-anchor="end">+4.3%</text>
+<text x="30" y="234" fill="#142e44" font-size="16" font-weight="400" text-anchor="start">Standard</text>
+<text x="285" y="234" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">131,072</text>
+<path d="M658.04 229 L589.66 229" stroke="#9eafbf" stroke-width="2.5"/>
+<circle cx="658.04" cy="229" r="5.4" fill="#f8fafc" stroke="#7e539e" stroke-width="2.4"/>
+<circle cx="589.66" cy="229" r="5.4" fill="#00776b" stroke="#00776b" stroke-width="2.4"/>
+<text x="930" y="234" fill="#7e539e" font-size="16" font-weight="500" text-anchor="end">+6.5%</text>
+<text x="1030" y="234" fill="#00776b" font-size="16" font-weight="700" text-anchor="end">+3.9%</text>
+<text x="30" y="278" fill="#142e44" font-size="16" font-weight="400" text-anchor="start">Standard</text>
+<text x="285" y="278" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">524,288</text>
+<path d="M384.0 273 L781.8 273" stroke="#9eafbf" stroke-width="2.5"/>
+<circle cx="384.0" cy="273" r="5.4" fill="#f8fafc" stroke="#7e539e" stroke-width="2.4"/>
+<circle cx="781.8" cy="273" r="5.4" fill="#00776b" stroke="#00776b" stroke-width="2.4"/>
+<text x="930" y="278" fill="#7e539e" font-size="16" font-weight="500" text-anchor="end">-4.0%</text>
+<text x="1030" y="278" fill="#00776b" font-size="16" font-weight="700" text-anchor="end">+11.3%</text>
+<text x="30" y="322" fill="#142e44" font-size="16" font-weight="400" text-anchor="start">Custom</text>
+<text x="285" y="322" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">524,288</text>
+<path d="M377.63 317 L800.39 317" stroke="#9eafbf" stroke-width="2.5"/>
+<circle cx="377.63" cy="317" r="5.4" fill="#f8fafc" stroke="#7e539e" stroke-width="2.4"/>
+<circle cx="800.39" cy="317" r="5.4" fill="#00776b" stroke="#00776b" stroke-width="2.4"/>
+<text x="930" y="322" fill="#7e539e" font-size="16" font-weight="500" text-anchor="end">-4.2%</text>
+<text x="1030" y="322" fill="#00776b" font-size="16" font-weight="700" text-anchor="end">+12.0%</text>
+<text x="30" y="366" fill="#142e44" font-size="16" font-weight="400" text-anchor="start">Wide</text>
+<text x="285" y="366" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">131,072</text>
+<path d="M393.36 361 L533.76 361" stroke="#9eafbf" stroke-width="2.5"/>
+<circle cx="393.36" cy="361" r="5.4" fill="#f8fafc" stroke="#7e539e" stroke-width="2.4"/>
+<circle cx="533.76" cy="361" r="5.4" fill="#00776b" stroke="#00776b" stroke-width="2.4"/>
+<text x="930" y="366" fill="#7e539e" font-size="16" font-weight="500" text-anchor="end">-3.6%</text>
+<text x="1030" y="366" fill="#00776b" font-size="16" font-weight="700" text-anchor="end">+1.8%</text>
+<text x="30" y="410" fill="#142e44" font-size="16" font-weight="400" text-anchor="start">Wide</text>
+<text x="285" y="410" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">524,288</text>
+<path d="M365.67 405 L524.4 405" stroke="#9eafbf" stroke-width="2.5"/>
+<circle cx="365.67" cy="405" r="5.4" fill="#f8fafc" stroke="#7e539e" stroke-width="2.4"/>
+<circle cx="524.4" cy="405" r="5.4" fill="#00776b" stroke="#00776b" stroke-width="2.4"/>
+<text x="930" y="410" fill="#7e539e" font-size="16" font-weight="500" text-anchor="end">-4.7%</text>
+<text x="1030" y="410" fill="#00776b" font-size="16" font-weight="700" text-anchor="end">+1.4%</text>
+<text x="30" y="454" fill="#142e44" font-size="16" font-weight="400" text-anchor="start">Standard tiles</text>
+<text x="285" y="454" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">4,096</text>
+<path d="M683.91 449 L592.91 449" stroke="#9eafbf" stroke-width="2.5"/>
+<circle cx="683.91" cy="449" r="5.4" fill="#f8fafc" stroke="#7e539e" stroke-width="2.4"/>
+<circle cx="592.91" cy="449" r="5.4" fill="#00776b" stroke="#00776b" stroke-width="2.4"/>
+<text x="930" y="454" fill="#7e539e" font-size="16" font-weight="500" text-anchor="end">+7.5%</text>
+<text x="1030" y="454" fill="#00776b" font-size="16" font-weight="700" text-anchor="end">+4.0%</text>
+<text x="30" y="498" fill="#142e44" font-size="16" font-weight="400" text-anchor="start">Custom tiles, half lit</text>
+<text x="285" y="498" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">262,144</text>
+<path d="M401.94 493 L711.08 493" stroke="#9eafbf" stroke-width="2.5"/>
+<circle cx="401.94" cy="493" r="5.4" fill="#f8fafc" stroke="#7e539e" stroke-width="2.4"/>
+<circle cx="711.08" cy="493" r="5.4" fill="#00776b" stroke="#00776b" stroke-width="2.4"/>
+<text x="930" y="498" fill="#7e539e" font-size="16" font-weight="500" text-anchor="end">-3.3%</text>
+<text x="1030" y="498" fill="#00776b" font-size="16" font-weight="700" text-anchor="end">+8.6%</text>
+<text x="30" y="542" fill="#142e44" font-size="16" font-weight="400" text-anchor="start">Wide tiles, half lit</text>
+<text x="285" y="542" fill="#142e44" font-size="15" font-weight="400" text-anchor="end">262,144</text>
+<path d="M389.59 537 L513.74 537" stroke="#9eafbf" stroke-width="2.5"/>
+<circle cx="389.59" cy="537" r="5.4" fill="#f8fafc" stroke="#7e539e" stroke-width="2.4"/>
+<circle cx="513.74" cy="537" r="5.4" fill="#00776b" stroke="#00776b" stroke-width="2.4"/>
+<text x="930" y="542" fill="#7e539e" font-size="16" font-weight="500" text-anchor="end">-3.8%</text>
+<text x="1030" y="542" fill="#00776b" font-size="16" font-weight="700" text-anchor="end">+1.0%</text>
+<path d="M25 573 L1034 573" stroke="#d5dee7" stroke-width="1"/>
+<text x="30" y="601" fill="#526679" font-size="15" font-weight="400" text-anchor="start">Each value averages two run orders against the disabled setting. The two experiments ran in separate sessions.</text>
+<text x="30" y="626" fill="#526679" font-size="15" font-weight="400" text-anchor="start">Both approaches saved time in simple scenes. Stormbreak gameplay is reported separately.</text>
+</g></svg>
