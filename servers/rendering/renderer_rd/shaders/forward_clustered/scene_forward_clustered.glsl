@@ -1047,7 +1047,17 @@ layout(location = 0) out vec4 frag_color;
 #endif // RENDER DEPTH
 
 #ifdef MOTION_VECTORS
+#ifdef WEBGPU_SCENE_BAKE
+// WebGPU packs active color attachments and backs RG16F with RGBA16F.
+// The fragment result must cover all four components of the physical target.
+#ifdef MODE_SEPARATE_SPECULAR
+layout(location = 2) out vec4 motion_vector;
+#else
+layout(location = 1) out vec4 motion_vector;
+#endif
+#else
 layout(location = 2) out vec2 motion_vector;
+#endif
 #endif
 
 #include "../scene_forward_aa_inc.glsl"
@@ -3252,7 +3262,11 @@ void fragment_shader(in SceneData scene_data) {
 	vec2 position_uv = position_clip * vec2(0.5, 0.5);
 	vec2 prev_position_uv = prev_position_clip * vec2(0.5, 0.5);
 
+#ifdef WEBGPU_SCENE_BAKE
+	motion_vector = vec4(prev_position_uv - position_uv, 0.0, 1.0);
+#else
 	motion_vector = prev_position_uv - position_uv;
+#endif
 #endif
 }
 
