@@ -1,0 +1,487 @@
+{
+  "inputs": {
+    "initialSunHalf": {
+      "pc": 0.217529296875,
+      "godot": 1.5703125
+    },
+    "matchedSun": [
+      1.5707963705062866,
+      1.5707963705062866,
+      1.5707963705062866,
+      1
+    ],
+    "linearAlbedoAndRoughness": [
+      0.3185468316078186,
+      0.3185468316078186,
+      0.38005632162094116,
+      0.44999998807907104
+    ],
+    "metallicAndSpecular": [
+      0.10000000149011612,
+      0.5
+    ]
+  },
+  "browser": "159.0.8154.59",
+  "baseline": "9ff8ddc09f46e123ae0f590ea2511a873072d6bd1d4eab82d8d76fbd4d776d70",
+  "forward": {
+    "0": {
+      "mathSavingUs": {
+        "white": 1.024,
+        "limiter": 2.048,
+        "white+limiter": 2.048,
+        "mask": 1.024,
+        "dfg": 1.024,
+        "white+mask": 2.048,
+        "white+limiter+mask": 4.096,
+        "repack": 0.0,
+        "rawnormal": 1.024,
+        "sunoff": 7.168,
+        "sunoff+white": 8.192
+      },
+      "passUs": {
+        "godot.lit": 20.48,
+        "pc.lit": 10.24,
+        "pcMath.lit": 10.24,
+        "pcMath.stock": 10.24,
+        "pcMath.sun": 12.288,
+        "pcMath.both": 12.288
+      },
+      "changed": [
+        "dfg",
+        "rawnormal",
+        "sunoff",
+        "sunoff+white"
+      ],
+      "pairedUs": {
+        "pcMath.sun minus pcMath.stock": 2.048,
+        "pcMath.both minus pcMath.lit": 2.048,
+        "pcMath.stock minus pc.lit": 0.0,
+        "godot.lit minus pc.lit": 10.24,
+        "godot.lit minus pcMath.both": 8.192
+      },
+      "flagsSavingUs": {
+        "repeat": 0.0,
+        "fog": 1.024,
+        "gi": 1.024,
+        "fog+gi": 2.048,
+        "ambient": 0.0,
+        "limiton": 0.0,
+        "ambient+limiton": 0.0,
+        "fog+gi+ambient": 2.048,
+        "fog+gi+limiton": 2.048,
+        "fog+gi+ambient+limiton": 2.048,
+        "fog+gi+ambient+limiton+white": 3.072
+      },
+      "compiled": {
+        "medianUs": {
+          "old": 19.968,
+          "repeat": 18.432,
+          "current": 19.968,
+          "godot": 18.56,
+          "pc": 10.24,
+          "pcMath": 12.032
+        },
+        "pairedUs": {
+          "old minus godot": 1.28,
+          "current minus godot": 1.28,
+          "repeat minus godot": 0.0,
+          "godot minus pc": 8.448,
+          "godot minus pcMath": 6.4,
+          "old minus pc": 9.728
+        },
+        "pairedPercent": 6.494,
+        "fasterRounds": 48,
+        "controlSpreadUs": 0.128
+      }
+    },
+    "2": {
+      "mathSavingUs": {
+        "white": 0.0,
+        "limiter": 1.536,
+        "white+limiter": 1.024,
+        "mask": 0.0,
+        "dfg": 2.048
+      },
+      "passUs": {
+        "godot.lit": 45.056,
+        "pc.lit": 25.6,
+        "pcMath.lit": 31.744,
+        "pcMath.stock": 25.6,
+        "pcMath.sun": 29.696,
+        "pcMath.both": 32.768
+      },
+      "changed": [
+        "dfg"
+      ],
+      "pairedUs": {
+        "pcMath.sun minus pcMath.stock": 3.584,
+        "pcMath.both minus pcMath.lit": 1.024,
+        "pcMath.stock minus pc.lit": 0.0,
+        "godot.lit minus pc.lit": 19.456,
+        "godot.lit minus pcMath.both": 12.288
+      },
+      "flagsSavingUs": {
+        "repeat": 0.0,
+        "fog": 0.0,
+        "gi": 0.0,
+        "fog+gi": 1.024,
+        "ambient": 0.0,
+        "limiton": 0.0,
+        "ambient+limiton": 1.024,
+        "fog+gi+ambient": 1.024,
+        "fog+gi+limiton": 2.048,
+        "fog+gi+ambient+limiton": 2.048,
+        "fog+gi+ambient+limiton+white": 1.024
+      },
+      "compiled": {
+        "medianUs": {
+          "old": 45.056,
+          "repeat": 43.52,
+          "current": 45.056,
+          "godot": 43.776,
+          "pc": 26.112,
+          "pcMath": 32.768
+        },
+        "pairedUs": {
+          "old minus godot": 1.28,
+          "current minus godot": 1.28,
+          "repeat minus godot": 0.0,
+          "godot minus pc": 17.664,
+          "godot minus pcMath": 11.264,
+          "old minus pc": 18.944
+        },
+        "pairedPercent": 2.857,
+        "fasterRounds": 47,
+        "controlSpreadUs": 0.256
+      }
+    },
+    "64": {
+      "mathSavingUs": {
+        "white": -43.008,
+        "limiter": 2.048,
+        "white+limiter": -53.248,
+        "mask": -34.816,
+        "dfg": 18.432
+      },
+      "passUs": {
+        "godot.lit": 692.224,
+        "pc.lit": 464.896,
+        "pcMath.lit": 583.68,
+        "pcMath.stock": 466.944,
+        "pcMath.sun": 448.512,
+        "pcMath.both": 551.936
+      },
+      "changed": [
+        "dfg"
+      ],
+      "pairedUs": {
+        "pcMath.sun minus pcMath.stock": -16.384,
+        "pcMath.both minus pcMath.lit": -30.72,
+        "pcMath.stock minus pc.lit": 0.0,
+        "godot.lit minus pc.lit": 227.328,
+        "godot.lit minus pcMath.both": 141.312
+      },
+      "flagsSavingUs": {
+        "repeat": 0.0,
+        "fog": -2.048,
+        "gi": 0.0,
+        "fog+gi": 2.048,
+        "ambient": 0.0,
+        "limiton": 0.0,
+        "ambient+limiton": 0.0,
+        "fog+gi+ambient": 1.024,
+        "fog+gi+limiton": 2.048,
+        "fog+gi+ambient+limiton": 4.096,
+        "fog+gi+ambient+limiton+white": -38.912
+      },
+      "compiled": {
+        "medianUs": {
+          "old": 695.296,
+          "repeat": 693.248,
+          "current": 695.296,
+          "godot": 693.248,
+          "pc": 466.944,
+          "pcMath": 553.984
+        },
+        "pairedUs": {
+          "old minus godot": 2.048,
+          "current minus godot": 2.048,
+          "repeat minus godot": 0.0,
+          "godot minus pc": 226.304,
+          "godot minus pcMath": 139.264,
+          "old minus pc": 228.352
+        },
+        "pairedPercent": 0.295,
+        "fasterRounds": 42,
+        "controlSpreadUs": 0.0
+      }
+    }
+  },
+  "reverse": {
+    "64": {
+      "mathSavingUs": {
+        "white": -45.056,
+        "limiter": 2.048,
+        "white+limiter": -55.296,
+        "mask": -36.864,
+        "dfg": 18.432
+      },
+      "passUs": {
+        "godot.lit": 694.272,
+        "pc.lit": 466.944,
+        "pcMath.lit": 581.632,
+        "pcMath.stock": 464.896,
+        "pcMath.sun": 448.512,
+        "pcMath.both": 553.984
+      },
+      "changed": [
+        "dfg"
+      ],
+      "pairedUs": {
+        "pcMath.sun minus pcMath.stock": -16.384,
+        "pcMath.both minus pcMath.lit": -28.672,
+        "pcMath.stock minus pc.lit": -1.024,
+        "godot.lit minus pc.lit": 228.352,
+        "godot.lit minus pcMath.both": 141.312
+      },
+      "flagsSavingUs": {
+        "repeat": 0.0,
+        "fog": -2.048,
+        "gi": 1.024,
+        "fog+gi": 2.048,
+        "ambient": 0.0,
+        "limiton": 0.0,
+        "ambient+limiton": 0.0,
+        "fog+gi+ambient": 2.048,
+        "fog+gi+limiton": 2.048,
+        "fog+gi+ambient+limiton": 2.048,
+        "fog+gi+ambient+limiton+white": -38.912
+      },
+      "compiled": {
+        "medianUs": {
+          "old": 695.296,
+          "repeat": 693.248,
+          "current": 695.296,
+          "godot": 693.248,
+          "pc": 466.944,
+          "pcMath": 553.984
+        },
+        "pairedUs": {
+          "old minus godot": 2.048,
+          "current minus godot": 2.048,
+          "repeat minus godot": 0.0,
+          "godot minus pc": 226.304,
+          "godot minus pcMath": 139.264,
+          "old minus pc": 228.352
+        },
+        "pairedPercent": 0.295,
+        "fasterRounds": 45,
+        "controlSpreadUs": 1.024
+      }
+    },
+    "2": {
+      "mathSavingUs": {
+        "white": 0.0,
+        "limiter": 2.048,
+        "white+limiter": 1.024,
+        "mask": 0.0,
+        "dfg": 1.024
+      },
+      "passUs": {
+        "godot.lit": 45.056,
+        "pc.lit": 25.6,
+        "pcMath.lit": 31.744,
+        "pcMath.stock": 25.6,
+        "pcMath.sun": 29.696,
+        "pcMath.both": 32.768
+      },
+      "changed": [
+        "dfg"
+      ],
+      "pairedUs": {
+        "pcMath.sun minus pcMath.stock": 3.072,
+        "pcMath.both minus pcMath.lit": 1.024,
+        "pcMath.stock minus pc.lit": 0.0,
+        "godot.lit minus pc.lit": 18.432,
+        "godot.lit minus pcMath.both": 12.288
+      },
+      "flagsSavingUs": {
+        "repeat": 0.0,
+        "fog": 0.0,
+        "gi": 0.0,
+        "fog+gi": 1.024,
+        "ambient": 0.0,
+        "limiton": 0.0,
+        "ambient+limiton": 0.0,
+        "fog+gi+ambient": 1.024,
+        "fog+gi+limiton": 1.536,
+        "fog+gi+ambient+limiton": 2.048,
+        "fog+gi+ambient+limiton+white": 1.024
+      },
+      "compiled": {
+        "medianUs": {
+          "old": 45.312,
+          "repeat": 44.032,
+          "current": 45.056,
+          "godot": 44.032,
+          "pc": 26.112,
+          "pcMath": 32.768
+        },
+        "pairedUs": {
+          "old minus godot": 1.28,
+          "current minus godot": 1.28,
+          "repeat minus godot": 0.0,
+          "godot minus pc": 17.664,
+          "godot minus pcMath": 11.264,
+          "old minus pc": 18.944
+        },
+        "pairedPercent": 2.825,
+        "fasterRounds": 43,
+        "controlSpreadUs": 0.512
+      }
+    },
+    "0": {
+      "mathSavingUs": {
+        "white": 1.024,
+        "limiter": 2.048,
+        "white+limiter": 2.56,
+        "mask": 1.024,
+        "dfg": 1.024,
+        "white+mask": 2.048,
+        "white+limiter+mask": 4.096,
+        "repack": 0.0,
+        "rawnormal": 1.024,
+        "sunoff": 7.168,
+        "sunoff+white": 8.192
+      },
+      "passUs": {
+        "godot.lit": 20.48,
+        "pc.lit": 10.24,
+        "pcMath.lit": 10.24,
+        "pcMath.stock": 10.24,
+        "pcMath.sun": 12.288,
+        "pcMath.both": 12.288
+      },
+      "changed": [
+        "dfg",
+        "rawnormal",
+        "sunoff",
+        "sunoff+white"
+      ],
+      "pairedUs": {
+        "pcMath.sun minus pcMath.stock": 2.048,
+        "pcMath.both minus pcMath.lit": 2.048,
+        "pcMath.stock minus pc.lit": 0.0,
+        "godot.lit minus pc.lit": 10.24,
+        "godot.lit minus pcMath.both": 8.192
+      },
+      "flagsSavingUs": {
+        "repeat": 0.0,
+        "fog": 1.024,
+        "gi": 1.024,
+        "fog+gi": 1.536,
+        "ambient": 0.0,
+        "limiton": 0.0,
+        "ambient+limiton": 0.0,
+        "fog+gi+ambient": 2.048,
+        "fog+gi+limiton": 2.048,
+        "fog+gi+ambient+limiton": 2.048,
+        "fog+gi+ambient+limiton+white": 3.072
+      },
+      "compiled": {
+        "medianUs": {
+          "old": 19.968,
+          "repeat": 18.432,
+          "current": 19.968,
+          "godot": 18.432,
+          "pc": 10.24,
+          "pcMath": 12.032
+        },
+        "pairedUs": {
+          "old minus godot": 1.536,
+          "current minus godot": 1.536,
+          "repeat minus godot": 0.0,
+          "godot minus pc": 8.192,
+          "godot minus pcMath": 6.4,
+          "old minus pc": 9.728
+        },
+        "pairedPercent": 7.692,
+        "fasterRounds": 45,
+        "controlSpreadUs": 0.0
+      }
+    }
+  },
+  "candidate": {
+    "engine": "ac98adfb1c58639dbf1b65fed94ac5f545f417a0",
+    "template": "e7828b20187f069e174d0808acfa84fcd9f6acd0e14240233462b3bcee43002b",
+    "delta": "b97447dd393cff92935b63c3924ca999e9e4f251b6a1dc86accf2eb3bf0f4859",
+    "on": {
+      "index.html": "5b12096648fad285ba62af8363bdcc28155cf8ef4ae366e9d0f85ed864f4d372",
+      "index.pck": "f32090776831b2b3610aad8ad5bda3ae26aa2e97e6bcdeacc87a52286e20e5e8",
+      "index.js": "c4ad88694e3a7863e1660fb273592353dc96b8d61be5ad149a5c49b7be2ce38c",
+      "index.wasm": "8cdb386d00eb2cae7b9ff507b6068f1e52ba80dcb7fb0dccefe7275ca9907b4e"
+    },
+    "off": {
+      "index.html": "10a8acb1d1bb66f5a88dbc0b8c7bf8761613b73a4a0cff02d163fe5b8392779e",
+      "index.pck": "9ea9a2410e0a40463dc2c5cd3f902e19571190cbb5bff93851ae34fc4df688a7",
+      "index.js": "c4ad88694e3a7863e1660fb273592353dc96b8d61be5ad149a5c49b7be2ce38c",
+      "index.wasm": "8cdb386d00eb2cae7b9ff507b6068f1e52ba80dcb7fb0dccefe7275ca9907b4e"
+    }
+  },
+  "matchedShaders": 159,
+  "features": {
+    "sun": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45",
+    "sun,color": "3cb1c10a01b41c95f000087cb189d8e2148a3b011868d0172dfc3d563561f76f",
+    "sun,volume": "127644bb6ecbb5d66b49ad2d3725f48803969f7df3f7fade6e3435f1877b8b38",
+    "sun,sdfgi": "c5c32ebf0fd959d6b08fa6ca8742479f217e89029188c559414c41daf78280a7",
+    "sun,cast": "d2067ded292c58cbbe10e49bb761fbeb1f8b4567a328c41727e6e6d5dac6ab3d",
+    "sun,skyhigh": "e74d7c9b69b6100df424f0d5bed12f3d65795569389b4a7d080a9ee5f8aa09b5",
+    "sun,fog": "48d7791ff9e420e426c787ddaefc7c7573ee602374e91dca0df05e643a75e35f",
+    "sun,map": "9d5d1ef3f7695bfaa6a6dd0cafb669e7cce13ad8630006975053b45842a11942",
+    "sun,spot": "a4e3e12e379c7167c26665e29a5ebea168da969ca9e99eaf29cf3f8eb599bcac",
+    "sun,second": "1ad37154a2f2668a95b765aa521af249670c34892a33d6ce9d9e0c3896abf90d",
+    "no sun": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c"
+  },
+  "sdfgiPasses": {
+    "6": "b6db296724491dd8bb00377a5f512bc8a5b83687af9a6109fdf45043ab64e245",
+    "48": "c5c32ebf0fd959d6b08fa6ca8742479f217e89029188c559414c41daf78280a7"
+  },
+  "liveSwitch": [
+    {
+      "mark": 50,
+      "flags": [
+        45
+      ],
+      "hash": "3cb1c10a01b41c95f000087cb189d8e2148a3b011868d0172dfc3d563561f76f"
+    },
+    {
+      "mark": 130,
+      "flags": [
+        13
+      ],
+      "hash": "127644bb6ecbb5d66b49ad2d3725f48803969f7df3f7fade6e3435f1877b8b38"
+    },
+    {
+      "mark": 210,
+      "flags": [
+        45
+      ],
+      "hash": "3cb1c10a01b41c95f000087cb189d8e2148a3b011868d0172dfc3d563561f76f"
+    },
+    {
+      "mark": 290,
+      "flags": [
+        13
+      ],
+      "hash": "127644bb6ecbb5d66b49ad2d3725f48803969f7df3f7fade6e3435f1877b8b38"
+    },
+    {
+      "mark": 370,
+      "flags": [
+        45
+      ],
+      "hash": "3cb1c10a01b41c95f000087cb189d8e2148a3b011868d0172dfc3d563561f76f"
+    }
+  ],
+  "archive": "bc6b3b897175f06441ec0ba197755365293d837c5bae3a7122b812e649787663"
+}
