@@ -143,6 +143,8 @@ public:
 				uint32_t skip_spot_lights : 1;
 				uint32_t simple_view : 1;
 				uint32_t single_directional_light : 1;
+				uint32_t unshadowed_simple_view : 1;
+				uint32_t skip_omni_lights : 1;
 			};
 		};
 

@@ -181,6 +181,14 @@ bool sc_single_directional_light() {
 	return ((sc_packed_1() >> 13) & 1U) != 0;
 }
 
+bool sc_unshadowed_simple_view() {
+	return ((sc_packed_1() >> 14) & 1U) != 0;
+}
+
+bool sc_skip_omni_lights() {
+	return ((sc_packed_1() >> 15) & 1U) != 0;
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;

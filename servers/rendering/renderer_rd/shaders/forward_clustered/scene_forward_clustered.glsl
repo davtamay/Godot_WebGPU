@@ -1175,12 +1175,14 @@ vec3 encode24(vec3 v) {
 
 void fragment_shader(in SceneData scene_data) {
 	// Specialize only the checks proven empty by the current opaque view.
-	// Leave ambient color, roughness limiting, lightmaps and local lights live.
+	// Leave ambient color, roughness limiting and lightmaps live.
 	uint ss_effects_flags = implementation_data.ss_effects_flags;
-	if (sc_simple_view()) {
-		scene_data.directional_light_count = 0u;
+	if (sc_simple_view() || sc_unshadowed_simple_view()) {
 		scene_data.flags &= ~uint(SCENE_DATA_FLAGS_USE_FOG | SCENE_DATA_FLAGS_USE_AMBIENT_CUBEMAP | SCENE_DATA_FLAGS_USE_REFLECTION_CUBEMAP);
 		ss_effects_flags = 0u;
+	}
+	if (sc_simple_view()) {
+		scene_data.directional_light_count = 0u;
 	} else if (sc_single_directional_light()) {
 		// Keep the shadow and lighting loops in sync, including their layer and bake filters.
 		scene_data.directional_light_count = 1u;
@@ -2426,7 +2428,7 @@ void fragment_shader(in SceneData scene_data) {
 			for (uint i = 0; i < 1; i++) {
 #else
 		for (uint i = 0; i < 8; i++) {
-			if (i >= scene_data.directional_light_count) {
+			if (sc_unshadowed_simple_view() || i >= scene_data.directional_light_count) {
 				break;
 			}
 #endif
@@ -2746,13 +2748,15 @@ void fragment_shader(in SceneData scene_data) {
 
 			float shadow = 1.0;
 #ifndef SHADOWS_DISABLED
-			if (i < 4) {
-				shadow = float(shadow0 >> (i * 8u) & 0xFFu) / 255.0;
-			} else {
-				shadow = float(shadow1 >> ((i - 4u) * 8u) & 0xFFu) / 255.0;
-			}
+			if (!sc_unshadowed_simple_view()) {
+				if (i < 4) {
+					shadow = float(shadow0 >> (i * 8u) & 0xFFu) / 255.0;
+				} else {
+					shadow = float(shadow1 >> ((i - 4u) * 8u) & 0xFFu) / 255.0;
+				}
 
-			shadow = mix(1.0, shadow, directional_lights.data[i].shadow_opacity);
+				shadow = mix(1.0, shadow, directional_lights.data[i].shadow_opacity);
+			}
 #endif
 
 			blur_shadow(shadow);
@@ -2807,7 +2811,7 @@ void fragment_shader(in SceneData scene_data) {
 	}
 
 #ifndef USE_VERTEX_LIGHTING
-	{ //omni lights
+	if (!sc_skip_omni_lights()) { // Omni lights.
 
 		uint cluster_omni_offset = cluster_offset;
 

@@ -2342,9 +2342,16 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_REFLECTION_PROBE) == 0) {
 		// RESOLVE_SSR describes the buffer layout even when no reflections are enabled.
 		const uint32_t active_effects = scene_state.ubo.ss_effects_flags & ~SCREEN_SPACE_EFFECTS_FLAGS_RESOLVE_SSR;
-		opaque_specialization.simple_view = specialize_simple_views && p_render_data->directional_light_count == 0 &&
-				!p_render_data->scene_data->has_fog_or_cubemap() && active_effects == 0;
+		const bool simple_environment = !p_render_data->scene_data->has_fog_or_cubemap() && active_effects == 0;
+		opaque_specialization.simple_view = specialize_simple_views && p_render_data->directional_light_count == 0 && simple_environment;
 		opaque_specialization.single_directional_light = specialize_single_directional_light && p_render_data->directional_light_count == 1;
+		// Keep the environment and shadow shortcuts together. Only this opt-in path
+		// gets an extra pipeline when the last point light leaves the view.
+		if (opaque_specialization.single_directional_light && simple_environment &&
+				light_storage->has_single_unshadowed_directional_light(p_render_data->directional_light_count)) {
+			opaque_specialization.unshadowed_simple_view = true;
+			opaque_specialization.skip_omni_lights = current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_OMNI_LIGHT) == 0;
+		}
 	}
 
 	RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, p_render_data, is_multiview, radiance_texture, samplers, opaque_pass_uniform_buffer_index, true);

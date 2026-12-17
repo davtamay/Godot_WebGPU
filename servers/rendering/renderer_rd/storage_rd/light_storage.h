@@ -894,6 +894,10 @@ public:
 		_update_positional_shadow_types();
 		return scene_has_area_shadows;
 	}
+	bool has_single_unshadowed_directional_light(uint32_t p_directional_light_count) const {
+		// The final fragment mix consumes the exact opacity, including values below the sampling threshold.
+		return p_directional_light_count == 1 && directional_lights[0].shadow_opacity == 0.0f;
+	}
 	bool has_directional_shadows(const uint32_t p_directional_light_count) {
 		for (uint32_t i = 0; i < p_directional_light_count; i++) {
 			if (directional_lights[i].shadow_opacity > 0.001) {
