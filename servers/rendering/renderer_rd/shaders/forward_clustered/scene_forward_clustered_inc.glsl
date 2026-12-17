@@ -2,6 +2,11 @@
 #define M_TAU 6.28318530718
 #define ROUGHNESS_MAX_LOD 5
 
+// Share the same interface decision between the vertex and fragment stages.
+#if defined(FORWARD_INSTANCE_METADATA) && !defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED)
+#define USE_INSTANCE_METADATA_VARYING
+#endif
+
 #define MAX_VOXEL_GI_INSTANCES 8
 #define MAX_VIEWS 2
 

@@ -132,7 +132,11 @@ layout(location = 9) out float dp_clip;
 
 #endif
 
+#ifdef USE_INSTANCE_METADATA_VARYING
+layout(location = 10) out flat uvec3 instance_metadata_interp;
+#else
 layout(location = 10) out flat uint instance_index_interp;
+#endif
 
 #ifdef USE_MULTIVIEW
 #extension GL_EXT_multiview : enable
@@ -771,7 +775,12 @@ void main() {
 		instance_index += INSTANCE_INDEX;
 	}
 
+#ifdef USE_INSTANCE_METADATA_VARYING
+	// Use the final draw/instance index, including the MultiMesh adjustment above.
+	instance_metadata_interp = uvec3(instance_index, instances.data[instance_index].flags, instances.data[instance_index].layer_mask);
+#else
 	instance_index_interp = instance_index;
+#endif
 
 #ifdef MOTION_VECTORS
 	// Previous vertex.
@@ -939,7 +948,11 @@ layout(location = 9) in float dp_clip;
 
 #endif
 
+#ifdef USE_INSTANCE_METADATA_VARYING
+layout(location = 10) in flat uvec3 instance_metadata_interp;
+#else
 layout(location = 10) in flat uint instance_index_interp;
+#endif
 
 #ifdef USE_LIGHTMAP
 #include "../bicubic_filter_inc.glsl"
@@ -1189,7 +1202,15 @@ void fragment_shader(in SceneData scene_data) {
 	}
 	bool skip_decals_and_probes = sc_simple_view() || sc_single_directional_light();
 
+#ifdef USE_INSTANCE_METADATA_VARYING
+	uint instance_index = instance_metadata_interp.x;
+#define FRAGMENT_INSTANCE_FLAGS instance_metadata_interp.y
+#define FRAGMENT_INSTANCE_LAYER_MASK instance_metadata_interp.z
+#else
 	uint instance_index = instance_index_interp;
+#define FRAGMENT_INSTANCE_FLAGS instances.data[instance_index].flags
+#define FRAGMENT_INSTANCE_LAYER_MASK instances.data[instance_index].layer_mask
+#endif
 
 #ifdef PREMUL_ALPHA_USED
 	float premul_alpha = 1.0;
@@ -1234,7 +1255,7 @@ void fragment_shader(in SceneData scene_data) {
 	float ao = 1.0;
 	float ao_light_affect = 0.0;
 
-	float alpha_highp = float(instances.data[instance_index].flags >> INSTANCE_FLAGS_FADE_SHIFT) / float(255.0);
+	float alpha_highp = float(FRAGMENT_INSTANCE_FLAGS >> INSTANCE_FLAGS_FADE_SHIFT) / float(255.0);
 
 #ifdef TANGENT_USED
 	vec3 binormal = binormal_interp;
@@ -1308,7 +1329,7 @@ void fragment_shader(in SceneData scene_data) {
 #endif //LIGHT_VERTEX_USED
 
 	mat3 model_normal_matrix;
-	if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_NON_UNIFORM_SCALE)) {
+	if (bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_NON_UNIFORM_SCALE)) {
 		model_normal_matrix = transpose(inverse(mat3(read_model_matrix)));
 	} else {
 		model_normal_matrix = mat3(read_model_matrix);
@@ -1603,7 +1624,7 @@ void fragment_shader(in SceneData scene_data) {
 
 				uint decal_index = 32 * i + bit;
 
-				if (!bool(decals.data[decal_index].mask & instances.data[instance_index].layer_mask)) {
+				if (!bool(decals.data[decal_index].mask & FRAGMENT_INSTANCE_LAYER_MASK)) {
 					continue; //not masked
 				}
 
@@ -1830,7 +1851,7 @@ void fragment_shader(in SceneData scene_data) {
 #ifdef USE_LIGHTMAP
 
 	//lightmap
-	if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP_CAPTURE)) { //has lightmap capture
+	if (bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_LIGHTMAP_CAPTURE)) { //has lightmap capture
 		uint index = instances.data[instance_index].gi_offset;
 
 		// The world normal.
@@ -1856,8 +1877,8 @@ void fragment_shader(in SceneData scene_data) {
 								 c[4] * lightmap_captures.data[index].sh[8].rgb * (wnormal.x * wnormal.x - wnormal.y * wnormal.y)) *
 				scene_data.IBL_exposure_normalization;
 
-	} else if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) { // has actual lightmap
-		bool uses_sh = bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_SH_LIGHTMAP);
+	} else if (bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_LIGHTMAP)) { // has actual lightmap
+		bool uses_sh = bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_SH_LIGHTMAP);
 		uint ofs = instances.data[instance_index].gi_offset & 0xFFFF;
 		uint slice = instances.data[instance_index].gi_offset >> 16;
 		vec3 uvw;
@@ -1961,7 +1982,7 @@ void fragment_shader(in SceneData scene_data) {
 	}
 #else
 
-	if (sc_use_forward_gi() && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_SDFGI)) { //has lightmap capture
+	if (sc_use_forward_gi() && bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_SDFGI)) { //has lightmap capture
 
 		//make vertex orientation the world one, but still align to camera
 		vec3 cam_pos = mat3(inv_view_matrix) * vertex;
@@ -2033,7 +2054,7 @@ void fragment_shader(in SceneData scene_data) {
 		}
 	}
 
-	if (sc_use_forward_gi() && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_VOXEL_GI)) { // process voxel_gi_instances
+	if (sc_use_forward_gi() && bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_VOXEL_GI)) { // process voxel_gi_instances
 		uint index1 = instances.data[instance_index].gi_offset & 0xFFFF;
 		// Make vertex orientation the world one, but still align to camera.
 		vec3 cam_pos = mat3(inv_view_matrix) * vertex;
@@ -2068,7 +2089,7 @@ void fragment_shader(in SceneData scene_data) {
 		ambient_light = amb_accum.rgb;
 	}
 
-	if (!sc_skip_volumetric_fog_and_gi_buffers() && !sc_use_forward_gi() && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_GI_BUFFERS)) { //use GI buffers
+	if (!sc_skip_volumetric_fog_and_gi_buffers() && !sc_use_forward_gi() && bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_GI_BUFFERS)) { //use GI buffers
 
 		vec2 coord;
 
@@ -2172,7 +2193,7 @@ void fragment_shader(in SceneData scene_data) {
 
 				uint reflection_index = 32 * i + bit;
 
-				if (!bool(reflections.data[reflection_index].mask & instances.data[instance_index].layer_mask)) {
+				if (!bool(reflections.data[reflection_index].mask & FRAGMENT_INSTANCE_LAYER_MASK)) {
 					continue; //not masked
 				}
 
@@ -2403,7 +2424,7 @@ void fragment_shader(in SceneData scene_data) {
 #ifdef USE_LIGHTMAP
 		uint shadowmask_mode = LIGHTMAP_SHADOWMASK_MODE_NONE;
 
-		if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) {
+		if (bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_LIGHTMAP)) {
 			const uint ofs = instances.data[instance_index].gi_offset & 0xFFFF;
 			shadowmask_mode = lightmaps.data[ofs].flags;
 
@@ -2433,11 +2454,11 @@ void fragment_shader(in SceneData scene_data) {
 			}
 #endif
 
-				if (!bool(directional_lights.data[i].mask & instances.data[instance_index].layer_mask)) {
+				if (!bool(directional_lights.data[i].mask & FRAGMENT_INSTANCE_LAYER_MASK)) {
 					continue; //not masked
 				}
 
-				if (directional_lights.data[i].bake_mode == LIGHT_BAKE_STATIC && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) {
+				if (directional_lights.data[i].bake_mode == LIGHT_BAKE_STATIC && bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_LIGHTMAP)) {
 					continue; // Statically baked light and object uses lightmap, skip
 				}
 
@@ -2687,11 +2708,11 @@ void fragment_shader(in SceneData scene_data) {
 				break;
 			}
 
-			if (!bool(directional_lights.data[i].mask & instances.data[instance_index].layer_mask)) {
+			if (!bool(directional_lights.data[i].mask & FRAGMENT_INSTANCE_LAYER_MASK)) {
 				continue; //not masked
 			}
 
-			if (directional_lights.data[i].bake_mode == LIGHT_BAKE_STATIC && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) {
+			if (directional_lights.data[i].bake_mode == LIGHT_BAKE_STATIC && bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_LIGHTMAP)) {
 				continue; // Statically baked light and object uses lightmap, skip
 			}
 
@@ -2840,11 +2861,11 @@ void fragment_shader(in SceneData scene_data) {
 
 				uint light_index = 32 * i + bit;
 
-				if (!bool(omni_lights.data[light_index].mask & instances.data[instance_index].layer_mask)) {
+				if (!bool(omni_lights.data[light_index].mask & FRAGMENT_INSTANCE_LAYER_MASK)) {
 					continue; //not masked
 				}
 
-				if (omni_lights.data[light_index].bake_mode == LIGHT_BAKE_STATIC && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) {
+				if (omni_lights.data[light_index].bake_mode == LIGHT_BAKE_STATIC && bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_LIGHTMAP)) {
 					continue; // Statically baked light and object uses lightmap, skip
 				}
 
@@ -2901,11 +2922,11 @@ void fragment_shader(in SceneData scene_data) {
 
 				uint light_index = 32 * i + bit;
 
-				if (!bool(spot_lights.data[SPOT_LIGHT_INDEX(light_index)].mask & instances.data[instance_index].layer_mask)) {
+				if (!bool(spot_lights.data[SPOT_LIGHT_INDEX(light_index)].mask & FRAGMENT_INSTANCE_LAYER_MASK)) {
 					continue; //not masked
 				}
 
-				if (spot_lights.data[SPOT_LIGHT_INDEX(light_index)].bake_mode == LIGHT_BAKE_STATIC && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) {
+				if (spot_lights.data[SPOT_LIGHT_INDEX(light_index)].bake_mode == LIGHT_BAKE_STATIC && bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_LIGHTMAP)) {
 					continue; // Statically baked light and object uses lightmap, skip
 				}
 
@@ -2962,11 +2983,11 @@ void fragment_shader(in SceneData scene_data) {
 
 				uint light_index = 32 * i + bit;
 
-				if (!bool(area_lights.data[AREA_LIGHT_INDEX(light_index)].mask & instances.data[instance_index].layer_mask)) {
+				if (!bool(area_lights.data[AREA_LIGHT_INDEX(light_index)].mask & FRAGMENT_INSTANCE_LAYER_MASK)) {
 					continue; //not masked
 				}
 
-				if (area_lights.data[AREA_LIGHT_INDEX(light_index)].bake_mode == LIGHT_BAKE_STATIC && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) {
+				if (area_lights.data[AREA_LIGHT_INDEX(light_index)].bake_mode == LIGHT_BAKE_STATIC && bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_LIGHTMAP)) {
 					continue; // Statically baked light and object uses lightmap, skip
 				}
 
@@ -3138,13 +3159,13 @@ void fragment_shader(in SceneData scene_data) {
 	// We encode the dynamic static into roughness.
 	// Values over 0.5 are dynamic, under 0.5 are static.
 	normal_roughness_output_buffer.w = normal_roughness_output_buffer.w * (127.0 / 255.0);
-	if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_DYNAMIC)) {
+	if (bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_DYNAMIC)) {
 		normal_roughness_output_buffer.w = 1.0 - normal_roughness_output_buffer.w;
 	}
 	normal_roughness_output_buffer.w = normal_roughness_output_buffer.w;
 
 #ifdef MODE_RENDER_VOXEL_GI
-	if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_VOXEL_GI)) { // process voxel_gi_instances
+	if (bool(FRAGMENT_INSTANCE_FLAGS & INSTANCE_FLAGS_USE_VOXEL_GI)) { // process voxel_gi_instances
 		uint index1 = instances.data[instance_index].gi_offset & 0xFFFF;
 		uint index2 = instances.data[instance_index].gi_offset >> 16;
 		voxel_gi_buffer.x = index1 & 0xFFu;

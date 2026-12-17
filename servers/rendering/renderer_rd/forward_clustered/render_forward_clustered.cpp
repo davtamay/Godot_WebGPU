@@ -5401,6 +5401,9 @@ RenderForwardClustered::RenderForwardClustered() {
 		}
 #endif
 
+		if (GLOBAL_GET("rendering/lights_and_shadows/forward_plus/forward_instance_metadata")) {
+			defines += "\n#define FORWARD_INSTANCE_METADATA\n";
+		}
 		if (GLOBAL_GET("rendering/lights_and_shadows/forward_plus/omni_light_texture") && RendererRD::LightStorage::get_singleton()->enable_omni_light_texture(get_max_elements())) {
 			defines += "\n#define USE_OMNI_LIGHT_TEXTURE\n";
 		}

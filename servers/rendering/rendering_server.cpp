@@ -3685,6 +3685,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/limits/time/time_rollover_secs", PROPERTY_HINT_RANGE, "1,10000,1,or_greater,suffix:s"), 3600);
 
 	GLOBAL_DEF_RST("rendering/lights_and_shadows/use_physical_light_units", false);
+	GLOBAL_DEF_RST("rendering/lights_and_shadows/forward_plus/forward_instance_metadata", false);
 	GLOBAL_DEF_RST("rendering/lights_and_shadows/forward_plus/omni_light_texture", false);
 	GLOBAL_DEF_RST("rendering/lights_and_shadows/forward_plus/specialize_simple_views", false);
 	GLOBAL_DEF_RST("rendering/lights_and_shadows/forward_plus/specialize_single_directional_light", false);
