@@ -1,0 +1,564 @@
+{
+  "build": {
+    "base": "a5d5b3d3bd59af2c2757bb851229ce344685289e",
+    "changes": "f8fae74a0718cee0011096f5e25c4bc0618a6031e77d42bc33ca4ba7e3437bd3",
+    "template": "8e888c518d105530aa723177a239cb91decd293c703431daca3c8dc0beee0b94",
+    "game": {
+      "index.wasm": "c48dd8828b002f84cf382d4e4d55e5fe1ddd4a02f85ca16ddbc1d21b74dc919a",
+      "index.js": "c4ad88694e3a7863e1660fb273592353dc96b8d61be5ad149a5c49b7be2ce38c",
+      "index.pck": "5051f890569ada942c45ccbca00e5a26d65377b864240d5f1e8eb3c9753e1b9a"
+    },
+    "sourcePack": "ba9c97bb688e84587c1f3ecbf0e04f56ed7446d10951ffc48669f3c1d8a41d82",
+    "sameContent": 2979,
+    "exportedShaders": 193
+  },
+  "browser": "159.0.8154.59",
+  "pilot": {
+    "forest": {
+      "frames": 18,
+      "samplesPerComparison": 75535200,
+      "minGeometryDraws": 392,
+      "maxGeometryDraws": 420,
+      "medianPassUs": {
+        "stock": 90.112,
+        "lists": 81.92,
+        "sun": 86.016,
+        "both": 69.632,
+        "all": 65.536,
+        "control": 90.112
+      },
+      "nativeMedianUs": 92.16,
+      "pairedSavingUs": {
+        "lists": 12.288,
+        "sun": 7.168,
+        "both": 23.552,
+        "all": 27.648
+      },
+      "framesFaster": {
+        "lists": 15,
+        "sun": 16,
+        "both": 18,
+        "all": 18
+      },
+      "samePipelineMedianUs": 0.0,
+      "samePipelineMedianAbsoluteUs": 4.096
+    },
+    "laboratory": {
+      "frames": 21,
+      "samplesPerComparison": 88124400,
+      "minGeometryDraws": 200,
+      "maxGeometryDraws": 381,
+      "medianPassUs": {
+        "stock": 118.784,
+        "lists": 106.496,
+        "sun": 114.688,
+        "both": 98.304,
+        "all": 98.304,
+        "control": 118.784
+      },
+      "nativeMedianUs": 118.784,
+      "pairedSavingUs": {
+        "lists": 12.288,
+        "sun": 4.096,
+        "both": 20.48,
+        "all": 24.576
+      },
+      "framesFaster": {
+        "lists": 18,
+        "sun": 16,
+        "both": 20,
+        "all": 21
+      },
+      "samePipelineMedianUs": 0.0,
+      "samePipelineMedianAbsoluteUs": 4.096
+    }
+  },
+  "forward": {
+    "route": {
+      "forest": {
+        "frames": 18,
+        "samplesPerComparison": 75535200,
+        "minGeometryDraws": 392,
+        "maxGeometryDraws": 420,
+        "medianPassUs": {
+          "stock": 98.304,
+          "generic": 119.808,
+          "control": 98.304
+        },
+        "nativeMedianUs": 98.304,
+        "pairedSavingUs": {
+          "generic": 20.48
+        },
+        "framesFaster": {
+          "generic": 18
+        },
+        "samePipelineMedianUs": 0.0,
+        "samePipelineMedianAbsoluteUs": 4.096,
+        "medianSavingPercent": 16.486,
+        "firstLastHalfUs": [
+          20.48,
+          20.48
+        ]
+      },
+      "laboratory": {
+        "frames": 21,
+        "samplesPerComparison": 88124400,
+        "minGeometryDraws": 214,
+        "maxGeometryDraws": 381,
+        "medianPassUs": {
+          "stock": 120.832,
+          "generic": 133.12,
+          "control": 118.784
+        },
+        "nativeMedianUs": 122.88,
+        "pairedSavingUs": {
+          "generic": 10.24
+        },
+        "framesFaster": {
+          "generic": 21
+        },
+        "samePipelineMedianUs": 0.0,
+        "samePipelineMedianAbsoluteUs": 6.144,
+        "medianSavingPercent": 7.692,
+        "firstLastHalfUs": [
+          8.192,
+          12.288
+        ]
+      }
+    },
+    "fixtures": {
+      "64 sun": {
+        "hdr": "3d276fb9a49e094617ae121db2871da4c1a66e7b0e0626b37e79dd671e7581ac",
+        "eligible": true,
+        "medianUs": {
+          "current": 776.192,
+          "generic": 800.768,
+          "lit": 694.272,
+          "off": 776.192,
+          "repeat": 694.272
+        },
+        "pairedSavingUs": {
+          "current": 79.872,
+          "off": 79.872,
+          "repeat": 0.0
+        }
+      },
+      "2 sun": {
+        "hdr": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45",
+        "eligible": true,
+        "medianUs": {
+          "current": 67.584,
+          "generic": 69.632,
+          "lit": 51.2,
+          "off": 67.584,
+          "repeat": 51.2
+        },
+        "pairedSavingUs": {
+          "current": 16.384,
+          "off": 16.384,
+          "repeat": 0.0
+        }
+      },
+      "64": {
+        "hdr": "589e7cd89570d5664ee077e9377f6fe3980e9ca684789387b3da8920993f0d3f",
+        "eligible": false,
+        "medianUs": {
+          "current": 763.904,
+          "generic": 790.528,
+          "lit": 763.904,
+          "off": 763.904,
+          "repeat": 763.904
+        },
+        "pairedSavingUs": {
+          "current": 0.0,
+          "off": 0.0,
+          "repeat": 0.0
+        }
+      },
+      "2 sun,cast": {
+        "hdr": "d2067ded292c58cbbe10e49bb761fbeb1f8b4567a328c41727e6e6d5dac6ab3d",
+        "eligible": true,
+        "medianUs": {
+          "current": 77.824,
+          "generic": 79.872,
+          "lit": 61.44,
+          "off": 77.824,
+          "repeat": 61.44
+        },
+        "pairedSavingUs": {
+          "current": 16.384,
+          "off": 16.384,
+          "repeat": 0.0
+        }
+      },
+      "64 sun,cast": {
+        "hdr": "71dc4c11578fe5fc333d3e90a9271dcb545a7f762b878ba18d684c867407cf84",
+        "eligible": true,
+        "medianUs": {
+          "current": 786.432,
+          "generic": 811.008,
+          "lit": 704.512,
+          "off": 785.408,
+          "repeat": 704.512
+        },
+        "pairedSavingUs": {
+          "current": 81.92,
+          "off": 79.872,
+          "repeat": 0.0
+        }
+      }
+    },
+    "direct": {
+      "0": {
+        "medianUs": {
+          "current": 45.056,
+          "generic": 47.104,
+          "godot": 30.72,
+          "pc": 10.24,
+          "pcMath": 10.24
+        },
+        "pairedUs": {
+          "currentMinusgodot": 14.336,
+          "currentMinuspc": 34.816,
+          "godotMinuspc": 20.48,
+          "godotMinuspcMath": 20.48,
+          "pcMathMinuspc": 0.0
+        }
+      },
+      "2": {
+        "medianUs": {
+          "current": 67.584,
+          "generic": 69.632,
+          "godot": 51.2,
+          "pc": 26.624,
+          "pcMath": 30.72
+        },
+        "pairedUs": {
+          "currentMinusgodot": 16.384,
+          "currentMinuspc": 40.96,
+          "godotMinuspc": 24.576,
+          "godotMinuspcMath": 20.48,
+          "pcMathMinuspc": 4.096
+        }
+      },
+      "64": {
+        "medianUs": {
+          "current": 776.192,
+          "generic": 800.768,
+          "godot": 696.32,
+          "pc": 464.896,
+          "pcMath": 579.584
+        },
+        "pairedUs": {
+          "currentMinusgodot": 79.872,
+          "currentMinuspc": 311.296,
+          "godotMinuspc": 231.424,
+          "godotMinuspcMath": 114.688,
+          "pcMathMinuspc": 116.736
+        }
+      }
+    }
+  },
+  "reverse": {
+    "route": {
+      "forest": {
+        "frames": 18,
+        "samplesPerComparison": 75535200,
+        "minGeometryDraws": 392,
+        "maxGeometryDraws": 420,
+        "medianPassUs": {
+          "control": 70.656,
+          "generic": 92.16,
+          "stock": 70.656
+        },
+        "nativeMedianUs": 71.68,
+        "pairedSavingUs": {
+          "generic": 19.968
+        },
+        "framesFaster": {
+          "generic": 18
+        },
+        "samePipelineMedianUs": 0.0,
+        "samePipelineMedianAbsoluteUs": 4.096,
+        "medianSavingPercent": 21.591,
+        "firstLastHalfUs": [
+          16.384,
+          21.504
+        ]
+      },
+      "laboratory": {
+        "frames": 21,
+        "samplesPerComparison": 88124400,
+        "minGeometryDraws": 207,
+        "maxGeometryDraws": 381,
+        "medianPassUs": {
+          "control": 102.4,
+          "generic": 120.832,
+          "stock": 102.4
+        },
+        "nativeMedianUs": 102.4,
+        "pairedSavingUs": {
+          "generic": 20.48
+        },
+        "framesFaster": {
+          "generic": 21
+        },
+        "samePipelineMedianUs": 0.0,
+        "samePipelineMedianAbsoluteUs": 2.048,
+        "medianSavingPercent": 17.0,
+        "firstLastHalfUs": [
+          20.48,
+          18.432
+        ]
+      }
+    },
+    "fixtures": {
+      "64 sun,cast": {
+        "hdr": "71dc4c11578fe5fc333d3e90a9271dcb545a7f762b878ba18d684c867407cf84",
+        "eligible": true,
+        "medianUs": {
+          "current": 786.432,
+          "generic": 811.008,
+          "lit": 704.512,
+          "off": 786.432,
+          "repeat": 704.512
+        },
+        "pairedSavingUs": {
+          "current": 81.92,
+          "off": 81.92,
+          "repeat": 0.0
+        }
+      },
+      "2 sun,cast": {
+        "hdr": "d2067ded292c58cbbe10e49bb761fbeb1f8b4567a328c41727e6e6d5dac6ab3d",
+        "eligible": true,
+        "medianUs": {
+          "current": 77.824,
+          "generic": 79.872,
+          "lit": 61.44,
+          "off": 77.824,
+          "repeat": 61.44
+        },
+        "pairedSavingUs": {
+          "current": 16.384,
+          "off": 16.384,
+          "repeat": 0.0
+        }
+      },
+      "64": {
+        "hdr": "589e7cd89570d5664ee077e9377f6fe3980e9ca684789387b3da8920993f0d3f",
+        "eligible": false,
+        "medianUs": {
+          "current": 763.904,
+          "generic": 790.528,
+          "lit": 763.904,
+          "off": 763.904,
+          "repeat": 763.904
+        },
+        "pairedSavingUs": {
+          "current": 0.0,
+          "off": 0.0,
+          "repeat": 0.0
+        }
+      },
+      "2 sun": {
+        "hdr": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45",
+        "eligible": true,
+        "medianUs": {
+          "current": 67.584,
+          "generic": 69.632,
+          "lit": 51.2,
+          "off": 67.584,
+          "repeat": 51.2
+        },
+        "pairedSavingUs": {
+          "current": 16.384,
+          "off": 16.384,
+          "repeat": 0.0
+        }
+      },
+      "64 sun": {
+        "hdr": "3d276fb9a49e094617ae121db2871da4c1a66e7b0e0626b37e79dd671e7581ac",
+        "eligible": true,
+        "medianUs": {
+          "current": 776.192,
+          "generic": 800.768,
+          "lit": 696.32,
+          "off": 776.192,
+          "repeat": 696.32
+        },
+        "pairedSavingUs": {
+          "current": 79.872,
+          "off": 79.872,
+          "repeat": 0.0
+        }
+      }
+    },
+    "direct": {
+      "64": {
+        "medianUs": {
+          "current": 776.192,
+          "generic": 800.768,
+          "godot": 696.32,
+          "pc": 464.896,
+          "pcMath": 580.608
+        },
+        "pairedUs": {
+          "currentMinusgodot": 79.872,
+          "currentMinuspc": 311.296,
+          "godotMinuspc": 231.424,
+          "godotMinuspcMath": 114.688,
+          "pcMathMinuspc": 116.736
+        }
+      },
+      "2": {
+        "medianUs": {
+          "current": 67.584,
+          "generic": 69.632,
+          "godot": 51.2,
+          "pc": 26.624,
+          "pcMath": 30.72
+        },
+        "pairedUs": {
+          "currentMinusgodot": 16.384,
+          "currentMinuspc": 40.96,
+          "godotMinuspc": 24.576,
+          "godotMinuspcMath": 20.48,
+          "pcMathMinuspc": 4.096
+        }
+      },
+      "0": {
+        "medianUs": {
+          "current": 45.056,
+          "generic": 47.104,
+          "godot": 30.72,
+          "pc": 10.24,
+          "pcMath": 10.24
+        },
+        "pairedUs": {
+          "currentMinusgodot": 14.336,
+          "currentMinuspc": 34.816,
+          "godotMinuspc": 20.48,
+          "godotMinuspcMath": 20.48,
+          "pcMathMinuspc": 0.0
+        }
+      }
+    }
+  },
+  "controlledPair": {
+    "2 sun": {
+      "hdr": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45",
+      "eligible": true,
+      "medianUs": {
+        "current": 67.584,
+        "generic": 69.632,
+        "lit": 51.2,
+        "off": 67.584,
+        "repeat": 51.2
+      },
+      "pairedSavingUs": {
+        "current": 16.384,
+        "off": 16.384,
+        "repeat": 0.0
+      }
+    },
+    "64": {
+      "hdr": "589e7cd89570d5664ee077e9377f6fe3980e9ca684789387b3da8920993f0d3f",
+      "eligible": false,
+      "medianUs": {
+        "current": 763.904,
+        "generic": 790.528,
+        "lit": 763.904,
+        "off": 763.904,
+        "repeat": 763.904
+      },
+      "pairedSavingUs": {
+        "current": 0.0,
+        "off": 0.0,
+        "repeat": 0.0
+      }
+    },
+    "64 sun,cast": {
+      "hdr": "71dc4c11578fe5fc333d3e90a9271dcb545a7f762b878ba18d684c867407cf84",
+      "eligible": true,
+      "medianUs": {
+        "current": 786.432,
+        "generic": 811.008,
+        "lit": 704.512,
+        "off": 786.432,
+        "repeat": 704.512
+      },
+      "pairedSavingUs": {
+        "current": 79.872,
+        "off": 80.896,
+        "repeat": 0.0
+      }
+    }
+  },
+  "featureChecks": {
+    "sun,second": {
+      "hdr": "1ad37154a2f2668a95b765aa521af249670c34892a33d6ce9d9e0c3896abf90d",
+      "eligible": false
+    },
+    "sun,decal": {
+      "hdr": "e24f38146832c3b2eae5a0e616cf54155c3ff472467df5d217460e856afd17ea",
+      "eligible": false
+    },
+    "sun,probe": {
+      "hdr": "a8b26b803ff5dab6b879d2618413e601dd83455d7d5d1b396c07a7702c492bcd",
+      "eligible": false
+    },
+    "sun,spot": {
+      "hdr": "a4e3e12e379c7167c26665e29a5ebea168da969ca9e99eaf29cf3f8eb599bcac",
+      "eligible": true
+    },
+    "sun,map": {
+      "hdr": "9d5d1ef3f7695bfaa6a6dd0cafb669e7cce13ad8630006975053b45842a11942",
+      "eligible": true
+    },
+    "sun,fog": {
+      "hdr": "48d7791ff9e420e426c787ddaefc7c7573ee602374e91dca0df05e643a75e35f",
+      "eligible": true
+    },
+    "sun,ssr": {
+      "hdr": "e2d11dbf0d5b74064e2e69562f440057237aaf27b95446205d0d81a96514e161",
+      "eligible": true
+    },
+    "sun,shadow": {
+      "hdr": "93198ccca20b5a80b54e629ca0641bd5ad6bc60d7e4c4bb0e9350cf5374c8b00",
+      "eligible": true
+    },
+    "sun,skyhigh": {
+      "hdr": "e74d7c9b69b6100df424f0d5bed12f3d65795569389b4a7d080a9ee5f8aa09b5",
+      "eligible": true
+    },
+    "no directional light": {
+      "hdr": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c",
+      "eligible": false
+    }
+  },
+  "liveSwitch": [
+    {
+      "mark": 50,
+      "flags": [
+        1
+      ],
+      "hash": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c"
+    },
+    {
+      "mark": 130,
+      "flags": [
+        5
+      ],
+      "hash": "592f39e00169c7b55d13f210eee7f95c0cc712847c590fa3b9cd76e07ccb6c45"
+    },
+    {
+      "mark": 210,
+      "flags": [
+        1
+      ],
+      "hash": "66930e665cb81cd0dbfa5a2f8c053b1dcef8f91a3bcf580e013445f6a2b7927c"
+    }
+  ],
+  "archive": "fe2d2491b4aa5c9742ac047d951798c80de2a517f362714f3d44d53a40b09c29"
+}
