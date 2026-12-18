@@ -139,7 +139,8 @@ void prepare_depths_and_mips(vec4 p_samples, uvec2 p_output_coord, uvec2 p_gtid)
 		depth_buffer[depth_array_index][buffer_coord.x][buffer_coord.y] = avg;
 	}
 
-	still_alive = p_gtid.x % 8 == depth_array_offset.x && depth_array_offset.y % 8 == depth_array_offset.y;
+	// Only the first 2x2 lanes can read all four 4x4 summaries in this 8x8 group.
+	still_alive = p_gtid.x % 8 == depth_array_offset.x && p_gtid.y % 8 == depth_array_offset.y;
 
 	p_output_coord /= 2;
 	groupMemoryBarrier();
@@ -153,21 +154,13 @@ void prepare_depths_and_mips(vec4 p_samples, uvec2 p_output_coord, uvec2 p_gtid)
 
 		float avg = mip_smart_average(vec4(sample_00, sample_01, sample_10, sample_11));
 		imageStore(dest_image3, ivec3(p_output_coord.x, p_output_coord.y, depth_array_index), vec4(avg));
-#ifndef GENERATE_FULL_MIPS
-	}
-#else
-		depth_buffer[depth_array_index][buffer_coord.x][buffer_coord.y] = avg;
-	}
-	still_alive = p_gtid.x % 16 == depth_array_offset.x && depth_array_offset.y % 16 == depth_array_offset.y;
-
-	p_output_coord /= 2;
-
-	if (still_alive) {
-		// Use the previous average, not ideal, but still not bad.
-		float sample_00 = depth_buffer[depth_array_index][buffer_coord.x + 0][buffer_coord.y + 0];
-		imageStore(dest_image4, ivec3(p_output_coord.x, p_output_coord.y, depth_array_index), vec4(sample_00));
-	}
+#ifdef GENERATE_FULL_MIPS
+		// Reuse the upper-left mip 3 sample. Only one of the four workgroups owns this texel.
+		if ((p_output_coord.x & 1u) == 0u && (p_output_coord.y & 1u) == 0u) {
+			imageStore(dest_image4, ivec3(p_output_coord / 2u, depth_array_index), vec4(avg));
+		}
 #endif
+	}
 }
 #else
 #ifndef USE_HALF_BUFFERS
