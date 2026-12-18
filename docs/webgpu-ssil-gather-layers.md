@@ -1,5 +1,7 @@
 # Forward+ WebGPU SSIL gather batching
 
+**Follow-up.** The [separate depth correction and validation](webgpu-depth-mip-validation.md) landed on the experimental branch after this checkpoint. The original measurements below describe the earlier builds.
+
 **Keep the option off by default.** The engine's exported shader saved 7.68–8.19 µs per four-layer gather on one workstation. The change is too small to establish a gameplay speedup. One of two enabled runs had an 84.055 ms frame in the forest. Its cause remains unknown.
 
 ## Implementation

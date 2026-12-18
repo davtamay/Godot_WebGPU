@@ -1,0 +1,114 @@
+{
+  "depth": {
+    "vulkan": {
+      "samples": 7606680,
+      "stock_outside": 51716,
+      "fixed_outside": 0,
+      "max_error": 0.0038938688589542636,
+      "wrong_source_stock": 8058
+    },
+    "d3d12": {
+      "samples": 7606680,
+      "stock_outside": 56646,
+      "fixed_outside": 0,
+      "max_error": 0.0038938688589542636,
+      "wrong_source_stock": 8408
+    },
+    "webgpu": {
+      "samples": 7606680,
+      "stock_outside": 53945,
+      "fixed_outside": 6,
+      "max_error": 2.7496968693085933e-06,
+      "stage_max_ulp": 3.28837008215487,
+      "wrong_source_stock": 8747,
+      "reproduced": 6
+    }
+  },
+  "renderer": {
+    "stock_changes": {
+      "ao": 0,
+      "il": 18,
+      "depth": 20
+    },
+    "corrected_changes": {
+      "ao": 0,
+      "il": 0,
+      "depth": 0
+    },
+    "web_checks": {
+      "ao": 48,
+      "depth": 68,
+      "il": 48
+    },
+    "vulkan_checks": 96,
+    "vulkan_stock_changes": 10
+  },
+  "timings": {
+    "2": {
+      "paired": {
+        "median_us": [
+          6.656,
+          6.656,
+          0.0
+        ],
+        "count": 24,
+        "positive": 8,
+        "ties": 8
+      },
+      "control": {
+        "median_us": [
+          6.656,
+          6.656,
+          0.0
+        ],
+        "count": 8,
+        "positive": 0,
+        "ties": 8
+      }
+    },
+    "3": {
+      "paired": {
+        "median_us": [
+          2.56,
+          2.56,
+          0.0
+        ],
+        "count": 24,
+        "positive": 10,
+        "ties": 6
+      },
+      "control": {
+        "median_us": [
+          2.56,
+          2.56,
+          0.0
+        ],
+        "count": 8,
+        "positive": 3,
+        "ties": 3
+      }
+    },
+    "6": {
+      "paired": {
+        "median_us": [
+          7.168,
+          6.656,
+          0.512
+        ],
+        "count": 24,
+        "positive": 23,
+        "ties": 0
+      },
+      "control": {
+        "median_us": [
+          7.168,
+          7.168,
+          0.0
+        ],
+        "count": 8,
+        "positive": 0,
+        "ties": 8
+      }
+    }
+  }
+}
