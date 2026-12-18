@@ -1,0 +1,613 @@
+{
+  "detail1": {
+    "frames": 105,
+    "checks": 73,
+    "ratios": {
+      "span": {
+        "median_ms": 1.0,
+        "mean_ms": 1.422764
+      },
+      "scene": {
+        "median_ms": 1.0,
+        "mean_ms": 1.583333
+      },
+      "lighting": {
+        "median_ms": 1.0,
+        "mean_ms": 1.455882
+      },
+      "post": {
+        "median_ms": 1.0,
+        "mean_ms": 1.033333
+      },
+      "arithmetic": {
+        "median_ms": 1.0,
+        "mean_ms": 1.0
+      },
+      "texture": {
+        "median_ms": null,
+        "mean_ms": null
+      },
+      "stream": {
+        "median_ms": null,
+        "mean_ms": null
+      },
+      "texture_plus_stream": {
+        "median_ms": 1.0,
+        "mean_ms": 2.078125
+      },
+      "total": {
+        "median_ms": 1.0,
+        "mean_ms": 1.627273
+      }
+    },
+    "laboratory": {
+      "frames": 1318,
+      "max_ms": 36.715,
+      "mean_ms": 18.374488,
+      "over_100_ms": 0,
+      "over_33_ms": 1,
+      "over_50_ms": 0,
+      "p50_ms": 18.5,
+      "p95_ms": 19.5,
+      "p99_ms": 20.5,
+      "peaks": {}
+    },
+    "next_three": {
+      "with": {
+        "samples": 54,
+        "median_peak_ms": 19.385,
+        "max_ms": 22.05,
+        "above_33_ms": 0
+      },
+      "without": {
+        "samples": 26,
+        "median_peak_ms": 19.705,
+        "max_ms": 23.17,
+        "above_33_ms": 0
+      }
+    },
+    "pairs": [
+      {
+        "seconds": 12.20946,
+        "frames": [
+          574,
+          642,
+          676
+        ],
+        "ms": {
+          "span": 3.189368,
+          "scene": 0.568004,
+          "lighting": 0.917504,
+          "post": 0.240324,
+          "other": 1.463537
+        },
+        "change_ms": {
+          "gaps": 0.196532,
+          "lighting/c/SsEffectsDownsampleShaderRD+SsaoShaderRD+VolumetricFogProcessShaderRD": -0.02182,
+          "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.873788,
+          "lighting/c/SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.065536,
+          "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD": 0.065536,
+          "other/c/ClusterStoreShaderRD+ResolveShaderRD": 0.0,
+          "other/c/ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": 0.240248,
+          "other/c/ParticlesCopyShaderRD+SkeletonShaderRD": -0.04364,
+          "other/c/ResolveShaderRD+SsEffectsDownsampleShaderRD": 0.065536,
+          "other/r/(no label)/depth16unorm/2048x2048x1": 0.0,
+          "other/r/BlitShaderRD/bgra8unorm/1614x650x1": 0.218428,
+          "other/r/CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+          "other/r/ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.065536,
+          "other/r/Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.131072,
+          "other/r/SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.02182,
+          "other/r/SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.065536,
+          "other/r/SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.436932,
+          "post/c/CopyShaderRD": 0.196608,
+          "post/r/TonemapShaderRD/rgba8unorm/1614x650x1": 0.043716,
+          "scene/r/SceneForwardClusteredShaderRD+SkyShaderRD/rgba16float/1614x650x4": 0.568004
+        }
+      },
+      {
+        "seconds": 19.693588,
+        "frames": [
+          983,
+          1051,
+          1085
+        ],
+        "ms": {
+          "span": 3.2768,
+          "scene": 0.524288,
+          "lighting": 0.917504,
+          "post": 0.240277,
+          "other": 1.594731
+        },
+        "change_ms": {
+          "gaps": 0.393216,
+          "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.851968,
+          "lighting/c/SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.065536,
+          "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD": 0.0,
+          "other/c/ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": 0.262144,
+          "other/c/ResolveShaderRD+SsEffectsDownsampleShaderRD": 0.087403,
+          "other/r/(no label)/depth16unorm/2048x2048x1": 0.0,
+          "other/r/BlitShaderRD/bgra8unorm/1614x650x1": 0.262144,
+          "other/r/CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+          "other/r/ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.065536,
+          "other/r/Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.043669,
+          "other/r/SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.131072,
+          "other/r/SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.0,
+          "other/r/SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.349547,
+          "post/c/CopyShaderRD": 0.196608,
+          "post/r/TonemapShaderRD/rgba8unorm/1614x650x1": 0.043669,
+          "scene/r/SceneForwardClusteredShaderRD+SkyShaderRD/rgba16float/1614x650x4": 0.524288
+        }
+      },
+      {
+        "seconds": 33.451137,
+        "frames": [
+          1767,
+          1801,
+          1869
+        ],
+        "ms": {
+          "span": 3.473408,
+          "scene": 0.546064,
+          "lighting": 0.917504,
+          "post": 0.174832,
+          "other": 1.835008
+        },
+        "change_ms": {
+          "gaps": 0.480737,
+          "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.458752,
+          "lighting/c/SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.458752,
+          "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD": 0.0,
+          "other/c/ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": 0.305904,
+          "other/c/ResolveShaderRD+SsEffectsDownsampleShaderRD": 0.0,
+          "other/r/(no label)/depth16unorm/2048x2048x1": 0.0,
+          "other/r/BlitShaderRD/bgra8unorm/1614x650x1": 0.152848,
+          "other/r/CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+          "other/r/ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.087312,
+          "other/r/Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.087312,
+          "other/r/SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.196608,
+          "other/r/SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.0,
+          "other/r/SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.524288,
+          "post/c/CopyShaderRD": 0.065536,
+          "post/r/TonemapShaderRD/rgba8unorm/1614x650x1": 0.109296,
+          "scene/r/SceneForwardClusteredShaderRD+SkyShaderRD/rgba16float/1614x650x4": 0.546064
+        }
+      },
+      {
+        "seconds": 46.60995,
+        "frames": [
+          2482,
+          2516,
+          2584
+        ],
+        "ms": {
+          "span": 3.014656,
+          "scene": 0.524288,
+          "lighting": 0.96114,
+          "post": 0.152972,
+          "other": 1.376256
+        },
+        "change_ms": {
+          "gaps": 0.458752,
+          "lighting/c/ResolveShaderRD+SsEffectsDownsampleShaderRD+VolumetricFogProcessShaderRD": 0.30578,
+          "lighting/c/SsEffectsDownsampleShaderRD+SsaoBlurShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": -0.087271,
+          "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.065536,
+          "lighting/c/SsaoBlurShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.677095,
+          "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": 0.371316,
+          "other/c/ClusterStoreShaderRD+ResolveShaderRD": 0.0,
+          "other/c/ParticlesCopyShaderRD+SkeletonShaderRD": -0.043636,
+          "other/r/(no label)/depth16unorm/2048x2048x1": 0.0,
+          "other/r/BlitShaderRD/bgra8unorm/1614x650x1": 0.043636,
+          "other/r/CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+          "other/r/ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.0,
+          "other/r/SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.152972,
+          "other/r/SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.065536,
+          "other/r/SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.32768,
+          "post/c/CopyShaderRD": 0.131072,
+          "post/r/TonemapShaderRD/rgba8unorm/1614x650x1": 0.0219,
+          "scene/r/SceneForwardClusteredShaderRD+SkyShaderRD/rgba16float/1614x650x4": 0.524288
+        }
+      },
+      {
+        "seconds": 56.022528,
+        "frames": [
+          2925,
+          3029,
+          3097
+        ],
+        "ms": {
+          "span": 3.250739,
+          "scene": 0.458752,
+          "lighting": 1.114112,
+          "post": 0.236083,
+          "other": 1.441792
+        },
+        "change_ms": {
+          "gaps": 0.379803,
+          "lighting/c/ResolveShaderRD+SsEffectsDownsampleShaderRD+SsaoBlurShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.943565,
+          "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.170547,
+          "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": 0.236083,
+          "other/r/(no label)/depth16unorm/2048x2048x1": 0.0,
+          "other/r/BlitShaderRD/bgra8unorm/1614x650x1": 0.262144,
+          "other/r/CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+          "other/r/ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.065536,
+          "other/r/SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.105011,
+          "other/r/SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.065536,
+          "other/r/SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.32768,
+          "post/c/CopyShaderRD": 0.131072,
+          "post/r/TonemapShaderRD/rgba8unorm/1614x650x1": 0.105011,
+          "scene/r/SceneForwardClusteredShaderRD+SkyShaderRD/rgba16float/1614x650x4": 0.458752
+        }
+      }
+    ],
+    "summary": {
+      "samples": 5,
+      "mean_ms": {
+        "span": 3.240994,
+        "scene": 0.524279,
+        "lighting": 0.965553,
+        "post": 0.208898,
+        "other": 1.542265
+      },
+      "share": {
+        "scene": 0.161765,
+        "lighting": 0.297919,
+        "post": 0.064455,
+        "other": 0.475862
+      },
+      "pass_delta_ms": {
+        "gaps": 0.381808,
+        "lighting/c/ResolveShaderRD+SsEffectsDownsampleShaderRD+SsaoBlurShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.188713,
+        "lighting/c/ResolveShaderRD+SsEffectsDownsampleShaderRD+VolumetricFogProcessShaderRD": 0.061156,
+        "lighting/c/SsEffectsDownsampleShaderRD+SsaoBlurShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": -0.017454,
+        "lighting/c/SsEffectsDownsampleShaderRD+SsaoShaderRD+VolumetricFogProcessShaderRD": -0.004364,
+        "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.436902,
+        "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.047217,
+        "lighting/c/SsaoBlurShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.135419,
+        "lighting/c/SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.117965,
+        "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD": 0.013107,
+        "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": 0.12148,
+        "other/c/ClusterStoreShaderRD+ResolveShaderRD": 0.0,
+        "other/c/ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": 0.161659,
+        "other/c/ParticlesCopyShaderRD+SkeletonShaderRD": -0.017455,
+        "other/c/ResolveShaderRD+SsEffectsDownsampleShaderRD": 0.030588,
+        "other/r/(no label)/depth16unorm/2048x2048x1": 0.0,
+        "other/r/BlitShaderRD/bgra8unorm/1614x650x1": 0.18784,
+        "other/r/CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+        "other/r/ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.056784,
+        "other/r/Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.052411,
+        "other/r/SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.121497,
+        "other/r/SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.039322,
+        "other/r/SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.393225,
+        "post/c/CopyShaderRD": 0.144179,
+        "post/r/TonemapShaderRD/rgba8unorm/1614x650x1": 0.064718,
+        "scene/r/SceneForwardClusteredShaderRD+SkyShaderRD/rgba16float/1614x650x4": 0.524279
+      },
+      "gap_share": 0.117806,
+      "other_pass_share": 0.358056,
+      "by_attachment_ms": {
+        "gaps": 0.381808,
+        "lighting": 0.965553,
+        "other compute": 0.309379,
+        "(no label)/depth16unorm/2048x2048x1": 0.0,
+        "BlitShaderRD/bgra8unorm/1614x650x1": 0.18784,
+        "CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+        "ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.056784,
+        "Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.052411,
+        "SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.121497,
+        "SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.039322,
+        "SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.393225,
+        "post": 0.208898,
+        "scene": 0.524279
+      }
+    }
+  },
+  "detail2": {
+    "frames": 104,
+    "checks": 72,
+    "ratios": {
+      "span": {
+        "median_ms": 1.0,
+        "mean_ms": 1.309471
+      },
+      "scene": {
+        "median_ms": 1.0,
+        "mean_ms": 1.564444
+      },
+      "lighting": {
+        "median_ms": 1.0,
+        "mean_ms": 1.264957
+      },
+      "post": {
+        "median_ms": 0.5,
+        "mean_ms": 0.977778
+      },
+      "arithmetic": {
+        "median_ms": 1.0,
+        "mean_ms": 0.979167
+      },
+      "texture": {
+        "median_ms": null,
+        "mean_ms": null
+      },
+      "stream": {
+        "median_ms": null,
+        "mean_ms": null
+      },
+      "texture_plus_stream": {
+        "median_ms": 1.0,
+        "mean_ms": 2.309524
+      },
+      "total": {
+        "median_ms": 1.0,
+        "mean_ms": 1.825758
+      }
+    },
+    "laboratory": {
+      "frames": 1307,
+      "max_ms": 26.495,
+      "mean_ms": 18.427823,
+      "over_100_ms": 0,
+      "over_33_ms": 0,
+      "over_50_ms": 0,
+      "p50_ms": 18.5,
+      "p95_ms": 19.75,
+      "p99_ms": 20.5,
+      "peaks": {}
+    },
+    "next_three": {
+      "with": {
+        "samples": 53,
+        "median_peak_ms": 19.65,
+        "max_ms": 21.88,
+        "above_33_ms": 0
+      },
+      "without": {
+        "samples": 26,
+        "median_peak_ms": 19.655,
+        "max_ms": 22.06,
+        "above_33_ms": 0
+      }
+    },
+    "pairs": [
+      {
+        "seconds": 44.549871,
+        "frames": [
+          2314,
+          2382,
+          2416
+        ],
+        "ms": {
+          "span": 3.2768,
+          "scene": 0.524288,
+          "lighting": 0.677262,
+          "post": 0.196608,
+          "other": 1.878642
+        },
+        "change_ms": {
+          "gaps": 0.720725,
+          "lighting/c/SsEffectsDownsampleShaderRD+SsaoShaderRD+VolumetricFogProcessShaderRD": 0.393216,
+          "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.152974,
+          "lighting/c/SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.131072,
+          "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD": 0.0,
+          "other/c/ClusterStoreShaderRD+ResolveShaderRD": 0.065536,
+          "other/c/ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": -0.043634,
+          "other/c/ParticlesCopyShaderRD+SkeletonShaderRD": 0.305778,
+          "other/c/ResolveShaderRD+SsEffectsDownsampleShaderRD": -0.043634,
+          "other/r/(no label)/depth16unorm/2048x2048x1": 0.0,
+          "other/r/BlitShaderRD/bgra8unorm/1614x650x1": 0.065536,
+          "other/r/CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+          "other/r/ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.087438,
+          "other/r/Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.131072,
+          "other/r/SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.065536,
+          "other/r/SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.065536,
+          "other/r/SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.458752,
+          "post/c/CopyShaderRD": 0.131072,
+          "post/r/TonemapShaderRD/rgba8unorm/1614x650x1": 0.065536,
+          "scene/r/SceneForwardClusteredShaderRD+SkyShaderRD/rgba16float/1614x650x4": 0.524288
+        }
+      },
+      {
+        "seconds": 50.219356,
+        "frames": [
+          2620,
+          2688,
+          2722
+        ],
+        "ms": {
+          "span": 2.686976,
+          "scene": 0.32768,
+          "lighting": 0.589824,
+          "post": 0.131072,
+          "other": 1.6384
+        },
+        "change_ms": {
+          "gaps": 0.502402,
+          "lighting/c/SsEffectsDownsampleShaderRD+SsaoBlurShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.458752,
+          "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.131072,
+          "other/c/ClusterStoreShaderRD+ResolveShaderRD": 0.065536,
+          "other/c/ParticlesCopyShaderRD+SkeletonShaderRD": 0.218494,
+          "other/r/(no label)/depth16unorm/2048x2048x1": 0.0,
+          "other/r/BlitShaderRD/bgra8unorm/1614x650x1": 0.32768,
+          "other/r/CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+          "other/r/ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.0,
+          "other/r/SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.131072,
+          "other/r/SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.065536,
+          "other/r/SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.32768,
+          "post/c/CopyShaderRD": 0.131072,
+          "post/r/TonemapShaderRD/rgba8unorm/1614x650x1": 0.0,
+          "scene/r/SceneForwardClusteredShaderRD+SkyShaderRD/rgba16float/1614x650x4": 0.32768
+        }
+      }
+    ],
+    "summary": {
+      "samples": 2,
+      "mean_ms": {
+        "span": 2.981888,
+        "scene": 0.425984,
+        "lighting": 0.633543,
+        "post": 0.16384,
+        "other": 1.758521
+      },
+      "share": {
+        "scene": 0.142857,
+        "lighting": 0.212464,
+        "post": 0.054945,
+        "other": 0.589734
+      },
+      "pass_delta_ms": {
+        "gaps": 0.611564,
+        "lighting/c/SsEffectsDownsampleShaderRD+SsaoBlurShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.229376,
+        "lighting/c/SsEffectsDownsampleShaderRD+SsaoShaderRD+VolumetricFogProcessShaderRD": 0.196608,
+        "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.076487,
+        "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.065536,
+        "lighting/c/SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.065536,
+        "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD": 0.0,
+        "other/c/ClusterStoreShaderRD+ResolveShaderRD": 0.065536,
+        "other/c/ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": -0.021817,
+        "other/c/ParticlesCopyShaderRD+SkeletonShaderRD": 0.262136,
+        "other/c/ResolveShaderRD+SsEffectsDownsampleShaderRD": -0.021817,
+        "other/r/(no label)/depth16unorm/2048x2048x1": 0.0,
+        "other/r/BlitShaderRD/bgra8unorm/1614x650x1": 0.196608,
+        "other/r/CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+        "other/r/ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.043719,
+        "other/r/Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.065536,
+        "other/r/SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.098304,
+        "other/r/SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.065536,
+        "other/r/SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.393216,
+        "post/c/CopyShaderRD": 0.131072,
+        "post/r/TonemapShaderRD/rgba8unorm/1614x650x1": 0.032768,
+        "scene/r/SceneForwardClusteredShaderRD+SkyShaderRD/rgba16float/1614x650x4": 0.425984
+      },
+      "gap_share": 0.205093,
+      "other_pass_share": 0.384641,
+      "by_attachment_ms": {
+        "gaps": 0.611564,
+        "lighting": 0.633543,
+        "other compute": 0.284038,
+        "(no label)/depth16unorm/2048x2048x1": 0.0,
+        "BlitShaderRD/bgra8unorm/1614x650x1": 0.196608,
+        "CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+        "ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.043719,
+        "Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.065536,
+        "SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.098304,
+        "SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.065536,
+        "SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.393216,
+        "post": 0.16384,
+        "scene": 0.425984
+      }
+    }
+  },
+  "combined": {
+    "samples": 7,
+    "mean_ms": {
+      "span": 3.166964,
+      "scene": 0.496195,
+      "lighting": 0.870693,
+      "post": 0.196024,
+      "other": 1.604052
+    },
+    "share": {
+      "scene": 0.156678,
+      "lighting": 0.27493,
+      "post": 0.061897,
+      "other": 0.506495
+    },
+    "pass_delta_ms": {
+      "gaps": 0.447452,
+      "lighting/c/ResolveShaderRD+SsEffectsDownsampleShaderRD+SsaoBlurShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.134795,
+      "lighting/c/ResolveShaderRD+SsEffectsDownsampleShaderRD+VolumetricFogProcessShaderRD": 0.043683,
+      "lighting/c/SsEffectsDownsampleShaderRD+SsaoBlurShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.053069,
+      "lighting/c/SsEffectsDownsampleShaderRD+SsaoShaderRD+VolumetricFogProcessShaderRD": 0.053057,
+      "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.333926,
+      "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.052451,
+      "lighting/c/SsaoBlurShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.096728,
+      "lighting/c/SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.102985,
+      "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD": 0.009362,
+      "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": 0.086771,
+      "other/c/ClusterStoreShaderRD+ResolveShaderRD": 0.018725,
+      "other/c/ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": 0.109238,
+      "other/c/ParticlesCopyShaderRD+SkeletonShaderRD": 0.062428,
+      "other/c/ResolveShaderRD+SsEffectsDownsampleShaderRD": 0.015615,
+      "other/r/(no label)/depth16unorm/2048x2048x1": 0.0,
+      "other/r/BlitShaderRD/bgra8unorm/1614x650x1": 0.190345,
+      "other/r/CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+      "other/r/ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.053051,
+      "other/r/Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.056161,
+      "other/r/SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.11487,
+      "other/r/SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.046811,
+      "other/r/SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.393223,
+      "post/c/CopyShaderRD": 0.140434,
+      "post/r/TonemapShaderRD/rgba8unorm/1614x650x1": 0.05559,
+      "scene/r/SceneForwardClusteredShaderRD+SkyShaderRD/rgba16float/1614x650x4": 0.496195
+    },
+    "gap_share": 0.141288,
+    "other_pass_share": 0.365208,
+    "by_attachment_ms": {
+      "gaps": 0.447452,
+      "lighting": 0.870693,
+      "other compute": 0.302139,
+      "(no label)/depth16unorm/2048x2048x1": 0.0,
+      "BlitShaderRD/bgra8unorm/1614x650x1": 0.190345,
+      "CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+      "ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.053051,
+      "Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.056161,
+      "SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.11487,
+      "SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.046811,
+      "SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.393223,
+      "post": 0.196024,
+      "scene": 0.496195
+    }
+  },
+  "lab": {
+    "samples": 1,
+    "mean_ms": {
+      "span": 3.473408,
+      "scene": 0.546064,
+      "lighting": 0.917504,
+      "post": 0.174832,
+      "other": 1.835008
+    },
+    "share": {
+      "scene": 0.157213,
+      "lighting": 0.264151,
+      "post": 0.050335,
+      "other": 0.528302
+    },
+    "pass_delta_ms": {
+      "gaps": 0.480737,
+      "lighting/c/SsaoBlurShaderRD+SsaoInterleaveShaderRD+SsaoShaderRD+SsilBlurShaderRD+SsilShaderRD+VolumetricFogProcessShaderRD": 0.458752,
+      "lighting/c/SsilBlurShaderRD+SsilInterleaveShaderRD+VolumetricFogProcessShaderRD": 0.458752,
+      "other/c/ClusterStoreShaderRD+ParticlesCopyShaderRD": 0.0,
+      "other/c/ParticlesCopyShaderRD+ParticlesShaderRD+SkeletonShaderRD": 0.305904,
+      "other/c/ResolveShaderRD+SsEffectsDownsampleShaderRD": 0.0,
+      "other/r/(no label)/depth16unorm/2048x2048x1": 0.0,
+      "other/r/BlitShaderRD/bgra8unorm/1614x650x1": 0.152848,
+      "other/r/CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+      "other/r/ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.087312,
+      "other/r/Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.087312,
+      "other/r/SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.196608,
+      "other/r/SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.0,
+      "other/r/SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.524288,
+      "post/c/CopyShaderRD": 0.065536,
+      "post/r/TonemapShaderRD/rgba8unorm/1614x650x1": 0.109296,
+      "scene/r/SceneForwardClusteredShaderRD+SkyShaderRD/rgba16float/1614x650x4": 0.546064
+    },
+    "gap_share": 0.138405,
+    "other_pass_share": 0.389897,
+    "by_attachment_ms": {
+      "gaps": 0.480737,
+      "lighting": 0.917504,
+      "other compute": 0.305904,
+      "(no label)/depth16unorm/2048x2048x1": 0.0,
+      "BlitShaderRD/bgra8unorm/1614x650x1": 0.152848,
+      "CanvasShaderRD/rgba8unorm/1614x650x1": 0.0,
+      "ClusterRenderShaderRD/rgba8unorm/403x162x4": 0.087312,
+      "Regional depth clear+SceneForwardClusteredShaderRD/depth16unorm/4096x4096x1": 0.087312,
+      "SceneForwardClusteredShaderRD/depth16unorm/2048x2048x1": 0.196608,
+      "SceneForwardClusteredShaderRD/rgba16float/1614x650x4": 0.0,
+      "SceneForwardClusteredShaderRD/rgba8unorm/1614x650x4": 0.524288,
+      "post": 0.174832,
+      "scene": 0.546064
+    }
+  }
+}

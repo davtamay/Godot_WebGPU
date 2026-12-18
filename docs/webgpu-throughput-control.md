@@ -46,6 +46,43 @@ The smaller tests alone missed the distinction. In the first run the two small c
 
 **Clock association is suggestive.** On the extended run with read-only clock logging, 67 route samples had 7001 MHz memory and P3 readings on either side of canvas acquisition. Only three had 810 MHz and P5 on either side. The corresponding median game spans were 0.852 and 3.670 ms. Some slow frames also occurred between high readings. The two readings had to match memory frequency and state within a 400 ms gap. Polling at about 200 ms cannot establish clocks at GPU execution time. We did not change clock or power settings.
 
+## Which game work got slower on the workstation?
+
+To limit changes in scene content, take the 19 samples with combined reference times above 1.5 ms, a threshold chosen inside the observed gap. For each one, find the closest normal controlled sample on **each** side within two seconds of wall time, with matching benchmark phase, attachment dimensions, MSAA and pass count. Ten samples had both neighbors. Estimate a local baseline by time interpolation, then subtract that estimate from the measured game span and each timed group. Five of the ten fell between replay seconds 24.5 and 42. This reuses the same records and is exploratory. The camera, scene and GPU state can differ between nearby frames.
+
+| Extra GPU time relative to neighbors | Mean of 10 samples | Mean of 5 lab samples | Share of lab increase |
+| --- | ---: | ---: | ---: |
+| Combined opaque and sky | 0.485 ms | 0.489 ms | 15.8% |
+| Passes tagged SSAO, SSIL or volumetric fog | 0.803 ms | 0.745 ms | 24.1% |
+| Single-label copy or tone map | 0.191 ms | 0.197 ms | 6.4% |
+| Other passes and gaps between passes | 1.591 ms | 1.662 ms | 53.7% |
+| Game GPU span | 3.069 ms | 3.092 ms | 100% |
+
+Shares use sums before rounding. The remainder accounts for about 52% in each full session separately. It includes all ungrouped passes plus gaps, without enough data to identify either component. These are shares of **additional** time on this desktop. They do not estimate savings from removing effects.
+
+## Follow-up with full pass accounting
+
+Two additional workstation sessions kept each existing pass's start, end, pipeline labels and attachment description. There are no extra timestamp writes relative to the extended controls. The analysis uses the same bracketing rule and the existing 1.5 ms marker threshold. Every frame must reconcile to the nanosecond before rounding. The verifier separates the prepass, shadow maps and transparent HDR work by attachment because these passes can all carry the same scene shader label. Compute passes can combine several shader labels. Their timing belongs to the entire pass.
+
+All 209 spans reconciled and all 145 controlled outputs passed. Five frames in the first run and two in the second had both neighbors. Only one was in the [24.5, 42) laboratory window. These numbers describe the **route**, with the seven samples weighted equally. They cannot establish the laboratory breakdown on their own.
+
+| Mean extra time in ms | First run | Second run | Combined |
+| --- | ---: | ---: | ---: |
+| Compute passes tagged SSAO, SSIL or volumetric fog | 0.966 | 0.634 | 0.871 |
+| Opaque and sky | 0.524 | 0.426 | 0.496 |
+| Between passes | 0.382 | 0.612 | 0.447 |
+| Full-size 4× RGBA8 prepass | 0.393 | 0.393 | 0.393 |
+| Other compute excluding copy | 0.309 | 0.284 | 0.302 |
+| Copy and tone map | 0.209 | 0.164 | 0.196 |
+| Final blit | 0.188 | 0.197 | 0.190 |
+| Depth passes at 2048 and 4096 | 0.174 | 0.164 | 0.171 |
+| Cluster raster, HDR load pass and canvas | 0.096 | 0.109 | 0.100 |
+| **Game span** | **3.241** | **2.982** | **3.167** |
+
+The largest group accounts for 27.5% of the increase. Its passes also include work such as resolve and downsampling. Gaps contribute 14.1% and can include synchronization, query overhead and other commands. There is no basis to label them idle time. One engine laboratory interval reached 36.715 ms in the first run. Neither run recorded an acquisition interval above 33.33 ms in the three intervals following any route sample. The interval's cause remains unknown. Early and late GPU medians were equal in both sessions.
+
+**Next workstation step.** Capture the mixed compute passes once with immutable inputs. Replay the full pass and time contiguous dispatch ranges on private outputs. Measure split overhead with an unchanged control and require identical output before assigning cost to individual effects. This targets different work from the [previous history-copy experiment](webgpu-ssil-history.md). Keep all effects enabled.
+
 ## Decision for the S25
 
 The earlier phone data cannot fill in missing measurements. The extended diagnostic can obtain both windows in one route. Inspect game span, arithmetic and the sum of texture and stream in the same session. Check both orders and adjacent acquisition intervals. Do not apply the desktop split or compare absolute times across devices.
@@ -55,6 +92,8 @@ The earlier phone data cannot fill in missing measurements. The extended diagnos
 * If the broad slowdown does not recur or the timings are unresolved, keep the issue open. No feature reduction or renderer change follows from this checkpoint.
 
 ## Verification
+
+Run `python -B misc/webgpu_scripts/checkpoints/throughput-control/details.py` for the [full pass measurements](../misc/webgpu_scripts/checkpoints/throughput-control/passes.json). This checks the [additional receipts and harness](../misc/webgpu_scripts/checkpoints/throughput-control/passes.zip) against the extended control source and verifies the interval sums.
 
 Run `python misc/webgpu_scripts/checkpoints/throughput-control/verify.py` from the engine repository. Add `--report FILE` to analyze an additional launcher result. The [verifier](../misc/webgpu_scripts/checkpoints/throughput-control/verify.py) checks the [archive](../misc/webgpu_scripts/checkpoints/throughput-control/evidence.zip) and its parent manifest, recomputes [the summary](../misc/webgpu_scripts/checkpoints/throughput-control/results.json) and rejects nine altered reports. The archive includes the diagnostic source and recorded workstation data. It excludes game exports, credentials, server configuration and private launch links. The checks audit saved measurements and do not replay GPU commands.
 

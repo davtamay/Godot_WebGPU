@@ -236,6 +236,42 @@ def bands_by_clock(d, readings):
     return {key: measure(rows) for key, rows in groups.items()}
 
 
+def neighbors(data):
+    """Group by the independent marker only. Bracket each sample by nearby normal controls."""
+    clock = route_clock(data)
+    phases = [e["at"] for e in data["phases"]]
+    controls = [r for r in data["frames"] if "stream" in r and not r["warm"] and 10 <= clock(r["at"]) < 60]
+    fields = ("span", "scene", "lighting", "post", "other")
+    deltas = []
+    for row in controls:
+        if row["texture"] + row["stream"] < 1500000:
+            continue
+        def eligible(p):
+            return (p["texture"] + p["stream"] < 1500000 and
+                    abs(p["at"] - row["at"]) <= 2000 and p["target"] == row["target"] and
+                    p["passes"] == row["passes"] and
+                    bisect.bisect_right(phases, p["at"]) == bisect.bisect_right(phases, row["at"]))
+        before = [p for p in controls if p["at"] < row["at"] and eligible(p)]
+        after = [p for p in controls if p["at"] > row["at"] and eligible(p)]
+        if not before or not after:
+            continue
+        a, b = before[-1], after[0]
+        t = (row["at"] - a["at"]) / (b["at"] - a["at"])
+        delta = {k: (row[k] - (a[k] + t * (b[k] - a[k]))) / 1e6 for k in fields[:-1]}
+        delta["other"] = delta["span"] - sum(delta[k] for k in fields[1:-1])
+        deltas.append(dict(seconds=clock(row["at"]), frames=[a["frame"], row["frame"], b["frame"]], ms=delta))
+    sums = {k: sum(x["ms"][k] for x in deltas) for k in fields}
+    return dict(pairs=deltas, total_ms=sums, fraction={k: sums[k] / sums["span"] for k in fields[1:]} if sums["span"] else {})
+
+
+def breakdown(rows):
+    sums = {k: sum(r["ms"][k] for r in rows) for k in rows[0]["ms"]}
+    return {
+        "samples": len(rows), "mean_ms": {k: v / len(rows) for k, v in sums.items()},
+        "share": {k: v / sums["span"] for k, v in sums.items() if k != "span"},
+    }
+
+
 def analyze(files):
     manifest = json.loads(files["manifest.json"])
     out = {"asset_hash": manifest["gameAssets"], "runs": {}}
@@ -247,7 +283,12 @@ def analyze(files):
         summary = validate_run(files, d)
         if name.endswith("clocks"):
             summary["by_clock"] = bands_by_clock(d, json.loads(files[prefix+"telemetry.json"]))
+        if prefix:
+            summary["neighbor_check"] = neighbors(d)
         out["runs"][name] = summary
+    rows = [r for v in out["runs"].values() for r in v.get("neighbor_check", {}).get("pairs", [])]
+    out["nearby"] = breakdown(rows)
+    out["nearby_lab"] = breakdown([r for r in rows if 24.5 <= r["seconds"] < 42])
     return out
 
 
