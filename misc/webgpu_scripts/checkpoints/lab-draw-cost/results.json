@@ -1,0 +1,421 @@
+{
+  "forward": {
+    "frames": 24,
+    "eligible_draws": 7936,
+    "geometry_draws": 8032,
+    "by_pipeline": {
+      "13": 24,
+      "14": 24,
+      "15": 48,
+      "16": 2235,
+      "17": 48,
+      "18": 2212,
+      "19": 366,
+      "20": 3027,
+      "24": 48
+    },
+    "eligible_share": {
+      "draws": 0.988005,
+      "instances": 0.605824,
+      "triangles": 0.633604
+    },
+    "median_us": {
+      "candidate": 131.413333,
+      "stock": 133.12,
+      "rest": 10.24,
+      "eligibleStock": 133.802667,
+      "sky": 5.802667,
+      "repeat": 131.072
+    },
+    "eligible_marginal": {
+      "median_us": 121.173333,
+      "median_abs_us": 121.173333,
+      "positive": 24,
+      "ties": 0,
+      "negative": 0
+    },
+    "marginal_share": 0.922678,
+    "full_saving": {
+      "median_us": 2.048,
+      "median_abs_us": 2.048,
+      "positive": 17,
+      "ties": 5,
+      "negative": 2
+    },
+    "eligible_only_saving": {
+      "median_us": 2.730667,
+      "median_abs_us": 2.730667,
+      "positive": 21,
+      "ties": 2,
+      "negative": 1
+    },
+    "repeat": {
+      "median_us": 0.682667,
+      "median_abs_us": 1.365333,
+      "positive": 13,
+      "ties": 0,
+      "negative": 11
+    },
+    "pass_fraction_saved": 0.015152
+  },
+  "reverse": {
+    "frames": 24,
+    "eligible_draws": 7916,
+    "geometry_draws": 8012,
+    "by_pipeline": {
+      "13": 24,
+      "14": 24,
+      "15": 48,
+      "16": 2226,
+      "17": 48,
+      "18": 2210,
+      "19": 365,
+      "20": 3019,
+      "24": 48
+    },
+    "eligible_share": {
+      "draws": 0.988005,
+      "instances": 0.605824,
+      "triangles": 0.633177
+    },
+    "median_us": {
+      "candidate": 131.413333,
+      "stock": 133.461333,
+      "rest": 10.24,
+      "eligibleStock": 133.802667,
+      "sky": 5.461333,
+      "repeat": 131.072
+    },
+    "eligible_marginal": {
+      "median_us": 120.832,
+      "median_abs_us": 120.832,
+      "positive": 24,
+      "ties": 0,
+      "negative": 0
+    },
+    "marginal_share": 0.921255,
+    "full_saving": {
+      "median_us": 2.730667,
+      "median_abs_us": 2.730667,
+      "positive": 21,
+      "ties": 2,
+      "negative": 1
+    },
+    "eligible_only_saving": {
+      "median_us": 2.730667,
+      "median_abs_us": 2.730667,
+      "positive": 23,
+      "ties": 1,
+      "negative": 0
+    },
+    "repeat": {
+      "median_us": 0.0,
+      "median_abs_us": 1.365333,
+      "positive": 10,
+      "ties": 6,
+      "negative": 8
+    },
+    "pass_fraction_saved": 0.018877
+  },
+  "pooled": {
+    "frames": 48,
+    "eligible_draws": 15852,
+    "geometry_draws": 16044,
+    "by_pipeline": {
+      "13": 48,
+      "14": 48,
+      "15": 96,
+      "16": 4461,
+      "17": 96,
+      "18": 4422,
+      "19": 731,
+      "20": 6046,
+      "24": 96
+    },
+    "eligible_share": {
+      "draws": 0.988005,
+      "instances": 0.605824,
+      "triangles": 0.633213
+    },
+    "median_us": {
+      "candidate": 131.413333,
+      "stock": 133.12,
+      "rest": 10.24,
+      "eligibleStock": 133.802667,
+      "sky": 5.461333,
+      "repeat": 131.072
+    },
+    "eligible_marginal": {
+      "median_us": 120.832,
+      "median_abs_us": 120.832,
+      "positive": 48,
+      "ties": 0,
+      "negative": 0
+    },
+    "marginal_share": 0.92228,
+    "full_saving": {
+      "median_us": 2.048,
+      "median_abs_us": 2.389333,
+      "positive": 38,
+      "ties": 7,
+      "negative": 3
+    },
+    "eligible_only_saving": {
+      "median_us": 2.730667,
+      "median_abs_us": 2.730667,
+      "positive": 44,
+      "ties": 3,
+      "negative": 1
+    },
+    "repeat": {
+      "median_us": 0.0,
+      "median_abs_us": 1.365333,
+      "positive": 23,
+      "ties": 6,
+      "negative": 19
+    },
+    "pass_fraction_saved": 0.015345
+  },
+  "without_first": {
+    "frames": 46,
+    "eligible_draws": 15084,
+    "geometry_draws": 15268,
+    "by_pipeline": {
+      "13": 46,
+      "14": 46,
+      "15": 92,
+      "16": 4249,
+      "17": 92,
+      "18": 4220,
+      "19": 685,
+      "20": 5746,
+      "24": 92
+    },
+    "eligible_share": {
+      "draws": 0.987915,
+      "instances": 0.605594,
+      "triangles": 0.632856
+    },
+    "median_us": {
+      "candidate": 131.072,
+      "stock": 133.12,
+      "rest": 10.24,
+      "eligibleStock": 133.802667,
+      "sky": 5.461333,
+      "repeat": 131.072
+    },
+    "eligible_marginal": {
+      "median_us": 120.832,
+      "median_abs_us": 120.832,
+      "positive": 46,
+      "ties": 0,
+      "negative": 0
+    },
+    "marginal_share": 0.92228,
+    "full_saving": {
+      "median_us": 2.048,
+      "median_abs_us": 2.048,
+      "positive": 37,
+      "ties": 7,
+      "negative": 2
+    },
+    "eligible_only_saving": {
+      "median_us": 2.730667,
+      "median_abs_us": 2.730667,
+      "positive": 43,
+      "ties": 3,
+      "negative": 0
+    },
+    "repeat": {
+      "median_us": 0.0,
+      "median_abs_us": 1.365333,
+      "positive": 22,
+      "ties": 6,
+      "negative": 18
+    },
+    "pass_fraction_saved": 0.016313
+  },
+  "phone": {
+    "engine": "46b3ce6fbed636303c7e9c1d35ce8f092e54331a",
+    "budget_ms": 16.666667,
+    "early": {
+      "frames": [
+        {
+          "second": 25.69165,
+          "frame": 1461,
+          "span_ms": 13.238272,
+          "scene_ms": 4.9152,
+          "before_ms": 6.029312,
+          "after_ms": 2.29376,
+          "outside_ms": 8.323072,
+          "half_cost_ms": 10.780672,
+          "needed_fraction": 0.0
+        },
+        {
+          "second": 27.022876,
+          "frame": 1541,
+          "span_ms": 13.041664,
+          "scene_ms": 4.980736,
+          "before_ms": 5.832704,
+          "after_ms": 2.228224,
+          "outside_ms": 8.060928,
+          "half_cost_ms": 10.551296,
+          "needed_fraction": 0.0
+        },
+        {
+          "second": 28.353247,
+          "frame": 1621,
+          "span_ms": 12.320768,
+          "scene_ms": 4.521984,
+          "before_ms": 5.636096,
+          "after_ms": 2.162688,
+          "outside_ms": 7.798784,
+          "half_cost_ms": 10.059776,
+          "needed_fraction": 0.0
+        },
+        {
+          "second": 29.688833,
+          "frame": 1701,
+          "span_ms": 12.845056,
+          "scene_ms": 4.456448,
+          "before_ms": 6.22592,
+          "after_ms": 2.162688,
+          "outside_ms": 8.388608,
+          "half_cost_ms": 10.616832,
+          "needed_fraction": 0.0
+        }
+      ],
+      "median": {
+        "span_ms": 12.94336,
+        "scene_ms": 4.718592,
+        "before_ms": 5.931008,
+        "after_ms": 2.195456,
+        "outside_ms": 8.192,
+        "half_cost_ms": 10.584064,
+        "needed_fraction": 0.0
+      },
+      "misses": {
+        "span_ms": 0,
+        "half_cost_ms": 0,
+        "outside_ms": 0
+      }
+    },
+    "slow": {
+      "frames": [
+        {
+          "second": 31.009879,
+          "frame": 1764,
+          "span_ms": 25.100288,
+          "scene_ms": 9.961472,
+          "before_ms": 10.878976,
+          "after_ms": 4.25984,
+          "outside_ms": 15.138816,
+          "half_cost_ms": 20.119552,
+          "needed_fraction": 0.846624
+        },
+        {
+          "second": 32.332778,
+          "frame": 1813,
+          "span_ms": 24.641536,
+          "scene_ms": 9.240576,
+          "before_ms": 11.075584,
+          "after_ms": 4.325376,
+          "outside_ms": 15.40096,
+          "half_cost_ms": 20.021248,
+          "needed_fraction": 0.863027
+        },
+        {
+          "second": 33.652813,
+          "frame": 1859,
+          "span_ms": 23.855104,
+          "scene_ms": 8.454144,
+          "before_ms": 11.14112,
+          "after_ms": 4.25984,
+          "outside_ms": 15.40096,
+          "half_cost_ms": 19.628032,
+          "needed_fraction": 0.850286
+        },
+        {
+          "second": 34.991929,
+          "frame": 1908,
+          "span_ms": 23.855104,
+          "scene_ms": 8.716288,
+          "before_ms": 10.81344,
+          "after_ms": 4.325376,
+          "outside_ms": 15.138816,
+          "half_cost_ms": 19.49696,
+          "needed_fraction": 0.824713
+        },
+        {
+          "second": 36.339592,
+          "frame": 1957,
+          "span_ms": 23.527424,
+          "scene_ms": 8.585216,
+          "before_ms": 10.616832,
+          "after_ms": 4.325376,
+          "outside_ms": 14.942208,
+          "half_cost_ms": 19.234816,
+          "needed_fraction": 0.799136
+        },
+        {
+          "second": 37.665658,
+          "frame": 2004,
+          "span_ms": 24.510464,
+          "scene_ms": 8.781824,
+          "before_ms": 11.403264,
+          "after_ms": 4.325376,
+          "outside_ms": 15.72864,
+          "half_cost_ms": 20.119552,
+          "needed_fraction": 0.893185
+        },
+        {
+          "second": 39.014354,
+          "frame": 2048,
+          "span_ms": 26.738688,
+          "scene_ms": 9.306112,
+          "before_ms": 12.713984,
+          "after_ms": 4.718592,
+          "outside_ms": 17.432576,
+          "half_cost_ms": 22.085632,
+          "needed_fraction": 1.082302
+        },
+        {
+          "second": 40.336719,
+          "frame": 2093,
+          "span_ms": 24.051712,
+          "scene_ms": 8.912896,
+          "before_ms": 10.878976,
+          "after_ms": 4.25984,
+          "outside_ms": 15.138816,
+          "half_cost_ms": 19.595264,
+          "needed_fraction": 0.82858
+        },
+        {
+          "second": 41.680246,
+          "frame": 2143,
+          "span_ms": 23.59296,
+          "scene_ms": 8.51968,
+          "before_ms": 10.81344,
+          "after_ms": 4.25984,
+          "outside_ms": 15.07328,
+          "half_cost_ms": 19.33312,
+          "needed_fraction": 0.812976
+        }
+      ],
+      "median": {
+        "span_ms": 24.051712,
+        "scene_ms": 8.781824,
+        "before_ms": 10.878976,
+        "after_ms": 4.325376,
+        "outside_ms": 15.138816,
+        "half_cost_ms": 19.628032,
+        "needed_fraction": 0.846624
+      },
+      "misses": {
+        "span_ms": 9,
+        "half_cost_ms": 9,
+        "outside_ms": 1
+      }
+    }
+  }
+}
