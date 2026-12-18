@@ -3750,6 +3750,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/camera/depth_of_field/depth_of_field_use_jitter", false);
 
 	GLOBAL_DEF_RST("rendering/environment/screen_space_effects/batch_blur_layers", false);
+	GLOBAL_DEF_RST("rendering/environment/screen_space_effects/batch_ssil_gather_layers", false);
 	GLOBAL_DEF_RST("rendering/environment/screen_space_effects/specialize_gather_quality", false);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/ssao/quality", PROPERTY_HINT_ENUM, "Very Low (Fast),Low (Fast),Medium (Average),High (Slow),Ultra (Custom)"), 2);

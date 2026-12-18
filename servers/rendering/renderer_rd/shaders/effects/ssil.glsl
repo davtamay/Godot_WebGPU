@@ -79,8 +79,19 @@ layout(set = 1, binding = 2, std430) buffer Counter {
 counter;
 #endif
 
+#ifdef BATCH_SSIL_GATHER_LAYERS
+#define SSIL_LAYER int(gl_GlobalInvocationID.z)
+#define SSIL_PASS_OFFSET ivec2(SSIL_LAYER & 1, SSIL_LAYER >> 1)
+#define SSIL_OUTPUT(pos) ivec3(pos, SSIL_LAYER)
+layout(rgba16f, set = 2, binding = 0) uniform restrict writeonly image2DArray dest_image;
+layout(r8, set = 2, binding = 1) uniform image2DArray edges_weights_image;
+#else
+#define SSIL_LAYER params.pass
+#define SSIL_PASS_OFFSET params.pass_coord_offset.xy
+#define SSIL_OUTPUT(pos) pos
 layout(rgba16f, set = 2, binding = 0) uniform restrict writeonly image2D dest_image;
 layout(r8, set = 2, binding = 1) uniform image2D edges_weights_image;
+#endif
 
 layout(set = 3, binding = 0) uniform sampler2D last_frame;
 layout(set = 3, binding = 1) uniform ProjectionConstants {
@@ -184,7 +195,7 @@ float calculate_pixel_obscurance(vec3 p_pixel_normal, vec3 p_hit_delta, float p_
 
 void SSIL_tap_inner(const int p_quality_level, inout vec3 r_color_sum, inout float r_obscurance_sum, inout float r_weight_sum, const vec2 p_sampling_uv, const float p_mip_level, const vec3 p_pix_center_pos, vec3 p_pixel_normal, const float p_fallof_sq, const float p_weight_mod) {
 	// get depth at sample
-	float viewspace_sample_z = textureLod(source_depth_mipmaps, vec3(p_sampling_uv, params.pass), p_mip_level).x;
+	float viewspace_sample_z = textureLod(source_depth_mipmaps, vec3(p_sampling_uv, SSIL_LAYER), p_mip_level).x;
 	vec3 sample_normal = load_normal(ivec2(p_sampling_uv * vec2(params.screen_size)));
 
 	// convert to viewspace
@@ -262,8 +273,8 @@ void generate_SSIL(out vec3 r_color, out vec4 r_edges, out float r_obscurance, o
 	const int number_of_taps = (p_adaptive_base) ? (SSIL_ADAPTIVE_TAP_BASE_COUNT) : (num_taps[p_quality_level]);
 	float pix_z, pix_left_z, pix_top_z, pix_right_z, pix_bottom_z;
 
-	vec4 valuesUL = textureGather(source_depth_mipmaps, vec3(pos_rounded * params.half_screen_pixel_size, params.pass));
-	vec4 valuesBR = textureGather(source_depth_mipmaps, vec3((pos_rounded + vec2(1.0)) * params.half_screen_pixel_size, params.pass));
+	vec4 valuesUL = textureGather(source_depth_mipmaps, vec3(pos_rounded * params.half_screen_pixel_size, SSIL_LAYER));
+	vec4 valuesBR = textureGather(source_depth_mipmaps, vec3((pos_rounded + vec2(1.0)) * params.half_screen_pixel_size, SSIL_LAYER));
 
 	// get this pixel's viewspace depth
 	pix_z = valuesUL.y;
@@ -278,7 +289,7 @@ void generate_SSIL(out vec3 r_color, out vec4 r_edges, out float r_obscurance, o
 	vec3 pix_center_pos = NDC_to_view_space(normalized_screen_pos, pix_z);
 
 	// Load this pixel's viewspace normal
-	uvec2 full_res_coord = upos * 2 * params.size_multiplier + params.pass_coord_offset.xy;
+	uvec2 full_res_coord = upos * 2 * params.size_multiplier + SSIL_PASS_OFFSET;
 	vec3 pixel_normal = load_normal(ivec2(full_res_coord));
 
 	const vec2 pixel_size_at_center = NDC_to_view_space(normalized_screen_pos.xy + params.half_screen_pixel_size, pix_center_pos.z).xy - pix_center_pos.xy;
@@ -305,7 +316,7 @@ void generate_SSIL(out vec3 r_color, out vec4 r_edges, out float r_obscurance, o
 
 		// load & update pseudo-random rotation matrix
 		pseudo_random_index = uint(pos_rounded.y * 2 + pos_rounded.x) % 5;
-		rotation_scale = constants.rotation_matrices[params.pass * 5 + pseudo_random_index];
+		rotation_scale = constants.rotation_matrices[SSIL_LAYER * 5 + pseudo_random_index];
 		rot_scale_matrix = mat2(rotation_scale.x * pixel_lookup_radius, rotation_scale.y * pixel_lookup_radius, rotation_scale.z * pixel_lookup_radius, rotation_scale.w * pixel_lookup_radius);
 	}
 
@@ -442,7 +453,7 @@ void main() {
 #else
 	generate_SSIL(out_color, out_edges, out_obscurance, out_weight, uv, GATHER_QUALITY, false);
 
-	imageStore(dest_image, ssC, vec4(out_color, out_obscurance));
-	imageStore(edges_weights_image, ssC, vec4(pack_edges(out_edges)));
+	imageStore(dest_image, SSIL_OUTPUT(ssC), vec4(out_color, out_obscurance));
+	imageStore(edges_weights_image, SSIL_OUTPUT(ssC), vec4(pack_edges(out_edges)));
 #endif
 }

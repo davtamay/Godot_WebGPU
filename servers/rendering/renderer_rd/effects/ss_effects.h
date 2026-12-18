@@ -188,6 +188,7 @@ private:
 	/* Settings */
 
 	bool batch_blur_layers = false;
+	bool batch_ssil_gather_layers = false;
 	bool specialize_gather_quality = false;
 
 	RSE::EnvironmentSSAOQuality ssao_quality = RSE::ENV_SSAO_QUALITY_MEDIUM;
@@ -257,6 +258,7 @@ private:
 		SSIL_GATHER,
 		SSIL_GATHER_BASE,
 		SSIL_GATHER_ADAPTIVE,
+		SSIL_GATHER_LAYERED,
 		SSIL_GENERATE_IMPORTANCE_MAP,
 		SSIL_PROCESS_IMPORTANCE_MAPA,
 		SSIL_PROCESS_IMPORTANCE_MAPB,
@@ -347,6 +349,7 @@ private:
 
 		PipelineDeferredRD pipelines[SSIL_MAX];
 		GatherPipelines gather_pipelines;
+		GatherPipelines layered_gather_pipelines;
 	} ssil;
 
 	void gather_ssil(RD::ComputeListID p_compute_list, const RID *p_ssil_slices, const RID *p_edges_slices, const SSILSettings &p_settings, bool p_adaptive_base_pass, RID p_gather_uniform_set, RID p_importance_map_uniform_set, RID p_projection_uniform_set);

@@ -76,6 +76,9 @@ SSEffects::SSEffects() {
 	const bool bake_gather_quality = GLOBAL_GET("rendering/environment/screen_space_effects/specialize_gather_quality");
 	specialize_gather_quality = bake_gather_quality && RD::get_singleton()->get_device_api_name() == "WebGPU";
 
+	const bool bake_layered_ssil = GLOBAL_GET("rendering/environment/screen_space_effects/batch_ssil_gather_layers");
+	batch_ssil_gather_layers = bake_layered_ssil && RD::get_singleton()->get_device_api_name() == "WebGPU";
+
 	// Bake and bind the same array view types. Very Low uses only layers 0 and 3.
 	batch_blur_layers = GLOBAL_GET("rendering/environment/screen_space_effects/batch_blur_layers");
 	const String blur_defines = batch_blur_layers ? "\n#define BATCH_BLUR_LAYERS\n" : "";
@@ -137,11 +140,15 @@ SSEffects::SSEffects() {
 		ssil_modes.push_back("\n#define SSIL_BASE\n");
 		ssil_modes.push_back("\n#define ADAPTIVE\n");
 
+		if (bake_layered_ssil) {
+			ssil_modes.push_back(ssil_modes[SSIL_GATHER] + "#define BATCH_SSIL_GATHER_LAYERS\n");
+		}
+
 		ssil.gather_shader.initialize(ssil_modes);
 
 		ssil.gather_shader_version = ssil.gather_shader.version_create();
 
-		for (int i = SSIL_GATHER; i <= SSIL_GATHER_ADAPTIVE; i++) {
+		for (int i = SSIL_GATHER; i < ssil_modes.size(); i++) {
 			ssil.pipelines[i].create_compute_pipeline(ssil.gather_shader.version_get_shader(ssil.gather_shader_version, i));
 		}
 		ssil.projection_uniform_buffer = RD::get_singleton()->uniform_buffer_create(sizeof(SSILProjectionUniforms));
@@ -531,6 +538,7 @@ SSEffects::~SSEffects() {
 	{
 		// Cleanup SSIL
 		ssil.gather_pipelines.free();
+		ssil.layered_gather_pipelines.free();
 		for (int i = 0; i < SSIL_MAX; i++) {
 			ssil.pipelines[i].free();
 		}
@@ -825,7 +833,10 @@ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_rende
 
 	memset(&ssil.gather_push_constant, 0, sizeof(SSILGatherPushConstant));
 
-	RID shader = ssil.gather_shader.version_get_shader(ssil.gather_shader_version, SSIL_GATHER);
+	// Very Low only gathers slices 0 and 3. Ultra uses the base and adaptive passes.
+	const bool layered_gather = batch_ssil_gather_layers && ssil_quality > RSE::ENV_SSIL_QUALITY_VERY_LOW && ssil_quality < RSE::ENV_SSIL_QUALITY_ULTRA;
+	const SSILMode gather_mode = layered_gather ? SSIL_GATHER_LAYERED : SSIL_GATHER;
+	RID shader = ssil.gather_shader.version_get_shader(ssil.gather_shader_version, gather_mode);
 	RID default_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
 	RID default_mipmap_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
 
@@ -991,11 +1002,25 @@ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_rende
 
 			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssil.pipelines[SSIL_GATHER_ADAPTIVE].get_rid());
 		} else {
-			RID pipeline = specialize_gather_quality ? ssil.gather_pipelines.get(shader, ssil.gather_push_constant.quality, ssil.pipelines[SSIL_GATHER]) : ssil.pipelines[SSIL_GATHER].get_rid();
+			// Very Low and Low share a quality index but can have different output layouts.
+			GatherPipelines &pipelines = layered_gather ? ssil.layered_gather_pipelines : ssil.gather_pipelines;
+			RID pipeline = specialize_gather_quality ? pipelines.get(shader, ssil.gather_push_constant.quality, ssil.pipelines[gather_mode]) : ssil.pipelines[gather_mode].get_rid();
 			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, pipeline);
 		}
 
-		gather_ssil(compute_list, deinterleaved_slices, edges_slices, p_settings, false, gather_uniform_set, importance_map_uniform_set, projection_uniform_set);
+		if (layered_gather) {
+			// Each array view starts at p_view * 4. The shader indexes layers relative to that eye.
+			RD::Uniform u_ssil(RD::UNIFORM_TYPE_IMAGE, 0, Vector<RID>({ deinterleaved }));
+			RD::Uniform u_edges(RD::UNIFORM_TYPE_IMAGE, 1, Vector<RID>({ edges }));
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, gather_uniform_set, 0);
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 2, u_ssil, u_edges), 2);
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, projection_uniform_set, 3);
+			RD::get_singleton()->compute_list_set_push_constant(compute_list, &ssil.gather_push_constant, sizeof(SSILGatherPushConstant));
+			RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_ssil_buffers.buffer_width, p_ssil_buffers.buffer_height, 4);
+			RD::get_singleton()->compute_list_add_barrier(compute_list);
+		} else {
+			gather_ssil(compute_list, deinterleaved_slices, edges_slices, p_settings, false, gather_uniform_set, importance_map_uniform_set, projection_uniform_set);
+		}
 		RD::get_singleton()->draw_command_end_label(); //Gather
 	}
 

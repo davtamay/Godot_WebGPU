@@ -2973,6 +2973,9 @@
 		<member name="rendering/environment/screen_space_effects/batch_blur_layers" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], Forward+ processes the four layers of each screen-space ambient occlusion and indirect lighting blur pass in one compute dispatch. This reduces command overhead while preserving the blur radius and pass count. Very Low quality keeps its two separate layers.
 		</member>
+		<member name="rendering/environment/screen_space_effects/batch_ssil_gather_layers" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], Forward+ on WebGPU gathers all four screen-space indirect lighting layers for each view in one compute dispatch at Low, Medium and High quality. This preserves the sample count. Very Low and Ultra use their original paths. Enable before export to include the additional shader variant.
+		</member>
 		<member name="rendering/environment/screen_space_effects/specialize_gather_quality" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the WebGPU driver specializes the screen-space ambient occlusion and indirect lighting gather pipelines for the selected quality. This can reduce GPU time at the cost of compiling a pipeline when a different quality is first used. Ultra retains its adaptive sampling path.
 		</member>
