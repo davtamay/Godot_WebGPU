@@ -1,0 +1,493 @@
+{
+  "pck_growth": 25712,
+  "dispatches": {
+    "original": 1008,
+    "combined": 504,
+    "solo": 504,
+    "combinedxr": 1008,
+    "originalxr": 2016
+  },
+  "guarded_eye_tests": 72,
+  "initial_image_matches": 94,
+  "corrected_image_matches": 108,
+  "depth": {
+    "originalxr_repeat_differences": 15,
+    "combinedxr_repeat_differences": 15,
+    "depth_differences": 12,
+    "corrected/originalxr_repeat_differences": 0,
+    "corrected/combinedxr_repeat_differences": 0,
+    "corrected/depth_differences": 0
+  },
+  "changed_depth_variants": [
+    2,
+    3,
+    6
+  ],
+  "isolated": {
+    "forward": {
+      "all": {
+        "median_us": {
+          "absolute": 8.192,
+          "other": 44.8,
+          "percent": 15.238095,
+          "saving": 8.192,
+          "stock": 52.224
+        },
+        "positive": 192,
+        "equal": 0,
+        "blocks": 192
+      },
+      "cases": {
+        "stock-10": {
+          "median_us": {
+            "absolute": 7.68,
+            "other": 43.52,
+            "percent": 15.0,
+            "saving": 7.68,
+            "stock": 51.2
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "stock-30": {
+          "median_us": {
+            "absolute": 8.192,
+            "other": 45.056,
+            "percent": 15.384615,
+            "saving": 8.192,
+            "stock": 53.248
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "stock-42": {
+          "median_us": {
+            "absolute": 7.68,
+            "other": 45.568,
+            "percent": 14.423077,
+            "saving": 7.68,
+            "stock": 53.248
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "stock-56": {
+          "median_us": {
+            "absolute": 7.68,
+            "other": 43.008,
+            "percent": 15.151515,
+            "saving": 7.68,
+            "stock": 50.688
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "fused-10": {
+          "median_us": {
+            "absolute": 7.68,
+            "other": 43.008,
+            "percent": 15.151515,
+            "saving": 7.68,
+            "stock": 50.688
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "fused-30": {
+          "median_us": {
+            "absolute": 8.192,
+            "other": 45.056,
+            "percent": 15.384615,
+            "saving": 8.192,
+            "stock": 53.248
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "fused-42": {
+          "median_us": {
+            "absolute": 7.68,
+            "other": 45.568,
+            "percent": 14.423077,
+            "saving": 7.68,
+            "stock": 53.248
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "fused-56": {
+          "median_us": {
+            "absolute": 8.192,
+            "other": 43.008,
+            "percent": 16.0,
+            "saving": 8.192,
+            "stock": 50.944
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        }
+      }
+    },
+    "reverse": {
+      "all": {
+        "median_us": {
+          "absolute": 7.68,
+          "other": 44.544,
+          "percent": 14.150943,
+          "saving": 7.68,
+          "stock": 51.712
+        },
+        "positive": 192,
+        "equal": 0,
+        "blocks": 192
+      },
+      "cases": {
+        "fused-56": {
+          "median_us": {
+            "absolute": 7.168,
+            "other": 44.544,
+            "percent": 13.852941,
+            "saving": 7.168,
+            "stock": 51.456
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "fused-42": {
+          "median_us": {
+            "absolute": 7.168,
+            "other": 46.08,
+            "percent": 13.461538,
+            "saving": 7.168,
+            "stock": 53.248
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "fused-30": {
+          "median_us": {
+            "absolute": 7.424,
+            "other": 46.592,
+            "percent": 13.742138,
+            "saving": 7.424,
+            "stock": 54.016
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "fused-10": {
+          "median_us": {
+            "absolute": 6.656,
+            "other": 44.032,
+            "percent": 13.131313,
+            "saving": 6.656,
+            "stock": 50.688
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "stock-56": {
+          "median_us": {
+            "absolute": 7.68,
+            "other": 43.008,
+            "percent": 15.151515,
+            "saving": 7.68,
+            "stock": 50.688
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "stock-42": {
+          "median_us": {
+            "absolute": 7.68,
+            "other": 47.104,
+            "percent": 14.018692,
+            "saving": 7.68,
+            "stock": 54.784
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "stock-30": {
+          "median_us": {
+            "absolute": 7.68,
+            "other": 44.544,
+            "percent": 14.705882,
+            "saving": 7.68,
+            "stock": 52.224
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        },
+        "stock-10": {
+          "median_us": {
+            "absolute": 7.68,
+            "other": 44.032,
+            "percent": 14.851485,
+            "saving": 7.68,
+            "stock": 51.712
+          },
+          "positive": 24,
+          "equal": 0,
+          "blocks": 24
+        }
+      }
+    },
+    "control": {
+      "all": {
+        "median_us": {
+          "absolute": 0.512,
+          "other": 51.712,
+          "percent": 0.0,
+          "saving": 0.0,
+          "stock": 51.712
+        },
+        "positive": 49,
+        "equal": 80,
+        "blocks": 192
+      },
+      "cases": {
+        "stock-10": {
+          "median_us": {
+            "absolute": 0.512,
+            "other": 50.688,
+            "percent": 0.505051,
+            "saving": 0.256,
+            "stock": 50.688
+          },
+          "positive": 12,
+          "equal": 1,
+          "blocks": 24
+        },
+        "stock-30": {
+          "median_us": {
+            "absolute": 0.512,
+            "other": 52.224,
+            "percent": 0.0,
+            "saving": 0.0,
+            "stock": 52.224
+          },
+          "positive": 4,
+          "equal": 11,
+          "blocks": 24
+        },
+        "stock-42": {
+          "median_us": {
+            "absolute": 0.0,
+            "other": 53.248,
+            "percent": 0.0,
+            "saving": 0.0,
+            "stock": 53.248
+          },
+          "positive": 3,
+          "equal": 17,
+          "blocks": 24
+        },
+        "stock-56": {
+          "median_us": {
+            "absolute": 0.512,
+            "other": 51.2,
+            "percent": -1.010101,
+            "saving": -0.512,
+            "stock": 50.688
+          },
+          "positive": 5,
+          "equal": 6,
+          "blocks": 24
+        },
+        "fused-10": {
+          "median_us": {
+            "absolute": 0.512,
+            "other": 50.688,
+            "percent": 0.0,
+            "saving": 0.0,
+            "stock": 50.688
+          },
+          "positive": 11,
+          "equal": 2,
+          "blocks": 24
+        },
+        "fused-30": {
+          "median_us": {
+            "absolute": 0.0,
+            "other": 53.248,
+            "percent": 0.0,
+            "saving": 0.0,
+            "stock": 53.248
+          },
+          "positive": 6,
+          "equal": 13,
+          "blocks": 24
+        },
+        "fused-42": {
+          "median_us": {
+            "absolute": 0.0,
+            "other": 53.248,
+            "percent": 0.0,
+            "saving": 0.0,
+            "stock": 53.248
+          },
+          "positive": 2,
+          "equal": 17,
+          "blocks": 24
+        },
+        "fused-56": {
+          "median_us": {
+            "absolute": 0.0,
+            "other": 51.2,
+            "percent": 0.0,
+            "saving": 0.0,
+            "stock": 51.2
+          },
+          "positive": 6,
+          "equal": 13,
+          "blocks": 24
+        }
+      }
+    },
+    "unique_checks": 64
+  },
+  "routes": {
+    "stock": {
+      "forest": {
+        "frames": 2087,
+        "mean_ms": 18.493551,
+        "max_ms": 31.391,
+        "over_33_ms": 0,
+        "over_50_ms": 0
+      },
+      "laboratory": {
+        "frames": 2614,
+        "mean_ms": 18.474273,
+        "max_ms": 24.44,
+        "over_33_ms": 0,
+        "over_50_ms": 0
+      },
+      "extraction": {
+        "frames": 1670,
+        "mean_ms": 18.348396,
+        "max_ms": 22.775,
+        "over_33_ms": 0,
+        "over_50_ms": 0
+      },
+      "gameplay": {
+        "frames": 6371,
+        "mean_ms": 18.447592,
+        "max_ms": 31.391,
+        "over_33_ms": 0,
+        "over_50_ms": 0
+      }
+    },
+    "layered": {
+      "forest": {
+        "frames": 2090,
+        "mean_ms": 18.441444,
+        "max_ms": 84.055,
+        "over_33_ms": 1,
+        "over_50_ms": 1
+      },
+      "laboratory": {
+        "frames": 2617,
+        "mean_ms": 18.43224,
+        "max_ms": 29.205,
+        "over_33_ms": 0,
+        "over_50_ms": 0
+      },
+      "extraction": {
+        "frames": 1670,
+        "mean_ms": 18.361737,
+        "max_ms": 22.414,
+        "over_33_ms": 0,
+        "over_50_ms": 0
+      },
+      "gameplay": {
+        "frames": 6377,
+        "mean_ms": 18.416793,
+        "max_ms": 84.055,
+        "over_33_ms": 1,
+        "over_50_ms": 1
+      }
+    }
+  },
+  "browser_forest": [
+    {
+      "arm": "layered",
+      "intervals": 1043,
+      "max_ms": 20.965,
+      "over_50_ms": 0,
+      "long_tasks": 0,
+      "long_animation_frames": 0
+    },
+    {
+      "arm": "stock",
+      "intervals": 1042,
+      "max_ms": 19.85,
+      "over_50_ms": 0,
+      "long_tasks": 0,
+      "long_animation_frames": 0
+    },
+    {
+      "arm": "stock",
+      "intervals": 1042,
+      "max_ms": 20.175,
+      "over_50_ms": 0,
+      "long_tasks": 0,
+      "long_animation_frames": 0
+    },
+    {
+      "arm": "layered",
+      "intervals": 1043,
+      "max_ms": 23.005,
+      "over_50_ms": 0,
+      "long_tasks": 0,
+      "long_animation_frames": 0
+    },
+    {
+      "arm": "stock",
+      "intervals": 1042,
+      "max_ms": 19.915,
+      "over_50_ms": 0,
+      "long_tasks": 0,
+      "long_animation_frames": 0
+    },
+    {
+      "arm": "layered",
+      "intervals": 1042,
+      "max_ms": 19.95,
+      "over_50_ms": 0,
+      "long_tasks": 0,
+      "long_animation_frames": 0
+    },
+    {
+      "arm": "layered",
+      "intervals": 1053,
+      "max_ms": 19.725,
+      "over_50_ms": 0,
+      "long_tasks": 0,
+      "long_animation_frames": 0
+    },
+    {
+      "arm": "stock",
+      "intervals": 1044,
+      "max_ms": 19.955,
+      "over_50_ms": 0,
+      "long_tasks": 0,
+      "long_animation_frames": 0
+    }
+  ]
+}
