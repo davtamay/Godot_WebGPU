@@ -1,0 +1,4602 @@
+{
+  "asset_hash": "46a544c3877a826beba48d758263396014498d207227bb246f7d6fd71fe890e8",
+  "runs": {
+    "first": {
+      "order_check": {
+        "early": {
+          "arithmetic": {
+            "samples": 4,
+            "controlled": 4,
+            "span": {
+              "median_ms": 2.260992,
+              "mean_ms": 2.37568,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.425984,
+              "mean_ms": 0.442368,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.557056,
+              "mean_ms": 0.622592,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.16384,
+              "mean_ms": 0.16384,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.229376,
+              "mean_ms": 0.229376,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.196608,
+              "mean_ms": 0.212992,
+              "zero": 0
+            },
+            "with_ms": 2.260992,
+            "total": {
+              "median_ms": 0.425984,
+              "mean_ms": 0.442368,
+              "zero": 0
+            },
+            "first": {
+              "arithmetic": 4
+            }
+          },
+          "texture": {
+            "samples": 2,
+            "controlled": 2,
+            "span": {
+              "median_ms": 0.917504,
+              "mean_ms": 0.917504,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.16384,
+              "mean_ms": 0.16384,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.262144,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.098304,
+              "mean_ms": 0.098304,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.229376,
+              "mean_ms": 0.229376,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.196608,
+              "mean_ms": 0.196608,
+              "zero": 0
+            },
+            "with_ms": 0.917504,
+            "total": {
+              "median_ms": 0.425984,
+              "mean_ms": 0.425984,
+              "zero": 0
+            },
+            "first": {
+              "texture": 2
+            }
+          }
+        },
+        "late": {
+          "texture": {
+            "samples": 7,
+            "controlled": 7,
+            "span": {
+              "median_ms": 0.917504,
+              "mean_ms": 1.357531,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.196608,
+              "mean_ms": 0.252782,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.383854,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.065536,
+              "mean_ms": 0.112347,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.234057,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.196608,
+              "mean_ms": 0.187246,
+              "zero": 0
+            },
+            "with_ms": 0.917504,
+            "total": {
+              "median_ms": 0.393216,
+              "mean_ms": 0.421303,
+              "zero": 0
+            },
+            "first": {
+              "texture": 7
+            }
+          },
+          "arithmetic": {
+            "samples": 6,
+            "controlled": 6,
+            "span": {
+              "median_ms": 0.884736,
+              "mean_ms": 1.387179,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.16384,
+              "mean_ms": 0.240299,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.404139,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.131072,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.240299,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.196608,
+              "mean_ms": 0.196608,
+              "zero": 0
+            },
+            "with_ms": 0.884736,
+            "total": {
+              "median_ms": 0.458752,
+              "mean_ms": 0.436907,
+              "zero": 0
+            },
+            "first": {
+              "arithmetic": 6
+            }
+          }
+        }
+      },
+      "next_three": {
+        "with": {
+          "samples": 52,
+          "median_peak_ms": 19.475,
+          "max_ms": 21.82,
+          "above_33_ms": 0
+        },
+        "without": {
+          "samples": 27,
+          "median_peak_ms": 19.69,
+          "max_ms": 22.14,
+          "above_33_ms": 0
+        }
+      },
+      "split_at_2_ms": {
+        "below": {
+          "samples": 65,
+          "controlled": 43,
+          "span": {
+            "median_ms": 0.851968,
+            "mean_ms": 0.84491,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.14922,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.251053,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.094775,
+            "zero": 1
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.236234,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.190512,
+            "zero": 0
+          },
+          "with_ms": 0.851968,
+          "without_ms": 0.851968,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.426746,
+            "zero": 0
+          },
+          "first": {
+            "arithmetic": 20,
+            "texture": 23
+          },
+          "range_ms": [
+            0.720896,
+            0.98304
+          ],
+          "by_order": {
+            "arithmetic": {
+              "samples": 20,
+              "controlled": 20,
+              "span": {
+                "median_ms": 0.851968,
+                "mean_ms": 0.835584,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.131072,
+                "mean_ms": 0.147456,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.252314,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.098304,
+                "mean_ms": 0.098304,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.232653,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.196608,
+                "mean_ms": 0.196608,
+                "zero": 0
+              },
+              "with_ms": 0.851968,
+              "total": {
+                "median_ms": 0.458752,
+                "mean_ms": 0.429261,
+                "zero": 0
+              },
+              "first": {
+                "arithmetic": 20
+              }
+            },
+            "texture": {
+              "samples": 23,
+              "controlled": 23,
+              "span": {
+                "median_ms": 0.851968,
+                "mean_ms": 0.854817,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.131072,
+                "mean_ms": 0.148168,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.259295,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.065536,
+                "mean_ms": 0.09403,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.239349,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.196608,
+                "mean_ms": 0.18521,
+                "zero": 0
+              },
+              "with_ms": 0.851968,
+              "total": {
+                "median_ms": 0.393216,
+                "mean_ms": 0.424559,
+                "zero": 0
+              },
+              "first": {
+                "texture": 23
+              }
+            }
+          }
+        },
+        "above": {
+          "samples": 14,
+          "controlled": 9,
+          "span": {
+            "median_ms": 3.899392,
+            "mean_ms": 3.777682,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.65536,
+            "mean_ms": 0.678766,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.950272,
+            "mean_ms": 0.987721,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.313637,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.240299,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.218453,
+            "zero": 0
+          },
+          "with_ms": 3.93216,
+          "without_ms": 3.538944,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.458752,
+            "zero": 0
+          },
+          "first": {
+            "texture": 3,
+            "arithmetic": 6
+          },
+          "range_ms": [
+            3.2768,
+            4.063232
+          ],
+          "by_order": {
+            "texture": {
+              "samples": 3,
+              "controlled": 3,
+              "span": {
+                "median_ms": 3.93216,
+                "mean_ms": 3.888469,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.65536,
+                "mean_ms": 0.65536,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 1.114112,
+                "mean_ms": 1.070421,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.32768,
+                "mean_ms": 0.415061,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.196608,
+                "mean_ms": 0.218453,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.196608,
+                "mean_ms": 0.196608,
+                "zero": 0
+              },
+              "with_ms": 3.93216,
+              "total": {
+                "median_ms": 0.393216,
+                "mean_ms": 0.415061,
+                "zero": 0
+              },
+              "first": {
+                "texture": 3
+              }
+            },
+            "arithmetic": {
+              "samples": 6,
+              "controlled": 6,
+              "span": {
+                "median_ms": 3.899392,
+                "mean_ms": 3.844779,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.65536,
+                "mean_ms": 0.688128,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 1.114112,
+                "mean_ms": 1.048576,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.294912,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.251221,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.229376,
+                "mean_ms": 0.229376,
+                "zero": 0
+              },
+              "with_ms": 3.899392,
+              "total": {
+                "median_ms": 0.458752,
+                "mean_ms": 0.480597,
+                "zero": 0
+              },
+              "first": {
+                "arithmetic": 6
+              }
+            }
+          }
+        }
+      },
+      "gpu": [
+        "nvidia",
+        "blackwell"
+      ],
+      "size": [
+        1614,
+        650
+      ],
+      "frames": 103,
+      "checked": 71,
+      "stream_bytes": null,
+      "locked": {
+        "arithmetic": 32,
+        "texture": 64
+      },
+      "bands": {
+        "forest": {
+          "samples": 19,
+          "controlled": 12,
+          "span": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.158952,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.189709,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.293187,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.127623,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.24576,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.185685,
+            "zero": 0
+          },
+          "with_ms": 0.851968,
+          "without_ms": 0.851968,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.431445,
+            "zero": 0
+          },
+          "first": {
+            "arithmetic": 6,
+            "texture": 6
+          },
+          "unresolved": []
+        },
+        "early": {
+          "samples": 9,
+          "controlled": 6,
+          "span": {
+            "median_ms": 0.917504,
+            "mean_ms": 1.849572,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.342244,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.487879,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.131072,
+            "zero": 1
+          },
+          "arithmetic": {
+            "median_ms": 0.229376,
+            "mean_ms": 0.229376,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.207531,
+            "zero": 0
+          },
+          "with_ms": 0.950272,
+          "without_ms": 0.917504,
+          "total": {
+            "median_ms": 0.425984,
+            "mean_ms": 0.436907,
+            "zero": 0
+          },
+          "first": {
+            "arithmetic": 4,
+            "texture": 2
+          },
+          "unresolved": []
+        },
+        "late": {
+          "samples": 19,
+          "controlled": 13,
+          "span": {
+            "median_ms": 0.917504,
+            "mean_ms": 1.386604,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.262144,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.382868,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.124173,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.236938,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.191567,
+            "zero": 0
+          },
+          "with_ms": 0.917504,
+          "without_ms": 0.917504,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.428505,
+            "zero": 0
+          },
+          "first": {
+            "texture": 7,
+            "arithmetic": 6
+          },
+          "unresolved": []
+        },
+        "end": {
+          "samples": 9,
+          "controlled": 6,
+          "span": {
+            "median_ms": 0.917504,
+            "mean_ms": 1.201493,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.225735,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.334962,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.12379,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.218453,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.196608,
+            "zero": 0
+          },
+          "with_ms": 0.917504,
+          "without_ms": 0.851968,
+          "total": {
+            "median_ms": 0.393216,
+            "mean_ms": 0.415061,
+            "zero": 0
+          },
+          "first": {
+            "texture": 3,
+            "arithmetic": 3
+          },
+          "unresolved": []
+        },
+        "exit": {
+          "samples": 16,
+          "controlled": 10,
+          "span": {
+            "median_ms": 0.786432,
+            "mean_ms": 1.294336,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.221184,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.434176,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.131072,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.242483,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.196608,
+            "zero": 0
+          },
+          "with_ms": 0.786432,
+          "without_ms": 0.786432,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.439091,
+            "zero": 0
+          },
+          "first": {
+            "texture": 5,
+            "arithmetic": 5
+          },
+          "unresolved": []
+        }
+      },
+      "ratios": {
+        "span": {
+          "median_ms": 1.0,
+          "mean_ms": 0.749689
+        },
+        "scene": {
+          "median_ms": 1.0,
+          "mean_ms": 0.765957
+        },
+        "lighting": {
+          "median_ms": 1.0,
+          "mean_ms": 0.78476
+        },
+        "post": {
+          "median_ms": 1.0,
+          "mean_ms": 0.947368
+        },
+        "arithmetic": {
+          "median_ms": 1.142857,
+          "mean_ms": 1.032967
+        },
+        "texture": {
+          "median_ms": 1.0,
+          "mean_ms": 0.923077
+        },
+        "total": {
+          "median_ms": 1.076923,
+          "mean_ms": 0.980769
+        }
+      },
+      "extra_gpu_ms_per_second": 0.466883,
+      "laboratory": {
+        "frames": 1307,
+        "max_ms": 21.54,
+        "mean_ms": 18.421848,
+        "over_100_ms": 0,
+        "over_33_ms": 0,
+        "over_50_ms": 0,
+        "p50_ms": 18.5,
+        "p95_ms": 19.5,
+        "p99_ms": 20.25,
+        "peaks": {}
+      }
+    },
+    "native": {
+      "order_check": {},
+      "next_three": {
+        "without": {
+          "samples": 79,
+          "median_peak_ms": 19.39,
+          "max_ms": 22.3,
+          "above_33_ms": 0
+        }
+      },
+      "split_at_2_ms": {
+        "above": {
+          "samples": 79,
+          "controlled": 0,
+          "span": {
+            "median_ms": 4.325376,
+            "mean_ms": 4.263988,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.786432,
+            "mean_ms": 0.777307,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 0.989677,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.311089,
+            "zero": 0
+          },
+          "without_ms": 4.325376,
+          "range_ms": [
+            3.473408,
+            4.718592
+          ],
+          "by_order": {}
+        }
+      },
+      "gpu": [
+        "nvidia",
+        "blackwell"
+      ],
+      "size": [
+        1614,
+        650
+      ],
+      "frames": 103,
+      "checked": 0,
+      "stream_bytes": null,
+      "locked": null,
+      "bands": {
+        "forest": {
+          "samples": 19,
+          "controlled": 0,
+          "span": {
+            "median_ms": 4.390912,
+            "mean_ms": 4.370216,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.786432,
+            "mean_ms": 0.769186,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 1.03133,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.320781,
+            "zero": 0
+          },
+          "without_ms": 4.390912
+        },
+        "early": {
+          "samples": 9,
+          "controlled": 0,
+          "span": {
+            "median_ms": 4.58752,
+            "mean_ms": 4.551111,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.851968,
+            "mean_ms": 0.866532,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.851968,
+            "mean_ms": 0.881095,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.283989,
+            "zero": 0
+          },
+          "without_ms": 4.58752
+        },
+        "late": {
+          "samples": 18,
+          "controlled": 0,
+          "span": {
+            "median_ms": 4.42368,
+            "mean_ms": 4.420039,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.786432,
+            "mean_ms": 0.786432,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 0.906581,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.294912,
+            "mean_ms": 0.291271,
+            "zero": 0
+          },
+          "without_ms": 4.42368
+        },
+        "end": {
+          "samples": 10,
+          "controlled": 0,
+          "span": {
+            "median_ms": 4.25984,
+            "mean_ms": 4.246733,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.8192,
+            "mean_ms": 0.851968,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.950272,
+            "mean_ms": 0.989594,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.275251,
+            "zero": 0
+          },
+          "without_ms": 4.25984
+        },
+        "exit": {
+          "samples": 16,
+          "controlled": 0,
+          "span": {
+            "median_ms": 3.801088,
+            "mean_ms": 3.866624,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.720896,
+            "mean_ms": 0.708608,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 1.048576,
+            "mean_ms": 1.101824,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.352256,
+            "zero": 0
+          },
+          "without_ms": 3.801088
+        }
+      },
+      "ratios": {
+        "span": {
+          "median_ms": 0.964286,
+          "mean_ms": 0.9712
+        },
+        "scene": {
+          "median_ms": 0.923077,
+          "mean_ms": 0.907563
+        },
+        "lighting": {
+          "median_ms": 1.076923,
+          "mean_ms": 1.028926
+        },
+        "post": {
+          "median_ms": 1.125,
+          "mean_ms": 1.025641
+        }
+      },
+      "extra_gpu_ms_per_second": 0,
+      "laboratory": {
+        "frames": 1308,
+        "max_ms": 22.525,
+        "mean_ms": 18.291288,
+        "over_100_ms": 0,
+        "over_33_ms": 0,
+        "over_50_ms": 0,
+        "p50_ms": 18.25,
+        "p95_ms": 19.25,
+        "p99_ms": 20.25,
+        "peaks": {}
+      }
+    },
+    "second": {
+      "order_check": {
+        "early": {
+          "arithmetic": {
+            "samples": 4,
+            "controlled": 4,
+            "span": {
+              "median_ms": 4.489216,
+              "mean_ms": 4.5056,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.851968,
+              "mean_ms": 0.868352,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.884736,
+              "mean_ms": 0.884736,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.278528,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.458752,
+              "mean_ms": 0.475136,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.24576,
+              "zero": 0
+            },
+            "with_ms": 4.489216,
+            "total": {
+              "median_ms": 0.720896,
+              "mean_ms": 0.720896,
+              "zero": 0
+            },
+            "first": {
+              "arithmetic": 4
+            }
+          },
+          "texture": {
+            "samples": 2,
+            "controlled": 2,
+            "span": {
+              "median_ms": 4.882432,
+              "mean_ms": 4.882432,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 1.212416,
+              "mean_ms": 1.212416,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.917504,
+              "mean_ms": 0.917504,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.262144,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.458752,
+              "mean_ms": 0.458752,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.196608,
+              "mean_ms": 0.196608,
+              "zero": 0
+            },
+            "with_ms": 4.882432,
+            "total": {
+              "median_ms": 0.65536,
+              "mean_ms": 0.65536,
+              "zero": 0
+            },
+            "first": {
+              "texture": 2
+            }
+          }
+        },
+        "late": {
+          "texture": {
+            "samples": 6,
+            "controlled": 6,
+            "span": {
+              "median_ms": 4.325376,
+              "mean_ms": 4.434603,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.8192,
+              "mean_ms": 0.8192,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.851968,
+              "mean_ms": 0.873813,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.283989,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.524288,
+              "mean_ms": 0.622592,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.196608,
+              "mean_ms": 0.196608,
+              "zero": 0
+            },
+            "with_ms": 4.325376,
+            "total": {
+              "median_ms": 0.720896,
+              "mean_ms": 0.8192,
+              "zero": 0
+            },
+            "first": {
+              "texture": 6
+            }
+          },
+          "arithmetic": {
+            "samples": 6,
+            "controlled": 6,
+            "span": {
+              "median_ms": 4.554752,
+              "mean_ms": 4.543829,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.786432,
+              "mean_ms": 0.808277,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.917504,
+              "mean_ms": 0.906581,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.294912,
+              "mean_ms": 0.360448,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.524288,
+              "mean_ms": 0.557056,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.240299,
+              "zero": 0
+            },
+            "with_ms": 4.554752,
+            "total": {
+              "median_ms": 0.753664,
+              "mean_ms": 0.797355,
+              "zero": 0
+            },
+            "first": {
+              "arithmetic": 6
+            }
+          }
+        }
+      },
+      "next_three": {
+        "with": {
+          "samples": 52,
+          "median_peak_ms": 19.715,
+          "max_ms": 22.38,
+          "above_33_ms": 0
+        },
+        "without": {
+          "samples": 27,
+          "median_peak_ms": 19.73,
+          "max_ms": 21.14,
+          "above_33_ms": 0
+        }
+      },
+      "split_at_2_ms": {
+        "above": {
+          "samples": 79,
+          "controlled": 52,
+          "span": {
+            "median_ms": 4.390912,
+            "mean_ms": 4.376809,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.786432,
+            "mean_ms": 0.865241,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 1.012905,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.321043,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.524288,
+            "mean_ms": 0.53185,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.223074,
+            "zero": 0
+          },
+          "with_ms": 4.390912,
+          "without_ms": 4.456448,
+          "total": {
+            "median_ms": 0.720896,
+            "mean_ms": 0.754924,
+            "zero": 0
+          },
+          "first": {
+            "arithmetic": 26,
+            "texture": 26
+          },
+          "range_ms": [
+            3.473408,
+            5.308416
+          ],
+          "by_order": {
+            "arithmetic": {
+              "samples": 26,
+              "controlled": 26,
+              "span": {
+                "median_ms": 4.358144,
+                "mean_ms": 4.388391,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.786432,
+                "mean_ms": 0.851968,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.917504,
+                "mean_ms": 0.990602,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.32768,
+                "mean_ms": 0.332721,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.524288,
+                "mean_ms": 0.552015,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.24702,
+                "zero": 0
+              },
+              "with_ms": 4.358144,
+              "total": {
+                "median_ms": 0.786432,
+                "mean_ms": 0.799035,
+                "zero": 0
+              },
+              "first": {
+                "arithmetic": 26
+              }
+            },
+            "texture": {
+              "samples": 26,
+              "controlled": 26,
+              "span": {
+                "median_ms": 4.42368,
+                "mean_ms": 4.421159,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.786432,
+                "mean_ms": 0.851968,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.917504,
+                "mean_ms": 1.041014,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.297433,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.458752,
+                "mean_ms": 0.511685,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.196608,
+                "mean_ms": 0.199129,
+                "zero": 0
+              },
+              "with_ms": 4.42368,
+              "total": {
+                "median_ms": 0.65536,
+                "mean_ms": 0.710814,
+                "zero": 0
+              },
+              "first": {
+                "texture": 26
+              }
+            }
+          }
+        }
+      },
+      "gpu": [
+        "nvidia",
+        "blackwell"
+      ],
+      "size": [
+        1614,
+        650
+      ],
+      "frames": 104,
+      "checked": 72,
+      "stream_bytes": null,
+      "locked": {
+        "arithmetic": 64,
+        "texture": 64
+      },
+      "bands": {
+        "forest": {
+          "samples": 19,
+          "controlled": 12,
+          "span": {
+            "median_ms": 4.456448,
+            "mean_ms": 4.404709,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.720896,
+            "mean_ms": 0.869214,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 0.965794,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.324231,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.524288,
+            "mean_ms": 0.535211,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.223915,
+            "zero": 0
+          },
+          "with_ms": 4.456448,
+          "without_ms": 4.390912,
+          "total": {
+            "median_ms": 0.753664,
+            "mean_ms": 0.759125,
+            "zero": 0
+          },
+          "first": {
+            "arithmetic": 6,
+            "texture": 6
+          },
+          "unresolved": []
+        },
+        "early": {
+          "samples": 9,
+          "controlled": 6,
+          "span": {
+            "median_ms": 4.653056,
+            "mean_ms": 4.58752,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.004885,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 0.895659,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.320398,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.469675,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.229376,
+            "mean_ms": 0.229376,
+            "zero": 0
+          },
+          "with_ms": 4.685824,
+          "without_ms": 4.521984,
+          "total": {
+            "median_ms": 0.720896,
+            "mean_ms": 0.699051,
+            "zero": 0
+          },
+          "first": {
+            "arithmetic": 4,
+            "texture": 2
+          },
+          "unresolved": []
+        },
+        "late": {
+          "samples": 18,
+          "controlled": 12,
+          "span": {
+            "median_ms": 4.620288,
+            "mean_ms": 4.521984,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.8192,
+            "mean_ms": 0.884736,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 0.932068,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.320398,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.524288,
+            "mean_ms": 0.589824,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.218453,
+            "zero": 0
+          },
+          "with_ms": 4.358144,
+          "without_ms": 4.653056,
+          "total": {
+            "median_ms": 0.720896,
+            "mean_ms": 0.808277,
+            "zero": 0
+          },
+          "first": {
+            "texture": 6,
+            "arithmetic": 6
+          },
+          "unresolved": []
+        },
+        "end": {
+          "samples": 9,
+          "controlled": 6,
+          "span": {
+            "median_ms": 4.653056,
+            "mean_ms": 4.682183,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.917504,
+            "mean_ms": 1.070421,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.98304,
+            "mean_ms": 1.121394,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.269426,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.49152,
+            "mean_ms": 0.49152,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.218453,
+            "zero": 0
+          },
+          "with_ms": 4.718592,
+          "without_ms": 4.653056,
+          "total": {
+            "median_ms": 0.688128,
+            "mean_ms": 0.709973,
+            "zero": 0
+          },
+          "first": {
+            "texture": 3,
+            "arithmetic": 3
+          },
+          "unresolved": []
+        },
+        "exit": {
+          "samples": 16,
+          "controlled": 10,
+          "span": {
+            "median_ms": 3.866624,
+            "mean_ms": 3.936256,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.720896,
+            "mean_ms": 0.708608,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 1.048576,
+            "mean_ms": 1.134592,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.335872,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.524288,
+            "mean_ms": 0.543949,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.229376,
+            "mean_ms": 0.229376,
+            "zero": 0
+          },
+          "with_ms": 3.866624,
+          "without_ms": 3.866624,
+          "total": {
+            "median_ms": 0.720896,
+            "mean_ms": 0.773325,
+            "zero": 0
+          },
+          "first": {
+            "texture": 5,
+            "arithmetic": 5
+          },
+          "unresolved": []
+        }
+      },
+      "ratios": {
+        "span": {
+          "median_ms": 0.992958,
+          "mean_ms": 0.985714
+        },
+        "scene": {
+          "median_ms": 0.961538,
+          "mean_ms": 0.880435
+        },
+        "lighting": {
+          "median_ms": 1.0,
+          "mean_ms": 1.04065
+        },
+        "post": {
+          "median_ms": 1.25,
+          "mean_ms": 1.0
+        },
+        "arithmetic": {
+          "median_ms": 1.142857,
+          "mean_ms": 1.255814
+        },
+        "texture": {
+          "median_ms": 0.857143,
+          "mean_ms": 0.952381
+        },
+        "total": {
+          "median_ms": 1.0,
+          "mean_ms": 1.15625
+        }
+      },
+      "extra_gpu_ms_per_second": 0.802143,
+      "laboratory": {
+        "frames": 1308,
+        "max_ms": 22.87,
+        "mean_ms": 18.477164,
+        "over_100_ms": 0,
+        "over_33_ms": 0,
+        "over_50_ms": 0,
+        "p50_ms": 18.5,
+        "p95_ms": 19.75,
+        "p99_ms": 20.5,
+        "peaks": {}
+      }
+    },
+    "clocks": {
+      "order_check": {
+        "early": {
+          "arithmetic": {
+            "samples": 3,
+            "controlled": 3,
+            "span": {
+              "median_ms": 4.58752,
+              "mean_ms": 4.609365,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.917504,
+              "mean_ms": 0.895659,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.917504,
+              "mean_ms": 1.004885,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.32768,
+              "mean_ms": 0.32768,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.240299,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.196608,
+              "mean_ms": 0.218453,
+              "zero": 0
+            },
+            "with_ms": 4.58752,
+            "total": {
+              "median_ms": 0.458752,
+              "mean_ms": 0.458752,
+              "zero": 0
+            },
+            "first": {
+              "arithmetic": 3
+            }
+          },
+          "texture": {
+            "samples": 2,
+            "controlled": 2,
+            "span": {
+              "median_ms": 4.42368,
+              "mean_ms": 4.42368,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.851968,
+              "mean_ms": 0.851968,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.884736,
+              "mean_ms": 0.884736,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.32768,
+              "mean_ms": 0.32768,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.229376,
+              "mean_ms": 0.229376,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.196608,
+              "mean_ms": 0.196608,
+              "zero": 0
+            },
+            "with_ms": 4.42368,
+            "total": {
+              "median_ms": 0.425984,
+              "mean_ms": 0.425984,
+              "zero": 0
+            },
+            "first": {
+              "texture": 2
+            }
+          }
+        },
+        "late": {
+          "texture": {
+            "samples": 6,
+            "controlled": 6,
+            "span": {
+              "median_ms": 4.456448,
+              "mean_ms": 4.456448,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.753664,
+              "mean_ms": 0.775509,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.884736,
+              "mean_ms": 0.884736,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.294912,
+              "mean_ms": 0.305835,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.251221,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.196608,
+              "mean_ms": 0.196608,
+              "zero": 0
+            },
+            "with_ms": 4.456448,
+            "total": {
+              "median_ms": 0.458752,
+              "mean_ms": 0.447829,
+              "zero": 0
+            },
+            "first": {
+              "texture": 6
+            }
+          },
+          "arithmetic": {
+            "samples": 6,
+            "controlled": 6,
+            "span": {
+              "median_ms": 4.554752,
+              "mean_ms": 4.565675,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.786432,
+              "mean_ms": 0.797355,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.884736,
+              "mean_ms": 0.950272,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.294912,
+              "mean_ms": 0.294912,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.251221,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.251221,
+              "zero": 0
+            },
+            "with_ms": 4.554752,
+            "total": {
+              "median_ms": 0.524288,
+              "mean_ms": 0.502443,
+              "zero": 0
+            },
+            "first": {
+              "arithmetic": 6
+            }
+          }
+        }
+      },
+      "next_three": {
+        "with": {
+          "samples": 53,
+          "median_peak_ms": 19.63,
+          "max_ms": 23.53,
+          "above_33_ms": 0
+        },
+        "without": {
+          "samples": 26,
+          "median_peak_ms": 19.465,
+          "max_ms": 21.49,
+          "above_33_ms": 0
+        }
+      },
+      "split_at_2_ms": {
+        "above": {
+          "samples": 79,
+          "controlled": 53,
+          "span": {
+            "median_ms": 4.25984,
+            "mean_ms": 4.26067,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.786432,
+            "mean_ms": 0.779795,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 0.973085,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.321043,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.247306,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.215156,
+            "zero": 0
+          },
+          "with_ms": 4.25984,
+          "without_ms": 4.25984,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.462462,
+            "zero": 0
+          },
+          "first": {
+            "arithmetic": 27,
+            "texture": 26
+          },
+          "range_ms": [
+            3.538944,
+            4.784128
+          ],
+          "by_order": {
+            "arithmetic": {
+              "samples": 27,
+              "controlled": 27,
+              "span": {
+                "median_ms": 4.390912,
+                "mean_ms": 4.264695,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.786432,
+                "mean_ms": 0.781577,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.917504,
+                "mean_ms": 0.961195,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.32768,
+                "mean_ms": 0.325253,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.252435,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.196608,
+                "mean_ms": 0.223308,
+                "zero": 0
+              },
+              "with_ms": 4.390912,
+              "total": {
+                "median_ms": 0.458752,
+                "mean_ms": 0.475743,
+                "zero": 0
+              },
+              "first": {
+                "arithmetic": 27
+              }
+            },
+            "texture": {
+              "samples": 26,
+              "controlled": 26,
+              "span": {
+                "median_ms": 4.25984,
+                "mean_ms": 4.297649,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.753664,
+                "mean_ms": 0.786432,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.917504,
+                "mean_ms": 0.988081,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.32768,
+                "mean_ms": 0.32768,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.241979,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.196608,
+                "mean_ms": 0.20669,
+                "zero": 0
+              },
+              "with_ms": 4.25984,
+              "total": {
+                "median_ms": 0.458752,
+                "mean_ms": 0.44867,
+                "zero": 0
+              },
+              "first": {
+                "texture": 26
+              }
+            }
+          }
+        }
+      },
+      "gpu": [
+        "nvidia",
+        "blackwell"
+      ],
+      "size": [
+        1614,
+        650
+      ],
+      "frames": 104,
+      "checked": 72,
+      "stream_bytes": null,
+      "locked": {
+        "arithmetic": 32,
+        "texture": 64
+      },
+      "bands": {
+        "forest": {
+          "samples": 19,
+          "controlled": 13,
+          "span": {
+            "median_ms": 4.390912,
+            "mean_ms": 4.318477,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.786432,
+            "mean_ms": 0.793331,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 0.9382,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.344926,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.252062,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.196608,
+            "zero": 0
+          },
+          "with_ms": 4.456448,
+          "without_ms": 4.194304,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.44867,
+            "zero": 0
+          },
+          "first": {
+            "arithmetic": 7,
+            "texture": 6
+          },
+          "unresolved": []
+        },
+        "early": {
+          "samples": 8,
+          "controlled": 5,
+          "span": {
+            "median_ms": 4.554752,
+            "mean_ms": 4.481024,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.851968,
+            "mean_ms": 0.868352,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 0.933888,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.319488,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.23593,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.209715,
+            "zero": 0
+          },
+          "with_ms": 4.58752,
+          "without_ms": 4.456448,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.445645,
+            "zero": 0
+          },
+          "first": {
+            "arithmetic": 3,
+            "texture": 2
+          },
+          "unresolved": []
+        },
+        "late": {
+          "samples": 18,
+          "controlled": 12,
+          "span": {
+            "median_ms": 4.58752,
+            "mean_ms": 4.532907,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.786432,
+            "mean_ms": 0.797355,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.851968,
+            "mean_ms": 0.917504,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.291271,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.251221,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.223915,
+            "zero": 0
+          },
+          "with_ms": 4.554752,
+          "without_ms": 4.653056,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.475136,
+            "zero": 0
+          },
+          "first": {
+            "texture": 6,
+            "arithmetic": 6
+          },
+          "unresolved": []
+        },
+        "end": {
+          "samples": 10,
+          "controlled": 6,
+          "span": {
+            "median_ms": 4.161536,
+            "mean_ms": 4.135322,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.786432,
+            "mean_ms": 0.792986,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 0.969933,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.281805,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.251221,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.229376,
+            "mean_ms": 0.218453,
+            "zero": 0
+          },
+          "with_ms": 4.227072,
+          "without_ms": 4.128768,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.469675,
+            "zero": 0
+          },
+          "first": {
+            "texture": 3,
+            "arithmetic": 3
+          },
+          "unresolved": []
+        },
+        "exit": {
+          "samples": 16,
+          "controlled": 11,
+          "span": {
+            "median_ms": 3.866624,
+            "mean_ms": 3.883008,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.720896,
+            "mean_ms": 0.724992,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 1.015808,
+            "mean_ms": 1.097728,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.32768,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.250228,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.184692,
+            "zero": 0
+          },
+          "with_ms": 3.866624,
+          "without_ms": 3.801088,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.434921,
+            "zero": 0
+          },
+          "first": {
+            "texture": 5,
+            "arithmetic": 6
+          },
+          "unresolved": []
+        }
+      },
+      "ratios": {
+        "span": {
+          "median_ms": 1.007194,
+          "mean_ms": 1.011578
+        },
+        "scene": {
+          "median_ms": 0.923077,
+          "mean_ms": 0.918239
+        },
+        "lighting": {
+          "median_ms": 0.928571,
+          "mean_ms": 0.982456
+        },
+        "post": {
+          "median_ms": 0.8,
+          "mean_ms": 0.911681
+        },
+        "arithmetic": {
+          "median_ms": 1.0,
+          "mean_ms": 1.064815
+        },
+        "texture": {
+          "median_ms": 1.0,
+          "mean_ms": 1.067708
+        },
+        "total": {
+          "median_ms": 1.0,
+          "mean_ms": 1.066176
+        }
+      },
+      "extra_gpu_ms_per_second": 0.493206,
+      "laboratory": {
+        "frames": 1307,
+        "max_ms": 23.01,
+        "mean_ms": 18.368485,
+        "over_100_ms": 0,
+        "over_33_ms": 0,
+        "over_50_ms": 0,
+        "p50_ms": 18.5,
+        "p95_ms": 19.5,
+        "p99_ms": 20.25,
+        "peaks": {}
+      },
+      "by_clock": {
+        "810 MHz / P5 route": {
+          "samples": 79,
+          "controlled": 53,
+          "span": {
+            "median_ms": 4.25984,
+            "mean_ms": 4.26067,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.786432,
+            "mean_ms": 0.779795,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.917504,
+            "mean_ms": 0.973085,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.321043,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.247306,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.215156,
+            "zero": 0
+          },
+          "with_ms": 4.25984,
+          "without_ms": 4.25984,
+          "total": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.462462,
+            "zero": 0
+          },
+          "first": {
+            "arithmetic": 27,
+            "texture": 26
+          }
+        }
+      }
+    },
+    "memory/clocks": {
+      "order_check": {
+        "early": {
+          "arithmetic": {
+            "samples": 4,
+            "controlled": 4,
+            "span": {
+              "median_ms": 0.917504,
+              "mean_ms": 1.687552,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.262144,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.49152,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.098304,
+              "mean_ms": 0.147456,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.49152,
+              "mean_ms": 0.49152,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.606208,
+              "zero": 0
+            },
+            "stream": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.344064,
+              "zero": 0
+            },
+            "with_ms": 0.917504,
+            "total": {
+              "median_ms": 0.884736,
+              "mean_ms": 1.441792,
+              "zero": 0
+            },
+            "texture_plus_stream": {
+              "median_ms": 0.393216,
+              "mean_ms": 0.950272,
+              "zero": 0,
+              "range_ms": [
+                0.32768,
+                2.686976
+              ]
+            },
+            "first": {
+              "arithmetic": 4
+            }
+          },
+          "stream": {
+            "samples": 2,
+            "controlled": 2,
+            "span": {
+              "median_ms": 0.917504,
+              "mean_ms": 0.917504,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.16384,
+              "mean_ms": 0.16384,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.262144,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.098304,
+              "mean_ms": 0.098304,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.524288,
+              "mean_ms": 0.524288,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.0,
+              "mean_ms": 0.0,
+              "zero": 2
+            },
+            "stream": {
+              "median_ms": 0.32768,
+              "mean_ms": 0.32768,
+              "zero": 0
+            },
+            "with_ms": 0.917504,
+            "total": {
+              "median_ms": 0.851968,
+              "mean_ms": 0.851968,
+              "zero": 0
+            },
+            "texture_plus_stream": {
+              "median_ms": 0.32768,
+              "mean_ms": 0.32768,
+              "zero": 0,
+              "range_ms": [
+                0.32768,
+                0.32768
+              ]
+            },
+            "first": {
+              "stream": 2
+            }
+          }
+        },
+        "late": {
+          "stream": {
+            "samples": 6,
+            "controlled": 6,
+            "span": {
+              "median_ms": 0.917504,
+              "mean_ms": 1.507328,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.229376,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.393216,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.141995,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.458752,
+              "mean_ms": 0.480597,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.0,
+              "mean_ms": 0.0,
+              "zero": 6
+            },
+            "stream": {
+              "median_ms": 0.32768,
+              "mean_ms": 0.720896,
+              "zero": 0
+            },
+            "with_ms": 0.917504,
+            "total": {
+              "median_ms": 0.851968,
+              "mean_ms": 1.201493,
+              "zero": 0
+            },
+            "texture_plus_stream": {
+              "median_ms": 0.32768,
+              "mean_ms": 0.720896,
+              "zero": 0,
+              "range_ms": [
+                0.32768,
+                2.62144
+              ]
+            },
+            "first": {
+              "stream": 6
+            }
+          },
+          "arithmetic": {
+            "samples": 6,
+            "controlled": 6,
+            "span": {
+              "median_ms": 0.917504,
+              "mean_ms": 1.813163,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.16384,
+              "mean_ms": 0.32768,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.447829,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.141995,
+              "zero": 1
+            },
+            "arithmetic": {
+              "median_ms": 0.49152,
+              "mean_ms": 0.49152,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.469675,
+              "zero": 0
+            },
+            "stream": {
+              "median_ms": 0.294912,
+              "mean_ms": 0.709973,
+              "zero": 0
+            },
+            "with_ms": 0.917504,
+            "total": {
+              "median_ms": 0.884736,
+              "mean_ms": 1.671168,
+              "zero": 0
+            },
+            "texture_plus_stream": {
+              "median_ms": 0.393216,
+              "mean_ms": 1.179648,
+              "zero": 0,
+              "range_ms": [
+                0.32768,
+                2.94912
+              ]
+            },
+            "first": {
+              "arithmetic": 6
+            }
+          }
+        }
+      },
+      "next_three": {
+        "with": {
+          "samples": 52,
+          "median_peak_ms": 19.985,
+          "max_ms": 22.15,
+          "above_33_ms": 0
+        },
+        "without": {
+          "samples": 27,
+          "median_peak_ms": 19.77,
+          "max_ms": 24.39,
+          "above_33_ms": 0
+        }
+      },
+      "split_at_2_ms": {
+        "below": {
+          "samples": 68,
+          "controlled": 43,
+          "span": {
+            "median_ms": 0.851968,
+            "mean_ms": 0.848113,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.14071,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.256361,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.098304,
+            "zero": 2
+          },
+          "arithmetic": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.489234,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.05944,
+            "zero": 20
+          },
+          "stream": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.307867,
+            "zero": 0
+          },
+          "with_ms": 0.851968,
+          "without_ms": 0.851968,
+          "total": {
+            "median_ms": 0.851968,
+            "mean_ms": 0.85654,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.393216,
+            "mean_ms": 0.367306,
+            "zero": 0,
+            "range_ms": [
+              0.32768,
+              0.393216
+            ]
+          },
+          "first": {
+            "arithmetic": 23,
+            "stream": 20
+          },
+          "range_ms": [
+            0.720896,
+            0.98304
+          ],
+          "by_order": {
+            "arithmetic": {
+              "samples": 23,
+              "controlled": 23,
+              "span": {
+                "median_ms": 0.851968,
+                "mean_ms": 0.834872,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.131072,
+                "mean_ms": 0.14247,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.259295,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.065536,
+                "mean_ms": 0.09403,
+                "zero": 1
+              },
+              "arithmetic": {
+                "median_ms": 0.458752,
+                "mean_ms": 0.490095,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.131072,
+                "mean_ms": 0.111126,
+                "zero": 0
+              },
+              "stream": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.267843,
+                "zero": 0
+              },
+              "with_ms": 0.851968,
+              "total": {
+                "median_ms": 0.851968,
+                "mean_ms": 0.869064,
+                "zero": 0
+              },
+              "texture_plus_stream": {
+                "median_ms": 0.393216,
+                "mean_ms": 0.378969,
+                "zero": 0,
+                "range_ms": [
+                  0.32768,
+                  0.393216
+                ]
+              },
+              "first": {
+                "arithmetic": 23
+              }
+            },
+            "stream": {
+              "samples": 20,
+              "controlled": 20,
+              "span": {
+                "median_ms": 0.851968,
+                "mean_ms": 0.855245,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.131072,
+                "mean_ms": 0.137626,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.25559,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.098304,
+                "mean_ms": 0.095027,
+                "zero": 1
+              },
+              "arithmetic": {
+                "median_ms": 0.458752,
+                "mean_ms": 0.488243,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.0,
+                "mean_ms": 0.0,
+                "zero": 20
+              },
+              "stream": {
+                "median_ms": 0.32768,
+                "mean_ms": 0.353894,
+                "zero": 0
+              },
+              "with_ms": 0.851968,
+              "total": {
+                "median_ms": 0.851968,
+                "mean_ms": 0.842138,
+                "zero": 0
+              },
+              "texture_plus_stream": {
+                "median_ms": 0.32768,
+                "mean_ms": 0.353894,
+                "zero": 0,
+                "range_ms": [
+                  0.32768,
+                  0.393216
+                ]
+              },
+              "first": {
+                "stream": 20
+              }
+            }
+          }
+        },
+        "above": {
+          "samples": 11,
+          "controlled": 9,
+          "span": {
+            "median_ms": 3.801088,
+            "mean_ms": 3.813004,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.65536,
+            "mean_ms": 0.661318,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.851968,
+            "mean_ms": 0.947293,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.280017,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.487879,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.517006,
+            "zero": 4
+          },
+          "stream": {
+            "median_ms": 2.555904,
+            "mean_ms": 2.206379,
+            "zero": 0
+          },
+          "with_ms": 3.801088,
+          "without_ms": 3.670016,
+          "total": {
+            "median_ms": 3.145728,
+            "mean_ms": 3.211264,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 2.686976,
+            "mean_ms": 2.723385,
+            "zero": 0,
+            "range_ms": [
+              2.555904,
+              3.080192
+            ]
+          },
+          "first": {
+            "stream": 6,
+            "arithmetic": 3
+          },
+          "range_ms": [
+            3.407872,
+            4.390912
+          ],
+          "by_order": {
+            "stream": {
+              "samples": 6,
+              "controlled": 6,
+              "span": {
+                "median_ms": 3.866624,
+                "mean_ms": 3.866624,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.65536,
+                "mean_ms": 0.644437,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.98304,
+                "mean_ms": 0.98304,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.283989,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.49152,
+                "mean_ms": 0.49152,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.0,
+                "mean_ms": 0.021845,
+                "zero": 4
+              },
+              "stream": {
+                "median_ms": 2.62144,
+                "mean_ms": 2.686976,
+                "zero": 0
+              },
+              "with_ms": 3.866624,
+              "total": {
+                "median_ms": 3.145728,
+                "mean_ms": 3.200341,
+                "zero": 0
+              },
+              "texture_plus_stream": {
+                "median_ms": 2.654208,
+                "mean_ms": 2.708821,
+                "zero": 0,
+                "range_ms": [
+                  2.555904,
+                  3.080192
+                ]
+              },
+              "first": {
+                "stream": 6
+              }
+            },
+            "arithmetic": {
+              "samples": 3,
+              "controlled": 3,
+              "span": {
+                "median_ms": 3.670016,
+                "mean_ms": 3.801088,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.65536,
+                "mean_ms": 0.677205,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.851968,
+                "mean_ms": 0.961195,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.283989,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.458752,
+                "mean_ms": 0.480597,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 1.376256,
+                "mean_ms": 1.507328,
+                "zero": 0
+              },
+              "stream": {
+                "median_ms": 1.572864,
+                "mean_ms": 1.245184,
+                "zero": 0
+              },
+              "with_ms": 3.670016,
+              "total": {
+                "median_ms": 3.145728,
+                "mean_ms": 3.233109,
+                "zero": 0
+              },
+              "texture_plus_stream": {
+                "median_ms": 2.686976,
+                "mean_ms": 2.752512,
+                "zero": 0,
+                "range_ms": [
+                  2.62144,
+                  2.94912
+                ]
+              },
+              "first": {
+                "arithmetic": 3
+              }
+            }
+          }
+        }
+      },
+      "gpu": [
+        "nvidia",
+        "blackwell"
+      ],
+      "size": [
+        1614,
+        650
+      ],
+      "frames": 103,
+      "checked": 71,
+      "stream_bytes": 67108864,
+      "locked": {
+        "arithmetic": 64,
+        "texture": 32,
+        "stream": 1
+      },
+      "bands": {
+        "forest": {
+          "samples": 19,
+          "controlled": 12,
+          "span": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.327966,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.217304,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.358723,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.127623,
+            "zero": 1
+          },
+          "arithmetic": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.486059,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.065536,
+            "zero": 5
+          },
+          "stream": {
+            "median_ms": 0.294912,
+            "mean_ms": 0.917504,
+            "zero": 0
+          },
+          "with_ms": 0.851968,
+          "without_ms": 0.851968,
+          "total": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.469099,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.393216,
+            "mean_ms": 0.98304,
+            "zero": 0,
+            "range_ms": [
+              0.32768,
+              3.080192
+            ]
+          },
+          "first": {
+            "arithmetic": 6,
+            "stream": 6
+          },
+          "unresolved": [
+            "texture"
+          ]
+        },
+        "early": {
+          "samples": 9,
+          "controlled": 6,
+          "span": {
+            "median_ms": 0.917504,
+            "mean_ms": 1.267029,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.20389,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.356807,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.12379,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.524288,
+            "mean_ms": 0.502443,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.098304,
+            "mean_ms": 0.404139,
+            "zero": 2
+          },
+          "stream": {
+            "median_ms": 0.294912,
+            "mean_ms": 0.338603,
+            "zero": 0
+          },
+          "with_ms": 0.917504,
+          "without_ms": 0.917504,
+          "total": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.245184,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.360448,
+            "mean_ms": 0.742741,
+            "zero": 0,
+            "range_ms": [
+              0.32768,
+              2.686976
+            ]
+          },
+          "first": {
+            "arithmetic": 4,
+            "stream": 2
+          },
+          "unresolved": [
+            "texture"
+          ]
+        },
+        "late": {
+          "samples": 18,
+          "controlled": 12,
+          "span": {
+            "median_ms": 0.917504,
+            "mean_ms": 1.419947,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.240299,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.364089,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.134713,
+            "zero": 1
+          },
+          "arithmetic": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.486059,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.032768,
+            "mean_ms": 0.234837,
+            "zero": 6
+          },
+          "stream": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.715435,
+            "zero": 0
+          },
+          "with_ms": 0.917504,
+          "without_ms": 0.917504,
+          "total": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.436331,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.393216,
+            "mean_ms": 0.950272,
+            "zero": 0,
+            "range_ms": [
+              0.32768,
+              2.94912
+            ]
+          },
+          "first": {
+            "stream": 6,
+            "arithmetic": 6
+          },
+          "unresolved": [
+            "texture"
+          ]
+        },
+        "end": {
+          "samples": 10,
+          "controlled": 7,
+          "span": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.133773,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.196608,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.314573,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.098304,
+            "mean_ms": 0.111411,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.468114,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.0,
+            "mean_ms": 0.046811,
+            "zero": 4
+          },
+          "stream": {
+            "median_ms": 0.393216,
+            "mean_ms": 0.346405,
+            "zero": 0
+          },
+          "with_ms": 0.851968,
+          "without_ms": 0.851968,
+          "total": {
+            "median_ms": 0.851968,
+            "mean_ms": 0.86133,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.393216,
+            "mean_ms": 0.393216,
+            "zero": 0,
+            "range_ms": [
+              0.393216,
+              0.393216
+            ]
+          },
+          "first": {
+            "stream": 4,
+            "arithmetic": 3
+          },
+          "unresolved": [
+            "texture"
+          ]
+        },
+        "exit": {
+          "samples": 16,
+          "controlled": 10,
+          "span": {
+            "median_ms": 0.786432,
+            "mean_ms": 1.273856,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.229376,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.397312,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.131072,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.524288,
+            "mean_ms": 0.504627,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.058982,
+            "zero": 4
+          },
+          "stream": {
+            "median_ms": 0.294912,
+            "mean_ms": 0.74711,
+            "zero": 0
+          },
+          "with_ms": 0.786432,
+          "without_ms": 0.786432,
+          "total": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.31072,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.360448,
+            "mean_ms": 0.806093,
+            "zero": 0,
+            "range_ms": [
+              0.32768,
+              2.686976
+            ]
+          },
+          "first": {
+            "stream": 5,
+            "arithmetic": 5
+          },
+          "unresolved": [
+            "texture"
+          ]
+        }
+      },
+      "ratios": {
+        "span": {
+          "median_ms": 1.0,
+          "mean_ms": 1.12069
+        },
+        "scene": {
+          "median_ms": 1.0,
+          "mean_ms": 1.178571
+        },
+        "lighting": {
+          "median_ms": 1.0,
+          "mean_ms": 1.020408
+        },
+        "post": {
+          "median_ms": 1.0,
+          "mean_ms": 1.088235
+        },
+        "arithmetic": {
+          "median_ms": 0.875,
+          "mean_ms": 0.967391
+        },
+        "texture": {
+          "median_ms": null,
+          "mean_ms": null
+        },
+        "stream": {
+          "median_ms": 1.111111,
+          "mean_ms": 2.112903
+        },
+        "texture_plus_stream": {
+          "median_ms": 1.090909,
+          "mean_ms": 1.279412
+        },
+        "total": {
+          "median_ms": 1.0,
+          "mean_ms": 1.153509
+        }
+      },
+      "extra_gpu_ms_per_second": 1.377102,
+      "laboratory": {
+        "frames": 1307,
+        "max_ms": 23.995,
+        "mean_ms": 18.388511,
+        "over_100_ms": 0,
+        "over_33_ms": 0,
+        "over_50_ms": 0,
+        "p50_ms": 18.5,
+        "p95_ms": 19.5,
+        "p99_ms": 20.5,
+        "peaks": {}
+      },
+      "by_clock": {
+        "405 MHz / P8 streaming": {
+          "samples": 2,
+          "controlled": 2,
+          "span": {
+            "median_ms": 7.995392,
+            "mean_ms": 7.995392,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 1.703936,
+            "mean_ms": 1.703936,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 1.900544,
+            "mean_ms": 1.900544,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.589824,
+            "mean_ms": 0.589824,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.032768,
+            "mean_ms": 0.032768,
+            "zero": 1
+          },
+          "texture": {
+            "median_ms": 0.0,
+            "mean_ms": 0.0,
+            "zero": 2
+          },
+          "stream": {
+            "median_ms": 6.38976,
+            "mean_ms": 6.38976,
+            "zero": 0
+          },
+          "with_ms": 7.995392,
+          "total": {
+            "median_ms": 6.422528,
+            "mean_ms": 6.422528,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 6.38976,
+            "mean_ms": 6.38976,
+            "zero": 0,
+            "range_ms": [
+              0.131072,
+              12.648448
+            ]
+          },
+          "first": {
+            "arithmetic": 1,
+            "stream": 1
+          }
+        },
+        "14801 MHz / P1 streaming": {
+          "samples": 4,
+          "controlled": 4,
+          "span": {
+            "median_ms": 0.622592,
+            "mean_ms": 0.65536,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.098304,
+            "mean_ms": 0.098304,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.24576,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.098304,
+            "mean_ms": 0.098304,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.294912,
+            "mean_ms": 0.294912,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.065536,
+            "zero": 1
+          },
+          "stream": {
+            "median_ms": 0.16384,
+            "mean_ms": 0.180224,
+            "zero": 0
+          },
+          "with_ms": 0.622592,
+          "total": {
+            "median_ms": 0.524288,
+            "mean_ms": 0.540672,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.24576,
+            "zero": 0,
+            "range_ms": [
+              0.196608,
+              0.393216
+            ]
+          },
+          "first": {
+            "arithmetic": 3,
+            "stream": 1
+          }
+        },
+        "810 MHz / P5 streaming": {
+          "samples": 8,
+          "controlled": 8,
+          "span": {
+            "median_ms": 3.637248,
+            "mean_ms": 3.383296,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.65536,
+            "mean_ms": 0.671744,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.950272,
+            "mean_ms": 0.86016,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.294912,
+            "mean_ms": 0.253952,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.45056,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.851968,
+            "zero": 4
+          },
+          "stream": {
+            "median_ms": 1.376256,
+            "mean_ms": 1.482752,
+            "zero": 1
+          },
+          "with_ms": 3.637248,
+          "total": {
+            "median_ms": 3.407872,
+            "mean_ms": 2.78528,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 2.94912,
+            "mean_ms": 2.33472,
+            "zero": 0,
+            "range_ms": [
+              0.32768,
+              3.2768
+            ]
+          },
+          "first": {
+            "arithmetic": 4,
+            "stream": 4
+          }
+        },
+        "7001 MHz / P3 streaming": {
+          "samples": 50,
+          "controlled": 50,
+          "span": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.125908,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.187433,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.330301,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.112722,
+            "zero": 2
+          },
+          "arithmetic": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.490209,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.115343,
+            "zero": 23
+          },
+          "stream": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.484966,
+            "zero": 0
+          },
+          "with_ms": 0.851968,
+          "total": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.090519,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.393216,
+            "mean_ms": 0.60031,
+            "zero": 0,
+            "range_ms": [
+              0.32768,
+              3.080192
+            ]
+          },
+          "first": {
+            "stream": 25,
+            "arithmetic": 25
+          }
+        },
+        "7001 MHz / P3 route": {
+          "samples": 67,
+          "controlled": 44,
+          "span": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.063248,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.177045,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.311051,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.112487,
+            "zero": 2
+          },
+          "arithmetic": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.488541,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.126604,
+            "zero": 19
+          },
+          "stream": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.507904,
+            "zero": 0
+          },
+          "with_ms": 0.851968,
+          "without_ms": 0.851968,
+          "total": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.123049,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.393216,
+            "mean_ms": 0.634508,
+            "zero": 0,
+            "range_ms": [
+              0.32768,
+              3.080192
+            ]
+          },
+          "first": {
+            "arithmetic": 23,
+            "stream": 21
+          }
+        },
+        "810 MHz / P5 route": {
+          "samples": 3,
+          "controlled": 3,
+          "span": {
+            "median_ms": 3.670016,
+            "mean_ms": 2.970965,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.65536,
+            "mean_ms": 0.480597,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.851968,
+            "mean_ms": 0.742741,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.218453,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.480597,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.0,
+            "mean_ms": 0.458752,
+            "zero": 2
+          },
+          "stream": {
+            "median_ms": 1.572864,
+            "mean_ms": 1.507328,
+            "zero": 0
+          },
+          "with_ms": 3.670016,
+          "total": {
+            "median_ms": 3.080192,
+            "mean_ms": 2.446677,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 2.62144,
+            "mean_ms": 1.96608,
+            "zero": 0,
+            "range_ms": [
+              0.32768,
+              2.94912
+            ]
+          },
+          "first": {
+            "stream": 2,
+            "arithmetic": 1
+          }
+        }
+      }
+    },
+    "memory/launcher": {
+      "order_check": {
+        "early": {
+          "arithmetic": {
+            "samples": 3,
+            "controlled": 3,
+            "span": {
+              "median_ms": 0.917504,
+              "mean_ms": 0.917504,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.131072,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.262144,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.109227,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.262144,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.152917,
+              "zero": 0
+            },
+            "stream": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.262144,
+              "zero": 0
+            },
+            "with_ms": 0.917504,
+            "total": {
+              "median_ms": 0.65536,
+              "mean_ms": 0.677205,
+              "zero": 0
+            },
+            "texture_plus_stream": {
+              "median_ms": 0.393216,
+              "mean_ms": 0.415061,
+              "zero": 0,
+              "range_ms": [
+                0.393216,
+                0.458752
+              ]
+            },
+            "first": {
+              "arithmetic": 3
+            }
+          },
+          "stream": {
+            "samples": 3,
+            "controlled": 3,
+            "span": {
+              "median_ms": 0.917504,
+              "mean_ms": 1.922389,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.32768,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.436907,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.131072,
+              "zero": 1
+            },
+            "arithmetic": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.240299,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.0,
+              "mean_ms": 0.0,
+              "zero": 3
+            },
+            "stream": {
+              "median_ms": 0.458752,
+              "mean_ms": 1.288875,
+              "zero": 0
+            },
+            "with_ms": 0.917504,
+            "total": {
+              "median_ms": 0.720896,
+              "mean_ms": 1.529173,
+              "zero": 0
+            },
+            "texture_plus_stream": {
+              "median_ms": 0.458752,
+              "mean_ms": 1.288875,
+              "zero": 0,
+              "range_ms": [
+                0.393216,
+                3.014656
+              ]
+            },
+            "first": {
+              "stream": 3
+            }
+          }
+        },
+        "late": {
+          "stream": {
+            "samples": 6,
+            "controlled": 6,
+            "span": {
+              "median_ms": 0.917504,
+              "mean_ms": 1.463637,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.16384,
+              "mean_ms": 0.229376,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.404139,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.141995,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.240299,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.0,
+              "mean_ms": 0.0,
+              "zero": 6
+            },
+            "stream": {
+              "median_ms": 0.425984,
+              "mean_ms": 0.786432,
+              "zero": 0
+            },
+            "with_ms": 0.917504,
+            "total": {
+              "median_ms": 0.65536,
+              "mean_ms": 1.026731,
+              "zero": 0
+            },
+            "texture_plus_stream": {
+              "median_ms": 0.425984,
+              "mean_ms": 0.786432,
+              "zero": 0,
+              "range_ms": [
+                0.393216,
+                2.62144
+              ]
+            },
+            "first": {
+              "stream": 6
+            }
+          },
+          "arithmetic": {
+            "samples": 6,
+            "controlled": 6,
+            "span": {
+              "median_ms": 0.917504,
+              "mean_ms": 1.365333,
+              "zero": 0
+            },
+            "scene": {
+              "median_ms": 0.16384,
+              "mean_ms": 0.240299,
+              "zero": 0
+            },
+            "lighting": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.316757,
+              "zero": 0
+            },
+            "post": {
+              "median_ms": 0.131072,
+              "mean_ms": 0.131072,
+              "zero": 0
+            },
+            "arithmetic": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.240299,
+              "zero": 0
+            },
+            "texture": {
+              "median_ms": 0.196608,
+              "mean_ms": 0.65536,
+              "zero": 0
+            },
+            "stream": {
+              "median_ms": 0.262144,
+              "mean_ms": 0.251221,
+              "zero": 0
+            },
+            "with_ms": 0.917504,
+            "total": {
+              "median_ms": 0.688128,
+              "mean_ms": 1.14688,
+              "zero": 0
+            },
+            "texture_plus_stream": {
+              "median_ms": 0.458752,
+              "mean_ms": 0.906581,
+              "zero": 0,
+              "range_ms": [
+                0.393216,
+                3.211264
+              ]
+            },
+            "first": {
+              "arithmetic": 6
+            }
+          }
+        }
+      },
+      "next_three": {
+        "with": {
+          "samples": 53,
+          "median_peak_ms": 19.36,
+          "max_ms": 23.1,
+          "above_33_ms": 0
+        },
+        "without": {
+          "samples": 26,
+          "median_peak_ms": 19.755,
+          "max_ms": 22.01,
+          "above_33_ms": 0
+        }
+      },
+      "split_at_2_ms": {
+        "below": {
+          "samples": 65,
+          "controlled": 43,
+          "span": {
+            "median_ms": 0.851968,
+            "mean_ms": 0.851968,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.142163,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.255086,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.101833,
+            "zero": 2
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.236234,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.0,
+            "mean_ms": 0.080777,
+            "zero": 23
+          },
+          "stream": {
+            "median_ms": 0.393216,
+            "mean_ms": 0.355114,
+            "zero": 0
+          },
+          "with_ms": 0.851968,
+          "without_ms": 0.851968,
+          "total": {
+            "median_ms": 0.65536,
+            "mean_ms": 0.672125,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.435891,
+            "zero": 0,
+            "range_ms": [
+              0.393216,
+              0.458752
+            ]
+          },
+          "first": {
+            "arithmetic": 20,
+            "stream": 23
+          },
+          "range_ms": [
+            0.720896,
+            0.98304
+          ],
+          "by_order": {
+            "arithmetic": {
+              "samples": 20,
+              "controlled": 20,
+              "span": {
+                "median_ms": 0.851968,
+                "mean_ms": 0.858522,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.131072,
+                "mean_ms": 0.144179,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.25559,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.131072,
+                "mean_ms": 0.101581,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.239206,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.196608,
+                "mean_ms": 0.17367,
+                "zero": 0
+              },
+              "stream": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.265421,
+                "zero": 0
+              },
+              "with_ms": 0.851968,
+              "total": {
+                "median_ms": 0.65536,
+                "mean_ms": 0.678298,
+                "zero": 0
+              },
+              "texture_plus_stream": {
+                "median_ms": 0.458752,
+                "mean_ms": 0.439091,
+                "zero": 0,
+                "range_ms": [
+                  0.393216,
+                  0.458752
+                ]
+              },
+              "first": {
+                "arithmetic": 20
+              }
+            },
+            "stream": {
+              "samples": 23,
+              "controlled": 23,
+              "span": {
+                "median_ms": 0.851968,
+                "mean_ms": 0.854817,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.131072,
+                "mean_ms": 0.133921,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.253596,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.131072,
+                "mean_ms": 0.102578,
+                "zero": 1
+              },
+              "arithmetic": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.23365,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.0,
+                "mean_ms": 0.0,
+                "zero": 23
+              },
+              "stream": {
+                "median_ms": 0.458752,
+                "mean_ms": 0.433107,
+                "zero": 0
+              },
+              "with_ms": 0.851968,
+              "total": {
+                "median_ms": 0.65536,
+                "mean_ms": 0.666758,
+                "zero": 0
+              },
+              "texture_plus_stream": {
+                "median_ms": 0.458752,
+                "mean_ms": 0.433107,
+                "zero": 0,
+                "range_ms": [
+                  0.393216,
+                  0.458752
+                ]
+              },
+              "first": {
+                "stream": 23
+              }
+            }
+          }
+        },
+        "above": {
+          "samples": 14,
+          "controlled": 10,
+          "span": {
+            "median_ms": 3.801088,
+            "mean_ms": 3.81045,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.65536,
+            "mean_ms": 0.706853,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 1.114112,
+            "mean_ms": 1.048576,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.280869,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.242483,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 2.78528,
+            "mean_ms": 1.998848,
+            "zero": 3
+          },
+          "stream": {
+            "median_ms": 0.032768,
+            "mean_ms": 0.838861,
+            "zero": 5
+          },
+          "with_ms": 3.866624,
+          "without_ms": 3.506176,
+          "total": {
+            "median_ms": 3.080192,
+            "mean_ms": 3.080192,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 2.850816,
+            "mean_ms": 2.837709,
+            "zero": 0,
+            "range_ms": [
+              2.555904,
+              3.211264
+            ]
+          },
+          "first": {
+            "arithmetic": 7,
+            "stream": 3
+          },
+          "range_ms": [
+            3.2768,
+            4.194304
+          ],
+          "by_order": {
+            "arithmetic": {
+              "samples": 7,
+              "controlled": 7,
+              "span": {
+                "median_ms": 3.801088,
+                "mean_ms": 3.819813,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.65536,
+                "mean_ms": 0.683447,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 1.179648,
+                "mean_ms": 1.10475,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.280869,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.243419,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 2.883584,
+                "mean_ms": 2.855497,
+                "zero": 0
+              },
+              "stream": {
+                "median_ms": 0.0,
+                "mean_ms": 0.028087,
+                "zero": 5
+              },
+              "with_ms": 3.801088,
+              "total": {
+                "median_ms": 3.080192,
+                "mean_ms": 3.127003,
+                "zero": 0
+              },
+              "texture_plus_stream": {
+                "median_ms": 2.883584,
+                "mean_ms": 2.883584,
+                "zero": 0,
+                "range_ms": [
+                  2.686976,
+                  3.211264
+                ]
+              },
+              "first": {
+                "arithmetic": 7
+              }
+            },
+            "stream": {
+              "samples": 3,
+              "controlled": 3,
+              "span": {
+                "median_ms": 4.128768,
+                "mean_ms": 4.085077,
+                "zero": 0
+              },
+              "scene": {
+                "median_ms": 0.720896,
+                "mean_ms": 0.677205,
+                "zero": 0
+              },
+              "lighting": {
+                "median_ms": 1.114112,
+                "mean_ms": 1.026731,
+                "zero": 0
+              },
+              "post": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.262144,
+                "zero": 0
+              },
+              "arithmetic": {
+                "median_ms": 0.262144,
+                "mean_ms": 0.240299,
+                "zero": 0
+              },
+              "texture": {
+                "median_ms": 0.0,
+                "mean_ms": 0.0,
+                "zero": 3
+              },
+              "stream": {
+                "median_ms": 2.62144,
+                "mean_ms": 2.730667,
+                "zero": 0
+              },
+              "with_ms": 4.128768,
+              "total": {
+                "median_ms": 2.883584,
+                "mean_ms": 2.970965,
+                "zero": 0
+              },
+              "texture_plus_stream": {
+                "median_ms": 2.62144,
+                "mean_ms": 2.730667,
+                "zero": 0,
+                "range_ms": [
+                  2.555904,
+                  3.014656
+                ]
+              },
+              "first": {
+                "stream": 3
+              }
+            }
+          }
+        }
+      },
+      "gpu": [
+        "nvidia",
+        "blackwell"
+      ],
+      "size": [
+        1614,
+        650
+      ],
+      "frames": 104,
+      "checked": 72,
+      "stream_bytes": 67108864,
+      "locked": {
+        "arithmetic": 32,
+        "texture": 64,
+        "stream": 1
+      },
+      "bands": {
+        "forest": {
+          "samples": 19,
+          "controlled": 13,
+          "span": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.321068,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.210405,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.403564,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.131072,
+            "zero": 1
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.236938,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.700731,
+            "zero": 6
+          },
+          "stream": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.28735,
+            "zero": 2
+          },
+          "with_ms": 0.851968,
+          "without_ms": 0.786432,
+          "total": {
+            "median_ms": 0.65536,
+            "mean_ms": 1.225019,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.988081,
+            "zero": 0,
+            "range_ms": [
+              0.393216,
+              2.883584
+            ]
+          },
+          "first": {
+            "arithmetic": 7,
+            "stream": 6
+          },
+          "unresolved": [
+            "texture",
+            "stream"
+          ]
+        },
+        "early": {
+          "samples": 9,
+          "controlled": 6,
+          "span": {
+            "median_ms": 0.917504,
+            "mean_ms": 1.237902,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.20389,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.320398,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.101945,
+            "zero": 1
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.251221,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.076459,
+            "zero": 3
+          },
+          "stream": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.775509,
+            "zero": 0
+          },
+          "with_ms": 0.917504,
+          "without_ms": 0.851968,
+          "total": {
+            "median_ms": 0.688128,
+            "mean_ms": 1.103189,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.425984,
+            "mean_ms": 0.851968,
+            "zero": 0,
+            "range_ms": [
+              0.393216,
+              3.014656
+            ]
+          },
+          "first": {
+            "arithmetic": 3,
+            "stream": 3
+          },
+          "unresolved": [
+            "texture"
+          ]
+        },
+        "late": {
+          "samples": 19,
+          "controlled": 12,
+          "span": {
+            "median_ms": 0.917504,
+            "mean_ms": 1.393502,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.244898,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.365622,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.14142,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.240299,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.065536,
+            "mean_ms": 0.32768,
+            "zero": 6
+          },
+          "stream": {
+            "median_ms": 0.360448,
+            "mean_ms": 0.518827,
+            "zero": 0
+          },
+          "with_ms": 0.917504,
+          "without_ms": 0.917504,
+          "total": {
+            "median_ms": 0.65536,
+            "mean_ms": 1.086805,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.846507,
+            "zero": 0,
+            "range_ms": [
+              0.393216,
+              3.211264
+            ]
+          },
+          "first": {
+            "stream": 6,
+            "arithmetic": 6
+          },
+          "unresolved": [
+            "texture"
+          ]
+        },
+        "end": {
+          "samples": 9,
+          "controlled": 6,
+          "span": {
+            "median_ms": 0.851968,
+            "mean_ms": 1.172366,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.196608,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.32768,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.116508,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.218453,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.098304,
+            "mean_ms": 0.098304,
+            "zero": 3
+          },
+          "stream": {
+            "median_ms": 0.32768,
+            "mean_ms": 0.349525,
+            "zero": 0
+          },
+          "with_ms": 0.851968,
+          "without_ms": 0.917504,
+          "total": {
+            "median_ms": 0.65536,
+            "mean_ms": 0.666283,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.447829,
+            "zero": 0,
+            "range_ms": [
+              0.393216,
+              0.458752
+            ]
+          },
+          "first": {
+            "stream": 3,
+            "arithmetic": 3
+          },
+          "unresolved": [
+            "texture"
+          ]
+        },
+        "exit": {
+          "samples": 16,
+          "controlled": 11,
+          "span": {
+            "median_ms": 0.786432,
+            "mean_ms": 1.462272,
+            "zero": 0
+          },
+          "scene": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.274432,
+            "zero": 0
+          },
+          "lighting": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.466944,
+            "zero": 0
+          },
+          "post": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.151552,
+            "zero": 0
+          },
+          "arithmetic": {
+            "median_ms": 0.196608,
+            "mean_ms": 0.232355,
+            "zero": 0
+          },
+          "texture": {
+            "median_ms": 0.131072,
+            "mean_ms": 0.571951,
+            "zero": 5
+          },
+          "stream": {
+            "median_ms": 0.262144,
+            "mean_ms": 0.297891,
+            "zero": 2
+          },
+          "with_ms": 0.786432,
+          "without_ms": 0.851968,
+          "total": {
+            "median_ms": 0.65536,
+            "mean_ms": 1.102196,
+            "zero": 0
+          },
+          "texture_plus_stream": {
+            "median_ms": 0.458752,
+            "mean_ms": 0.869841,
+            "zero": 0,
+            "range_ms": [
+              0.393216,
+              2.883584
+            ]
+          },
+          "first": {
+            "stream": 5,
+            "arithmetic": 6
+          },
+          "unresolved": [
+            "texture",
+            "stream"
+          ]
+        }
+      },
+      "ratios": {
+        "span": {
+          "median_ms": 1.0,
+          "mean_ms": 1.125697
+        },
+        "scene": {
+          "median_ms": 1.5,
+          "mean_ms": 1.201128
+        },
+        "lighting": {
+          "median_ms": 1.0,
+          "mean_ms": 1.141148
+        },
+        "post": {
+          "median_ms": 2.0,
+          "mean_ms": 1.387218
+        },
+        "arithmetic": {
+          "median_ms": 1.0,
+          "mean_ms": 0.956522
+        },
+        "texture": {
+          "median_ms": null,
+          "mean_ms": null
+        },
+        "stream": {
+          "median_ms": 1.1,
+          "mean_ms": 0.669014
+        },
+        "texture_plus_stream": {
+          "median_ms": 1.076923,
+          "mean_ms": 0.99359
+        },
+        "total": {
+          "median_ms": 0.952381,
+          "mean_ms": 0.985149
+        }
+      },
+      "extra_gpu_ms_per_second": 1.251438,
+      "laboratory": {
+        "frames": 1308,
+        "max_ms": 23.375,
+        "mean_ms": 18.426992,
+        "over_100_ms": 0,
+        "over_33_ms": 0,
+        "over_50_ms": 0,
+        "p50_ms": 18.5,
+        "p95_ms": 19.5,
+        "p99_ms": 20.25,
+        "peaks": {}
+      }
+    }
+  }
+}
