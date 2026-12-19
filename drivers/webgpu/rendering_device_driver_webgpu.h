@@ -1103,6 +1103,9 @@ public:
 	bool use_index_arena = false;
 	bool _index_arena_allocate(uint64_t p_size, int32_t &r_chunk, uint64_t &r_offset);
 	void _index_arena_release(int32_t p_chunk, uint64_t p_offset, uint64_t p_size);
+	// Kept out of the destructor body: test-shader-dictionary-lifetime.py
+	// compiles that region of this file against a small stand-in.
+	void _free_index_arena();
 	void _destroy_freed_resources();
 	// Never-written buffer (WebGPU zero-initializes buffers) that clears of
 	// non-renderable textures copy from, one slice at a time.
