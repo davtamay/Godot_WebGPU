@@ -141,9 +141,17 @@
 				}
 				samples.push({ at: s, got: rgb, expected: exp || null, diff });
 			});
+			// FNV-1a over the visible pixels: an exact identity for comparing
+			// two runs of the same build (for example a driver A/B switch).
+			let hash = 0x811c9dc5;
+			for (let y = 0; y < h; y++) {
+				for (let o = y * bytesPerRow, end = o + w * 4; o < end; o++) {
+					hash = Math.imul(hash ^ px[o], 0x01000193) >>> 0;
+				}
+			}
 			buffer.unmap();
 			buffer.destroy();
-			recordCase({ id: want.id, name: want.name, pass, size: [w, h], samples });
+			recordCase({ id: want.id, name: want.name, pass, size: [w, h], samples, hash });
 			state.capturing = false;
 			window.__devcheckAck = want.id;
 		}).catch((e) => {

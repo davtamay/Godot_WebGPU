@@ -847,6 +847,14 @@ const GodotWebGPU = {
 		return window.location.search.indexOf('noreadbackmirror') >= 0 ? 0 : 1;
 	},
 
+	godot_js_webgpu_use_index_arena__sig: 'i',
+	godot_js_webgpu_use_index_arena: function () {
+		// Small index buffers share arena buffers and draws offset firstIndex
+		// instead of rebinding per draw. ?noindexarena restores one WebGPU
+		// buffer per index buffer (A/B switch).
+		return window.location.search.indexOf('noindexarena') >= 0 ? 0 : 1;
+	},
+
 	godot_js_webgpu_use_lazy_unmap__sig: 'i',
 	godot_js_webgpu_use_lazy_unmap: function () {
 		// ?nolazyunmap uploads a whole staging buffer at every unmap again,
