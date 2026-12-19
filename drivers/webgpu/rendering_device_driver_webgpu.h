@@ -92,6 +92,13 @@ private:
 		// encoded copies, which buffers updated several times per frame
 		// with draws in between (the canvas state UBO) depend on.
 		uint32_t creation_epoch = 0;
+		// Plain index buffers can live in a shared arena chunk (?indexarena):
+		// buffer is then the chunk's WGPUBuffer and base this buffer's byte
+		// offset inside it. Copies, clears and readbacks add base; binds turn
+		// it into a firstIndex offset so draws of different meshes keep one
+		// index-buffer bind. arena_chunk is -1 for a buffer of its own.
+		uint64_t base = 0;
+		int32_t arena_chunk = -1;
 	};
 
 	struct TextureInfo {
@@ -373,6 +380,9 @@ private:
 		WGPUBuffer bound_index_buffer = nullptr;
 		WGPUIndexFormat bound_index_format = WGPUIndexFormat_Undefined;
 		uint64_t bound_index_offset = 0;
+		// Index-arena buffers are bound at offset 0 of their chunk; draws add
+		// this many indices to firstIndex.
+		uint32_t bound_index_first = 0;
 
 		void reset_bound_state() {
 			bound_pipeline = nullptr;
@@ -382,6 +392,7 @@ private:
 			bound_index_buffer = nullptr;
 			bound_index_format = WGPUIndexFormat_Undefined;
 			bound_index_offset = 0;
+			bound_index_first = 0;
 		}
 	};
 
@@ -1057,6 +1068,41 @@ public:
 	static constexpr uint64_t DESTROY_DELAY_FRAMES = 3;
 	LocalVector<PendingDestroy> pending_destroys;
 	bool use_deferred_destroy = true;
+
+	// Index-buffer arena (?indexarena). Every mesh surface has its own index
+	// buffer, so a moving-camera frame rebinds the index buffer for almost
+	// every draw (about 1,600 setIndexBuffer calls a frame in a Forward+
+	// game), each one a command Chrome's GPU process must decode. Small plain
+	// index buffers are carved out of shared chunks instead; a bind becomes
+	// "chunk at offset 0" plus a firstIndex offset in the draw, so
+	// consecutive draws from the same chunk need no rebind. Freed ranges
+	// return after DESTROY_DELAY_FRAMES like destroyed buffers, and reused
+	// ranges are zeroed (new WebGPU buffers start zeroed).
+	struct IndexArenaRange {
+		uint64_t offset = 0;
+		uint64_t size = 0;
+	};
+	struct IndexArenaChunk {
+		WGPUBuffer buffer = nullptr;
+		uint64_t size = 0;
+		uint64_t used_high = 0; // Bytes below this have held data before.
+		LocalVector<IndexArenaRange> free_ranges; // Sorted by offset.
+	};
+	struct PendingArenaFree {
+		int32_t chunk = -1;
+		uint64_t offset = 0;
+		uint64_t size = 0;
+		uint64_t frame = 0;
+	};
+	static constexpr uint64_t INDEX_ARENA_CHUNK_SIZE = 8ull * 1024 * 1024;
+	static constexpr uint64_t INDEX_ARENA_MAX_ALLOCATION = 1024ull * 1024;
+	static constexpr uint64_t INDEX_ARENA_ALIGNMENT = 16;
+	LocalVector<IndexArenaChunk> index_arena_chunks;
+	LocalVector<PendingArenaFree> pending_arena_frees;
+	uint8_t *index_arena_zeros = nullptr; // INDEX_ARENA_MAX_ALLOCATION zero bytes.
+	bool use_index_arena = false;
+	bool _index_arena_allocate(uint64_t p_size, int32_t &r_chunk, uint64_t &r_offset);
+	void _index_arena_release(int32_t p_chunk, uint64_t p_offset, uint64_t p_size);
 	void _destroy_freed_resources();
 	// Never-written buffer (WebGPU zero-initializes buffers) that clears of
 	// non-renderable textures copy from, one slice at a time.

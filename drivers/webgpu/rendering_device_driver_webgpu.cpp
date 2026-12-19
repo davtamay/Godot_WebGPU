@@ -181,6 +181,9 @@ int godot_js_webgpu_use_lazy_unmap();
 // CPU copy of vertex and index buffers; readbacks of them then return the
 // download buffer's unfilled contents, as before).
 int godot_js_webgpu_use_readback_mirror();
+// 0 when the page URL carries ?noindexarena (index buffers then get their own
+// WebGPU buffers, as before the arena; kept as the A/B switch).
+int godot_js_webgpu_use_index_arena();
 // Encodes a pass's packed op stream (see _pass_flush_ops) in one call.
 void godot_js_webgpu_pass_ops(void *p_pass, const uint32_t *p_ops, int p_count);
 // 1 when the page URL carries ?perfcounters (periodic driver counter print).
@@ -510,6 +513,10 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	use_readback_mirror = godot_js_webgpu_use_readback_mirror() != 0;
 	if (!use_readback_mirror) {
 		print_line("WebGPU: vertex and index buffers keep no CPU copy; reading them back returns garbage (?noreadbackmirror).");
+	}
+	use_index_arena = godot_js_webgpu_use_index_arena() != 0;
+	if (use_index_arena) {
+		print_line("WebGPU: small index buffers share arena buffers; draws offset firstIndex instead of rebinding (?noindexarena turns this off).");
 	}
 	use_lazy_unmap = godot_js_webgpu_use_lazy_unmap() != 0;
 	if (!use_lazy_unmap) {
@@ -2440,6 +2447,25 @@ RenderingDeviceDriver::BufferID RenderingDeviceDriverWebGPU::buffer_create(uint6
 		usage |= WGPUBufferUsage_CopyDst; // The shadow flush uses wgpuQueueWriteBuffer.
 	}
 
+	if (use_index_arena && !dynamic && p_allocation_type != MEMORY_ALLOCATION_TYPE_CPU && (usage & WGPUBufferUsage_Index) && (usage & ~(WGPUBufferUsage_Index | WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc)) == 0 && alloc_size <= INDEX_ARENA_MAX_ALLOCATION) {
+		int32_t chunk = -1;
+		uint64_t offset = 0;
+		if (_index_arena_allocate(alloc_size, chunk, offset)) {
+			BufferInfo *buffer = memnew(BufferInfo);
+			buffer->buffer = index_arena_chunks[chunk].buffer;
+			buffer->base = offset;
+			buffer->arena_chunk = chunk;
+			buffer->size = alloc_size;
+			buffer->requested_size = p_size;
+			buffer->creation_epoch = xr_import_epoch;
+			if (use_readback_mirror) {
+				buffer->mirror = (uint8_t *)memalloc(alloc_size);
+				memset(buffer->mirror, 0, alloc_size);
+			}
+			return BufferID(buffer);
+		}
+	}
+
 	WGPUBufferDescriptor buffer_desc = WGPU_BUFFER_DESCRIPTOR_INIT;
 	buffer_desc.usage = usage;
 	buffer_desc.size = alloc_size;
@@ -2476,6 +2502,77 @@ RenderingDeviceDriver::BufferID RenderingDeviceDriverWebGPU::buffer_create(uint6
 	return BufferID(buffer);
 }
 
+bool RenderingDeviceDriverWebGPU::_index_arena_allocate(uint64_t p_size, int32_t &r_chunk, uint64_t &r_offset) {
+	const uint64_t size = (p_size + INDEX_ARENA_ALIGNMENT - 1) & ~(INDEX_ARENA_ALIGNMENT - 1);
+	for (int32_t pass = 0; pass < 2; pass++) {
+		for (uint32_t c = 0; c < index_arena_chunks.size(); c++) {
+			IndexArenaChunk &chunk = index_arena_chunks[c];
+			for (uint32_t i = 0; i < chunk.free_ranges.size(); i++) {
+				IndexArenaRange &range = chunk.free_ranges[i];
+				if (range.size < size) {
+					continue;
+				}
+				r_chunk = (int32_t)c;
+				r_offset = range.offset;
+				range.offset += size;
+				range.size -= size;
+				if (range.size == 0) {
+					chunk.free_ranges.remove_at(i);
+				}
+				if (r_offset < chunk.used_high) {
+					// Reused bytes: give the new buffer the zeroed contents a
+					// new WebGPU buffer has. The write is queue-ordered after
+					// all work already submitted against the old contents.
+					_counted_write_buffer(chunk.buffer, r_offset, index_arena_zeros, MIN(size, chunk.used_high - r_offset));
+				}
+				chunk.used_high = MAX(chunk.used_high, r_offset + size);
+				return true;
+			}
+		}
+		if (pass == 1) {
+			break;
+		}
+		WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+		desc.label = { "Godot index arena", WGPU_STRLEN };
+		desc.usage = WGPUBufferUsage_Index | WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc;
+		desc.size = INDEX_ARENA_CHUNK_SIZE;
+		WGPUBuffer chunk_buffer = wgpuDeviceCreateBuffer(device, &desc);
+		if (chunk_buffer == nullptr) {
+			return false;
+		}
+		index_arena_chunks.resize(index_arena_chunks.size() + 1);
+		IndexArenaChunk &added = index_arena_chunks[index_arena_chunks.size() - 1];
+		added.buffer = chunk_buffer;
+		added.size = INDEX_ARENA_CHUNK_SIZE;
+		added.free_ranges.push_back({ 0, INDEX_ARENA_CHUNK_SIZE });
+		if (index_arena_zeros == nullptr) {
+			index_arena_zeros = (uint8_t *)memalloc(INDEX_ARENA_MAX_ALLOCATION);
+			memset(index_arena_zeros, 0, INDEX_ARENA_MAX_ALLOCATION);
+		}
+	}
+	return false;
+}
+
+void RenderingDeviceDriverWebGPU::_index_arena_release(int32_t p_chunk, uint64_t p_offset, uint64_t p_size) {
+	ERR_FAIL_INDEX(p_chunk, (int32_t)index_arena_chunks.size());
+	IndexArenaChunk &chunk = index_arena_chunks[p_chunk];
+	const uint64_t size = (p_size + INDEX_ARENA_ALIGNMENT - 1) & ~(INDEX_ARENA_ALIGNMENT - 1);
+	uint32_t i = 0;
+	while (i < chunk.free_ranges.size() && chunk.free_ranges[i].offset < p_offset) {
+		i++;
+	}
+	chunk.free_ranges.insert(i, { p_offset, size });
+	// Merge with the following and preceding ranges.
+	if (i + 1 < chunk.free_ranges.size() && chunk.free_ranges[i].offset + chunk.free_ranges[i].size == chunk.free_ranges[i + 1].offset) {
+		chunk.free_ranges[i].size += chunk.free_ranges[i + 1].size;
+		chunk.free_ranges.remove_at(i + 1);
+	}
+	if (i > 0 && chunk.free_ranges[i - 1].offset + chunk.free_ranges[i - 1].size == chunk.free_ranges[i].offset) {
+		chunk.free_ranges[i - 1].size += chunk.free_ranges[i].size;
+		chunk.free_ranges.remove_at(i);
+	}
+}
+
 void RenderingDeviceDriverWebGPU::_invalidate_buffer_bundles(WGPUBuffer p_buffer) {
 	if (bundle_buffer_references.erase(p_buffer)) {
 		resource_epoch++;
@@ -2487,7 +2584,14 @@ void RenderingDeviceDriverWebGPU::_invalidate_buffer_bundles(WGPUBuffer p_buffer
 
 void RenderingDeviceDriverWebGPU::buffer_free(BufferID p_buffer) {
 	WEBGPU_MAIN_THREAD_GUARD(buffer_free(p_buffer));
-	_invalidate_buffer_bundles(((BufferInfo *)p_buffer.id)->buffer);
+	if (((BufferInfo *)p_buffer.id)->arena_chunk < 0) {
+		// An arena range's chunk handle stays alive, so no bundle can see a
+		// recycled handle; a cached bundle replays only when the current
+		// binds match its recorded ones exactly, and then reads whatever the
+		// range holds at execution time. Invalidating here would drop every
+		// cached bundle each time a small mesh buffer is freed.
+		_invalidate_buffer_bundles(((BufferInfo *)p_buffer.id)->buffer);
+	}
 	{
 		BufferInfo *freed = (BufferInfo *)p_buffer.id;
 		if (freed->dynamic) {
@@ -2500,7 +2604,16 @@ void RenderingDeviceDriverWebGPU::buffer_free(BufferID p_buffer) {
 		}
 	}
 	BufferInfo *buffer = (BufferInfo *)p_buffer.id;
-	if (use_deferred_destroy) {
+	if (buffer->arena_chunk >= 0) {
+		// The chunk stays alive; its range returns after the destroy delay
+		// (commands recorded against it may not be submitted yet).
+		PendingArenaFree pending;
+		pending.chunk = buffer->arena_chunk;
+		pending.offset = buffer->base;
+		pending.size = buffer->size;
+		pending.frame = segment_count;
+		pending_arena_frees.push_back(pending);
+	} else if (use_deferred_destroy) {
 		PendingDestroy pending;
 		pending.buffer = buffer->buffer;
 		pending.frame = segment_count;
@@ -2790,7 +2903,8 @@ void RenderingDeviceDriverWebGPU::buffer_readback_async(VectorView<BufferReadbac
 	for (uint32_t i = 0; i < p_regions.size(); i++) {
 		const BufferReadbackRegion &region = p_regions[i];
 		uint64_t size = ((region.offset & 3) + region.size + 3) & ~uint64_t(3);
-		wgpuCommandEncoderCopyBufferToBuffer(encoder, ((BufferInfo *)region.buffer.id)->buffer, region.offset & ~uint64_t(3), readback->buffer, offset, size);
+		const BufferInfo *source = (const BufferInfo *)region.buffer.id;
+		wgpuCommandEncoderCopyBufferToBuffer(encoder, source->buffer, source->base + (region.offset & ~uint64_t(3)), readback->buffer, offset, size);
 		offset += size;
 	}
 	WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
@@ -3433,6 +3547,16 @@ void RenderingDeviceDriverWebGPU::_destroy_freed_resources() {
 		}
 	}
 	pending_destroys.resize(kept);
+	kept = 0;
+	for (uint32_t i = 0; i < pending_arena_frees.size(); i++) {
+		const PendingArenaFree &pending = pending_arena_frees[i];
+		if (segment_count < pending.frame + DESTROY_DELAY_FRAMES) {
+			pending_arena_frees[kept++] = pending;
+			continue;
+		}
+		_index_arena_release(pending.chunk, pending.offset, pending.size);
+	}
+	pending_arena_frees.resize(kept);
 }
 
 uint64_t RenderingDeviceDriverWebGPU::texture_get_allocation_size(TextureID p_texture) {
@@ -3569,7 +3693,7 @@ void RenderingDeviceDriverWebGPU::command_clear_buffer(CommandBufferID p_cmd_buf
 	if (buffer->mirror != nullptr && p_offset < buffer->size) {
 		memset(buffer->mirror + p_offset, 0, MIN(p_size, buffer->size - p_offset));
 	}
-	wgpuCommandEncoderClearBuffer(cb_info->encoder, buffer->buffer, p_offset, p_size);
+	wgpuCommandEncoderClearBuffer(cb_info->encoder, buffer->buffer, buffer->base + p_offset, p_size);
 }
 
 // The engine writes a frame's buffer updates into many small regions of a
@@ -3737,7 +3861,7 @@ void RenderingDeviceDriverWebGPU::command_copy_buffer(CommandBufferID p_cmd_buff
 				for (uint32_t i = 0; i < p_regions.size(); i++) {
 					const BufferCopyRegion &region = p_regions[i];
 					if (i < 64 && (zero_mask & (uint64_t(1) << i)) != 0) {
-						wgpuCommandEncoderClearBuffer(cb_zero->encoder, dst->buffer, region.dst_offset, region.size);
+						wgpuCommandEncoderClearBuffer(cb_zero->encoder, dst->buffer, dst->base + region.dst_offset, region.size);
 					} else {
 						_encode_buffer_copy(cb_zero->encoder, src_sync, region.src_offset, dst, region.dst_offset, region.size);
 					}
@@ -3762,7 +3886,7 @@ void RenderingDeviceDriverWebGPU::command_copy_buffer(CommandBufferID p_cmd_buff
 					_upload_shadow_region(src_sync, sync_offset, sync_size);
 					continue;
 				}
-				_counted_write_buffer(dst->buffer, dst_offset, src_sync->shadow + src_offset, write_size);
+				_counted_write_buffer(dst->buffer, dst->base + dst_offset, src_sync->shadow + src_offset, write_size);
 			}
 			if (all_direct) {
 				return;
@@ -3817,7 +3941,7 @@ void RenderingDeviceDriverWebGPU::_encode_buffer_copy(WGPUCommandEncoder p_encod
 	if (!offsets_aligned || size == 0) {
 		return;
 	}
-	wgpuCommandEncoderCopyBufferToBuffer(p_encoder, p_src->buffer, p_src_offset, p_dst->buffer, p_dst_offset, size);
+	wgpuCommandEncoderCopyBufferToBuffer(p_encoder, p_src->buffer, p_src->base + p_src_offset, p_dst->buffer, p_dst->base + p_dst_offset, size);
 }
 
 static WGPUTexelCopyTextureInfo _texel_copy_texture_info(WGPUTexture p_texture, uint32_t p_mipmap, const Vector3i &p_offset, uint32_t p_layer) {
@@ -4281,6 +4405,15 @@ void RenderingDeviceDriverWebGPU::_clear_shader_dictionaries() {
 RenderingDeviceDriverWebGPU::~RenderingDeviceDriverWebGPU() {
 	_clear_shader_dictionaries();
 	_free_regional_depth_clear_warm();
+	for (IndexArenaChunk &chunk : index_arena_chunks) {
+		if (chunk.buffer != nullptr) {
+			wgpuBufferDestroy(chunk.buffer);
+			wgpuBufferRelease(chunk.buffer);
+		}
+	}
+	if (index_arena_zeros != nullptr) {
+		memfree(index_arena_zeros);
+	}
 }
 
 RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_container(const Ref<RenderingShaderContainer> &p_shader_container, const Vector<ImmutableSampler> &p_immutable_samplers) {
@@ -6111,14 +6244,14 @@ void RenderingDeviceDriverWebGPU::command_render_draw_indexed(CommandBufferID p_
 		DrawParams params;
 		params.args[0] = p_index_count;
 		params.args[1] = p_instance_count;
-		params.args[2] = p_first_index;
+		params.args[2] = p_first_index + cb_info->bound_index_first;
 		params.args[3] = (uint32_t)p_vertex_offset;
 		params.args[4] = p_first_instance;
 		cb_info->render_draw_params.push_back(params);
 		_record_render_command(cb_info, rec);
 		return;
 	}
-	_pass_draw_indexed(cb_info, cb_info->render_pass_encoder, p_index_count, p_instance_count, p_first_index, p_vertex_offset, p_first_instance);
+	_pass_draw_indexed(cb_info, cb_info->render_pass_encoder, p_index_count, p_instance_count, p_first_index + cb_info->bound_index_first, p_vertex_offset, p_first_instance);
 }
 
 void RenderingDeviceDriverWebGPU::command_render_draw_indirect(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride) {
@@ -6182,24 +6315,36 @@ void RenderingDeviceDriverWebGPU::command_render_bind_index_buffer(CommandBuffer
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
 	const WGPUIndexFormat format = p_format == INDEX_BUFFER_FORMAT_UINT16 ? WGPUIndexFormat_Uint16 : WGPUIndexFormat_Uint32;
-	const WGPUBuffer index_buffer = ((BufferInfo *)p_buffer.id)->buffer;
-	if (use_state_skip && cb_info->bound_index_buffer == index_buffer && cb_info->bound_index_format == format && cb_info->bound_index_offset == p_offset) {
+	const BufferInfo *buffer_info = (const BufferInfo *)p_buffer.id;
+	const WGPUBuffer index_buffer = buffer_info->buffer;
+	uint64_t offset = p_offset;
+	uint32_t first = 0;
+	if (buffer_info->arena_chunk >= 0) {
+		// Bind the chunk at 0 and move the buffer's start into firstIndex.
+		// Arena offsets are 16-byte aligned and bind offsets are multiples
+		// of the index size, so the division is exact.
+		const uint64_t index_size = format == WGPUIndexFormat_Uint16 ? 2 : 4;
+		first = (uint32_t)((buffer_info->base + p_offset) / index_size);
+		offset = 0;
+	}
+	cb_info->bound_index_first = first;
+	if (use_state_skip && cb_info->bound_index_buffer == index_buffer && cb_info->bound_index_format == format && cb_info->bound_index_offset == offset) {
 		return;
 	}
 	cb_info->bound_index_buffer = index_buffer;
 	cb_info->bound_index_format = format;
-	cb_info->bound_index_offset = p_offset;
+	cb_info->bound_index_offset = offset;
 	if (cb_info->render_bundleable) {
 		RenderCommandRecord rec;
 		memset(&rec, 0, sizeof(rec));
 		rec.type = RenderCommandRecord::TYPE_SET_INDEX_BUFFER;
-		rec.set_index_buffer.buffer = ((BufferInfo *)p_buffer.id)->buffer;
+		rec.set_index_buffer.buffer = index_buffer;
 		rec.set_index_buffer.format = format;
-		rec.set_index_buffer.offset = p_offset;
+		rec.set_index_buffer.offset = offset;
 		_record_render_command(cb_info, rec);
 		return;
 	}
-	_pass_set_index_buffer(cb_info, cb_info->render_pass_encoder, ((BufferInfo *)p_buffer.id)->buffer, format, p_offset, WGPU_WHOLE_SIZE);
+	_pass_set_index_buffer(cb_info, cb_info->render_pass_encoder, index_buffer, format, offset, WGPU_WHOLE_SIZE);
 }
 
 void RenderingDeviceDriverWebGPU::command_render_set_viewport(CommandBufferID p_cmd_buffer, VectorView<Rect2i> p_viewports) {
