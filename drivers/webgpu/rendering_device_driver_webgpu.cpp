@@ -184,6 +184,9 @@ int godot_js_webgpu_use_readback_mirror();
 // 0 when the page URL carries ?noindexarena (index buffers then get their own
 // WebGPU buffers, as before the arena; kept as the A/B switch).
 int godot_js_webgpu_use_index_arena();
+// 0 when the page URL carries ?novertexarena (vertex buffers then get their
+// own WebGPU buffers; A/B switch).
+int godot_js_webgpu_use_vertex_arena();
 // Encodes a pass's packed op stream (see _pass_flush_ops) in one call.
 void godot_js_webgpu_pass_ops(void *p_pass, const uint32_t *p_ops, int p_count);
 // 1 when the page URL carries ?perfcounters (periodic driver counter print).
@@ -517,6 +520,10 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	use_index_arena = godot_js_webgpu_use_index_arena() != 0;
 	if (use_index_arena) {
 		print_line("WebGPU: small index buffers share arena buffers; draws offset firstIndex instead of rebinding (?noindexarena turns this off).");
+	}
+	use_vertex_arena = godot_js_webgpu_use_vertex_arena() != 0;
+	if (use_vertex_arena) {
+		print_line("WebGPU: small vertex buffers share arena buffers; single-stream draws offset baseVertex instead of rebinding (?novertexarena turns this off).");
 	}
 	use_lazy_unmap = godot_js_webgpu_use_lazy_unmap() != 0;
 	if (!use_lazy_unmap) {
@@ -2447,10 +2454,22 @@ RenderingDeviceDriver::BufferID RenderingDeviceDriverWebGPU::buffer_create(uint6
 		usage |= WGPUBufferUsage_CopyDst; // The shadow flush uses wgpuQueueWriteBuffer.
 	}
 
-	if (use_index_arena && !dynamic && p_allocation_type != MEMORY_ALLOCATION_TYPE_CPU && (usage & WGPUBufferUsage_Index) && (usage & ~(WGPUBufferUsage_Index | WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc)) == 0 && alloc_size <= INDEX_ARENA_MAX_ALLOCATION) {
+	const uint64_t copy_usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc;
+	uint64_t arena_usage = 0;
+	uint64_t arena_alignment = 0;
+	if (!dynamic && p_allocation_type != MEMORY_ALLOCATION_TYPE_CPU && alloc_size <= INDEX_ARENA_MAX_ALLOCATION) {
+		if (use_index_arena && (usage & WGPUBufferUsage_Index) && (usage & ~(WGPUBufferUsage_Index | copy_usage)) == 0) {
+			arena_usage = WGPUBufferUsage_Index | copy_usage;
+			arena_alignment = INDEX_ARENA_ALIGNMENT;
+		} else if (use_vertex_arena && (usage & WGPUBufferUsage_Vertex) && (usage & ~(WGPUBufferUsage_Vertex | copy_usage)) == 0) {
+			arena_usage = WGPUBufferUsage_Vertex | copy_usage;
+			arena_alignment = VERTEX_ARENA_ALIGNMENT;
+		}
+	}
+	if (arena_usage != 0) {
 		int32_t chunk = -1;
 		uint64_t offset = 0;
-		if (_index_arena_allocate(alloc_size, chunk, offset)) {
+		if (_index_arena_allocate(alloc_size, arena_usage, arena_alignment, chunk, offset)) {
 			BufferInfo *buffer = memnew(BufferInfo);
 			buffer->buffer = index_arena_chunks[chunk].buffer;
 			buffer->base = offset;
@@ -2502,11 +2521,15 @@ RenderingDeviceDriver::BufferID RenderingDeviceDriverWebGPU::buffer_create(uint6
 	return BufferID(buffer);
 }
 
-bool RenderingDeviceDriverWebGPU::_index_arena_allocate(uint64_t p_size, int32_t &r_chunk, uint64_t &r_offset) {
-	const uint64_t size = (p_size + INDEX_ARENA_ALIGNMENT - 1) & ~(INDEX_ARENA_ALIGNMENT - 1);
+bool RenderingDeviceDriverWebGPU::_index_arena_allocate(uint64_t p_size, uint64_t p_usage, uint64_t p_alignment, int32_t &r_chunk, uint64_t &r_offset) {
+	// Sizes are whole multiples of the alignment, so every range starts on it.
+	const uint64_t size = (p_size + p_alignment - 1) / p_alignment * p_alignment;
 	for (int32_t pass = 0; pass < 2; pass++) {
 		for (uint32_t c = 0; c < index_arena_chunks.size(); c++) {
 			IndexArenaChunk &chunk = index_arena_chunks[c];
+			if (chunk.usage != p_usage) {
+				continue;
+			}
 			for (uint32_t i = 0; i < chunk.free_ranges.size(); i++) {
 				IndexArenaRange &range = chunk.free_ranges[i];
 				if (range.size < size) {
@@ -2533,8 +2556,8 @@ bool RenderingDeviceDriverWebGPU::_index_arena_allocate(uint64_t p_size, int32_t
 			break;
 		}
 		WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
-		desc.label = { "Godot index arena", WGPU_STRLEN };
-		desc.usage = WGPUBufferUsage_Index | WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc;
+		desc.label = { (p_usage & WGPUBufferUsage_Vertex) ? "Godot vertex arena" : "Godot index arena", WGPU_STRLEN };
+		desc.usage = (WGPUBufferUsage)p_usage;
 		desc.size = INDEX_ARENA_CHUNK_SIZE;
 		WGPUBuffer chunk_buffer = wgpuDeviceCreateBuffer(device, &desc);
 		if (chunk_buffer == nullptr) {
@@ -2544,6 +2567,8 @@ bool RenderingDeviceDriverWebGPU::_index_arena_allocate(uint64_t p_size, int32_t
 		IndexArenaChunk &added = index_arena_chunks[index_arena_chunks.size() - 1];
 		added.buffer = chunk_buffer;
 		added.size = INDEX_ARENA_CHUNK_SIZE;
+		added.usage = p_usage;
+		added.alignment = p_alignment;
 		added.free_ranges.push_back({ 0, INDEX_ARENA_CHUNK_SIZE });
 		if (index_arena_zeros == nullptr) {
 			index_arena_zeros = (uint8_t *)memalloc(INDEX_ARENA_MAX_ALLOCATION);
@@ -2570,7 +2595,7 @@ void RenderingDeviceDriverWebGPU::_free_index_arena() {
 void RenderingDeviceDriverWebGPU::_index_arena_release(int32_t p_chunk, uint64_t p_offset, uint64_t p_size) {
 	ERR_FAIL_INDEX(p_chunk, (int32_t)index_arena_chunks.size());
 	IndexArenaChunk &chunk = index_arena_chunks[p_chunk];
-	const uint64_t size = (p_size + INDEX_ARENA_ALIGNMENT - 1) & ~(INDEX_ARENA_ALIGNMENT - 1);
+	const uint64_t size = (p_size + chunk.alignment - 1) / chunk.alignment * chunk.alignment;
 	uint32_t i = 0;
 	while (i < chunk.free_ranges.size() && chunk.free_ranges[i].offset < p_offset) {
 		i++;
@@ -5442,6 +5467,18 @@ RenderingDeviceDriver::VertexFormatID RenderingDeviceDriverWebGPU::vertex_format
 		layout.attributes = format->attributes[i].ptr();
 		format->buffer_layouts.push_back(layout);
 	}
+	for (uint32_t i = 0; i < format->buffer_layouts.size(); i++) {
+		const WGPUVertexBufferLayout &layout = format->buffer_layouts[i];
+		if (layout.stepMode != WGPUVertexStepMode_Vertex || layout.arrayStride == 0) {
+			continue;
+		}
+		if (format->single_vertex_slot >= 0) {
+			format->single_vertex_slot = -1; // Several per-vertex streams.
+			break;
+		}
+		format->single_vertex_slot = (int32_t)i;
+		format->single_vertex_stride = layout.arrayStride;
+	}
 	return VertexFormatID(format);
 }
 
@@ -6169,6 +6206,7 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 		_record_pipeline_key(pipeline);
 	}
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
+	cb_info->bound_vertex_format = (const void *)pipeline->render_vertex_format.id;
 	if (use_state_skip && cb_info->bound_pipeline == (const void *)pipeline->render_pipeline) {
 		// Same pipeline, same layout: the bound groups all still apply, so
 		// only sets the engine has changed since need binding again.
@@ -6217,6 +6255,7 @@ void RenderingDeviceDriverWebGPU::command_render_draw(CommandBufferID p_cmd_buff
 	}
 	cb_info->render_pass_has_work = true;
 	_flush_bind_groups(cb_info);
+	const uint32_t first_vertex = p_base_vertex + (uint32_t)_bind_arena_vertex_buffers(cb_info, true);
 	if (cb_info->render_bundleable) {
 		RenderCommandRecord rec;
 		memset(&rec, 0, sizeof(rec));
@@ -6225,13 +6264,13 @@ void RenderingDeviceDriverWebGPU::command_render_draw(CommandBufferID p_cmd_buff
 		DrawParams params;
 		params.args[0] = p_vertex_count;
 		params.args[1] = p_instance_count;
-		params.args[2] = p_base_vertex;
+		params.args[2] = first_vertex;
 		params.args[3] = p_first_instance;
 		cb_info->render_draw_params.push_back(params);
 		_record_render_command(cb_info, rec);
 		return;
 	}
-	_pass_draw(cb_info, cb_info->render_pass_encoder, p_vertex_count, p_instance_count, p_base_vertex, p_first_instance);
+	_pass_draw(cb_info, cb_info->render_pass_encoder, p_vertex_count, p_instance_count, first_vertex, p_first_instance);
 }
 
 void RenderingDeviceDriverWebGPU::command_render_draw_indexed(CommandBufferID p_cmd_buffer, uint32_t p_index_count, uint32_t p_instance_count, uint32_t p_first_index, int32_t p_vertex_offset, uint32_t p_first_instance) {
@@ -6242,6 +6281,7 @@ void RenderingDeviceDriverWebGPU::command_render_draw_indexed(CommandBufferID p_
 	}
 	cb_info->render_pass_has_work = true;
 	_flush_bind_groups(cb_info);
+	const int32_t vertex_offset = p_vertex_offset + _bind_arena_vertex_buffers(cb_info, true);
 	if (cb_info->render_bundleable) {
 		RenderCommandRecord rec;
 		memset(&rec, 0, sizeof(rec));
@@ -6251,13 +6291,13 @@ void RenderingDeviceDriverWebGPU::command_render_draw_indexed(CommandBufferID p_
 		params.args[0] = p_index_count;
 		params.args[1] = p_instance_count;
 		params.args[2] = p_first_index + cb_info->bound_index_first;
-		params.args[3] = (uint32_t)p_vertex_offset;
+		params.args[3] = (uint32_t)vertex_offset;
 		params.args[4] = p_first_instance;
 		cb_info->render_draw_params.push_back(params);
 		_record_render_command(cb_info, rec);
 		return;
 	}
-	_pass_draw_indexed(cb_info, cb_info->render_pass_encoder, p_index_count, p_instance_count, p_first_index + cb_info->bound_index_first, p_vertex_offset, p_first_instance);
+	_pass_draw_indexed(cb_info, cb_info->render_pass_encoder, p_index_count, p_instance_count, p_first_index + cb_info->bound_index_first, vertex_offset, p_first_instance);
 }
 
 void RenderingDeviceDriverWebGPU::command_render_draw_indirect(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride) {
@@ -6268,6 +6308,9 @@ void RenderingDeviceDriverWebGPU::command_render_draw_indirect(CommandBufferID p
 	}
 	cb_info->render_pass_has_work = true;
 	_flush_bind_groups(cb_info);
+	// The vertex offset sits in the indirect buffer, so arena vertex buffers
+	// keep ordinary offset binds here.
+	_bind_arena_vertex_buffers(cb_info, false);
 	for (uint32_t i = 0; i < p_draw_count; i++) {
 		if (cb_info->render_bundleable) {
 			RenderCommandRecord rec;
@@ -6296,25 +6339,70 @@ void RenderingDeviceDriverWebGPU::command_render_bind_vertex_buffers(CommandBuff
 			offset += frame_idx * buffer->slice_stride;
 		}
 		if (i < CommandBufferInfo::TRACKED_VERTEX_SLOTS) {
-			CommandBufferInfo::BoundVertexBuffer &bound = cb_info->bound_vertex_buffers[i];
-			if (use_state_skip && bound.buffer == buffer->buffer && bound.offset == offset) {
+			if (buffer->arena_chunk >= 0) {
+				// Bound at the next draw, when the pipeline's vertex format
+				// says whether the offset can move into baseVertex.
+				cb_info->arena_vertex[i].info = buffer;
+				cb_info->arena_vertex[i].offset = offset;
+				cb_info->arena_vertex_mask |= 1u << i;
 				continue;
 			}
-			bound.buffer = buffer->buffer;
-			bound.offset = offset;
+			cb_info->arena_vertex_mask &= ~(1u << i);
 		}
-		if (cb_info->render_bundleable) {
-			RenderCommandRecord rec;
-			memset(&rec, 0, sizeof(rec));
-			rec.type = RenderCommandRecord::TYPE_SET_VERTEX_BUFFER;
-			rec.set_vertex_buffer.slot = i;
-			rec.set_vertex_buffer.buffer = buffer->buffer;
-			rec.set_vertex_buffer.offset = offset;
-			_record_render_command(cb_info, rec);
-		} else {
-			_pass_set_vertex_buffer(cb_info, cb_info->render_pass_encoder, i, buffer->buffer, offset, WGPU_WHOLE_SIZE);
+		_set_vertex_buffer_tracked(cb_info, i, buffer->buffer, offset);
+	}
+}
+
+void RenderingDeviceDriverWebGPU::_set_vertex_buffer_tracked(CommandBufferInfo *p_cb, uint32_t p_slot, WGPUBuffer p_buffer, uint64_t p_offset) {
+	if (p_slot < CommandBufferInfo::TRACKED_VERTEX_SLOTS) {
+		CommandBufferInfo::BoundVertexBuffer &bound = p_cb->bound_vertex_buffers[p_slot];
+		if (use_state_skip && bound.buffer == p_buffer && bound.offset == p_offset) {
+			return;
+		}
+		bound.buffer = p_buffer;
+		bound.offset = p_offset;
+	}
+	if (p_cb->render_bundleable) {
+		RenderCommandRecord rec;
+		memset(&rec, 0, sizeof(rec));
+		rec.type = RenderCommandRecord::TYPE_SET_VERTEX_BUFFER;
+		rec.set_vertex_buffer.slot = p_slot;
+		rec.set_vertex_buffer.buffer = p_buffer;
+		rec.set_vertex_buffer.offset = p_offset;
+		_record_render_command(p_cb, rec);
+	} else {
+		_pass_set_vertex_buffer(p_cb, p_cb->render_pass_encoder, p_slot, p_buffer, p_offset, WGPU_WHOLE_SIZE);
+	}
+}
+
+int32_t RenderingDeviceDriverWebGPU::_bind_arena_vertex_buffers(CommandBufferInfo *p_cb, bool p_allow_rebase) {
+	if (p_cb->arena_vertex_mask == 0) {
+		return 0;
+	}
+	// When the pipeline reads a single per-vertex stream and it lives in the
+	// arena, bind the chunk at 0 and return the buffer's start in vertices for
+	// baseVertex: consecutive draws of different meshes then keep one bind.
+	// Arena starts are multiples of VERTEX_ARENA_ALIGNMENT; a stride that
+	// does not divide the start keeps an ordinary offset bind.
+	const VertexFormatInfo *format = (const VertexFormatInfo *)p_cb->bound_vertex_format;
+	int32_t rebased_slot = -1;
+	int32_t vertex_add = 0;
+	if (p_allow_rebase && format != nullptr && format->single_vertex_slot >= 0 && (p_cb->arena_vertex_mask & (1u << format->single_vertex_slot))) {
+		const CommandBufferInfo::ArenaVertexBinding &binding = p_cb->arena_vertex[format->single_vertex_slot];
+		const uint64_t start = binding.info->base + binding.offset;
+		if (start % format->single_vertex_stride == 0 && start / format->single_vertex_stride <= (uint64_t)INT32_MAX) {
+			rebased_slot = format->single_vertex_slot;
+			vertex_add = (int32_t)(start / format->single_vertex_stride);
 		}
 	}
+	uint32_t mask = p_cb->arena_vertex_mask;
+	while (mask != 0) {
+		const uint32_t slot = __builtin_ctz(mask);
+		mask &= mask - 1;
+		const CommandBufferInfo::ArenaVertexBinding &binding = p_cb->arena_vertex[slot];
+		_set_vertex_buffer_tracked(p_cb, slot, binding.info->buffer, (int32_t)slot == rebased_slot ? 0 : binding.info->base + binding.offset);
+	}
+	return vertex_add;
 }
 
 void RenderingDeviceDriverWebGPU::command_render_bind_index_buffer(CommandBufferID p_cmd_buffer, BufferID p_buffer, IndexBufferFormat p_format, uint64_t p_offset) {
