@@ -2553,6 +2553,20 @@ bool RenderingDeviceDriverWebGPU::_index_arena_allocate(uint64_t p_size, int32_t
 	return false;
 }
 
+void RenderingDeviceDriverWebGPU::_free_index_arena() {
+	for (IndexArenaChunk &chunk : index_arena_chunks) {
+		if (chunk.buffer != nullptr) {
+			wgpuBufferDestroy(chunk.buffer);
+			wgpuBufferRelease(chunk.buffer);
+		}
+	}
+	index_arena_chunks.clear();
+	if (index_arena_zeros != nullptr) {
+		memfree(index_arena_zeros);
+		index_arena_zeros = nullptr;
+	}
+}
+
 void RenderingDeviceDriverWebGPU::_index_arena_release(int32_t p_chunk, uint64_t p_offset, uint64_t p_size) {
 	ERR_FAIL_INDEX(p_chunk, (int32_t)index_arena_chunks.size());
 	IndexArenaChunk &chunk = index_arena_chunks[p_chunk];
@@ -4405,15 +4419,7 @@ void RenderingDeviceDriverWebGPU::_clear_shader_dictionaries() {
 RenderingDeviceDriverWebGPU::~RenderingDeviceDriverWebGPU() {
 	_clear_shader_dictionaries();
 	_free_regional_depth_clear_warm();
-	for (IndexArenaChunk &chunk : index_arena_chunks) {
-		if (chunk.buffer != nullptr) {
-			wgpuBufferDestroy(chunk.buffer);
-			wgpuBufferRelease(chunk.buffer);
-		}
-	}
-	if (index_arena_zeros != nullptr) {
-		memfree(index_arena_zeros);
-	}
+	_free_index_arena();
 }
 
 RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_container(const Ref<RenderingShaderContainer> &p_shader_container, const Vector<ImmutableSampler> &p_immutable_samplers) {
