@@ -56,7 +56,9 @@ const base = await new Promise((resolve) => {
 });
 
 const extra = (process.env.BOOT_ARGS ?? '').split(' ').filter(Boolean);
-const browser = await chromium.launch({ channel: 'chrome', headless: false, args: ['--force-high-performance-gpu', ...extra] });
+// DEVCHECK_HEADLESS=1 runs without a window; DEVCHECK_QUERY (for example
+// ?indexarena) is appended to the page URL for driver A/B switches.
+const browser = await chromium.launch({ channel: 'chrome', headless: process.env.DEVCHECK_HEADLESS === '1', args: ['--force-high-performance-gpu', ...extra] });
 let failed = 0;
 try {
 	const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
@@ -65,7 +67,7 @@ try {
 		const cdp = await context.newCDPSession(page);
 		await cdp.send('Emulation.setCPUThrottlingRate', { rate: parseFloat(process.env.THROTTLE) });
 	}
-	await page.goto(`${base}/index.html`, { waitUntil: 'load', timeout: 120000 });
+	await page.goto(`${base}/index.html${process.env.DEVCHECK_QUERY ?? ''}`, { waitUntil: 'load', timeout: 120000 });
 	await page.waitForFunction(() => window.__devcheckReport, null, { timeout: 300000, polling: 500 });
 	const r = await page.evaluate(() => window.__devcheckReport);
 	if (shot) {
@@ -91,7 +93,7 @@ try {
 				failed++;
 			}
 		}
-		console.log(`${mark.padEnd(4)} ${c.name.padEnd(30)} ${detail}`);
+		console.log(`${mark.padEnd(4)} ${c.name.padEnd(30)} ${detail}${c.hash !== undefined ? ` hash ${c.hash.toString(16).padStart(8, '0')}` : ''}`);
 	}
 	for (const n of r.numeric) {
 		checked++;
