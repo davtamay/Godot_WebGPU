@@ -92,11 +92,12 @@ private:
 		// encoded copies, which buffers updated several times per frame
 		// with draws in between (the canvas state UBO) depend on.
 		uint32_t creation_epoch = 0;
-		// Plain index buffers can live in a shared arena chunk (?indexarena):
+		// Plain index and vertex buffers can live in a shared arena chunk:
 		// buffer is then the chunk's WGPUBuffer and base this buffer's byte
 		// offset inside it. Copies, clears and readbacks add base; binds turn
-		// it into a firstIndex offset so draws of different meshes keep one
-		// index-buffer bind. arena_chunk is -1 for a buffer of its own.
+		// it into a firstIndex (index) or baseVertex (single vertex stream)
+		// offset so draws of different meshes keep one bind. arena_chunk is
+		// -1 for a buffer of its own.
 		uint64_t base = 0;
 		int32_t arena_chunk = -1;
 	};
@@ -383,6 +384,16 @@ private:
 		// Index-arena buffers are bound at offset 0 of their chunk; draws add
 		// this many indices to firstIndex.
 		uint32_t bound_index_first = 0;
+		// Vertex-arena buffers are bound when a draw needs them, once the
+		// pipeline's vertex format is known (see _bind_arena_vertex_buffers).
+		// bound_vertex_format is the bound render pipeline's VertexFormatInfo.
+		struct ArenaVertexBinding {
+			const BufferInfo *info = nullptr;
+			uint64_t offset = 0;
+		};
+		const void *bound_vertex_format = nullptr;
+		ArenaVertexBinding arena_vertex[TRACKED_VERTEX_SLOTS];
+		uint32_t arena_vertex_mask = 0;
 
 		void reset_bound_state() {
 			bound_pipeline = nullptr;
@@ -393,6 +404,8 @@ private:
 			bound_index_format = WGPUIndexFormat_Undefined;
 			bound_index_offset = 0;
 			bound_index_first = 0;
+			bound_vertex_format = nullptr;
+			arena_vertex_mask = 0;
 		}
 	};
 
@@ -516,6 +529,12 @@ private:
 	struct VertexFormatInfo {
 		LocalVector<LocalVector<WGPUVertexAttribute>> attributes;
 		LocalVector<WGPUVertexBufferLayout> buffer_layouts;
+		// The slot of the only per-vertex buffer layout and its stride, or -1
+		// when the format has none or several (depth-only passes read just
+		// the position stream). A draw whose single per-vertex stream lives
+		// in the vertex arena binds the chunk at 0 and offsets baseVertex.
+		int32_t single_vertex_slot = -1;
+		uint64_t single_vertex_stride = 0;
 	};
 
 	struct UniformSetInfo {
@@ -1085,6 +1104,8 @@ public:
 	struct IndexArenaChunk {
 		WGPUBuffer buffer = nullptr;
 		uint64_t size = 0;
+		uint64_t usage = 0; // Index or Vertex, plus CopyDst | CopySrc.
+		uint64_t alignment = 16;
 		uint64_t used_high = 0; // Bytes below this have held data before.
 		LocalVector<IndexArenaRange> free_ranges; // Sorted by offset.
 	};
@@ -1097,11 +1118,21 @@ public:
 	static constexpr uint64_t INDEX_ARENA_CHUNK_SIZE = 8ull * 1024 * 1024;
 	static constexpr uint64_t INDEX_ARENA_MAX_ALLOCATION = 1024ull * 1024;
 	static constexpr uint64_t INDEX_ARENA_ALIGNMENT = 16;
+	// A multiple of every common position stride (8, 12, 16, 24 bytes), so a
+	// buffer's start divides into whole vertices and becomes a baseVertex.
+	static constexpr uint64_t VERTEX_ARENA_ALIGNMENT = 48;
 	LocalVector<IndexArenaChunk> index_arena_chunks;
 	LocalVector<PendingArenaFree> pending_arena_frees;
 	uint8_t *index_arena_zeros = nullptr; // INDEX_ARENA_MAX_ALLOCATION zero bytes.
 	bool use_index_arena = false;
-	bool _index_arena_allocate(uint64_t p_size, int32_t &r_chunk, uint64_t &r_offset);
+	// The same for plain vertex buffers (?novertexarena turns it off): every
+	// mesh surface has its own vertex buffer too, and depth-only shadow and
+	// prepass draws rebind it per draw (about 2,500 setVertexBuffer calls a
+	// frame in Stormbreak gameplay).
+	bool use_vertex_arena = false;
+	bool _index_arena_allocate(uint64_t p_size, uint64_t p_usage, uint64_t p_alignment, int32_t &r_chunk, uint64_t &r_offset);
+	void _set_vertex_buffer_tracked(CommandBufferInfo *p_cb, uint32_t p_slot, WGPUBuffer p_buffer, uint64_t p_offset);
+	int32_t _bind_arena_vertex_buffers(CommandBufferInfo *p_cb, bool p_allow_rebase);
 	void _index_arena_release(int32_t p_chunk, uint64_t p_offset, uint64_t p_size);
 	// Kept out of the destructor body: test-shader-dictionary-lifetime.py
 	// compiles that region of this file against a small stand-in.

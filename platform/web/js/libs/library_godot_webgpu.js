@@ -855,6 +855,14 @@ const GodotWebGPU = {
 		return window.location.search.indexOf('noindexarena') >= 0 ? 0 : 1;
 	},
 
+	godot_js_webgpu_use_vertex_arena__sig: 'i',
+	godot_js_webgpu_use_vertex_arena: function () {
+		// Small vertex buffers share arena buffers and draws reading a single
+		// per-vertex stream offset baseVertex instead of rebinding.
+		// ?novertexarena restores one WebGPU buffer per vertex buffer.
+		return window.location.search.indexOf('novertexarena') >= 0 ? 0 : 1;
+	},
+
 	godot_js_webgpu_use_lazy_unmap__sig: 'i',
 	godot_js_webgpu_use_lazy_unmap: function () {
 		// ?nolazyunmap uploads a whole staging buffer at every unmap again,
