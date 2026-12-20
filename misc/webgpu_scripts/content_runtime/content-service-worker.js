@@ -16,6 +16,9 @@ const SCRIPT_RETRY_DELAY_MS = 1000;
 const SCRIPT_RETRY_DELAY_MAX_MS = 30000;
 const SCRIPT_IDLE_ATTEMPTS = 8;
 const SCRIPT_BUDGET_MS = 270000;
+// A failed startup script stays the answer for this long, so pool workers that
+// start after a fast failure (a 404) share it rather than download again.
+const SCRIPT_FAILURE_HOLD_MS = 10000;
 const RUNTIME_CACHE = 'godot-runtime-v1';
 // Large files a first visit may hand to the browser's Background Fetch, so the
 // download continues while the tab is hidden or closed. Only the page can start
@@ -264,9 +267,12 @@ async function fetchFile(request, key, event) {
 				try {
 					const result = await scriptResponse(request);
 					if (cache) await cache.put(key,result.clone()).catch(() => {});
+					scripts.delete(key);
 					return result;
-				} catch (error) { await reportScriptFailure(key,error);throw error; }
-				finally { scripts.delete(key); }
+				} catch (error) {
+					setTimeout(() => { if (scripts.get(key) === job) scripts.delete(key); }, SCRIPT_FAILURE_HOLD_MS);
+					await reportScriptFailure(key,error);throw error;
+				}
 			})();
 			scripts.set(key,job);
 		}

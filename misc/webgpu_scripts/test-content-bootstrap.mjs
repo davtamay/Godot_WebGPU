@@ -20,9 +20,11 @@ installGodotContentBootstrap(engine,{serviceWorker:'worker.js'},{prefetchStartup
 window.done=false;engine.startGame().then(()=>window.done=true);
 </script>`;
 const poolHTML=`<script src="bootstrap.js"></script><script>
-const engine={async startGame(){await Promise.all(Array.from({length:8},()=>new Promise(resolve=>{
+// Workers start 60 ms apart, as on a slow machine, so late starters arrive
+// after a fast answer (a 404) and must still share it.
+const engine={async startGame(){await Promise.all(Array.from({length:8},(_,i)=>new Promise(resolve=>setTimeout(()=>{
 const worker=new Worker('pool.js');worker.onmessage=()=>{worker.terminate();resolve();};
-})));}};
+},i*60))));}};
 installGodotContentBootstrap(engine,{serviceWorker:'worker.js'},{prefetchPlan(){}});
 engine.startGame().then(()=>window.done=true,error=>window.failure=String(error));
 </script>`;
@@ -99,6 +101,8 @@ try {
   const pool=await browser.newContext(),view=await pool.newPage();
   await view.goto(base+'/pool-'+mode+'/game.html');
   await view.waitForFunction(()=>window.done||window.failure,null,{timeout:30000});
+  // Let every staggered worker ask before counting requests.
+  await view.waitForTimeout(1000);
   const result=await view.evaluate(()=>({done:!!window.done,failure:window.failure}));
   const fails=mode==='permanent'||mode==='hang'||mode==='missing';
   assert.equal(result.done,!fails,JSON.stringify(result));
