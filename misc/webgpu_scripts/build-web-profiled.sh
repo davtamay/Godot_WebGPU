@@ -17,8 +17,18 @@
 #   --preset NAME    export preset to verify with (default "Web")
 #   --method NAME    renderer to export with (default "mobile")
 #   --threads no     build the single-threaded template (default yes)
+#   --out DIR        where the template and export go
+#                    (default $GODOT_WEBGPU_TESTBED/profiled_<project>)
+#   --boot-query Q   appended to the page URL when booting the export, to
+#                    drive the game through more of its scenes
+#   --boot-wait MS   how long the boot check runs (default 40000)
 #   --detect-only    write the profile and stop, without building
 #   --skip-verify    build the template but do not export and boot it
+#
+# The stripped template lands in DIR/template.zip with its profile beside it;
+# the shared template in bin/ is put back as it was. The export in DIR/export
+# is built with the stripped template whatever the preset names, and the
+# script checks the exported engine is that template's before booting it.
 #
 # Configuration (all optional):
 #   GODOT_WEBGPU_TESTBED   default C:/tmp/godot-webgpu-testbed
@@ -32,20 +42,26 @@ METHOD="mobile"
 THREADS="yes"
 DETECT_ONLY=0
 SKIP_VERIFY=0
+OUT=""
+BOOT_QUERY_ARG=""
+BOOT_WAIT=${BOOT_WAIT_MS:-40000}
 PROJECT=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--preset) PRESET=$2; shift 2 ;;
 		--method) METHOD=$2; shift 2 ;;
 		--threads) THREADS=$2; shift 2 ;;
+		--out) OUT=$2; shift 2 ;;
+		--boot-query) BOOT_QUERY_ARG=$2; shift 2 ;;
+		--boot-wait) BOOT_WAIT=$2; shift 2 ;;
 		--detect-only) DETECT_ONLY=1; shift ;;
 		--skip-verify) SKIP_VERIFY=1; shift ;;
-		-h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+		-h|--help) sed -n '2,40p' "$0"; exit 0 ;;
 		-*) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
 		*) [ -z "$PROJECT" ] || { echo "only one project may be given" >&2; exit 2; }; PROJECT=$1; shift ;;
 	esac
 done
-[ -n "$PROJECT" ] || { sed -n '2,27p' "$0"; exit 2; }
+[ -n "$PROJECT" ] || { sed -n '2,40p' "$0"; exit 2; }
 
 REPO=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "not inside a git repository" >&2; exit 2; }
 cd "$REPO" || exit 2
@@ -60,8 +76,11 @@ NODE=$(command -v node || ls -d "$EMSDK_ROOT"/node/*/bin/node.exe 2>/dev/null | 
 PROJECT=$(cd "$PROJECT" 2>/dev/null && pwd) || { echo "no such directory: $PROJECT" >&2; exit 2; }
 PROJECT_NAME=$(basename "$PROJECT")
 PROFILE="$LOGDIR/$PROJECT_NAME.build"
-OUTDIR="$TESTBED/profiled_${PROJECT_NAME}_out"
-mkdir -p "$LOGDIR" || exit 2
+OUT=${OUT:-$TESTBED/profiled_${PROJECT_NAME}}
+OUTDIR="$OUT/export"
+mkdir -p "$LOGDIR" "$OUT" || exit 2
+OUT=$(cd "$OUT" && pwd)
+OUTDIR="$OUT/export"
 
 # Classes a web build needs whether or not any scene names them. Empty by
 # default: the strip surface is only Node and Resource subclasses, and those
@@ -80,12 +99,15 @@ FAILED=0
 pass() { RESULTS+=("PASS|$1|${2:-}"); printf '  \033[32mPASS\033[0m  %s %s\n' "$1" "${2:-}"; }
 fail() { RESULTS+=("FAIL|$1|${2:-}"); FAILED=1; printf '  \033[31mFAIL\033[0m  %s %s\n' "$1" "${2:-}"; }
 phase() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
+# Windows programs (SCons, the editor) need C:/ paths, not Git Bash /c/ ones.
+winpath() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
 # ---------------------------------------------------------------- preflight --
 phase "Preflight"
 echo "  project  $PROJECT"
 echo "  profile  $PROFILE"
 echo "  logs     $LOGDIR"
+echo "  output   $OUT"
 [ -f "$PROJECT/project.godot" ] || { fail "preflight" "$PROJECT has no project.godot"; exit 1; }
 [ -x "$EDITOR_EXE" ] || { fail "preflight" "no editor at $EDITOR_EXE"; exit 1; }
 [ -d "$PLUGIN_SRC" ] || { fail "preflight" "no plugin at $PLUGIN_SRC"; exit 1; }
@@ -186,7 +208,7 @@ LOG="$LOGDIR/build-web-profiled.log"
 	echo "Set-Location \"$REPO\""
 	# The same flags run-local-gates.sh builds the shipped templates with, so the
 	# size reported against the previous template compares like with like.
-	echo "scons platform=web target=template_release threads=$THREADS webgpu=yes use_closure_compiler=yes production=yes optimize=size_extra lto=none build_profile=$PROFILE"
+	echo "scons platform=web target=template_release threads=$THREADS webgpu=yes use_closure_compiler=yes production=yes optimize=size_extra lto=none build_profile=$(winpath "$PROFILE")"
 	echo "exit \$LASTEXITCODE"
 } > "$PS1"
 echo "  building (log: $LOG)"
@@ -195,15 +217,25 @@ if powershell -NoProfile -ExecutionPolicy Bypass -File "$PS1" > "$LOG" 2>&1; the
 else
 	fail "build" "see $LOG"
 	grep -a "error:" "$LOG" | sed 's/.*error:/error:/' | sort -u | head -10 >&2
+	grep -a "^ERROR:" "$LOG" | head -3 >&2
+	[ -f "$ZIP.previous" ] && mv -f "$ZIP.previous" "$ZIP"
 	exit 1
 fi
-if [ -f "$ZIP.previous" ]; then
-	python "$REPO/misc/webgpu_scripts/profile_helper.py" size "$ZIP.previous" "$ZIP"
-fi
+TEMPLATE="$OUT/template.zip"
+cp "$ZIP" "$TEMPLATE" || { fail "build" "cannot copy the template to $OUT"; exit 1; }
 # Leave the profile beside the template it was built from. A template with a
 # profile next to it is a template that only fits one project, and that is
 # something an exporter can check for itself rather than being told.
-cp "$PROFILE" "$ZIP.build"
+cp "$PROFILE" "$TEMPLATE.build"
+# Put the shared template back. A stripped template left in bin/ would be
+# picked up by every later export and gate run, and only fits this project.
+if [ -f "$ZIP.previous" ]; then
+	python "$REPO/misc/webgpu_scripts/profile_helper.py" size "$ZIP.previous" "$TEMPLATE"
+	mv -f "$ZIP.previous" "$ZIP"
+else
+	rm -f "$ZIP"
+fi
+echo "  template $TEMPLATE"
 
 if [ "$SKIP_VERIFY" = 1 ]; then
 	exit $FAILED
@@ -217,20 +249,41 @@ phase "Verify"
 rm -rf "$PROJECT/.godot/exported" "$PROJECT/.godot/shader_cache"
 rm -rf "$OUTDIR" && mkdir -p "$OUTDIR" || { fail "verify" "cannot create $OUTDIR"; exit 1; }
 ELOG="$LOGDIR/export-profiled.log"
-if ! "$EDITOR_EXE" --path "$PROJECT" --export-release "$PRESET" "$OUTDIR/index.html" \
-		--rendering-method "$METHOD" --rendering-driver vulkan --verbose > "$ELOG" 2>&1; then
+# Export with the stripped template whatever the preset names: a preset that
+# points at the full engine would make the boot check prove nothing. The
+# preset file is restored from a copy afterwards.
+PRESETS="$PROJECT/export_presets.cfg"
+PRESETS_BACKUP="$LOGDIR/$PROJECT_NAME.export_presets.cfg.orig"
+cp "$PRESETS" "$PRESETS_BACKUP" || { fail "export" "no export_presets.cfg in $PROJECT"; exit 1; }
+restore_presets() { cp "$PRESETS_BACKUP" "$PRESETS"; }
+trap restore_presets EXIT
+if ! python "$REPO/misc/webgpu_scripts/profile_helper.py" preset "$PRESETS" "$PRESET" "$(winpath "$TEMPLATE")" "$THREADS"; then
+	fail "export" "cannot point preset \"$PRESET\" at the stripped template"
+	exit 1
+fi
+"$EDITOR_EXE" --path "$PROJECT" --export-release "$PRESET" "$OUTDIR/index.html" \
+	--rendering-method "$METHOD" --rendering-driver vulkan --verbose > "$ELOG" 2>&1
+export_rc=$?
+restore_presets
+trap - EXIT
+if [ "$export_rc" != 0 ]; then
 	fail "export" "see $ELOG"
 	exit 1
 fi
 [ -f "$OUTDIR/index.pck" ] || { fail "export" "no pck produced; see $ELOG"; exit 1; }
+if ! python "$REPO/misc/webgpu_scripts/profile_helper.py" same-engine "$TEMPLATE" "$OUTDIR/index.wasm"; then
+	fail "export" "the export does not carry the stripped engine"
+	exit 1
+fi
 pass "export" "($(grep -aco 'excluding shader' "$ELOG") shader variants excluded)"
+python "$REPO/misc/webgpu_scripts/profile_helper.py" download "$OUTDIR"
 
 if [ -z "$NODE" ] || [ ! -f "$TESTBED/boot-noflag.mjs" ]; then
 	fail "boot" "no boot harness at $TESTBED/boot-noflag.mjs"
 	exit 1
 fi
 PNG="$LOGDIR/boot-profiled.png"
-( cd "$TESTBED" && "$NODE" boot-noflag.mjs "$OUTDIR" "$PNG" "${BOOT_WAIT_MS:-40000}" ) > "$LOGDIR/boot-profiled.log" 2>&1
+( cd "$TESTBED" && BOOT_QUERY="$BOOT_QUERY_ARG" "$NODE" boot-noflag.mjs "$OUTDIR" "$PNG" "$BOOT_WAIT" ) > "$LOGDIR/boot-profiled.log" 2>&1
 BLOG="$PNG.stream.log"
 [ -f "$BLOG" ] || { fail "boot" "harness produced no console log"; exit 1; }
 
@@ -241,10 +294,17 @@ INERT_RE='Parameter "shader" is null|Condition "p_shader\.is_null\(\)" is true'
 PAGEERRS=$(grep -ac '^\[pageerror\]' "$BLOG")
 INVALID=$(grep -ac 'Invalid CommandBuffer' "$BLOG")
 UNKNOWN=$(grep -a '^\[error\].*ERROR:' "$BLOG" | grep -avcE "$INERT_RE")
+# The engine names a class the profile left out when something creates it.
+STRIPPED=$(grep -ao "Class '[A-Za-z0-9_]*' was left out of this build" "$BLOG" | sed "s/Class '\(.*\)' was.*/\1/" | sort -u | tr '\n' ' ')
 if [ "$UNKNOWN" != 0 ] || [ "$PAGEERRS" != 0 ] || [ "$INVALID" != 0 ]; then
 	fail "boot" "$UNKNOWN unexpected error(s), $PAGEERRS page error(s), $INVALID invalid command buffer(s)"
 	grep -a '^\[error\].*ERROR:' "$BLOG" | grep -avE "$INERT_RE" | head -10 >&2
-	echo "  A class the profile stripped but the project still needs reports itself here." >&2
+	if [ -n "$STRIPPED" ]; then
+		echo "  Stripped but used: $STRIPPED" >&2
+		echo "  List them in res://build_profile_keep.txt (one per line) and run this again." >&2
+	else
+		echo "  A class the profile stripped but the project still needs reports itself here." >&2
+	fi
 else
 	pass "boot" "(clean; screenshot $PNG)"
 fi
@@ -256,6 +316,7 @@ for r in "${RESULTS[@]}"; do
 	printf '  %-5s %-12s %s\n' "$status" "$name" "$detail"
 done
 if [ "$FAILED" = 0 ]; then
-	printf '\n  The template in bin/ now fits %s only. Rebuild it whenever the project grows.\n' "$PROJECT_NAME"
+	printf '\n  %s/template.zip fits %s only. Run this again whenever the project grows.\n' "$OUT" "$PROJECT_NAME"
+	printf '  The boot check covers what %s ms of the game exercises; --boot-query can drive it further.\n' "$BOOT_WAIT"
 fi
 exit $FAILED
