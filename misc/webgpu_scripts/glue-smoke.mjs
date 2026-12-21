@@ -32,6 +32,13 @@ const templateDir = path.resolve(process.argv[2] ?? 'template');
 const pckPath = path.resolve(process.argv[3] ?? 'glue.pck');
 const iwerPath = process.env.IWER_JS ?? path.join(process.cwd(), 'node_modules/iwer/build/iwer.min.js');
 
+// The export's own config carries every file's size; the loader reports a
+// file without one as an error, so the fixture passes them the same way.
+const fileSizes = {
+	'godot.wasm': fs.statSync(path.join(templateDir, 'godot.wasm')).size,
+	'index.pck': fs.statSync(pckPath).size,
+};
+
 const PAGE = `<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><title>glue-smoke</title></head>
@@ -39,7 +46,7 @@ const PAGE = `<!DOCTYPE html>
 <canvas id="canvas"></canvas>
 <script src="/godot.js"></script>
 <script>
-new Engine({ 'canvasResizePolicy': 1, 'experimentalWebGPU': false }).startGame({ 'executable': 'godot', 'mainPack': 'index.pck' })
+new Engine({ 'canvasResizePolicy': 1, 'experimentalWebGPU': false, 'fileSizes': ${JSON.stringify(fileSizes)} }).startGame({ 'executable': 'godot', 'mainPack': 'index.pck' })
 	.catch(function (e) { console.error('startGame failed: ' + e); });
 </script>
 </body>
