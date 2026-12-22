@@ -203,6 +203,20 @@ bool sc_skip_sscs() {
 	return ((sc_packed_1() >> 18) & 1U) != 0;
 }
 
+bool sc_skip_directional_lights() {
+	return ((sc_packed_1() >> 19) & 1U) != 0;
+}
+
+// True when the scene has exactly one directional light. Its data is then read
+// through a constant index, which is much cheaper than a variable one on phone GPUs.
+bool sc_single_directional_light() {
+	return ((sc_packed_1() >> 20) & 1U) != 0;
+}
+
+uint sc_directional_lights(uint bound) {
+	return sc_skip_directional_lights() ? 0 : (sc_single_directional_light() ? 1 : bound);
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;

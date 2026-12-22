@@ -2412,10 +2412,12 @@ void fragment_shader(in SceneData scene_data) {
 			// Only process the first light's shadow for vertex lighting.
 			for (uint i = 0; i < 1; i++) {
 #else
-		for (uint i = 0; i < 8; i++) {
-			if (i >= scene_data.directional_light_count) {
+		for (uint light_number = 0; light_number < 8; light_number++) {
+			if (light_number >= sc_directional_lights(scene_data.directional_light_count)) {
 				break;
 			}
+
+			const uint i = sc_single_directional_light() ? 0 : light_number;
 #endif
 
 				if (!bool(directional_lights.data[i].mask & instances.data[instance_index].layer_mask)) {
@@ -2667,10 +2669,12 @@ void fragment_shader(in SceneData scene_data) {
 
 #ifndef USE_VERTEX_LIGHTING
 
-		for (uint i = 0; i < 8; i++) {
-			if (i >= scene_data.directional_light_count) {
+		for (uint light_number = 0; light_number < 8; light_number++) {
+			if (light_number >= sc_directional_lights(scene_data.directional_light_count)) {
 				break;
 			}
+
+			const uint i = sc_single_directional_light() ? 0 : light_number;
 
 			if (!bool(directional_lights.data[i].mask & instances.data[instance_index].layer_mask)) {
 				continue; //not masked
