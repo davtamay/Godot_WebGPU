@@ -140,8 +140,8 @@ void godot_js_webgpu_publish_pipeline_keys(const char *p_text);
 // 0 when the page URL carries ?nofastpath (benchmark A/B switch for the
 // identity bundle fast path).
 int godot_js_webgpu_use_fastpath();
-// 0 when the page URL carries ?noindirect (benchmark A/B switch for
-// indirect draw parameters in cached bundles).
+// 0 on tile-based GPUs or with ?noindirect, 1 elsewhere or with ?indirect
+// (indirect draw parameters in cached bundles).
 int godot_js_webgpu_use_indirect();
 // 0 when the page URL carries ?nodiff (benchmark A/B switch for the
 // range-diffed dynamic slice flush).
@@ -454,7 +454,7 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	}
 	use_indirect_params = godot_js_webgpu_use_indirect() != 0;
 	if (!use_indirect_params) {
-		print_line("WebGPU: indirect bundle draw parameters disabled (?noindirect).");
+		print_verbose("WebGPU: cached bundles record literal draw parameters.");
 	}
 	use_diff_flush = godot_js_webgpu_use_diff_flush() != 0;
 	use_zero_skip = godot_js_webgpu_use_zero_skip() != 0;
