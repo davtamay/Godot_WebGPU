@@ -140,6 +140,14 @@ public:
 				uint32_t skip_omni_shadows : 1;
 				uint32_t skip_spot_shadows : 1;
 				uint32_t skip_area_shadows : 1;
+				uint32_t skip_fog : 1;
+				uint32_t skip_volumetric_fog : 1;
+				uint32_t skip_decals : 1;
+				uint32_t skip_reflection_probes : 1;
+				uint32_t skip_gi_buffers : 1;
+				uint32_t skip_ssil : 1;
+				uint32_t skip_ssr : 1;
+				uint32_t skip_sscs : 1;
 			};
 		};
 

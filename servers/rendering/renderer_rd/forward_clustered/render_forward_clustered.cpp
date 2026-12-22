@@ -834,6 +834,20 @@ uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render
 	return uniform_buffer_index;
 }
 
+// Call after _setup_environment(), whose results it reads.
+void RenderForwardClustered::_skip_unused_features(const RenderDataRD *p_render_data, bool p_using_gi_buffers, SceneShaderForwardClustered::ShaderSpecialization &r_specialization) {
+	r_specialization.skip_fog = p_render_data->environment.is_null() || !environment_get_fog_enabled(p_render_data->environment);
+	r_specialization.skip_volumetric_fog = !scene_state.ubo.volumetric_fog_enabled;
+	// Whether the scene has any at all, not whether one is in view, so that
+	// moving the camera does not switch pipelines.
+	r_specialization.skip_decals = !RendererRD::TextureStorage::get_singleton()->has_decal_instances();
+	r_specialization.skip_reflection_probes = !RendererRD::LightStorage::get_singleton()->has_reflection_probe_instances();
+	r_specialization.skip_gi_buffers = !p_using_gi_buffers;
+	r_specialization.skip_ssil = !(scene_state.ubo.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SSIL);
+	r_specialization.skip_ssr = !(scene_state.ubo.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SSR);
+	r_specialization.skip_sscs = !(scene_state.ubo.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SSCS);
+}
+
 void RenderForwardClustered::SceneState::grow_instance_buffer(RenderListType p_render_list, uint32_t p_req_element_count, bool p_append) {
 	if (p_req_element_count > 0) {
 		if (instance_buffer[p_render_list].get_size(0u) < p_req_element_count * sizeof(SceneState::InstanceData)) {
@@ -2345,6 +2359,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	_update_render_base_uniform_set();
 
 	uint32_t opaque_pass_uniform_buffer_index = _setup_environment(p_render_data, is_reflection_probe, screen_size, screen_size, p_default_bg_color, true, using_motion_pass);
+	_skip_unused_features(p_render_data, using_sdfgi || using_voxelgi, base_specialization);
 
 	RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, p_render_data, is_multiview, radiance_texture, samplers, opaque_pass_uniform_buffer_index, true);
 
@@ -2567,6 +2582,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	bool color_resolved_in_pass = false;
 	uint32_t transparent_pass_uniform_buffer_index = _setup_environment(p_render_data, is_reflection_probe, screen_size, screen_size, p_default_bg_color, false);
+	_skip_unused_features(p_render_data, using_sdfgi || using_voxelgi, base_specialization);
 
 	rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_ALPHA, p_render_data, is_multiview, radiance_texture, samplers, transparent_pass_uniform_buffer_index, true);
 
