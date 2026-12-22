@@ -813,6 +813,7 @@ public:
 	/* DECAL INSTANCE API */
 
 	bool owns_decal_instance(RID p_rid) const { return decal_instance_owner.owns(p_rid); }
+	bool has_decal_instances() const { return decal_instance_owner.get_rid_count() > 0; }
 
 	virtual RID decal_instance_create(RID p_decal) override;
 	virtual void decal_instance_free(RID p_decal_instance) override;

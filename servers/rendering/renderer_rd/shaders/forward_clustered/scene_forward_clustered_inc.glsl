@@ -169,6 +169,40 @@ bool sc_skip_area_shadows() {
 	return ((sc_packed_1() >> 10) & 1U) != 0;
 }
 
+// True when the scene or the view does not use the feature. Its code then
+// compiles out; a branch that is never taken still costs phone GPUs time.
+bool sc_skip_fog() {
+	return ((sc_packed_1() >> 11) & 1U) != 0;
+}
+
+bool sc_skip_volumetric_fog() {
+	return ((sc_packed_1() >> 12) & 1U) != 0;
+}
+
+bool sc_skip_decals() {
+	return ((sc_packed_1() >> 13) & 1U) != 0;
+}
+
+bool sc_skip_reflection_probes() {
+	return ((sc_packed_1() >> 14) & 1U) != 0;
+}
+
+bool sc_skip_gi_buffers() {
+	return ((sc_packed_1() >> 15) & 1U) != 0;
+}
+
+bool sc_skip_ssil() {
+	return ((sc_packed_1() >> 16) & 1U) != 0;
+}
+
+bool sc_skip_ssr() {
+	return ((sc_packed_1() >> 17) & 1U) != 0;
+}
+
+bool sc_skip_sscs() {
+	return ((sc_packed_1() >> 18) & 1U) != 0;
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;
