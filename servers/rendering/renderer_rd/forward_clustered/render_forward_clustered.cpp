@@ -31,7 +31,6 @@
 #include "render_forward_clustered.h"
 
 #include "core/config/project_settings.h"
-#include "core/os/os.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
@@ -2343,14 +2342,25 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	const bool render_motion_pass = !render_list[RENDER_LIST_MOTION].elements.is_empty();
 	// The plain color pass and the sky share color and depth. Keep intermediate
 	// draws, resolves and compositor callbacks at their original boundaries.
-	const bool merge_sky = prefer_opaque_sky_pass && use_msaa && !is_multiview && !is_reflection_probe &&
-			(draw_sky || draw_sky_fog_only) && !(color_pass_flags & (COLOR_PASS_FLAG_SEPARATE_SPECULAR | COLOR_PASS_FLAG_MOTION_VECTORS)) &&
+	const bool can_merge_passes = prefer_opaque_sky_pass && use_msaa && !is_multiview && !is_reflection_probe && !(color_pass_flags & (COLOR_PASS_FLAG_SEPARATE_SPECULAR | COLOR_PASS_FLAG_MOTION_VECTORS)) &&
 			!using_motion_pass && !render_motion_pass && !debug_voxelgis && !debug_sdfgi_probes &&
 			!rb->has_texture(RB_SCOPE_VRS, RB_TEXTURE) && !_has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_OPAQUE, p_render_data);
+	const bool merge_sky = can_merge_passes && (draw_sky || draw_sky_fog_only);
+	// Transparent objects join the pass too unless something reads the image,
+	// its depth or its normals before they draw. The samples then never leave
+	// tile memory: the pass resolves them as it ends.
+	RID merged_framebuffer;
+	if (can_merge_passes && rb_data.is_valid() && RD::get_singleton()->prefers_in_pass_msaa_resolve() &&
+			!scene_state.used_screen_texture && !scene_state.used_depth_texture && !scene_state.used_normal_texture && !ce_needs_normal_roughness &&
+			!_has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_SKY, p_render_data) && !_has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT, p_render_data)) {
+		merged_framebuffer = rb_data->get_color_pass_fb_with_resolve(0);
+	}
+	const bool merge_transparent = merged_framebuffer.is_valid();
+	const Span<char> opaque_pass_label = merge_transparent ? Span<char>("Render Opaque Pass, Sky and Transparent Pass") : (merge_sky ? Span<char>("Render Opaque Pass and Sky") : Span<char>("Render Opaque Pass"));
 
-	RENDER_TIMESTAMP(merge_sky ? "Render Opaque Pass and Sky" : "Render Opaque Pass");
+	RENDER_TIMESTAMP(merge_transparent ? "Render Opaque Pass, Sky and Transparent Pass" : (merge_sky ? "Render Opaque Pass and Sky" : "Render Opaque Pass"));
 
-	RD::get_singleton()->draw_command_begin_label(merge_sky ? Span<char>("Render Opaque Pass and Sky") : Span<char>("Render Opaque Pass"));
+	RD::get_singleton()->draw_command_begin_label(opaque_pass_label);
 
 	p_render_data->scene_data->directional_light_count = p_render_data->directional_light_count;
 	p_render_data->scene_data->opaque_prepass_threshold = 0.0f;
@@ -2362,6 +2372,32 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	_skip_unused_features(p_render_data, using_sdfgi || using_voxelgi, base_specialization);
 
 	RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, p_render_data, is_multiview, radiance_texture, samplers, opaque_pass_uniform_buffer_index, true);
+
+	// The transparent pass's own environment and uniforms. When it shares the
+	// opaque pass they have to exist before that pass begins.
+	SceneShaderForwardClustered::ShaderSpecialization transparent_specialization = base_specialization;
+	RID transparent_rp_uniform_set;
+	auto setup_transparent_pass = [&]() {
+		uint32_t transparent_pass_uniform_buffer_index = _setup_environment(p_render_data, is_reflection_probe, screen_size, screen_size, p_default_bg_color, false);
+		_skip_unused_features(p_render_data, using_sdfgi || using_voxelgi, transparent_specialization);
+		transparent_rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_ALPHA, p_render_data, is_multiview, radiance_texture, samplers, transparent_pass_uniform_buffer_index, true);
+	};
+	if (merge_transparent) {
+		if (using_upscaling) {
+			rb->ensure_upscaled();
+		}
+		if (global_surface_data.screen_texture_used) {
+			_render_buffers_ensure_screen_texture(p_render_data);
+		}
+		if (global_surface_data.depth_texture_used) {
+			_render_buffers_ensure_depth_texture(p_render_data);
+		}
+		setup_transparent_pass();
+	}
+	const uint32_t transparent_color_pass_flags = (color_pass_flags | uint32_t(COLOR_PASS_FLAG_TRANSPARENT)) & ~uint32_t(COLOR_PASS_FLAG_SEPARATE_SPECULAR | COLOR_PASS_FLAG_MOTION_VECTORS); // Motion vectors should not be overwritten by transparent objects.
+	auto transparent_list_params = [&]() {
+		return RenderListParameters(render_list[RENDER_LIST_ALPHA].elements.ptr(), render_list[RENDER_LIST_ALPHA].element_info.ptr(), render_list[RENDER_LIST_ALPHA].elements.size(), reverse_cull, PASS_MODE_COLOR, transparent_color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, transparent_rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, transparent_specialization, !is_reflection_probe);
+	};
 
 	{
 		{
@@ -2380,7 +2416,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			}
 
 			uint32_t opaque_color_pass_flags = using_motion_pass ? (color_pass_flags & ~uint32_t(COLOR_PASS_FLAG_MOTION_VECTORS)) : color_pass_flags;
-			RID opaque_framebuffer = using_motion_pass ? rb_data->get_color_pass_fb(opaque_color_pass_flags) : color_framebuffer;
+			RID opaque_framebuffer = merge_transparent ? merged_framebuffer : (using_motion_pass ? rb_data->get_color_pass_fb(opaque_color_pass_flags) : color_framebuffer);
 			RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_COLOR, opaque_color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
 			RD::FramebufferFormatID fb_format = RD::get_singleton()->framebuffer_get_format(opaque_framebuffer);
 			render_list_params.framebuffer_format = fb_format;
@@ -2388,6 +2424,11 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			_render_list(draw_list, fb_format, &render_list_params, 0, render_list_params.element_count);
 			if (merge_sky) {
 				sky.draw_sky(draw_list, rb, p_render_data->environment, opaque_framebuffer, time, sky_luminance_multiplier, sky_brightness_multiplier);
+			}
+			if (merge_transparent && !render_list[RENDER_LIST_ALPHA].elements.is_empty()) {
+				RenderListParameters transparent_params = transparent_list_params();
+				transparent_params.framebuffer_format = fb_format;
+				_render_list(draw_list, fb_format, &transparent_params, 0, transparent_params.element_count);
 			}
 			RD::get_singleton()->draw_list_end();
 		}
@@ -2576,36 +2617,31 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT, p_render_data);
 	}
 
-	RENDER_TIMESTAMP("Render 3D Transparent Pass");
+	bool color_resolved_in_pass = merge_transparent;
+	if (!merge_transparent) {
+		RENDER_TIMESTAMP("Render 3D Transparent Pass");
 
-	RD::get_singleton()->draw_command_begin_label("Render 3D Transparent Pass");
+		RD::get_singleton()->draw_command_begin_label("Render 3D Transparent Pass");
 
-	bool color_resolved_in_pass = false;
-	uint32_t transparent_pass_uniform_buffer_index = _setup_environment(p_render_data, is_reflection_probe, screen_size, screen_size, p_default_bg_color, false);
-	_skip_unused_features(p_render_data, using_sdfgi || using_voxelgi, base_specialization);
+		setup_transparent_pass();
 
-	rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_ALPHA, p_render_data, is_multiview, radiance_texture, samplers, transparent_pass_uniform_buffer_index, true);
-
-	{
-		uint32_t transparent_color_pass_flags = (color_pass_flags | uint32_t(COLOR_PASS_FLAG_TRANSPARENT)) & ~uint32_t(COLOR_PASS_FLAG_SEPARATE_SPECULAR);
-		// Motion vectors should not be overwritten by transparent objects.
-		transparent_color_pass_flags &= ~uint32_t(COLOR_PASS_FLAG_MOTION_VECTORS);
-
-		RID alpha_framebuffer = rb_data.is_valid() ? rb_data->get_color_pass_fb(transparent_color_pass_flags) : color_only_framebuffer;
-		if (rb_data.is_valid() && use_msaa && RD::get_singleton()->prefers_in_pass_msaa_resolve()) {
-			// Resolve the color as the transparent pass ends instead of in a
-			// pass of its own afterwards, which reads every sample back.
-			const RID resolving_framebuffer = rb_data->get_color_pass_fb_with_resolve(transparent_color_pass_flags);
-			if (resolving_framebuffer.is_valid()) {
-				alpha_framebuffer = resolving_framebuffer;
-				color_resolved_in_pass = true;
+		{
+			RID alpha_framebuffer = rb_data.is_valid() ? rb_data->get_color_pass_fb(transparent_color_pass_flags) : color_only_framebuffer;
+			if (rb_data.is_valid() && use_msaa && RD::get_singleton()->prefers_in_pass_msaa_resolve()) {
+				// Resolve the color as the transparent pass ends instead of in a
+				// pass of its own afterwards, which reads every sample back.
+				const RID resolving_framebuffer = rb_data->get_color_pass_fb_with_resolve(transparent_color_pass_flags);
+				if (resolving_framebuffer.is_valid()) {
+					alpha_framebuffer = resolving_framebuffer;
+					color_resolved_in_pass = true;
+				}
 			}
+			RenderListParameters render_list_params = transparent_list_params();
+			_render_list_with_draw_list(&render_list_params, alpha_framebuffer, RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0u, p_render_data->render_region);
 		}
-		RenderListParameters render_list_params(render_list[RENDER_LIST_ALPHA].elements.ptr(), render_list[RENDER_LIST_ALPHA].element_info.ptr(), render_list[RENDER_LIST_ALPHA].elements.size(), reverse_cull, PASS_MODE_COLOR, transparent_color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
-		_render_list_with_draw_list(&render_list_params, alpha_framebuffer, RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0u, p_render_data->render_region);
-	}
 
-	RD::get_singleton()->draw_command_end_label();
+		RD::get_singleton()->draw_command_end_label();
+	}
 
 	if (rb_data.is_valid() && use_msaa) {
 		RENDER_TIMESTAMP("> Resolve MSAA (Post-Transparent)");
@@ -5329,7 +5365,7 @@ void RenderForwardClustered::_update_shader_quality_settings() {
 
 RenderForwardClustered::RenderForwardClustered() {
 	singleton = this;
-	prefer_opaque_sky_pass = RD::get_singleton()->get_device_api_name() == "WebGPU" && OS::get_singleton()->has_feature("web_android");
+	prefer_opaque_sky_pass = RD::get_singleton()->prefers_render_pass_effects();
 
 	/* SCENE SHADER */
 

@@ -903,6 +903,8 @@ public:
 	WGPURenderPipeline _build_render_pipeline(const ShaderInfo *shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket = nullptr, uint64_t *r_key = nullptr, LocalVector<uint32_t> *r_description = nullptr);
 	WGPUComputePipeline _create_compute_pipeline(const ShaderInfo *p_shader, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket = nullptr, uint64_t *r_key = nullptr, LocalVector<uint32_t> *r_description = nullptr);
 	bool _pipeline_key(PipelineInfo *p_pipeline, LocalVector<uint32_t> *r_description = nullptr);
+	PipelineInfo *_find_identical_pipeline(PipelineInfo *p_pipeline);
+	bool _share_identical_pipeline(PipelineInfo *p_pipeline, bool &r_compiling);
 	bool _kick_recorded_pipeline(const ShaderInfo *p_shader, const LocalVector<uint32_t> &p_description, PipelineAsyncTicket *p_ticket);
 	void _precompile_recorded(const ShaderInfo *p_shader);
 	void _pump_precompiles();
@@ -946,6 +948,11 @@ public:
 		PipelineAsyncTicket *ticket = nullptr;
 	};
 	HashMap<uint64_t, PrecompiledPipeline> pipeline_precompiled;
+	// One scene pipeline per _pipeline_key that is compiled, compiling or was
+	// asked for first. The engine keys pipelines by framebuffer format, which
+	// includes details WebGPU has no use for (a resolve target, usage flags),
+	// so it can create the same WebGPU pipeline several times.
+	HashMap<uint64_t, PipelineInfo *> pipelines_by_key;
 	// Recorded pipelines waiting for a compile slot: starting every one at
 	// once (125 in one game) made a phone's GPU process fail. At most
 	// precompile_max compile at a time (?precompilemax=N, 0 = no limit).
