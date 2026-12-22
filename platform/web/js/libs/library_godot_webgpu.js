@@ -653,6 +653,19 @@ const GodotWebGPU = {
 		return (/Android|iPhone|iPad|iPod|Quest|OculusBrowser/).test(ua) || (ua.indexOf('Mac') >= 0 && navigator.maxTouchPoints > 1);
 	},
 
+	godot_js_webgpu_prefers_render_pass_effects__deps: ['$GodotWebGPUTiled'],
+	godot_js_webgpu_prefers_render_pass_effects__sig: 'i',
+	godot_js_webgpu_prefers_render_pass_effects: function () {
+		// Tile-based GPUs run full-screen filters faster as render passes
+		// than as compute dispatches. ?computeglow keeps the compute path,
+		// ?rasterglow forces render passes, for A/B.
+		const search = window.location.search;
+		if (search.indexOf('computeglow') >= 0) {
+			return 0;
+		}
+		return search.indexOf('rasterglow') >= 0 || GodotWebGPUTiled() ? 1 : 0;
+	},
+
 	godot_js_webgpu_precompile_max__sig: 'i',
 	godot_js_webgpu_precompile_max: function () {
 		// ?precompilemax=N caps the recorded pipelines compiling at once

@@ -32,6 +32,7 @@
 #include "render_scene_buffers_rd.compat.inc"
 
 #include "core/object/class_db.h"
+#include "servers/rendering/renderer_rd/effects/copy_effects.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/rendering_device_binds.h"
 #include "servers/rendering/rendering_server.h" // IWYU pragma: keep // Needed to bind RSE enums.
@@ -615,7 +616,13 @@ void RenderSceneBuffersRD::allocate_blur_textures() {
 	}
 
 	create_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, get_base_data_format(), usage_bits, RD::TEXTURE_SAMPLES_1, blur_size, view_count, mipmaps_required);
-	create_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, get_base_data_format(), usage_bits, RD::TEXTURE_SAMPLES_1, Size2i(blur_size.x >> 1, blur_size.y >> 1), view_count, mipmaps_required - 1);
+	const Size2i glow_size(blur_size.x >> 1, blur_size.y >> 1);
+	if (can_be_storage && RendererRD::CopyEffects::get_singleton()->prefers_glow_render_passes()) {
+		usage_bits |= RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT;
+		// Without storage usage, so tile-based GPUs keep it compressed.
+		create_texture(RB_SCOPE_BUFFERS, RB_TEX_GLOW_STEP, get_base_data_format(), RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT, RD::TEXTURE_SAMPLES_1, glow_size, view_count, mipmaps_required - 1);
+	}
+	create_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, get_base_data_format(), usage_bits, RD::TEXTURE_SAMPLES_1, glow_size, view_count, mipmaps_required - 1);
 
 	// TODO redo this:
 	if (!can_be_storage) {

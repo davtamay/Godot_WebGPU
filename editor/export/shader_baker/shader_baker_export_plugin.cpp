@@ -179,6 +179,13 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
 		_customize_shader_version(&bokeh_raster, bokeh_version);
 		bokeh_raster.version_free(bokeh_version);
 
+		// The glow draws with render passes on tile-based GPUs, whatever the host does.
+		GlowRasterShaderRD glow_raster;
+		glow_raster.initialize({ "\n#define MODE_HORIZONTAL\n", "\n#define MODE_VERTICAL\n" });
+		RID glow_raster_version = glow_raster.version_create();
+		_customize_shader_version(&glow_raster, glow_raster_version);
+		glow_raster.version_free(glow_raster_version);
+
 		OctmapDownsamplerRasterShaderRD octmap_downsampler_raster;
 		octmap_downsampler_raster.initialize({ "" });
 		RID octmap_downsampler_version = octmap_downsampler_raster.version_create();

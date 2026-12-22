@@ -995,6 +995,11 @@ public:
 	// that last draws to the image costs far less.
 	virtual bool prefers_in_pass_msaa_resolve() const { return false; }
 
+	// Full-screen filters that exist both as compute and as render passes with
+	// the same result should use render passes. Tile-based GPUs compress render
+	// targets and keep them in tile memory; compute writes get neither.
+	virtual bool prefers_render_pass_effects() const { return false; }
+
 	virtual bool is_composite_alpha_supported(CommandQueueID p_queue) const { return false; }
 
 	virtual DriverWorkarounds get_driver_workarounds() const { return DriverWorkarounds(); }

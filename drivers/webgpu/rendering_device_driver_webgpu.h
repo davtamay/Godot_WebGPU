@@ -1012,6 +1012,8 @@ public:
 	bool record_pipelines = false;
 	// ?classicmsaa: resolve multisampled color in a pass of its own, as before.
 	bool use_in_pass_msaa_resolve = true;
+	// The GPU renders in tiles (see prefers_render_pass_effects).
+	bool use_render_pass_effects = false;
 	HashSet<uint64_t> pipeline_recorded_keys;
 	HashMap<uint64_t, RecordedPipeline> pipeline_recorded_descriptions;
 	bool pipeline_recorded_keys_dirty = false;
@@ -1325,6 +1327,7 @@ public:
 	// every sample (command_resolve_texture); on the tile-based GPUs of phones
 	// that is a full read of the multisampled image from memory.
 	virtual bool prefers_in_pass_msaa_resolve() const override { return use_in_pass_msaa_resolve; }
+	virtual bool prefers_render_pass_effects() const override { return use_render_pass_effects; }
 
 	// Driver-internal (non-RDD) helper: the current acquired texture of a swap
 	// chain, as a native handle for texture_create_from_extension. Used by the
