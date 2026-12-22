@@ -617,6 +617,19 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 				Size2i vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
 				RID source = rb->get_internal_texture(l);
 				RID dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, 0);
+
+				if (copy_effects->prefers_glow_render_passes() && luminance_texture.is_null()) {
+					const float strength = environment_get_glow_strength(p_render_data->environment);
+					copy_effects->gaussian_glow_render_passes(source, rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_GLOW_STEP, l, 0), dest, vp_size, strength, true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment));
+					for (int i = 1; i < (max_glow_index + 1); i++) {
+						source = dest;
+						vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, i);
+						dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, i);
+						copy_effects->gaussian_glow_render_passes(source, rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_GLOW_STEP, l, i), dest, vp_size, strength);
+					}
+					continue;
+				}
+
 				copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment), true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment), luminance_texture, auto_exposure_scale);
 
 				for (int i = 1; i < (max_glow_index + 1); i++) {

@@ -86,6 +86,21 @@ CopyEffects::CopyEffects(BitField<RasterEffects> p_raster_effects) {
 		}
 	}
 
+	// Less than half the time of the compute glow on an Adreno 830.
+	glow_raster.enabled = !raster_effects.has_flag(RASTER_EFFECT_GAUSSIAN_BLUR) && RD::get_singleton()->prefers_render_pass_effects();
+	if (glow_raster.enabled) {
+		// The shader baker lists these modes too.
+		glow_raster.shader.initialize({ "\n#define MODE_HORIZONTAL\n", "\n#define MODE_VERTICAL\n" });
+		glow_raster.shader_version = glow_raster.shader.version_create();
+		for (int i = 0; i < GLOW_RASTER_MAX; i++) {
+			glow_raster.pipelines[i].setup(glow_raster.shader.version_get_shader(glow_raster.shader_version, i), RD::RENDER_PRIMITIVE_TRIANGLES, RD::PipelineRasterizationState(), RD::PipelineMultisampleState(), RD::PipelineDepthStencilState(), RD::PipelineColorBlendState::create_disabled(), 0);
+		}
+	} else {
+		for (int i = 0; i < GLOW_RASTER_MAX; i++) {
+			glow_raster.pipelines[i].clear();
+		}
+	}
+
 	{
 		Vector<String> copy_modes;
 		copy_modes.push_back("\n#define MODE_GAUSSIAN_BLUR\n");
@@ -391,6 +406,10 @@ CopyEffects::CopyEffects(BitField<RasterEffects> p_raster_effects) {
 CopyEffects::~CopyEffects() {
 	for (int i = 0; i < COPY_MODE_MAX; i++) {
 		copy.pipelines[i].free();
+	}
+
+	if (glow_raster.enabled) {
+		glow_raster.shader.version_free(glow_raster.shader_version);
 	}
 
 	if (raster_effects.has_flag(RASTER_EFFECT_GAUSSIAN_BLUR)) {
@@ -896,6 +915,43 @@ void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, con
 
 	RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_size.width, p_size.height, 1);
 	RD::get_singleton()->compute_list_end();
+}
+
+void CopyEffects::gaussian_glow_render_passes(RID p_source_rd_texture, RID p_temp_texture, RID p_dest_texture, const Size2i &p_size, float p_strength, bool p_first_pass, float p_luminance_cap, float p_exposure, float p_bloom, float p_hdr_bleed_threshold, float p_hdr_bleed_scale) {
+	ERR_FAIL_COND_MSG(!glow_raster.enabled, "Can't use the render pass version of the gaussian glow.");
+
+	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+	ERR_FAIL_NULL(uniform_set_cache);
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	ERR_FAIL_NULL(material_storage);
+
+	GlowRasterPushConstant push_constant;
+	memset(&push_constant, 0, sizeof(GlowRasterPushConstant));
+	push_constant.size[0] = p_size.x;
+	push_constant.size[1] = p_size.y;
+	push_constant.flags = p_first_pass ? GLOW_RASTER_FLAG_FIRST_PASS : 0;
+	push_constant.glow_strength = p_strength;
+	push_constant.glow_bloom = p_bloom;
+	push_constant.glow_hdr_threshold = p_hdr_bleed_threshold;
+	push_constant.glow_hdr_scale = p_hdr_bleed_scale;
+	push_constant.glow_exposure = p_exposure;
+	push_constant.glow_luminance_cap = p_luminance_cap;
+
+	RID default_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+
+	for (int i = 0; i < GLOW_RASTER_MAX; i++) {
+		RD::Uniform u_source(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ default_sampler, i == GLOW_RASTER_HORIZONTAL ? p_source_rd_texture : p_temp_texture }));
+		RID framebuffer = FramebufferCacheRD::get_singleton()->get_cache(i == GLOW_RASTER_HORIZONTAL ? p_temp_texture : p_dest_texture);
+		RID shader = glow_raster.shader.version_get_shader(glow_raster.shader_version, i);
+		ERR_FAIL_COND(shader.is_null());
+
+		RD::DrawListID draw_list = RD::get_singleton()->draw_list_begin(framebuffer, RD::DRAW_IGNORE_COLOR_ALL);
+		RD::get_singleton()->draw_list_bind_render_pipeline(draw_list, glow_raster.pipelines[i].get_render_pipeline(RD::INVALID_ID, RD::get_singleton()->framebuffer_get_format(framebuffer)));
+		RD::get_singleton()->draw_list_bind_uniform_set(draw_list, uniform_set_cache->get_cache(shader, 0, u_source), 0);
+		RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, sizeof(GlowRasterPushConstant));
+		RD::get_singleton()->draw_list_draw(draw_list, false, 1u, 3u);
+		RD::get_singleton()->draw_list_end();
+	}
 }
 
 void CopyEffects::gaussian_glow_downsample_raster(RID p_source_rd_texture, RID p_dest_texture, float p_luminance_multiplier, const Size2i &p_size, float p_strength, bool p_first_pass, float p_luminance_cap, float p_exposure, float p_bloom, float p_hdr_bleed_threshold, float p_hdr_bleed_scale) {
