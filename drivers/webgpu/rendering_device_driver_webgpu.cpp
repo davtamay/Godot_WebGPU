@@ -3274,9 +3274,11 @@ RenderingDeviceDriver::TextureID RenderingDeviceDriverWebGPU::texture_create(con
 		texture_desc.usage = usage;
 		print_verbose("WebGPU: dropped storage usage from a texture that is read as sRGB (a view cannot have both).");
 	}
-	// Declaring a view format can cost a driver's lossless compression, so
-	// only ask when the sibling can actually be used.
-	const bool declare_srgb_sibling = srgb_sibling != WGPUTextureFormat_Undefined && (usage & WGPUTextureUsage_StorageBinding) == 0 && !transient_attachment;
+	// Declaring a view format can cost a GPU its lossless compression of the
+	// texture. A single-sampled one may still be shared later (Texture2DRD
+	// reads any RD texture as sRGB), but a multisampled one is only ever
+	// drawn to and resolved, so it declares the sibling only if listed.
+	const bool declare_srgb_sibling = srgb_sibling != WGPUTextureFormat_Undefined && (srgb_sibling_shareable || p_format.samples == TEXTURE_SAMPLES_1) && (usage & WGPUTextureUsage_StorageBinding) == 0 && !transient_attachment;
 	if (declare_srgb_sibling) {
 		texture_desc.viewFormatCount = 1;
 		texture_desc.viewFormats = &srgb_sibling;
