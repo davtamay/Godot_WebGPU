@@ -6153,6 +6153,13 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 	// the start-up compiles (and a second time when the recorded list had
 	// already started them).
 	const bool skippable = pipeline->shader != nullptr && (pipeline->shader->draws_skippable_while_compiling || (pipeline->shader->draws_skippable_during_startup && !_past_startup()));
+	if (pipeline->render_pipeline == nullptr) {
+		bool compiling = false;
+		if (!_share_identical_pipeline(pipeline, compiling) && compiling && g_compile_skip_enabled && skippable) {
+			cb_info->render_skip_draws = true; // As below, for the identical one.
+			return;
+		}
+	}
 	if (g_compile_skip_enabled && pipeline->render_pipeline == nullptr && (pipeline->async_ticket != nullptr || pipeline->compile_queued || pipeline->kick_deferred) && skippable) {
 		// Its background compile has not finished. Creating it here would
 		// compile it a second time, synchronously, and the browser's GPU
@@ -6799,6 +6806,10 @@ RenderingDeviceDriver::PipelineID RenderingDeviceDriverWebGPU::render_pipeline_c
 	pipeline->render_constants.resize(p_specialization_constants.size());
 	for (uint32_t i = 0; i < p_specialization_constants.size(); i++) {
 		pipeline->render_constants[i] = p_specialization_constants[i];
+	}
+	bool compiling = false;
+	if (_share_identical_pipeline(pipeline, compiling) || compiling) {
+		return PipelineID(pipeline); // Nothing to compile (see pipelines_by_key).
 	}
 	pipeline_warm_queue.push_back(pipeline);
 	_replay_if_recorded(pipeline);
@@ -7783,6 +7794,47 @@ void RenderingDeviceDriverWebGPU::_publish_pipeline_keys() {
 	godot_js_webgpu_publish_pipeline_keys(text.utf8().get_data());
 }
 
+RenderingDeviceDriverWebGPU::PipelineInfo *RenderingDeviceDriverWebGPU::_find_identical_pipeline(PipelineInfo *p_pipeline) {
+	if (!p_pipeline->shader->draws_skippable_while_compiling || !_pipeline_key(p_pipeline)) {
+		return nullptr;
+	}
+	PipelineInfo **found = pipelines_by_key.getptr(p_pipeline->key);
+	if (found != nullptr && *found != p_pipeline && (*found)->shader == p_pipeline->shader) {
+		PipelineInfo *other = *found;
+		if (other->render_pipeline != nullptr || other->async_ticket != nullptr || other->compile_queued || other->kick_deferred) {
+			return other;
+		}
+	}
+	pipelines_by_key.insert(p_pipeline->key, p_pipeline);
+	return nullptr;
+}
+
+// Takes over the compiled pipeline of an identical one. Returns false when
+// there is none yet; r_compiling then tells whether one is on its way.
+bool RenderingDeviceDriverWebGPU::_share_identical_pipeline(PipelineInfo *p_pipeline, bool &r_compiling) {
+	r_compiling = false;
+	if (p_pipeline->shader == nullptr || !p_pipeline->render_pending || p_pipeline->render_failed || p_pipeline->async_ticket != nullptr || p_pipeline->compile_queued || p_pipeline->kick_deferred) {
+		return false;
+	}
+	PipelineInfo *other = _find_identical_pipeline(p_pipeline);
+	if (other == nullptr) {
+		return false;
+	}
+	if (other->render_pipeline == nullptr) {
+		r_compiling = true;
+		if (!_past_startup() && other->async_ticket != nullptr && !other->async_ticket->engine_wait) {
+			// Something is waiting for it now: count it in the start-up hold.
+			other->async_ticket->engine_wait = true;
+			g_engine_inflight++;
+		}
+		return false;
+	}
+	wgpuRenderPipelineAddRef(other->render_pipeline);
+	p_pipeline->render_pipeline = other->render_pipeline;
+	p_pipeline->render_pending = false;
+	return true;
+}
+
 bool RenderingDeviceDriverWebGPU::render_pipeline_is_compiled(PipelineID p_pipeline) {
 	WEBGPU_MAIN_THREAD_GUARD(render_pipeline_is_compiled(p_pipeline));
 	PipelineInfo *pipeline = (PipelineInfo *)p_pipeline.id;
@@ -7794,6 +7846,13 @@ bool RenderingDeviceDriverWebGPU::render_pipeline_is_compiled(PipelineID p_pipel
 	// the background instead (the browser spreads those across worker
 	// threads) and let the caller draw with its fallback until it is ready.
 	if (pipeline->async_ticket != nullptr || pipeline->kick_deferred) {
+		return false;
+	}
+	bool compiling = false;
+	if (_share_identical_pipeline(pipeline, compiling)) {
+		return true;
+	}
+	if (compiling) {
 		return false;
 	}
 	// A pipeline that cannot be compiled in the background (no vertex
@@ -7933,6 +7992,12 @@ void RenderingDeviceDriverWebGPU::pipeline_free(PipelineID p_pipeline) {
 	// Freed before it was warmed: the pump validates entries, but removing
 	// here keeps the queue from holding a dangling pointer.
 	pipeline_warm_queue.erase(pipeline);
+	if (pipeline->key_valid) {
+		PipelineInfo **found = pipelines_by_key.getptr(pipeline->key);
+		if (found != nullptr && *found == pipeline) {
+			pipelines_by_key.erase(pipeline->key);
+		}
+	}
 	if (pipeline->kick_deferred) {
 		frame_end_compiles.erase(pipeline);
 	}
