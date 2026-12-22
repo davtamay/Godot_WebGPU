@@ -845,6 +845,8 @@ void RenderForwardClustered::_skip_unused_features(const RenderDataRD *p_render_
 	r_specialization.skip_ssil = !(scene_state.ubo.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SSIL);
 	r_specialization.skip_ssr = !(scene_state.ubo.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SSR);
 	r_specialization.skip_sscs = !(scene_state.ubo.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SSCS);
+	r_specialization.skip_directional_lights = p_render_data->scene_data->directional_light_count == 0;
+	r_specialization.single_directional_light = p_render_data->scene_data->directional_light_count == 1;
 }
 
 void RenderForwardClustered::SceneState::grow_instance_buffer(RenderListType p_render_list, uint32_t p_req_element_count, bool p_append) {

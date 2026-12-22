@@ -148,6 +148,8 @@ public:
 				uint32_t skip_ssil : 1;
 				uint32_t skip_ssr : 1;
 				uint32_t skip_sscs : 1;
+				uint32_t skip_directional_lights : 1;
+				uint32_t single_directional_light : 1;
 			};
 		};
 
