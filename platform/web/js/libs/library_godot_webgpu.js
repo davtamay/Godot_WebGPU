@@ -638,6 +638,21 @@ const GodotWebGPU = {
 		return window.location.search.indexOf('classicmsaa') >= 0 ? 0 : 1;
 	},
 
+	// Whether the GPU renders in tiles: phones, tablets, standalone headsets
+	// and Apple silicon. Browsers may leave the vendor empty, so handheld
+	// devices count too.
+	$GodotWebGPUTiled: function () {
+		const device = Module['preinitializedWebGPUDevice'];
+		const info = device && device['adapterInfo'];
+		const vendor = ((info && info['vendor']) || '').toLowerCase();
+		if (['qualcomm', 'arm', 'apple', 'img-tec', 'imagination'].indexOf(vendor) >= 0) {
+			return true;
+		}
+		// iPadOS reports a Mac user agent, but no Mac has a touch screen.
+		const ua = navigator.userAgent;
+		return (/Android|iPhone|iPad|iPod|Quest|OculusBrowser/).test(ua) || (ua.indexOf('Mac') >= 0 && navigator.maxTouchPoints > 1);
+	},
+
 	godot_js_webgpu_precompile_max__sig: 'i',
 	godot_js_webgpu_precompile_max: function () {
 		// ?precompilemax=N caps the recorded pipelines compiling at once
@@ -763,12 +778,19 @@ const GodotWebGPU = {
 		return window.location.search.indexOf('nofastpath') >= 0 ? 0 : 1;
 	},
 
+	godot_js_webgpu_use_indirect__deps: ['$GodotWebGPUTiled'],
 	godot_js_webgpu_use_indirect__sig: 'i',
 	godot_js_webgpu_use_indirect: function () {
-		// ?noindirect makes cached bundles record literal draw parameters
-		// again (a parameter change then misses the cache) for A/B of the
-		// indirect-args path.
-		return window.location.search.indexOf('noindirect') >= 0 ? 0 : 1;
+		// Cached bundles can read their draw parameters from a buffer, so a
+		// parameter change does not miss the cache. That saves CPU time, but
+		// each indirect draw costs a tile-based GPU more than it saves, so
+		// those record literal parameters. ?noindirect does so everywhere,
+		// ?indirect nowhere, for A/B.
+		const search = window.location.search;
+		if (search.indexOf('noindirect') >= 0) {
+			return 0;
+		}
+		return search.indexOf('indirect') >= 0 || !GodotWebGPUTiled() ? 1 : 0;
 	},
 
 	godot_js_webgpu_use_zero_skip__sig: 'i',
