@@ -39,8 +39,11 @@
 #include "drivers/webgpu/shader_cache_pack_webgpu.h"
 #include "editor/export/editor_export_platform.h"
 
+static const char *PIPELINE_KEYS_PATH = "res://webgpu_pipelines.keys";
+
 RenderingShaderContainerFormat *ShaderBakerExportPluginPlatformWebGPU::create_shader_container_format(const Ref<EditorExportPlatform> &p_platform, const Ref<EditorExportPreset> &p_preset) {
 	export_platform = p_platform;
+	export_preset = p_preset;
 	// Interim external translator until Tint is vendored: GODOT_TINT_PATH
 	// wins when set, otherwise a tint executable dropped next to the editor
 	// binary is picked up automatically (see docs/webgpu-testing.md for the
@@ -116,12 +119,32 @@ PackedByteArray ShaderBakerExportPluginPlatformWebGPU::pack_cache_file(const Pac
 	return WebGPUShaderCachePack::pack(p_bytes);
 }
 
+PackedStringArray ShaderBakerExportPluginPlatformWebGPU::get_extra_files() const {
+	// The recorded pipeline list. Without it the engine compiles every effect
+	// it has at start-up instead of the ones the game uses, even when the
+	// project's pipeline pack ships.
+	PackedStringArray files;
+	if (!FileAccess::exists(PIPELINE_KEYS_PATH)) {
+		return files;
+	}
+	if (export_preset.is_valid()) {
+		for (const String &filter : (export_preset->get_include_filter() + "," + export_preset->get_exclude_filter()).split(",", false)) {
+			const String pattern = filter.strip_edges();
+			if (String(PIPELINE_KEYS_PATH).matchn(pattern) || String(PIPELINE_KEYS_PATH).trim_prefix("res://").matchn(pattern)) {
+				return files; // Exported already, or left out on purpose.
+			}
+		}
+	}
+	files.push_back(PIPELINE_KEYS_PATH);
+	return files;
+}
+
 void ShaderBakerExportPluginPlatformWebGPU::finish_bake(const Vector<PackedByteArray> &p_cache_files) {
 	// A recorded list goes stale silently: once the engine or a material
 	// changes a shader's code, its recorded pipelines match no shader, and on
 	// a player's first visit they are compiled when first drawn instead of in
 	// the background while the game loads.
-	const String keys_path = "res://webgpu_pipelines.keys";
+	const String keys_path = PIPELINE_KEYS_PATH;
 	if (!FileAccess::exists(keys_path) || p_cache_files.is_empty()) {
 		return;
 	}

@@ -42,8 +42,10 @@ public:
 	virtual bool bakes_disabled_groups() const override;
 	virtual void prepare_stage_sources(Vector<String> &r_sources) const override;
 	virtual PackedByteArray pack_cache_file(const PackedByteArray &p_bytes) const override;
+	virtual PackedStringArray get_extra_files() const override;
 	virtual void finish_bake(const Vector<PackedByteArray> &p_cache_files) override;
 
 private:
 	Ref<EditorExportPlatform> export_platform;
+	Ref<EditorExportPreset> export_preset;
 };

@@ -348,6 +348,9 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
 	}
 
 	if (!tasks_cancelled && shader_container_platform.is_valid()) {
+		for (const String &path : shader_container_platform->get_extra_files()) {
+			add_file(path, FileAccess::get_file_as_bytes(path), false);
+		}
 		shader_container_platform->finish_bake(exported_cache_files);
 	}
 

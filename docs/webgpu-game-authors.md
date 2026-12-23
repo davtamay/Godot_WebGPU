@@ -75,7 +75,8 @@ func _on_device_lost(_args: Array) -> void:
 A browser compiles each pipeline the first time a site uses it. Record the
 pipelines a play-through uses and ship them as `res://webgpu_pipelines.keys`
 (the `godot_webgpu` add-on's README has the steps); a first visit then
-compiles them in the background as soon as their shaders exist. Without a
+compiles them in the background as soon as their shaders exist. An export with
+the shader baker on includes the file by itself. Without a
 list, scene materials compile in the background at start-up while their
 draws are skipped and frames are held, so a first visit takes longer to show
 the scene but does not freeze on a large pipeline.
