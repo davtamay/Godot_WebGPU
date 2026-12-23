@@ -153,6 +153,7 @@ public:
 				uint32_t single_directional_light : 1;
 				uint32_t few_omni_lights : 3;
 				uint32_t few_spot_lights : 3;
+				uint32_t skip_directional_split_blend : 1;
 			};
 		};
 
