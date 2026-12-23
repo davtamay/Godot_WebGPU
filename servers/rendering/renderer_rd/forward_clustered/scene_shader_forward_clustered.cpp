@@ -280,6 +280,7 @@ uint16_t SceneShaderForwardClustered::ShaderData::_get_shader_version(PipelineVe
 	uint32_t ubershader_base = p_ubershader ? ShaderVersion::SHADER_VERSION_COLOR_PASS : 0;
 	switch (p_pipeline_version) {
 		case PIPELINE_VERSION_DEPTH_PASS:
+		case PIPELINE_VERSION_DEPTH_IN_COLOR_PASS:
 			return ShaderVersion::SHADER_VERSION_DEPTH_PASS + ubershader_base;
 		case PIPELINE_VERSION_DEPTH_PASS_DP:
 			return ShaderVersion::SHADER_VERSION_DEPTH_PASS_DP + ubershader_base;
@@ -463,6 +464,16 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
 			case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS:
 			case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_MULTIVIEW:
 				blend_state = blend_state_depth_normal_roughness;
+				break;
+			case PIPELINE_VERSION_DEPTH_IN_COLOR_PASS:
+				blend_state = blend_state_color_opaque;
+				for (int i = 0; i < blend_state.attachments.size(); i++) {
+					RD::PipelineColorBlendState::Attachment &attachment = blend_state.attachments.write[i];
+					attachment.write_r = false;
+					attachment.write_g = false;
+					attachment.write_b = false;
+					attachment.write_a = false;
+				}
 				break;
 			case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI:
 			case PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW:

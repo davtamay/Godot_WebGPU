@@ -5056,9 +5056,17 @@ RID RenderingDevice::render_pipeline_create(RID p_shader, FramebufferFormatID p_
 		const FramebufferPass &pass = fb_format.E->key().passes[p_for_render_pass];
 		uint32_t output_mask = 0;
 		for (int i = 0; i < pass.color_attachments.size(); i++) {
-			if (pass.color_attachments[i] != ATTACHMENT_UNUSED) {
-				output_mask |= 1 << i;
+			if (pass.color_attachments[i] == ATTACHMENT_UNUSED) {
+				continue;
 			}
+			if (!(shader->fragment_output_mask & (1 << i)) && i < p_blend_state.attachments.size()) {
+				// The shader may leave out an attachment that the pipeline does not write.
+				const PipelineColorBlendState::Attachment &blend = p_blend_state.attachments[i];
+				if (!blend.write_r && !blend.write_g && !blend.write_b && !blend.write_a) {
+					continue;
+				}
+			}
+			output_mask |= 1 << i;
 		}
 		ERR_FAIL_COND_V_MSG(shader->fragment_output_mask != output_mask, RID(),
 				"Mismatch fragment shader output mask (" + itos(shader->fragment_output_mask) + ") and framebuffer color output mask (" + itos(output_mask) + ") when binding both in render pipeline.");
