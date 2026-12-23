@@ -377,6 +377,7 @@ private:
 			uint64_t offset = 0;
 		};
 		const void *bound_pipeline = nullptr;
+		uint32_t bound_stencil_reference = 0;
 		BoundVertexBuffer bound_vertex_buffers[TRACKED_VERTEX_SLOTS];
 		WGPUBuffer bound_index_buffer = nullptr;
 		WGPUIndexFormat bound_index_format = WGPUIndexFormat_Undefined;
@@ -397,6 +398,7 @@ private:
 
 		void reset_bound_state() {
 			bound_pipeline = nullptr;
+			bound_stencil_reference = 0;
 			for (BoundVertexBuffer &slot : bound_vertex_buffers) {
 				slot = BoundVertexBuffer();
 			}
@@ -1043,6 +1045,7 @@ public:
 	void _pass_set_viewport(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, float p_x, float p_y, float p_width, float p_height, float p_min_depth, float p_max_depth);
 	void _pass_set_scissor_rect(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, uint32_t p_x, uint32_t p_y, uint32_t p_width, uint32_t p_height);
 	void _pass_set_blend_constant(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, const WGPUColor *p_color);
+	void _pass_set_stencil_reference(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, uint32_t p_reference);
 	void _pass_flush_ops(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass);
 	// The pass encoder, opening a deferred pass first.
 	WGPURenderPassEncoder _render_pass_open(const CommandBufferInfo *p_cb_info);

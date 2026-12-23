@@ -992,6 +992,10 @@ const GodotWebGPU = {
 				pass.setBlendConstant({ r: f32[i + 1], g: f32[i + 2], b: f32[i + 3], a: f32[i + 4] });
 				i += 5;
 				break;
+			case 12:
+				pass.setStencilReference(u32[i + 1]);
+				i += 2;
+				break;
 			default:
 				throw new Error(`WebGPU: unknown render-pass op ${u32[i]}.`);
 			}
