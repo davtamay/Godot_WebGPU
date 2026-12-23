@@ -56,6 +56,8 @@ public:
 	virtual bool bakes_disabled_groups() const { return false; }
 	// Target-only source adapters; other platforms preserve the host sources.
 	virtual void prepare_stage_sources(Vector<String> &r_sources) const {}
+	// The bytes stored for a shader cache file, e.g. compressed as a whole.
+	virtual PackedByteArray pack_cache_file(const PackedByteArray &p_bytes) const { return p_bytes; }
 	// Every shader cache file the export packs, baked now or reused from an
 	// earlier export, once baking has finished.
 	virtual void finish_bake(const Vector<PackedByteArray> &p_cache_files) {}

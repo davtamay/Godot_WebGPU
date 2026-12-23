@@ -39,22 +39,12 @@
 #include "core/templates/safe_refcount.h"
 #include "core/templates/hash_set.h"
 
-#include <zstd.h>
-
 bool RenderingShaderContainerWebGPU::_compress_wgsl(const uint8_t *p_code, uint32_t p_size, uint8_t *r_bytes, uint32_t *r_size, uint32_t *r_flags) const {
-	// Bake once, download many times. WGSL is text: level 15 saves transfer
-	// bytes without changing shader code or the runtime container format.
-	// Use a per-call context; changing Compression::zstd_level would race
-	// other shader bake workers and alter unrelated compression requests.
-	const size_t size = ZSTD_compress(r_bytes, p_size, p_code, p_size, 15);
+	// Stored as it is: the exporter compresses the whole cache file, which holds
+	// many variants of nearly the same text (see shader_cache_pack_webgpu.h).
+	memcpy(r_bytes, p_code, p_size);
+	*r_size = p_size;
 	*r_flags = 0;
-	if (!ZSTD_isError(size) && size < p_size) {
-		*r_size = size;
-		*r_flags = COMPRESSION_FLAG_ZSTD;
-	} else {
-		memcpy(r_bytes, p_code, p_size);
-		*r_size = p_size;
-	}
 	return true;
 }
 

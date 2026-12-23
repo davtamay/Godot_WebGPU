@@ -36,6 +36,7 @@
 #include "core/os/os.h"
 #include "core/templates/hash_set.h"
 #include "drivers/webgpu/rendering_shader_container_webgpu.h"
+#include "drivers/webgpu/shader_cache_pack_webgpu.h"
 #include "editor/export/editor_export_platform.h"
 
 RenderingShaderContainerFormat *ShaderBakerExportPluginPlatformWebGPU::create_shader_container_format(const Ref<EditorExportPlatform> &p_platform, const Ref<EditorExportPreset> &p_preset) {
@@ -111,6 +112,10 @@ static bool _parse_hex64(const String &p_text, uint64_t &r_value) {
 	return true;
 }
 
+PackedByteArray ShaderBakerExportPluginPlatformWebGPU::pack_cache_file(const PackedByteArray &p_bytes) const {
+	return WebGPUShaderCachePack::pack(p_bytes);
+}
+
 void ShaderBakerExportPluginPlatformWebGPU::finish_bake(const Vector<PackedByteArray> &p_cache_files) {
 	// A recorded list goes stale silently: once the engine or a material
 	// changes a shader's code, its recorded pipelines match no shader, and on
@@ -122,7 +127,8 @@ void ShaderBakerExportPluginPlatformWebGPU::finish_bake(const Vector<PackedByteA
 	}
 
 	HashSet<uint64_t> baked;
-	for (const PackedByteArray &file : p_cache_files) {
+	for (const PackedByteArray &stored : p_cache_files) {
+		const PackedByteArray file = WebGPUShaderCachePack::is_packed(stored.ptr(), stored.size()) ? WebGPUShaderCachePack::unpack(stored.ptr(), stored.size()) : stored;
 		// ShaderRD cache file: header (4 bytes), version, variant count, then
 		// each variant as a size and a serialized container.
 		const uint8_t *bytes = file.ptr();

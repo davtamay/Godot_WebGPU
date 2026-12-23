@@ -95,6 +95,10 @@ def optimize_entries(entries, max_dictionary_bytes=65536):
         return blob, flags
 
     caches = {name: data for name, data in entries.items() if name.endswith('.webgpu.cache')}
+    if any(data[:4] == b'GDSZ' for data in caches.values()):
+        # The exporter already compressed each file as a whole, which is smaller
+        # than a shared dictionary makes the single stages.
+        return dict(entries), {'applied': False, 'reason': 'Shader files are compressed as a whole'}
     for data in caches.values():
         # Also assert the parser can round-trip this exact native representation.
         if rewrite_cache(data, collect) != data:
