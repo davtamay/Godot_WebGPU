@@ -847,6 +847,10 @@ void RenderForwardClustered::_skip_unused_features(const RenderDataRD *p_render_
 	r_specialization.skip_sscs = !(scene_state.ubo.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SSCS);
 	r_specialization.skip_directional_lights = p_render_data->scene_data->directional_light_count == 0;
 	r_specialization.single_directional_light = p_render_data->scene_data->directional_light_count == 1;
+	if (prefer_code_per_light) {
+		r_specialization.few_omni_lights = RendererRD::LightStorage::get_singleton()->get_few_omni_lights();
+		r_specialization.few_spot_lights = RendererRD::LightStorage::get_singleton()->get_few_spot_lights();
+	}
 }
 
 void RenderForwardClustered::SceneState::grow_instance_buffer(RenderListType p_render_list, uint32_t p_req_element_count, bool p_append) {
@@ -3441,6 +3445,12 @@ void RenderForwardClustered::_update_render_base_uniform_set() {
 			u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
 			u.append_id(RendererRD::LightStorage::get_singleton()->get_light_buffer());
 			uniforms.push_back(u);
+
+			RD::Uniform u_few;
+			u_few.binding = 4;
+			u_few.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+			u_few.append_id(RendererRD::LightStorage::get_singleton()->get_few_light_buffer());
+			uniforms.push_back(u_few);
 		} else {
 			{
 				RD::Uniform u;
@@ -5368,6 +5378,8 @@ void RenderForwardClustered::_update_shader_quality_settings() {
 RenderForwardClustered::RenderForwardClustered() {
 	singleton = this;
 	prefer_opaque_sky_pass = RD::get_singleton()->prefers_render_pass_effects();
+	// Same class of GPU; only the compact bindings carry the buffer this reads.
+	prefer_code_per_light = RD::get_singleton()->prefers_render_pass_effects() && RendererRD::LightStorage::uses_compact_scene_bindings();
 
 	/* SCENE SHADER */
 

@@ -1149,6 +1149,21 @@ uint cluster_get_range_clip_mask(uint i, uint z_min, uint z_max) {
 	return bitfieldInsert(uint(0), uint(0xFFFFFFFF), local_min, mask_width);
 }
 
+#ifdef FEW_LIGHTS
+// Which of the first 32 lights of a type touch this cluster.
+uint few_light_mask(uint p_offset, uint p_cluster_z) {
+	uint item_min;
+	uint item_max;
+	uint item_from;
+	uint item_to;
+	cluster_get_item_range(p_offset + implementation_data.max_cluster_element_count_div_32 + p_cluster_z, item_min, item_max, item_from, item_to);
+	if (item_from != 0 || item_to == 0) {
+		return 0;
+	}
+	return cluster_buffer.data[p_offset] & cluster_get_range_clip_mask(0, item_min, item_max);
+}
+#endif // FEW_LIGHTS
+
 #endif //!MODE_RENDER DEPTH
 
 #if defined(MODE_RENDER_NORMAL_ROUGHNESS) || defined(MODE_RENDER_MATERIAL)
@@ -2798,6 +2813,55 @@ void fragment_shader(in SceneData scene_data) {
 	}
 
 #ifndef USE_VERTEX_LIGHTING
+#ifdef FEW_LIGHTS
+#ifdef LIGHT_BACKLIGHT_USED
+#define FEW_LIGHT_BACKLIGHT backlight,
+#else
+#define FEW_LIGHT_BACKLIGHT
+#endif
+#ifdef LIGHT_TRANSMITTANCE_USED
+#define FEW_LIGHT_TRANSMITTANCE transmittance_color, transmittance_depth, transmittance_boost,
+#else
+#define FEW_LIGHT_TRANSMITTANCE
+#endif
+#ifdef LIGHT_RIM_USED
+#define FEW_LIGHT_RIM rim, rim_tint,
+#else
+#define FEW_LIGHT_RIM
+#endif
+#ifdef LIGHT_CLEARCOAT_USED
+#define FEW_LIGHT_CLEARCOAT clearcoat, clearcoat_roughness, geo_normal,
+#else
+#define FEW_LIGHT_CLEARCOAT
+#endif
+#ifdef LIGHT_ANISOTROPY_USED
+#define FEW_LIGHT_ANISOTROPY binormal, tangent, anisotropy,
+#else
+#define FEW_LIGHT_ANISOTROPY
+#endif
+
+// One light at a constant index: the same checks and call as the loops below,
+// which visit the lights from the last to the first too.
+#define FEW_LIGHT(m_index, m_lights, m_process) \
+	if (few_light_count > m_index && bool(mask & (1u << m_index)) && \
+			bool(m_lights[m_index].mask & instances.data[instance_index].layer_mask) && \
+			!(m_lights[m_index].bake_mode == LIGHT_BAKE_STATIC && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP))) { \
+		m_process(m_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, energy_compensation, \
+				FEW_LIGHT_BACKLIGHT FEW_LIGHT_TRANSMITTANCE FEW_LIGHT_RIM FEW_LIGHT_CLEARCOAT FEW_LIGHT_ANISOTROPY \
+				diffuse_light, direct_specular_light); \
+	}
+#endif // FEW_LIGHTS
+
+#ifdef FEW_LIGHTS
+	if (sc_few_omni_lights() != 0) {
+		const uint few_light_count = sc_few_omni_lights() - 1;
+		uint mask = few_light_count > 0 ? few_light_mask(cluster_offset, cluster_z) : 0;
+		FEW_LIGHT(3, few_lights.omni, light_process_omni)
+		FEW_LIGHT(2, few_lights.omni, light_process_omni)
+		FEW_LIGHT(1, few_lights.omni, light_process_omni)
+		FEW_LIGHT(0, few_lights.omni, light_process_omni)
+	} else
+#endif // FEW_LIGHTS
 	{ //omni lights
 
 		uint cluster_omni_offset = cluster_offset;
@@ -2859,6 +2923,16 @@ void fragment_shader(in SceneData scene_data) {
 		}
 	}
 
+#ifdef FEW_LIGHTS
+	if (sc_few_spot_lights() != 0) {
+		const uint few_light_count = sc_few_spot_lights() - 1;
+		uint mask = few_light_count > 0 ? few_light_mask(cluster_offset + implementation_data.cluster_type_size, cluster_z) : 0;
+		FEW_LIGHT(3, few_lights.spot, light_process_spot)
+		FEW_LIGHT(2, few_lights.spot, light_process_spot)
+		FEW_LIGHT(1, few_lights.spot, light_process_spot)
+		FEW_LIGHT(0, few_lights.spot, light_process_spot)
+	} else
+#endif // FEW_LIGHTS
 	{ //spot lights
 
 		uint cluster_spot_offset = cluster_offset + implementation_data.cluster_type_size;

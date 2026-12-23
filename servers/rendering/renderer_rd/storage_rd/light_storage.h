@@ -190,6 +190,21 @@ private:
 	bool scene_has_spot_shadows = false;
 	bool scene_has_area_shadows = false;
 	void _update_positional_shadow_types();
+
+	// Scenes with at most MAX_FEW_LIGHTS omni or spot lights can use a scene
+	// shader with one copy of the lighting code per light. The count includes
+	// hidden lights, rises at once and falls only after a while, so that short
+	// lived lights do not keep switching shaders.
+	static const uint32_t MAX_FEW_LIGHTS = 4;
+	static const uint64_t FEW_LIGHTS_FALL_MSEC = 10000;
+	struct FewLightCount {
+		uint32_t in_scene = 0;
+		uint32_t compiled = 0;
+		uint64_t last_needed_msec = 0;
+	};
+	FewLightCount few_omni_lights;
+	FewLightCount few_spot_lights;
+	uint32_t _few_lights_option(FewLightCount &r_count);
 	LightData *omni_lights = nullptr;
 	LightData *spot_lights = nullptr;
 	LightData *area_lights = nullptr;
@@ -199,6 +214,14 @@ private:
 	RID omni_light_buffer;
 	RID spot_light_buffer;
 	RID area_light_buffer;
+	// LightData in a std140 uniform buffer, where `pad` takes 16 bytes per element.
+	struct FewLightData {
+		uint8_t before_pad[offsetof(LightData, pad)];
+		uint8_t std140_pad[40];
+		uint8_t after_pad[sizeof(LightData) - offsetof(LightData, atlas_rect)];
+	};
+	static_assert(sizeof(FewLightData) == 256);
+	RID few_light_buffer; // MAX_FEW_LIGHTS omni lights, then as many spot lights.
 	// Compact scene bindings: the three light arrays also live in one buffer
 	// laid out [omni][spot][area], each region max_lights entries.
 	RID light_buffer;
@@ -854,6 +877,10 @@ public:
 	RID get_spot_light_buffer() { return spot_light_buffer; }
 	RID get_area_light_buffer() { return area_light_buffer; }
 	RID get_light_buffer() { return light_buffer; }
+	RID get_few_light_buffer() { return few_light_buffer; }
+	// The scene's light count plus one, or 0 for more than MAX_FEW_LIGHTS.
+	uint32_t get_few_omni_lights() { return _few_lights_option(few_omni_lights); }
+	uint32_t get_few_spot_lights() { return _few_lights_option(few_spot_lights); }
 	// The standard scene binding layout needs this many storage buffers per
 	// stage (lights x3, reflection probes, lightmaps, lightmap captures,
 	// decals, global shader uniforms, instances, cluster, texture streaming
