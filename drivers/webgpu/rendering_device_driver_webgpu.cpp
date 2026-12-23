@@ -1279,6 +1279,7 @@ enum PassOp : uint32_t {
 	PASS_OP_SET_VIEWPORT = 9, // x, y, width, height, min depth, max depth (f32 bits)
 	PASS_OP_SET_SCISSOR_RECT = 10, // x, y, width, height
 	PASS_OP_SET_BLEND_CONSTANT = 11, // r, g, b, a (f32 bits)
+	PASS_OP_SET_STENCIL_REFERENCE = 12, // reference
 };
 
 static _FORCE_INLINE_ uint32_t _pass_handle(const void *p_handle) {
@@ -1444,6 +1445,17 @@ void RenderingDeviceDriverWebGPU::_pass_set_blend_constant(const CommandBufferIn
 	ops.push_back(_pass_float(float(p_color->g)));
 	ops.push_back(_pass_float(float(p_color->b)));
 	ops.push_back(_pass_float(float(p_color->a)));
+}
+
+void RenderingDeviceDriverWebGPU::_pass_set_stencil_reference(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, uint32_t p_reference) {
+	if (!use_js_ops) {
+		p_pass = _render_pass_open(p_cb_info);
+		wgpuRenderPassEncoderSetStencilReference(p_pass, p_reference);
+		return;
+	}
+	LocalVector<uint32_t> &ops = p_cb_info->js_ops;
+	ops.push_back(PASS_OP_SET_STENCIL_REFERENCE);
+	ops.push_back(p_reference);
 }
 
 void RenderingDeviceDriverWebGPU::_pass_flush_ops(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass) {
@@ -6219,6 +6231,16 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 		_record_pipeline_key(pipeline);
 	}
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
+	if (pipeline->render_depth_stencil.enable_stencil && cb_info->bound_stencil_reference != pipeline->render_depth_stencil.front_op.reference) {
+		// The reference belongs to the pipeline in RenderingDevice and to the
+		// pass encoder in WebGPU, with one value for front and back faces.
+		if (cb_info->render_bundleable && cb_info->render_records.size() > 0) {
+			// A bundle cannot set it.
+			_render_pass_flush_records(cb_info);
+		}
+		cb_info->bound_stencil_reference = pipeline->render_depth_stencil.front_op.reference;
+		_pass_set_stencil_reference(cb_info, cb_info->render_pass_encoder, cb_info->bound_stencil_reference);
+	}
 	cb_info->bound_vertex_format = (const void *)pipeline->render_vertex_format.id;
 	if (use_state_skip && cb_info->bound_pipeline == (const void *)pipeline->render_pipeline) {
 		// Same pipeline, same layout: the bound groups all still apply, so
