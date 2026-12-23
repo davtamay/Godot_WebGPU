@@ -301,7 +301,7 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
 				work_result = shader_work_results[group_item.cache_path];
 			}
 
-			PackedByteArray cache_file_bytes = ShaderRD::save_shader_cache_bytes(group_item.variants, work_result.variant_data);
+			PackedByteArray cache_file_bytes = shader_container_platform->pack_cache_file(ShaderRD::save_shader_cache_bytes(group_item.variants, work_result.variant_data));
 			add_file(shader_cache_user_dir.path_join(group_item.cache_path), cache_file_bytes, false);
 			exported_cache_files.push_back(cache_file_bytes);
 

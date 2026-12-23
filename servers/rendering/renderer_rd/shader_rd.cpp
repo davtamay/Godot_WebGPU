@@ -40,6 +40,11 @@
 #include "core/version.h"
 #include "servers/rendering/shader_include_db.h"
 
+#ifdef WEBGPU_ENABLED
+#include "core/io/file_access_memory.h"
+#include "drivers/webgpu/shader_cache_pack_webgpu.h"
+#endif
+
 #define ENABLE_SHADER_CACHE 1
 
 void ShaderRD::_add_stage(const char *p_code, StageType p_stage_type) {
@@ -666,6 +671,20 @@ bool ShaderRD::_load_from_cache(Version *p_version, int p_group) {
 
 	char header[5] = { 0, 0, 0, 0, 0 };
 	f->get_buffer((uint8_t *)header, 4);
+#ifdef WEBGPU_ENABLED
+	PackedByteArray plain_file;
+	if (header == String(WebGPUShaderCachePack::MAGIC)) {
+		f->seek(0);
+		const PackedByteArray packed_file = f->get_buffer(f->get_length());
+		plain_file = WebGPUShaderCachePack::unpack(packed_file.ptr(), packed_file.size());
+		ERR_FAIL_COND_V(plain_file.is_empty(), false);
+		Ref<FileAccessMemory> memory_file;
+		memory_file.instantiate();
+		ERR_FAIL_COND_V(memory_file->open_custom(plain_file.ptr(), plain_file.size()) != OK, false);
+		f = memory_file;
+		f->get_buffer((uint8_t *)header, 4);
+	}
+#endif
 	ERR_FAIL_COND_V(header != String(shader_file_header), false);
 
 	uint32_t file_version = f->get_32();
@@ -829,6 +848,15 @@ void ShaderRD::_compile_version_end(Version *p_version, int p_group) {
 #if ENABLE_SHADER_CACHE
 	else if (shader_cache_user_dir_valid && !p_version->group_loaded_from_cache[p_group]) {
 		_save_to_cache(p_version, p_group);
+	}
+#endif
+
+#ifdef WEBGPU_ENABLED
+	if (p_version->group_loaded_from_cache[p_group]) {
+		// The shaders exist and are never saved again.
+		for (const int &variant_id : group_to_variant_map[p_group]) {
+			p_version->variant_data.write[variant_id].clear();
+		}
 	}
 #endif
 
