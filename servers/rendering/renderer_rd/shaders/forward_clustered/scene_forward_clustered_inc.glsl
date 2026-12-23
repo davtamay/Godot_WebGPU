@@ -228,6 +228,11 @@ uint sc_few_spot_lights() {
 	return (sc_packed_1() >> 24) & 7U;
 }
 
+// True when no directional light blends between its shadow splits.
+bool sc_skip_directional_split_blend() {
+	return ((sc_packed_1() >> 27) & 1U) != 0;
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;
