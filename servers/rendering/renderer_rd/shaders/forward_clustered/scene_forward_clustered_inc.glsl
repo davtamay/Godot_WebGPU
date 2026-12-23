@@ -217,6 +217,17 @@ uint sc_directional_lights(uint bound) {
 	return sc_skip_directional_lights() ? 0 : (sc_single_directional_light() ? 1 : bound);
 }
 
+// The number of omni and spot lights in the scene plus one, 0 when there are
+// more than MAX_FEW_LIGHTS or the count is not known. Each light then gets its
+// own copy of the lighting code, see FEW_LIGHTS.
+uint sc_few_omni_lights() {
+	return (sc_packed_1() >> 21) & 7U;
+}
+
+uint sc_few_spot_lights() {
+	return (sc_packed_1() >> 24) & 7U;
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;
@@ -280,6 +291,25 @@ lights;
 #define area_lights lights
 #define SPOT_LIGHT_INDEX(index) ((index) + LIGHTS_PER_TYPE)
 #define AREA_LIGHT_INDEX(index) ((index) + 2 * LIGHTS_PER_TYPE)
+
+// The first lights again, for scenes with only a few: a phone GPU reads a
+// uniform buffer at a constant index much faster than the buffer above. The
+// std140 layout is LightStorage::FewLightData.
+#define MAX_FEW_LIGHTS 4
+layout(set = 0, binding = 4, std140) uniform FewLights {
+	LightData omni[MAX_FEW_LIGHTS];
+	LightData spot[MAX_FEW_LIGHTS];
+}
+few_lights;
+
+#ifndef UBERSHADER
+#define FEW_LIGHTS
+
+// Reads one member of the light in light_process_omni() and light_process_spot().
+// Not a copy of the whole light, which would read all of it for every light.
+#define OMNI_LIGHT(m_member) (sc_few_omni_lights() != 0 ? few_lights.omni[idx].m_member : lights.data[idx].m_member)
+#define SPOT_LIGHT(m_member) (sc_few_spot_lights() != 0 ? few_lights.spot[idx].m_member : lights.data[SPOT_LIGHT_INDEX(idx)].m_member)
+#endif // !UBERSHADER
 #else
 layout(set = 0, binding = 3, std430) restrict readonly buffer OmniLights {
 	LightData data[];

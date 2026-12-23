@@ -619,9 +619,13 @@ void LightStorage::_update_positional_shadow_types() {
 	scene_has_omni_shadows = false;
 	scene_has_spot_shadows = false;
 	scene_has_area_shadows = false;
+	few_omni_lights.in_scene = 0;
+	few_spot_lights.in_scene = 0;
 	for (const RID &rid : light_instance_owner.get_owned_list()) {
 		const LightInstance *light_instance = light_instance_owner.get_or_null(rid);
 		const Light *light = light_owner.get_or_null(light_instance->light);
+		few_omni_lights.in_scene += light_instance->light_type == RSE::LIGHT_OMNI;
+		few_spot_lights.in_scene += light_instance->light_type == RSE::LIGHT_SPOT;
 		if (light == nullptr || !light->shadow) {
 			continue;
 		}
@@ -639,6 +643,17 @@ void LightStorage::_update_positional_shadow_types() {
 				break;
 		}
 	}
+}
+
+uint32_t LightStorage::_few_lights_option(FewLightCount &r_count) {
+	_update_positional_shadow_types();
+	const uint64_t now = OS::get_singleton()->get_ticks_msec();
+	const uint32_t needed = MIN(r_count.in_scene, MAX_FEW_LIGHTS + 1);
+	if (needed >= r_count.compiled || now - r_count.last_needed_msec > FEW_LIGHTS_FALL_MSEC) {
+		r_count.compiled = needed;
+		r_count.last_needed_msec = now;
+	}
+	return r_count.compiled > MAX_FEW_LIGHTS ? 0 : r_count.compiled + 1;
 }
 
 void LightStorage::light_instance_set_transform(RID p_light_instance, const Transform3D &p_transform) {
@@ -706,6 +721,11 @@ void LightStorage::free_light_data() {
 		light_buffer = RID();
 	}
 
+	if (few_light_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(few_light_buffer);
+		few_light_buffer = RID();
+	}
+
 	if (directional_lights != nullptr) {
 		memdelete_arr(directional_lights);
 		directional_lights = nullptr;
@@ -763,6 +783,7 @@ void LightStorage::set_max_lights(const uint32_t p_max_lights) {
 		// LIGHTS_PER_TYPE define is this max_lights, from the same project
 		// setting); the fog system keeps binding the three separate ones.
 		light_buffer = RD::get_singleton()->storage_buffer_create(light_buffer_size * 3);
+		few_light_buffer = RD::get_singleton()->uniform_buffer_create(sizeof(FewLightData) * MAX_FEW_LIGHTS * 2);
 	}
 
 	max_directional_lights = RendererSceneRender::MAX_DIRECTIONAL_LIGHTS;
@@ -1348,6 +1369,20 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		}
 		if (area_light_count) {
 			RD::get_singleton()->buffer_update(light_buffer, region_size * 2, sizeof(LightData) * area_light_count, area_lights);
+		}
+
+		if (omni_light_count || spot_light_count) {
+			FewLightData few_lights[MAX_FEW_LIGHTS * 2] = {};
+			for (uint32_t i = 0; i < MAX_FEW_LIGHTS * 2; i++) {
+				const bool is_spot = i >= MAX_FEW_LIGHTS;
+				const uint32_t index = is_spot ? i - MAX_FEW_LIGHTS : i;
+				if (index < (is_spot ? spot_light_count : omni_light_count)) {
+					const uint8_t *light = reinterpret_cast<const uint8_t *>(&(is_spot ? spot_lights : omni_lights)[index]);
+					memcpy(few_lights[i].before_pad, light, sizeof(few_lights[i].before_pad));
+					memcpy(few_lights[i].after_pad, light + offsetof(LightData, atlas_rect), sizeof(few_lights[i].after_pad));
+				}
+			}
+			RD::get_singleton()->buffer_update(few_light_buffer, 0, sizeof(few_lights), few_lights);
 		}
 	}
 
