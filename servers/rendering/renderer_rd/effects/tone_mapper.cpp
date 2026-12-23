@@ -97,7 +97,7 @@ ToneMapper::ToneMapper(bool p_use_mobile_version) {
 
 #if defined(TOOLS_ENABLED) || defined(WEBGPU_ENABLED)
 		// The editor bakes the same shader that the web template loads.
-		tonemap.shader.initialize(tonemap_modes, "\n#define USE_PLAIN_SDR_SPECIALIZATION\n");
+		tonemap.shader.initialize(tonemap_modes, "\n#define USE_TONEMAP_SPECIALIZATION\n");
 #else
 		tonemap.shader.initialize(tonemap_modes);
 #endif
@@ -224,19 +224,36 @@ void ToneMapper::tonemapper(RID p_source_color, RID p_dst_framebuffer, const Ton
 	ERR_FAIL_COND(shader.is_null());
 
 	RD::DrawListID draw_list = RD::get_singleton()->draw_list_begin(p_dst_framebuffer);
-	uint32_t specialization = 0;
+	const RD::FramebufferFormatID fb_format = RD::get_singleton()->framebuffer_get_format(p_dst_framebuffer);
+	const uint32_t render_pass = RD::get_singleton()->draw_list_get_current_pass();
+	RID pipeline = tonemap.pipelines[mode].get_render_pipeline(RD::INVALID_ID, fb_format, false, render_pass);
 #ifdef WEBGPU_ENABLED
-	constexpr uint32_t aces_sdr_glow_flags = TONEMAP_FLAG_USE_BCS | TONEMAP_FLAG_USE_GLOW | TONEMAP_FLAG_CONVERT_TO_SRGB;
-	if (tonemap.push_constant.flags == TONEMAP_FLAG_CONVERT_TO_SRGB && p_settings.tonemap_mode == RSE::ENV_TONE_MAPPER_LINEAR) {
-		// Bit 0 selects the shader's plain_sdr specialization constant.
-		specialization = 1u;
-	} else if (tonemap.push_constant.flags == aces_sdr_glow_flags && p_settings.tonemap_mode == RSE::ENV_TONE_MAPPER_ACES &&
-			   p_settings.glow_mode == RSE::ENV_GLOW_BLEND_MODE_ADDITIVE && p_settings.glow_map_strength <= 0.001f) {
-		// Bit 1 selects the shader's aces_sdr_additive_glow specialization constant.
-		specialization = 1u << 1;
+	// Compile the options in use into the shader. Bit numbers are the IDs of the
+	// specialization constants in tonemap.glsl; glow options only count with glow.
+	uint32_t specialization = 1u | (tonemap.push_constant.flags << 1);
+	if (p_settings.tonemap_mode <= RSE::ENV_TONE_MAPPER_ACES) {
+		specialization |= 1u << (9 + p_settings.tonemap_mode);
+	}
+	if (p_settings.use_glow) {
+		specialization |= p_settings.glow_map_strength > 0.001f ? (1u << 8) : 0;
+		if (p_settings.glow_mode == RSE::ENV_GLOW_BLEND_MODE_MIX) {
+			specialization |= 1u << 16;
+		} else if (p_settings.glow_mode <= RSE::ENV_GLOW_BLEND_MODE_SOFTLIGHT) {
+			specialization |= 1u << (13 + p_settings.glow_mode);
+		}
+		for (int i = 0; i < 7; i++) {
+			specialization |= p_settings.glow_levels[i] > 0.0001f ? (1u << (17 + i)) : 0;
+		}
+	}
+	// The general pipeline is also requested, so that it can fill in while a
+	// change of options at run time compiles in the background.
+	const RID specialized_pipeline = tonemap.pipelines[mode].get_render_pipeline(RD::INVALID_ID, fb_format, false, render_pass, specialization);
+	const bool general_ready = RD::get_singleton()->render_pipeline_is_compiled(pipeline);
+	if (RD::get_singleton()->render_pipeline_is_compiled(specialized_pipeline) || !general_ready) {
+		pipeline = specialized_pipeline;
 	}
 #endif
-	RD::get_singleton()->draw_list_bind_render_pipeline(draw_list, tonemap.pipelines[mode].get_render_pipeline(RD::INVALID_ID, RD::get_singleton()->framebuffer_get_format(p_dst_framebuffer), false, RD::get_singleton()->draw_list_get_current_pass(), specialization));
+	RD::get_singleton()->draw_list_bind_render_pipeline(draw_list, pipeline);
 	RD::get_singleton()->draw_list_bind_uniform_set(draw_list, uniform_set_cache->get_cache(shader, 0, u_source_color), 0);
 	RD::get_singleton()->draw_list_bind_uniform_set(draw_list, uniform_set_cache->get_cache(shader, 1, u_exposure_texture), 1);
 	RD::get_singleton()->draw_list_bind_uniform_set(draw_list, uniform_set_cache->get_cache(shader, 2, u_glow_texture, u_glow_map), 2);
