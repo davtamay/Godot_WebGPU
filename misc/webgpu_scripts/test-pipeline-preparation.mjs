@@ -4,8 +4,8 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../../platform/web/js/engine/pipeline_pack.js',import.meta.url),'utf8');
 const body={modules:['compute source'],bgls:[[{binding:0,visibility:4,buffer:{type:'storage'}}]],pls:[[{g:0}]],pipelines:[{kind:'compute',desc:{layout:{p:0},compute:{module:{m:0},entryPoint:'main',constants:{m:7,p:3}}}}]};
 const header={version:1,engine:'test',features:[],canvas:'bgra8unorm'};
-function fixture(data=body,head=header,status=200){
-    const window={__godotWebGPUStartup:{}},calls=[],waiting=[],moduleCalls=[];
+function fixture(data=body,head=header,status=200,extra='',search=''){
+    const window={__godotWebGPUStartup:{},location:{search}},calls=[],waiting=[],moduleCalls=[];
     let lose,blocked=true;
     const device={features:new Set(),lost:new Promise(r=>lose=r)};
     for(const name of ['createShaderModule','createBindGroupLayout','createPipelineLayout'])device[name]=desc=>({name,desc});
@@ -20,7 +20,7 @@ function fixture(data=body,head=header,status=200){
         return new Promise((resolve,reject)=>waiting.push({resolve:()=>resolve(row.pipeline),reject}));
     };
     const context={window,performance,console:{log(){},warn(){}},navigator:{gpu:{getPreferredCanvasFormat:()=> 'bgra8unorm'}},DecompressionStream,Response,
-        fetch:async()=>new Response(data===null?'':JSON.stringify(head)+'\n'+JSON.stringify(data),{status})};
+        fetch:async()=>new Response(data===null?'':JSON.stringify(head)+'\n'+JSON.stringify(data)+extra,{status})};
     vm.runInNewContext(source+'\nthis.Pack=WebGPUPipelinePack;',context);
     const descriptor=()=>({layout:device.createPipelineLayout({bindGroupLayouts:[device.createBindGroupLayout({entries:body.bgls[0]})]}),compute:{module:device.createShaderModule({code:body.modules[0]}),entryPoint:'main',constants:{m:7,p:3}}});
     return {context,window,device,calls,moduleCalls,descriptor,release(reject=false){blocked=false;for(const row of waiting.splice(0))reject?row.reject(new Error('preparation failed')):row.resolve();},lose};
@@ -47,6 +47,33 @@ await f.device.createComputePipelineAsync({...desc,compute:{...desc.compute,cons
 assert.equal(f.calls.length,2,'Different specialization constants compile separately');
 f.lose({reason:'destroyed'});await Promise.resolve();
 await f.device.createComputePipelineAsync(desc);assert.equal(f.calls.length,3,'Device loss clears prepared entries');
+
+// A third line replaces shaders by versions the exporter trimmed.
+const drawBody={modules:['full vertex','full fragment','shared vertex'],bgls:body.bgls,pls:body.pls,pipelines:[
+    {kind:'render',desc:{layout:{p:0},vertex:{module:{m:0},entryPoint:'main',constants:{0:5}},fragment:{module:{m:1},entryPoint:'main',constants:{0:5},targets:[]}}},
+    {kind:'render',desc:{layout:{p:0},vertex:{module:{m:2},entryPoint:'main'},fragment:{module:{m:1},entryPoint:'main',constants:{0:6},targets:[]}}}]};
+const trimLine='\n'+JSON.stringify({modules:['small vertex','small fragment','other fragment'],pipelines:[{vertex:{m:0,entryPoint:'v'},fragment:{m:1,entryPoint:'f'}},{fragment:{m:2,entryPoint:'g'}}]});
+const draw=(x,vertex,value,first)=>({layout:x.device.createPipelineLayout({bindGroupLayouts:[x.device.createBindGroupLayout({entries:body.bgls[0]})]}),vertex:{module:x.device.createShaderModule({code:vertex}),entryPoint:'main',...(first?{constants:{0:value}}:{})},fragment:{module:x.device.createShaderModule({code:'full fragment'}),entryPoint:'main',constants:{0:value},targets:[]}});
+const codeOf=(call,stage)=>call.desc[stage].module.desc.code;
+{
+    const t=fixture(drawBody,header,200,trimLine);await t.context.Pack.compile(t.device,'pack');
+    assert.deepEqual(t.calls.map(c=>[codeOf(c,'vertex'),codeOf(c,'fragment'),c.desc.fragment.entryPoint]),[['small vertex','small fragment','f'],['shared vertex','other fragment','g']],'Trimmed stages replace the full ones, the rest stay');
+    assert.deepEqual(JSON.parse(JSON.stringify(t.calls[0].desc.fragment.constants)),{},'Their constants are compiled in');
+    const first=t.device.createRenderPipelineAsync(draw(t,'full vertex',5,true)),second=t.device.createRenderPipelineAsync(draw(t,'shared vertex',6,false));
+    t.release();assert.equal(await first,t.calls[0].pipeline);assert.equal(await second,t.calls[1].pipeline);assert.equal(t.calls.length,2,'The requests for the full shaders get the trimmed pipelines');
+    assert.ok(!t.moduleCalls.some(m=>/full/.test(m.desc.code)),'The browser never sees full code nothing uses');
+    await t.device.createRenderPipelineAsync(draw(t,'full vertex',7,true));
+    assert.deepEqual([codeOf(t.calls[2],'vertex'),codeOf(t.calls[2],'fragment')],['full vertex','full fragment'],'Settings the recording does not have get the full shaders');
+    assert.equal(t.device.createRenderPipeline(draw(t,'full vertex',8,true)).desc.vertex.module.desc.code,'full vertex');
+    const bad=fixture(drawBody,header,200,trimLine);await bad.context.Pack.compile(bad.device,'pack');
+    const wanted=bad.device.createRenderPipelineAsync(draw(bad,'full vertex',5,true));bad.release(true);
+    assert.equal((await wanted).desc.vertex.module.desc.code,'full vertex','A trimmed shader the browser rejects falls back to the full one');
+    assert.equal(bad.window.__godotWebGPUPackStats.trim_failed,2);assert.equal(bad.window.__godotWebGPUPackStats.failed,0);
+    for(const search of ['?notrim','?recordpipelines=prepare']){
+        const full=fixture(drawBody,header,200,trimLine,search);await full.context.Pack.compile(full.device,'pack');
+        assert.equal(codeOf(full.calls[0],'fragment'),'full fragment',search+' compiles what the engine asks for');
+    }
+}
 
 const failed=fixture();await failed.context.Pack.compile(failed.device,'pack');
 const fallback=failed.device.createComputePipelineAsync(failed.descriptor());failed.release(true);

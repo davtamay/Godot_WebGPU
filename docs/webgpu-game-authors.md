@@ -81,6 +81,17 @@ list, scene materials compile in the background at start-up while their
 draws are skipped and frames are held, so a first visit takes longer to show
 the scene but does not freeze on a large pipeline.
 
+On a phone most of a first visit is shader compiling, and most of the code in
+a scene shader is for features and light counts the scene does not have. A
+pipeline pack (`res://webgpu_pipelines.pack`, saved with
+`__godotWebGPUSavePipelinePack()` in the same `?recordpipelines` session)
+compiles during the download, and an export with the trimming tools
+(webgpu-testing.md) removes the unused code from it: the picture of a test
+scene came after 2 seconds instead of 15 on a Galaxy S25. Pack and list belong
+to the engine build that recorded them. Record on the kind of device the game
+is for: phones and desktops use different pipelines, and one missing from the
+pack is compiled in full when the game needs it.
+
 Recordings add up: one started with `?recordpipelines` adds to the list the
 export shipped with (when that list came from the same engine build), and
 the browser keeps what earlier recordings on the same origin found.

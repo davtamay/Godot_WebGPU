@@ -61,6 +61,19 @@ bindings pin and verified to produce byte-identical baked WGSL:
 
     gh release download tint-v20261113.214538 -p 'tint-*'  # pick your platform
 
+An optional second pair of tools trims the shaders of a recorded pipeline pack
+(`res://webgpu_pipelines.pack`, see webgpu-game-authors.md) to what the game's
+recorded settings use: `tint-trim` (the same Tint, able to write SPIR-V) and
+`spirv-opt` (SPIRV-Tools), built by the same workflow:
+
+    gh release download webgpu-trim-v20260831.205016  # pick your platform
+
+Put both next to the editor as `tint-trim(.exe)` and `spirv-opt(.exe)`, or
+name their folder in GODOT_WEBGPU_TRIM_TOOLS. They only run during an export,
+and an export without them works, with the full shaders. A shader they cannot
+trim, or whose trimmed version a browser rejects, keeps its full code
+(`?notrim` on the page URL uses the full ones throughout).
+
 Set GODOT_TINT_PATH to the downloaded executable - or simply drop it next
 to the editor binary (tint.exe / tint), which the baker finds automatically
 when the variable is unset. Re-dispatch the workflow

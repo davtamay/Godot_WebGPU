@@ -19,6 +19,11 @@
 # the same writer option as --allow-non-uniform-subgroups, declared as
 # `allow_nus`; the inserted option uses its own variable so both spellings
 # coexist and older bake configurations keep working.
+#
+# The `trim_tools` input builds the pair that trims recorded pipeline packs
+# instead (GODOT_WEBGPU_TRIM_TOOLS, see docs/webgpu-testing.md): the same Tint
+# with its SPIR-V writer, and spirv-opt from the SPIRV-Tools it is built with.
+# They go to a release of their own (webgpu-trim-<ref>).
 
 name: WebGPU stack - tint builder
 
@@ -33,12 +38,17 @@ on:
         description: "Appended to the release tag (tint-<ref><suffix>), so a patched build never overwrites a pristine one"
         required: false
         default: ""
+      trim_tools:
+        description: "Build the pipeline pack trimming tools (tint-trim, spirv-opt) instead of tint"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
   build:
+    if: ${{ !inputs.trim_tools }}
     name: Build tint (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -144,3 +154,82 @@ jobs:
               --title "tint (Dawn ${{ github.event.inputs.dawn_ref }})" \
               --notes "SPIR-V->WGSL translator built by the tint-builder workflow for the shader baker (GODOT_TINT_PATH). Matches the emdawnwebgpu Dawn pin." || true
           gh release upload "$TAG" -R "${{ github.repository }}" "${{ steps.bin.outputs.asset }}" --clobber
+
+  trim-tools:
+    if: ${{ inputs.trim_tools }}
+    name: Build trimming tools (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+            suffix: ""
+          - os: windows-latest
+            platform: windows-x86_64
+            suffix: ".exe"
+    steps:
+      - name: Checkout Dawn (GitHub mirror)
+        uses: actions/checkout@v6
+        with:
+          repository: google/dawn
+          ref: ${{ github.event.inputs.dawn_ref }}
+
+      - name: Build tint with its SPIR-V writer
+        run: >
+          cmake -S . -B out
+          -DCMAKE_BUILD_TYPE=Release
+          -DDAWN_FETCH_DEPENDENCIES=ON
+          -DDAWN_ENABLE_D3D11=OFF
+          -DDAWN_ENABLE_D3D12=OFF
+          -DDAWN_ENABLE_METAL=OFF
+          -DDAWN_ENABLE_NULL=OFF
+          -DDAWN_ENABLE_DESKTOP_GL=OFF
+          -DDAWN_ENABLE_OPENGLES=OFF
+          -DDAWN_ENABLE_VULKAN=OFF
+          -DDAWN_BUILD_SAMPLES=OFF
+          -DDAWN_USE_GLFW=OFF
+          -DTINT_BUILD_TESTS=OFF
+          -DTINT_BUILD_CMD_TOOLS=ON
+          -DTINT_BUILD_SPV_READER=ON
+          -DTINT_BUILD_SPV_WRITER=ON
+          -DTINT_BUILD_WGSL_READER=ON
+          -DTINT_BUILD_WGSL_WRITER=ON
+          && cmake --build out --config Release --target tint_cmd_tint_cmd --parallel 4
+
+      - name: Build spirv-opt from the same checkout
+        run: >
+          cmake -S third_party/spirv-tools/src -B out-spirv
+          -DCMAKE_BUILD_TYPE=Release
+          -DSPIRV-Headers_SOURCE_DIR=${{ github.workspace }}/third_party/spirv-headers/src
+          -DSPIRV_SKIP_TESTS=ON
+          -DSPIRV_WERROR=OFF
+          && cmake --build out-spirv --config Release --target spirv-opt --parallel 4
+
+      - name: Smoke-test the pair on a shader with a switched-off branch
+        shell: bash
+        run: |
+          mkdir pair
+          cp "$(find out -maxdepth 3 -type f -name 'tint${{ matrix.suffix }}' | head -1)" "pair/tint-trim${{ matrix.suffix }}"
+          cp "$(find out-spirv/tools -maxdepth 2 -type f -name 'spirv-opt${{ matrix.suffix }}' | head -1)" "pair/spirv-opt${{ matrix.suffix }}"
+          printf '@id(0) override on : u32 = 1u;\n@fragment fn main(@location(0) x : f32) -> @location(0) vec4f { if (on == 1u) { return vec4f(sin(cos(tan(x)))); } return vec4f(x); }\n' > in.wgsl
+          pair/tint-trim${{ matrix.suffix }} --format spirv --disable-robustness=true --entry-point main --overrides 0=0 -o a.spv in.wgsl
+          pair/spirv-opt${{ matrix.suffix }} --target-env=vulkan1.1 --preserve-interface -O a.spv -o b.spv
+          pair/tint-trim${{ matrix.suffix }} --format wgsl --allow-non-uniform-derivatives -o out.wgsl b.spv
+          cat out.wgsl
+          ! grep -q 'sin(' out.wgsl
+          grep -q '@fragment' out.wgsl
+          (cd pair && 7z a -tzip "../webgpu-trim-${{ matrix.platform }}.zip" .)
+
+      - name: Publish as release asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="webgpu-trim-${{ github.event.inputs.dawn_ref }}${{ github.event.inputs.release_suffix }}"
+          gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "${{ github.repository }}" \
+              --title "WebGPU shader trimming tools (Dawn ${{ github.event.inputs.dawn_ref }})" \
+              --notes "tint-trim and spirv-opt for exporting trimmed pipeline packs (GODOT_WEBGPU_TRIM_TOOLS, see docs/webgpu-testing.md)." || true
+          gh release upload "$TAG" -R "${{ github.repository }}" "webgpu-trim-${{ matrix.platform }}.zip" --clobber

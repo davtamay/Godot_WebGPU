@@ -31,8 +31,11 @@
 #include "shader_baker_export_plugin_platform_webgpu.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/marshalls.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/templates/hash_set.h"
 #include "drivers/webgpu/rendering_shader_container_webgpu.h"
@@ -113,6 +116,187 @@ static bool _parse_hex64(const String &p_text, uint64_t &r_value) {
 		r_value = (r_value << 4) | digit;
 	}
 	return true;
+}
+
+static String _find_trim_tool(const String &p_name) {
+	String dir = OS::get_singleton()->get_environment("GODOT_WEBGPU_TRIM_TOOLS");
+	if (dir.is_empty()) {
+		dir = OS::get_singleton()->get_executable_path().get_base_dir();
+	}
+	for (const String &name : { p_name + ".exe", p_name }) {
+		if (FileAccess::exists(dir.path_join(name))) {
+			return dir.path_join(name);
+		}
+	}
+	return String();
+}
+
+void ShaderBakerExportPluginPlatformWebGPU::TrimBatch::run(uint32_t p_index, void *p_userdata) {
+	TrimJob &job = jobs[p_index];
+	const String base = OS::get_singleton()->get_temp_path().path_join(vformat("godot_webgpu_trim_%d_%d", OS::get_singleton()->get_process_id(), p_index));
+	const String source = base + ".wgsl";
+	const String full = base + ".spv";
+	const String small = base + ".opt.spv";
+	const String result = base + ".opt.wgsl";
+	{
+		Ref<FileAccess> f = FileAccess::open(source, FileAccess::WRITE);
+		ERR_FAIL_COND(f.is_null());
+		f->store_string(job.code);
+	}
+
+	// The constants go in as values, then what they switch off comes out.
+	// Any step that fails leaves the pipeline with its full shader.
+	List<String> to_spirv = { "--format", "spirv", "--disable-robustness=true", "--entry-point", job.entry_point };
+	if (!job.overrides.is_empty()) {
+		to_spirv.push_back("--overrides");
+		to_spirv.push_back(job.overrides);
+	}
+	to_spirv.push_back("-o");
+	to_spirv.push_back(full);
+	to_spirv.push_back(source);
+
+	List<String> optimize = { "--target-env=vulkan1.1", "--preserve-interface" };
+	if (job.fragment) {
+		optimize.push_back("-O");
+	} else {
+		// Passes that draw the same geometry must arrive at the same depth
+		// to the last bit, whichever of them is trimmed. These only remove
+		// code; `-O` also rewrites arithmetic.
+		for (const char *pass : { "--eliminate-dead-branches", "--merge-return", "--inline-entry-points-exhaustive", "--eliminate-dead-functions", "--private-to-local", "--eliminate-local-single-block", "--eliminate-local-single-store", "--eliminate-dead-code-aggressive", "--scalar-replacement=100", "--convert-local-access-chains", "--eliminate-local-single-block", "--eliminate-local-single-store", "--eliminate-dead-code-aggressive", "--ssa-rewrite", "--ccp", "--eliminate-dead-branches", "--eliminate-dead-code-aggressive", "--vector-dce", "--eliminate-dead-inserts", "--eliminate-dead-branches", "--merge-blocks", "--eliminate-dead-code-aggressive", "--cfg-cleanup", "--compact-ids" }) {
+			optimize.push_back(pass);
+		}
+	}
+	optimize.push_back(full);
+	optimize.push_back("-o");
+	optimize.push_back(small);
+
+	const List<String> to_wgsl = { "--format", "wgsl", "--allow-non-uniform-derivatives", "-o", result, small };
+
+	String output;
+	int exit_code = 0;
+	const bool ok = OS::get_singleton()->execute(tint_path, to_spirv, &output, &exit_code, true) == OK && exit_code == 0 &&
+			OS::get_singleton()->execute(optimizer_path, optimize, &output, &exit_code, true) == OK && exit_code == 0 &&
+			OS::get_singleton()->execute(tint_path, to_wgsl, &output, &exit_code, true) == OK && exit_code == 0;
+	if (ok) {
+		const String code = FileAccess::get_file_as_string(result);
+		const int stage = code.find(job.fragment ? "@fragment" : "@vertex");
+		const int function = stage < 0 ? -1 : code.find("fn ", stage);
+		const int parenthesis = function < 0 ? -1 : code.find_char('(', function);
+		if (parenthesis > 0 && code.length() < job.code.length()) {
+			job.trimmed_code = code;
+			job.trimmed_entry_point = code.substr(function + 3, parenthesis - function - 3).strip_edges();
+		}
+	} else {
+		print_verbose(vformat("WebGPU: a recorded shader keeps its full code (exit code %d): %s", exit_code, output.right(400)));
+	}
+	for (const String &path : { source, full, small, result }) {
+		if (FileAccess::exists(path)) {
+			DirAccess::remove_absolute(path);
+		}
+	}
+}
+
+bool ShaderBakerExportPluginPlatformWebGPU::trim_pipeline_pack(const String &p_source, const String &p_target, String &r_report) {
+	TrimBatch batch;
+	batch.tint_path = _find_trim_tool("tint-trim");
+	batch.optimizer_path = _find_trim_tool("spirv-opt");
+	if (batch.tint_path.is_empty() || batch.optimizer_path.is_empty()) {
+		r_report = TTR("The recorded shaders are exported with all their code, which a phone may take several seconds longer to compile. To trim them, put tint-trim and spirv-opt next to the editor or name their folder in GODOT_WEBGPU_TRIM_TOOLS (see docs/webgpu-testing.md).");
+		return false;
+	}
+
+	// The recording is a header line and a body line (see pipeline_pack.js),
+	// both kept as they are; the trimmed shaders become a third line.
+	Ref<FileAccess> f = FileAccess::open(p_source, FileAccess::READ);
+	ERR_FAIL_COND_V(f.is_null(), false);
+	const String header = f->get_line();
+	const String body = f->get_line();
+	const Dictionary pack = JSON::parse_string(body);
+	const Array modules = pack.get("modules", Array());
+	const Array pipelines = pack.get("pipelines", Array());
+
+	struct Use {
+		int pipeline = 0;
+		const char *stage = nullptr;
+		uint32_t job = 0;
+	};
+	LocalVector<Use> uses;
+	HashMap<String, uint32_t> known;
+	for (int i = 0; i < pipelines.size(); i++) {
+		const Dictionary desc = Dictionary(pipelines[i]).get("desc", Dictionary());
+		if (desc.get("layout", Variant()).get_type() != Variant::DICTIONARY) {
+			continue; // Its layout comes from the shader, so the shader stays.
+		}
+		for (const char *stage : { "vertex", "fragment" }) {
+			const Dictionary state = desc.get(stage, Dictionary());
+			const Dictionary constants = state.get("constants", Dictionary());
+			const int module = Dictionary(state.get("module", Dictionary())).get("m", -1);
+			if (constants.is_empty() || module < 0 || module >= modules.size()) {
+				continue;
+			}
+			TrimJob job;
+			job.code = modules[module];
+			job.entry_point = state.get("entryPoint", "main");
+			job.fragment = strcmp(stage, "fragment") == 0;
+			for (const KeyValue<Variant, Variant> &constant : constants) {
+				const double value = constant.value;
+				job.overrides += (job.overrides.is_empty() ? "" : ",") + String(constant.key) + "=" + (value == Math::floor(value) && Math::abs(value) < 9007199254740992.0 ? itos(int64_t(value)) : String::num_scientific(value));
+			}
+			const String key = itos(module) + stage + job.entry_point + job.overrides;
+			if (!known.has(key)) {
+				known.insert(key, batch.jobs.size());
+				batch.jobs.push_back(job);
+			}
+			Use use;
+			use.pipeline = i;
+			use.stage = stage;
+			use.job = known[key];
+			uses.push_back(use);
+		}
+	}
+	if (batch.jobs.is_empty()) {
+		return false;
+	}
+	const WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_template_group_task(&batch, &TrimBatch::run, (void *)nullptr, batch.jobs.size(), -1, true, SNAME("WebGPUShaderTrim"));
+	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
+
+	Array trimmed_modules;
+	LocalVector<int> module_of_job;
+	int64_t before = 0;
+	int64_t after = 0;
+	for (const TrimJob &job : batch.jobs) {
+		module_of_job.push_back(job.trimmed_code.is_empty() ? -1 : trimmed_modules.size());
+		if (!job.trimmed_code.is_empty()) {
+			trimmed_modules.push_back(job.trimmed_code);
+			before += job.code.length();
+			after += job.trimmed_code.length();
+		}
+	}
+	if (trimmed_modules.is_empty()) {
+		return false;
+	}
+	Array trimmed_pipelines;
+	trimmed_pipelines.resize(pipelines.size());
+	for (const Use &use : uses) {
+		if (module_of_job[use.job] < 0) {
+			continue;
+		}
+		Dictionary stages = trimmed_pipelines[use.pipeline].get_type() == Variant::DICTIONARY ? Dictionary(trimmed_pipelines[use.pipeline]) : Dictionary();
+		Dictionary stage;
+		stage["m"] = module_of_job[use.job];
+		stage["entryPoint"] = batch.jobs[use.job].trimmed_entry_point;
+		stages[use.stage] = stage;
+		trimmed_pipelines[use.pipeline] = stages;
+	}
+	Dictionary trimmed;
+	trimmed["modules"] = trimmed_modules;
+	trimmed["pipelines"] = trimmed_pipelines;
+
+	Ref<FileAccess> out = FileAccess::open(p_target, FileAccess::WRITE);
+	ERR_FAIL_COND_V(out.is_null(), false);
+	out->store_string(header + "\n" + body + "\n" + JSON::stringify(trimmed));
+	r_report = vformat("WebGPU: trimmed %d of %d recorded shaders to what the game uses, %d to %d KB.", trimmed_modules.size(), batch.jobs.size(), before / 1024, after / 1024);
+	return out->get_error() == OK;
 }
 
 PackedByteArray ShaderBakerExportPluginPlatformWebGPU::pack_cache_file(const PackedByteArray &p_bytes) const {

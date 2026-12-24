@@ -45,6 +45,7 @@
 #include "editor/file_system/editor_paths.h"
 #include "editor/import/resource_importer_texture_settings.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/shader/shader_baker/shader_baker_export_plugin_platform_webgpu.h"
 
 #ifdef BROTLI_ENABLED
 #include <brotli/encode.h>
@@ -720,13 +721,22 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("res://webgpu_pipelines.pack was recorded with another engine build, so it was not exported. Record it again with ?recordpipelines."));
 		} else {
 			const String pack_path = base_path + ".pipelines.pack";
-			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
-			error = da->copy(ProjectSettings::get_singleton()->globalize_path(pipeline_pack), pack_path);
+			String report;
+			error = OK;
+			if (ShaderBakerExportPluginPlatformWebGPU::trim_pipeline_pack(pipeline_pack, pack_path, report)) {
+				print_line(report);
+			} else {
+				if (!report.is_empty()) {
+					add_message(EXPORT_MESSAGE_INFO, TTR("WebGPU"), report);
+				}
+				Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+				error = da->copy(ProjectSettings::get_singleton()->globalize_path(pipeline_pack), pack_path);
+			}
 			if (error != OK) {
 				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not write file: \"%s\"."), pack_path.get_file()));
 				return error;
 			}
-			file_sizes[base_name + ".pipelines.pack"] = (uint64_t)pack->get_length();
+			file_sizes[base_name + ".pipelines.pack"] = (uint64_t)FileAccess::get_size(pack_path);
 		}
 	}
 
