@@ -659,6 +659,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 431 | What the renderer draws once and keeps is drawn again when part of it was left out because its shaders were still compiling: SDFGI's scan of the scene (geometry stayed missing, so sky light leaked in everywhere) and reflection probes that update once (they stayed empty). |
 | 432 | The engine starts while the rest of the game downloads. Threaded WebGPU exports write the pack with its directory first, then what the engine reads before it loads the scene (settings, theme, translations, baked shaders); a worker downloads it into shared memory, the engine starts once that part arrived, and loads the scene once all of it did. A read of something still missing waits for it. Interrupted downloads resume; without cross-origin isolation, or where the page forbids the worker, the pack loads as before. `?nostreampack` turns it off. |
 | 433 | The loading screen waits 20 frames only for scenes with one-time work at the start (a reflection probe that updates once, a sky's radiance), which the renderer now reports; otherwise the 4 frames the browser may have in flight. `?longcover` always waits for 20. |
+| 434 | The WebGL fallback compiles its scene shaders in parallel (KHR_parallel_shader_compile). At the first draw whose shader is missing the renderer walks the rest of the list once to start all that are, then resumes there and waits; nothing is skipped, so what is drawn once stays right. Variants are made when first drawn, no longer all with every material. Stormbreak lab, first visit, desktop Chrome: picture after 1.2 s instead of 11.5. Only in WebGPU builds; without the extension as before. `?noglparallel` turns it off. Allows two files of drivers/gles3 in check-stack. |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
@@ -695,10 +696,13 @@ default behavior. No laboratory stutter resolution is claimed by these patches.
   `platform/web/web_main.cpp` (added in patch 264: a frame-rate limit paces
   against display refreshes that land just before the target),
   `misc/dist/html/service-worker.js` (added in patch 265: PWA exports cache
-  the files the loader actually fetches and start offline).
+  the files the loader actually fetches and start offline),
+  `drivers/gles3/shader_gles3.cpp/.h` and
+  `drivers/gles3/rasterizer_scene_gles3.cpp` (added in patch 434: the WebGL
+  fallback compiles its scene shaders in parallel).
 - **Never touched:** `servers/rendering/rendering_device.cpp`,
   `rendering_device_graph.*`, `shader_compiler*`, `modules/glslang`,
-  existing drivers, renderer_rd scene/effects code outside the designated
+  existing drivers beyond the files listed above, renderer_rd scene/effects code outside the designated
   fallback patch.
 - **Size:** target <= 500 changed lines; ~1500 ceiling for pure new-file
   scaffolds only.

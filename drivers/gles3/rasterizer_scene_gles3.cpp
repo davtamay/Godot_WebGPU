@@ -52,6 +52,10 @@
 #include "servers/rendering/rendering_server_types.h"
 #include "servers/rendering/storage/ltc_lut.gen.h"
 
+#ifdef WEBGPU_ENABLED
+extern "C" int godot_js_webgl_compile_in_parallel();
+#endif
+
 RasterizerSceneGLES3 *RasterizerSceneGLES3::singleton = nullptr;
 
 RenderGeometryInstance *RasterizerSceneGLES3::geometry_instance_create(RID p_base) {
@@ -3351,7 +3355,24 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 		}
 	}
 
-	for (uint32_t i = p_from_element; i < p_to_element; i++) {
+	// Shaders can compile in parallel. At the first draw whose shader is
+	// missing, the rest of the list is walked once without drawing, to start
+	// all that are; drawing then resumes at that draw, which waits for its own.
+	bool only_start_compiling = false;
+	uint32_t resume_element = p_to_element;
+	int32_t resume_pass = 0;
+
+	for (uint32_t i = p_from_element; i < p_to_element || only_start_compiling; i++) {
+		if (i >= p_to_element) {
+			only_start_compiling = false;
+			i = resume_element;
+			prev_vertex_array_gl = 0;
+			prev_index_array_gl = 0;
+			prev_material_data = nullptr;
+			prev_shader = nullptr;
+			prev_inst = nullptr;
+		}
+
 		GeometryInstanceSurface *surf = p_params->elements[i];
 		GeometryInstanceGLES3 *inst = surf->owner;
 
@@ -3421,7 +3442,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 		 * Disable depth draw
 		 */
 
-		for (int32_t pass = 0; pass < MAX(1, int32_t(inst->light_passes.size() + p_render_data->directional_shadow_count)); pass++) {
+		for (int32_t pass = (i == resume_element && !only_start_compiling) ? resume_pass : 0; pass < MAX(1, int32_t(inst->light_passes.size() + p_render_data->directional_shadow_count)); pass++) {
 			if constexpr (p_pass_mode == PASS_MODE_DEPTH || p_pass_mode == PASS_MODE_SHADOW || p_pass_mode == PASS_MODE_MOTION_VECTORS) {
 				if (pass > 0) {
 					// Don't render shadow passes when doing depth, shadow, or motion vector pass.
@@ -3474,7 +3495,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 					// Don't render additive passes if not using additive lighting.
 					break;
 				}
-				if (uses_additive_lighting && pass == 1 && !p_render_data->transparent_bg) {
+				if (uses_additive_lighting && pass >= 1 && !p_render_data->transparent_bg) {
 					// Enable blending if in opaque pass and not already enabled.
 					scene_state.enable_gl_blend(true);
 				}
@@ -3798,7 +3819,18 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				}
 			}
 
+			if (only_start_compiling) {
+				material_storage->shaders.scene_shader.version_start_compiling(shader->version, instance_variant, spec_constants);
+				continue;
+			}
+
 			if (prev_shader != shader || prev_variant != instance_variant || spec_constants != prev_spec_constants) {
+				if (material_storage->shaders.scene_shader.version_start_compiling(shader->version, instance_variant, spec_constants)) {
+					only_start_compiling = true;
+					resume_element = i;
+					resume_pass = pass;
+					continue;
+				}
 				bool success = material_storage->shaders.scene_shader.version_bind_shader(shader->version, instance_variant, spec_constants);
 				if (!success) {
 					break;
@@ -4773,8 +4805,15 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 			global_defines += "\n#define SPECULAR_OCCLUSION_DISABLED\n";
 		}
 		material_storage->shaders.scene_shader.initialize(global_defines);
+		bool compile_in_parallel = false;
+#ifdef WEBGPU_ENABLED
+		// The WebGL fallback of WebGPU builds.
+		compile_in_parallel = material_storage->shaders.scene_shader.set_compile_in_parallel(godot_js_webgl_compile_in_parallel() != 0);
+#endif
 		scene_globals.shader_default_version = material_storage->shaders.scene_shader.version_create();
-		material_storage->shaders.scene_shader.version_bind_shader(scene_globals.shader_default_version, SceneShaderGLES3::MODE_COLOR);
+		if (!compile_in_parallel) {
+			material_storage->shaders.scene_shader.version_bind_shader(scene_globals.shader_default_version, SceneShaderGLES3::MODE_COLOR);
+		}
 	}
 
 	{

@@ -317,7 +317,47 @@ void ShaderGLES3::_get_uniform_locations(Version::Specialization &spec, Version 
 	glUseProgram(0);
 }
 
-void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization) {
+bool ShaderGLES3::set_compile_in_parallel(bool p_enable) {
+	compile_in_parallel = p_enable && GLES3::Config::get_singleton()->extensions.has("GL_KHR_parallel_shader_compile");
+	return compile_in_parallel;
+}
+
+bool ShaderGLES3::version_start_compiling(RID p_version, int p_variant, uint64_t p_specialization) {
+	if (!compile_in_parallel) {
+		return false;
+	}
+	ERR_FAIL_INDEX_V(p_variant, variant_count, false);
+	Version *version = version_owner.get_or_null(p_version);
+	ERR_FAIL_NULL_V(version, false);
+	if (version->variants.is_empty()) {
+		_initialize_version(version);
+	}
+	if (version->variants[p_variant].has(p_specialization)) {
+		return false;
+	}
+	Version::Specialization spec;
+	_compile_specialization(spec, p_variant, version, p_specialization, true);
+	version->variants[p_variant].insert(p_specialization, spec);
+	return true;
+}
+
+void ShaderGLES3::_finish_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization) {
+	spec.build_queued = false;
+	GLint status;
+	glGetProgramiv(spec.id, GL_LINK_STATUS, &status);
+	if (status == GL_FALSE) {
+		// Again, step by step, to report what is wrong.
+		glDeleteShader(spec.frag_id);
+		glDeleteShader(spec.vert_id);
+		glDeleteProgram(spec.id);
+		_compile_specialization(spec, p_variant, p_version, p_specialization);
+		return;
+	}
+	_get_uniform_locations(spec, p_version);
+	spec.ok = true;
+}
+
+void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization, bool p_only_start) {
 	spec.id = glCreateProgram();
 	spec.ok = false;
 	GLint status;
@@ -335,7 +375,10 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
 		glShaderSource(spec.vert_id, 1, &cstr, &cstr_len);
 		glCompileShader(spec.vert_id);
 
-		glGetShaderiv(spec.vert_id, GL_COMPILE_STATUS, &status);
+		status = GL_TRUE;
+		if (!p_only_start) {
+			glGetShaderiv(spec.vert_id, GL_COMPILE_STATUS, &status);
+		}
 		if (status == GL_FALSE) {
 			GLsizei iloglen;
 			glGetShaderiv(spec.vert_id, GL_INFO_LOG_LENGTH, &iloglen);
@@ -383,7 +426,10 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
 		glShaderSource(spec.frag_id, 1, &cstr, &cstr_len);
 		glCompileShader(spec.frag_id);
 
-		glGetShaderiv(spec.frag_id, GL_COMPILE_STATUS, &status);
+		status = GL_TRUE;
+		if (!p_only_start) {
+			glGetShaderiv(spec.frag_id, GL_COMPILE_STATUS, &status);
+		}
 		if (status == GL_FALSE) {
 			GLsizei iloglen;
 			glGetShaderiv(spec.frag_id, GL_INFO_LOG_LENGTH, &iloglen);
@@ -438,6 +484,11 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
 	}
 
 	glLinkProgram(spec.id);
+
+	if (p_only_start) {
+		spec.build_queued = true;
+		return;
+	}
 
 	glGetProgramiv(spec.id, GL_LINK_STATUS, &status);
 	if (status == GL_FALSE) {
@@ -722,6 +773,9 @@ void ShaderGLES3::_initialize_version(Version *p_version) {
 	p_version->variants.reserve(variant_count);
 	for (int i = 0; i < variant_count; i++) {
 		p_version->variants.push_back(AHashMap<uint64_t, Version::Specialization>());
+		if (compile_in_parallel) {
+			continue; // Only what is drawn, when it is first drawn.
+		}
 		Version::Specialization spec;
 		_compile_specialization(spec, i, p_version, specialization_default_mask);
 		p_version->variants[i].insert(specialization_default_mask, spec);

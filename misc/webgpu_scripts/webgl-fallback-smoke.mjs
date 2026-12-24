@@ -1,0 +1,118 @@
+// The WebGL fallback must draw the same frames whether its scene shaders
+// compile in parallel or one at a time (?noglparallel).
+//
+// Runs an export of webgl_fallback_fixture both ways with WebGPU hidden. The
+// scene prints chosen frames as PNG, from the first on; every one must be
+// identical. The parallel run must also compile fewer programs (only what is
+// drawn) and still report the shader the driver rejects.
+//
+// Usage (from a directory whose package.json provides playwright):
+//   node webgl-fallback-smoke.mjs <export_dir>
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(path.join(process.cwd(), 'package.json'));
+const { chromium } = require('playwright');
+
+const FRAMES = 12;
+const dir = path.resolve(process.argv[2] ?? '.');
+const types = {
+	'.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm',
+	'.pck': 'application/octet-stream', '.png': 'image/png',
+};
+const server = http.createServer((req, res) => {
+	const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+	const file = path.join(dir, rel === '/' ? 'index.html' : rel);
+	if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+		res.writeHead(404);
+		res.end();
+		return;
+	}
+	res.writeHead(200, {
+		'Content-Type': types[path.extname(file)] ?? 'application/octet-stream',
+		'Cross-Origin-Opener-Policy': 'same-origin',
+		'Cross-Origin-Embedder-Policy': 'require-corp',
+		'Cache-Control': 'no-store',
+	});
+	res.end(fs.readFileSync(file));
+});
+const base = await new Promise((resolve) => {
+	server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`));
+});
+
+async function run(query) {
+	const browser = await chromium.launch({
+		channel: 'chrome', headless: false,
+		args: ['--mute-audio', '--force_high_performance_gpu', '--disable-gpu-shader-disk-cache'],
+	});
+	try {
+		const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+		const result = { shots: new Map(), log: [], programs: 0, parallel: false };
+		let finished;
+		const done = new Promise((resolve) => {
+			finished = resolve;
+		});
+		page.on('console', (message) => {
+			const text = message.text();
+			const shot = (/^SHOT (\d+) (.*)$/s).exec(text);
+			if (shot) {
+				result.shots.set(shot[1], shot[2]);
+			} else if (text.startsWith('SHOT end')) {
+				finished();
+			} else {
+				result.log.push(text);
+			}
+		});
+		await page.addInitScript(() => {
+			Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined });
+			window.__programs = 0;
+			const link = WebGL2RenderingContext.prototype.linkProgram;
+			WebGL2RenderingContext.prototype.linkProgram = function (program) {
+				window.__programs++;
+				link.call(this, program);
+			};
+		});
+		await page.goto(`${base}/index.html${query}`);
+		await Promise.race([done, page.waitForTimeout(90000)]);
+		result.programs = await page.evaluate(() => window.__programs);
+		result.parallel = await page.evaluate(() => document.createElement('canvas').getContext('webgl2').getExtension('KHR_parallel_shader_compile') !== null);
+		return result;
+	} finally {
+		await browser.close();
+	}
+}
+
+const one = await run('?noglparallel');
+const all = await run('');
+server.close();
+
+const problems = [];
+for (const [name, result] of [['one at a time', one], ['parallel', all]]) {
+	if (result.shots.size !== FRAMES) {
+		problems.push(`${name}: ${result.shots.size} of ${FRAMES} frames arrived`);
+	}
+	if (!result.log.some((text) => text.includes('Program linking failed'))) {
+		problems.push(`${name}: the rejected shader was not reported`);
+	}
+}
+for (const [frame, image] of one.shots) {
+	if (all.shots.get(frame) !== image) {
+		problems.push(`frame ${frame} differs`);
+	}
+}
+if (new Set(one.shots.values()).size < 4) {
+	problems.push('the frames do not change: the scene did not run');
+}
+if (!all.parallel) {
+	console.log('webgl-fallback-smoke: this browser has no KHR_parallel_shader_compile, both runs took the same path');
+} else if (all.programs >= one.programs) {
+	problems.push(`parallel run linked ${all.programs} programs, one at a time ${one.programs}`);
+}
+for (const problem of problems) {
+	console.log(`FAIL ${problem}`);
+}
+console.log(problems.length ? 'webgl-fallback-smoke: FAILED' : `webgl-fallback-smoke: OK (${FRAMES} frames identical, ${all.programs} programs instead of ${one.programs})`);
+process.exit(problems.length ? 1 : 0);
