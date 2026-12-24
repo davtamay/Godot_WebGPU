@@ -646,6 +646,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 418 | A web game that falls back from WebGPU to WebGL now says so to the engine and to scripts, as the Windows, Linux and Android versions do: `RenderingServer.get_current_rendering_method()` returned `forward_plus` on WebGL, so code that asks before using a feature got the wrong answer. |
 | 419 | In a project made for Forward+ or Mobile that falls back to Compatibility, linear vertex colors (`vertex_color_is_srgb` off, what glTF import sets up) are no longer read as sRGB, which showed them darker and more saturated. Compatibility projects and the other renderers are unchanged. Lab on WebGL against WebGPU, pixels off by more than 32/255: 14.8 to 8.3%, without bloom and SSAO 11.9 to 2.4%. Needs the fallback source from 418 on the web. |
 | 420 | Loading a shader looks up how its textures are used in one pass over the shader text instead of one search per texture. Same answer as before for 1558 shader stages of three games (both renderers). Time in `shader_create_from_container` during the lab's start-up, CPU slowed 4 times: 362 to 300 ms (means of three loads). |
+| 421 | The Basis Universal transcoder builds its tables when the first texture needs them, not in every start-up (123 ms with the CPU slowed 4 times, about 30 ms at full speed). |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

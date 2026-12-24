@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/image.h"
+#include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "core/string/print_string.h"
 #include "servers/rendering/rendering_server.h"
@@ -51,8 +52,12 @@ static bool initialized = false;
 
 GODOT_GCC_WARNING_POP
 
-void basis_universal_init() {
-	basist::basisu_transcoder_init();
+// The transcoder's tables take a while to build (30 ms in a web game's
+// start-up on a desktop), so the first texture that needs them does it.
+static void _transcoder_init() {
+	static Mutex transcoder_mutex;
+	MutexLock lock(transcoder_mutex);
+	basist::basisu_transcoder_init(); // Returns at once when it has run.
 }
 
 #ifdef TOOLS_ENABLED
@@ -222,6 +227,7 @@ Ref<Image> basis_universal_unpacker_ptr(const uint8_t *p_data, int p_size) {
 
 	Ref<Image> image;
 	ERR_FAIL_NULL_V_MSG(p_data, image, "Cannot unpack invalid BasisUniversal data.");
+	_transcoder_init();
 
 	const uint8_t *src_ptr = p_data;
 	int src_size = p_size;
