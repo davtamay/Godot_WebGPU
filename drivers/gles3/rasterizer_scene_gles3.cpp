@@ -3355,6 +3355,17 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 		}
 	}
 
+	// What the bound program was last given: many draws in a row repeat it.
+	struct {
+		bool valid = false;
+		Vector3 aabb_position;
+		Vector3 aabb_size;
+		Vector4 uv_scale;
+		uint32_t model_flags = 0;
+		uint32_t instance_offset = 0;
+		uint32_t layer_mask = 0;
+	} sent;
+
 	// Shaders can compile in parallel. At the first draw whose shader is
 	// missing, the rest of the list is walked once without drawing, to start
 	// all that are; drawing then resumes at that draw, which waits for its own.
@@ -3835,6 +3846,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				if (!success) {
 					break;
 				}
+				sent.valid = false;
 
 				float opaque_prepass_threshold = 0.0;
 				if constexpr (p_pass_mode == PASS_MODE_DEPTH || p_pass_mode == PASS_MODE_MOTION_VECTORS) {
@@ -4078,25 +4090,38 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 			material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::WORLD_TRANSFORM, world_transform, shader->version, instance_variant, spec_constants);
 			{
 				GLES3::Mesh::Surface *s = reinterpret_cast<GLES3::Mesh::Surface *>(surf->surface);
-				if (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) {
-					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::COMPRESSED_AABB_POSITION, s->aabb.position, shader->version, instance_variant, spec_constants);
-					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::COMPRESSED_AABB_SIZE, s->aabb.size, shader->version, instance_variant, spec_constants);
-					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::UV_SCALE, s->uv_scale, shader->version, instance_variant, spec_constants);
-				} else {
-					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::COMPRESSED_AABB_POSITION, Vector3(0.0, 0.0, 0.0), shader->version, instance_variant, spec_constants);
-					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::COMPRESSED_AABB_SIZE, Vector3(1.0, 1.0, 1.0), shader->version, instance_variant, spec_constants);
-					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::UV_SCALE, Vector4(0.0, 0.0, 0.0, 0.0), shader->version, instance_variant, spec_constants);
+				const bool compressed = s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES;
+				const Vector3 aabb_position = compressed ? s->aabb.position : Vector3(0.0, 0.0, 0.0);
+				const Vector3 aabb_size = compressed ? s->aabb.size : Vector3(1.0, 1.0, 1.0);
+				const Vector4 uv_scale = compressed ? s->uv_scale : Vector4(0.0, 0.0, 0.0, 0.0);
+				if (!sent.valid || sent.aabb_position != aabb_position || sent.aabb_size != aabb_size || sent.uv_scale != uv_scale) {
+					sent.aabb_position = aabb_position;
+					sent.aabb_size = aabb_size;
+					sent.uv_scale = uv_scale;
+					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::COMPRESSED_AABB_POSITION, aabb_position, shader->version, instance_variant, spec_constants);
+					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::COMPRESSED_AABB_SIZE, aabb_size, shader->version, instance_variant, spec_constants);
+					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::UV_SCALE, uv_scale, shader->version, instance_variant, spec_constants);
 				}
 			}
 
-			material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::MODEL_FLAGS, inst->flags_cache, shader->version, instance_variant, spec_constants);
-			material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::INSTANCE_OFFSET, uint32_t(inst->shader_uniforms_offset), shader->version, instance_variant, spec_constants);
+			if (!sent.valid || sent.model_flags != inst->flags_cache) {
+				sent.model_flags = inst->flags_cache;
+				material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::MODEL_FLAGS, inst->flags_cache, shader->version, instance_variant, spec_constants);
+			}
+			if (!sent.valid || sent.instance_offset != uint32_t(inst->shader_uniforms_offset)) {
+				sent.instance_offset = uint32_t(inst->shader_uniforms_offset);
+				material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::INSTANCE_OFFSET, sent.instance_offset, shader->version, instance_variant, spec_constants);
+			}
 
 			if (p_pass_mode == PASS_MODE_MATERIAL) {
 				material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::UV_OFFSET, p_params->uv_offset, shader->version, instance_variant, spec_constants);
 			} else if (p_pass_mode == PASS_MODE_COLOR || p_pass_mode == PASS_MODE_COLOR_TRANSPARENT) {
-				material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::LAYER_MASK, inst->layer_mask, shader->version, instance_variant, spec_constants);
+				if (!sent.valid || sent.layer_mask != inst->layer_mask) {
+					sent.layer_mask = inst->layer_mask;
+					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::LAYER_MASK, inst->layer_mask, shader->version, instance_variant, spec_constants);
+				}
 			}
+			sent.valid = true;
 
 			// Can be index count or vertex count
 			uint32_t count = 0;
