@@ -52,6 +52,9 @@
 #endif
 
 namespace {
+// Overrides the "compression/mode" option of any preset, for quick test exports
+// (misc/webgpu_scripts/preview-web.mjs).
+static const char *ENV_COMPRESSION_MODE = "GODOT_WEB_COMPRESSION_MODE";
 // Values of the "compression/mode" export option.
 enum WebCompressionMode {
 	COMPRESSION_DISABLED,
@@ -223,7 +226,7 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	{
 		// Tells the loader that precompressed copies exist, so it can ask
 		// for them rather than depending on the host to negotiate.
-		const int mode = p_preset->get("compression/mode");
+		const int mode = p_preset->get_or_env("compression/mode", ENV_COMPRESSION_MODE);
 		if (mode == COMPRESSION_GZIP) {
 			config["compression"] = "gzip";
 		} else if (mode == COMPRESSION_BROTLI) {
@@ -357,7 +360,7 @@ Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_prese
 	// Heavy files that are cached on demand. With Gzip compression the loader
 	// asks for the .gz copies (see config["compression"]), so those are the
 	// requests the worker must cache.
-	const String heavy_suffix = (int)p_preset->get("compression/mode") == COMPRESSION_GZIP ? ".gz" : "";
+	const String heavy_suffix = (int)p_preset->get_or_env("compression/mode", ENV_COMPRESSION_MODE) == COMPRESSION_GZIP ? ".gz" : "";
 	Array opt_cache_files = {
 		name + ".wasm" + heavy_suffix,
 		name + ".pck" + heavy_suffix
@@ -380,7 +383,7 @@ Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_prese
 	Dictionary background;
 	Array background_files;
 	if (p_preset->get("progressive_web_app/background_download")) {
-		const int compression = p_preset->get("compression/mode");
+		const int compression = p_preset->get_or_env("compression/mode", ENV_COMPRESSION_MODE);
 		Vector<String> heavy = { name + ".wasm", name + ".pck" };
 		if (p_has_pipeline_pack) {
 			heavy.push_back(name + ".pipelines.pack");
@@ -792,7 +795,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	// extension to Content-Encoding) hands over far less. Compressing here
 	// rather than at request time is what buys the maximum ratio: a server
 	// compressing on the fly has to pick a fast setting.
-	const int compression_mode = p_preset->get("compression/mode");
+	const int compression_mode = p_preset->get_or_env("compression/mode", ENV_COMPRESSION_MODE);
 	if (compression_mode != COMPRESSION_DISABLED) {
 		Vector<String> compress_paths;
 		compress_paths.push_back(pck_path);
