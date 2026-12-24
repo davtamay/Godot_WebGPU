@@ -317,9 +317,8 @@ void ShaderGLES3::_get_uniform_locations(Version::Specialization &spec, Version 
 	glUseProgram(0);
 }
 
-bool ShaderGLES3::set_compile_in_parallel(bool p_enable) {
-	compile_in_parallel = p_enable && GLES3::Config::get_singleton()->extensions.has("GL_KHR_parallel_shader_compile");
-	return compile_in_parallel;
+void ShaderGLES3::set_compile_in_parallel(bool p_enable) {
+	compile_in_parallel = p_enable;
 }
 
 bool ShaderGLES3::version_start_compiling(RID p_version, int p_variant, uint64_t p_specialization) {

@@ -249,8 +249,9 @@ public:
 
 	bool version_free(RID p_version);
 
-	// Returns whether it is on, which takes KHR_parallel_shader_compile.
-	bool set_compile_in_parallel(bool p_enable);
+	// Needs no extension: a browser that compiles one at a time still has
+	// fewer to compile and fewer questions to answer.
+	void set_compile_in_parallel(bool p_enable);
 	// Starts compiling without waiting for the result, which the first bind
 	// does. Returns true if there was something to start: callers can then
 	// start all they are about to use before binding the first.

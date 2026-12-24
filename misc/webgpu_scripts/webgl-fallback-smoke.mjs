@@ -52,7 +52,7 @@ async function run(query) {
 	});
 	try {
 		const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-		const result = { shots: new Map(), log: [], programs: 0, waits: 0, parallel: false };
+		const result = { shots: new Map(), log: [], programs: 0, waits: 0 };
 		let finished;
 		const done = new Promise((resolve) => {
 			finished = resolve;
@@ -70,6 +70,11 @@ async function run(query) {
 		});
 		await page.addInitScript(() => {
 			Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined });
+			// Chrome on Android does not offer it: the engine must not need it.
+			const getSupportedExtensions = WebGL2RenderingContext.prototype.getSupportedExtensions;
+			WebGL2RenderingContext.prototype.getSupportedExtensions = function () {
+				return getSupportedExtensions.call(this).filter((name) => name !== 'KHR_parallel_shader_compile');
+			};
 			window.__programs = 0;
 			const link = WebGL2RenderingContext.prototype.linkProgram;
 			WebGL2RenderingContext.prototype.linkProgram = function (program) {
@@ -87,7 +92,6 @@ async function run(query) {
 		await Promise.race([done, page.waitForTimeout(90000)]);
 		result.programs = await page.evaluate(() => window.__programs);
 		result.waits = await page.evaluate(() => window.__waits);
-		result.parallel = await page.evaluate(() => document.createElement('canvas').getContext('webgl2').getExtension('KHR_parallel_shader_compile') !== null);
 		return result;
 	} finally {
 		await browser.close();
@@ -115,9 +119,7 @@ for (const [frame, image] of one.shots) {
 if (new Set(one.shots.values()).size < 4) {
 	problems.push('the frames do not change: the scene did not run');
 }
-if (!all.parallel) {
-	console.log('webgl-fallback-smoke: this browser has no KHR_parallel_shader_compile, both runs took the same path');
-} else if (all.programs >= one.programs) {
+if (all.programs >= one.programs) {
 	problems.push(`parallel run linked ${all.programs} programs, one at a time ${one.programs}`);
 }
 if (all.waits !== 0 || one.waits === 0) {

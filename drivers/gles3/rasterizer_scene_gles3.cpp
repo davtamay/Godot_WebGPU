@@ -4833,7 +4833,8 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 		bool compile_in_parallel = false;
 #ifdef WEBGPU_ENABLED
 		// The WebGL fallback of WebGPU builds.
-		compile_in_parallel = material_storage->shaders.scene_shader.set_compile_in_parallel(godot_js_webgl_compile_in_parallel() != 0);
+		compile_in_parallel = godot_js_webgl_compile_in_parallel() != 0;
+		material_storage->shaders.scene_shader.set_compile_in_parallel(compile_in_parallel);
 #endif
 		scene_globals.shader_default_version = material_storage->shaders.scene_shader.version_create();
 		if (!compile_in_parallel) {
