@@ -603,6 +603,14 @@ const GodotDisplay = {
 		document.title = GodotRuntime.parseString(p_data);
 	},
 
+	godot_js_display_window_icon_exported__proxy: 'sync',
+	godot_js_display_window_icon_exported__sig: 'i',
+	godot_js_display_window_icon_exported: function () {
+		// The page an export writes already links the project's icon.
+		const link = document.getElementById('-gd-engine-icon');
+		return link && link.getAttribute('href') && !GodotDisplay.window_icon ? 1 : 0;
+	},
+
 	godot_js_display_window_icon_set__proxy: 'sync',
 	godot_js_display_window_icon_set__sig: 'vii',
 	godot_js_display_window_icon_set: function (p_ptr, p_len) {

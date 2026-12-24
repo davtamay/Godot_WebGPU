@@ -1089,6 +1089,15 @@ void DisplayServerWeb::set_icon(const Ref<Image> &p_icon) {
 	if (p_icon.is_valid()) {
 		ERR_FAIL_COND(p_icon->get_width() <= 0 || p_icon->get_height() <= 0);
 
+		// The first icon is the project's, set by Main::start(). The exported
+		// page shows that one already, and encoding it again blocks the page
+		// (over 200 ms for a 512x512 icon at a phone's speed).
+		const bool project_icon = !project_icon_set;
+		project_icon_set = true;
+		if (project_icon && godot_js_display_window_icon_exported()) {
+			return;
+		}
+
 		Ref<Image> icon = p_icon;
 		if (icon->is_compressed()) {
 			icon = icon->duplicate();
