@@ -650,6 +650,11 @@ private:
 		// As key, without the scene settings (see pipelines_by_family).
 		uint64_t family = 0;
 		bool family_valid = false;
+		// Set by the renderer from its own thread (see
+		// render_pipeline_set_surface_key).
+		std::atomic<uint64_t> surface_key = 0;
+		uint64_t targets = 0; // Hash of the attachment formats, with family.
+		bool fallback_released = false; // Was in fallbacks_held; not to be held again.
 	};
 
 	struct SwapChainInfo {
@@ -906,7 +911,7 @@ public:
 	virtual void command_copy_buffer_to_texture(CommandBufferID p_cmd_buffer, BufferID p_src_buffer, TextureID p_dst_texture, TextureLayout p_dst_texture_layout, VectorView<BufferTextureCopyRegion> p_regions) override;
 	virtual void command_copy_texture_to_buffer(CommandBufferID p_cmd_buffer, TextureID p_src_texture, TextureLayout p_src_texture_layout, BufferID p_dst_buffer, VectorView<BufferTextureCopyRegion> p_regions) override;
 	// With r_key set, these compute the pipeline's key instead of creating it.
-	WGPURenderPipeline _build_render_pipeline(const ShaderInfo *shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket = nullptr, uint64_t *r_key = nullptr, LocalVector<uint32_t> *r_description = nullptr);
+	WGPURenderPipeline _build_render_pipeline(const ShaderInfo *shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket = nullptr, uint64_t *r_key = nullptr, LocalVector<uint32_t> *r_description = nullptr, uint64_t *r_targets = nullptr);
 	WGPUComputePipeline _create_compute_pipeline(const ShaderInfo *p_shader, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket = nullptr, uint64_t *r_key = nullptr, LocalVector<uint32_t> *r_description = nullptr);
 	bool _pipeline_key(PipelineInfo *p_pipeline, LocalVector<uint32_t> *r_description = nullptr);
 	PipelineInfo *_find_identical_pipeline(PipelineInfo *p_pipeline);
@@ -933,6 +938,15 @@ public:
 	// gone (see _is_scene_fallback).
 	LocalVector<PipelineInfo *> fallback_queue;
 	bool use_late_fallbacks = true;
+	// Fallbacks whose surfaces are already drawn with a pipeline of their own
+	// are kept here uncompiled: each is among the largest shaders there are,
+	// and compiling them holds up frames on a phone. One goes back to the
+	// queue when a new pipeline of its surfaces has nothing to stand in for it.
+	LocalVector<PipelineInfo *> fallbacks_held;
+	HashMap<uint64_t, PipelineInfo *> pipelines_by_surface;
+	bool use_held_fallbacks = true;
+	uint64_t _pipeline_surface(PipelineInfo *p_pipeline); // 0 when not known.
+	void _release_held_fallback(PipelineInfo *p_wanted);
 	static constexpr uint32_t FALLBACK_SKIP_BINDS = 4;
 	bool _is_scene_fallback(const ShaderInfo *p_shader) const;
 	bool _defers_fallbacks() const;
@@ -1264,6 +1278,7 @@ public:
 	virtual void command_render_set_line_width(CommandBufferID p_cmd_buffer, float p_width) override { ERR_FAIL_MSG(UNIMPLEMENTED); }
 	virtual PipelineID render_pipeline_create(ShaderID p_shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants) override;
 	virtual bool render_pipeline_is_compiled(PipelineID p_pipeline) override;
+	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) override;
 	virtual void command_bind_compute_pipeline(CommandBufferID p_cmd_buffer, PipelineID p_pipeline) override;
 	virtual void command_bind_compute_uniform_sets(CommandBufferID p_cmd_buffer, VectorView<UniformSetID> p_uniform_sets, ShaderID p_shader, uint32_t p_first_set_index, uint32_t p_set_count, uint32_t p_dynamic_offsets) override;
 	virtual void command_compute_dispatch(CommandBufferID p_cmd_buffer, uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups) override;

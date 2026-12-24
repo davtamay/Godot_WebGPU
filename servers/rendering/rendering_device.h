@@ -1313,6 +1313,13 @@ public:
 		const RenderPipeline *pipeline = render_pipeline_owner.get_or_null(p_pipeline);
 		return pipeline == nullptr || driver->render_pipeline_is_compiled(pipeline->driver_id);
 	}
+	// See RenderingDeviceDriver.
+	void render_pipeline_set_surface_key(RID p_pipeline, uint64_t p_key) {
+		const RenderPipeline *pipeline = render_pipeline_owner.get_or_null(p_pipeline);
+		if (pipeline != nullptr) {
+			driver->render_pipeline_set_surface_key(pipeline->driver_id, p_key);
+		}
+	}
 	// True when the driver would rather resolve multisampled images inside the
 	// render pass that last draws to them (see RenderingDeviceDriver).
 	bool prefers_in_pass_msaa_resolve() const { return driver->prefers_in_pass_msaa_resolve(); }
