@@ -278,6 +278,7 @@ def optimize_export(directory, max_dictionary_bytes=65536):
         raise ValueError('Unsupported export shell')
     config = json.loads(match[1])
     config['fileSizes']['game.pck'] = len(content)
+    config.pop('mainPackStart', None)  # Written anew, in another order.
     page.write_text(text[:match.start(1)] + json.dumps(config, separators=(',', ':')) + text[match.end(1):], encoding='utf-8')
     for suffix in ('.br', '.gz'):
         page.with_name(page.name + suffix).unlink(missing_ok=True)

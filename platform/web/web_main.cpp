@@ -43,6 +43,15 @@
 #include "main/main.h"
 #include "platform/web/api/javascript_bridge_singleton.h"
 
+#ifdef WEBGPU_ENABLED
+#include "drivers/webgpu/first_images_webgpu.h"
+#include "servers/rendering/rendering_device.h"
+
+extern "C" {
+int godot_js_webgpu_is_streaming_pack();
+}
+#endif
+
 #ifdef TOOLS_ENABLED
 #include "core/io/file_access.h"
 #include "editor/editor_debugger_server_messageport.h"
@@ -424,6 +433,39 @@ void print_web_header() {
 	print_line(vformat("Build configuration: %s.", String(", ").join(build_configuration)));
 }
 
+// Loads the project and starts its main loop.
+static void start_main() {
+	int ret = Main::start();
+	os->set_exit_code(ret);
+	os->get_main_loop()->initialize();
+#ifdef TOOLS_ENABLED
+	if (Engine::get_singleton()->is_project_manager_hint() && FileAccess::exists("/tmp/preload.zip")) {
+		PackedStringArray ps;
+		ps.push_back("/tmp/preload.zip");
+		SceneTree::get_singleton()->get_root()->emit_signal(SNAME("files_dropped"), ps);
+	}
+#endif
+	emscripten_set_main_loop(main_loop_callback, -1, false);
+	// Immediately run the first iteration.
+	// We are inside an animation frame, we want to immediately draw on the newly setup canvas.
+	main_loop_callback();
+}
+
+#ifdef WEBGPU_ENABLED
+// The engine started with the first part of the project's pack (see
+// preloadStreamed in preloader.js) and loads the project once all of it arrived.
+static void wait_for_pack_callback() {
+	if (godot_js_webgpu_is_streaming_pack()) {
+		return;
+	}
+	emscripten_cancel_main_loop();
+	if (RenderingDevice::get_singleton()) {
+		WebGPUFirstImages::start();
+	}
+	start_main();
+}
+#endif
+
 /// When calling main, it is assumed FS is setup and synced.
 extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 	godot_init_profiler();
@@ -479,20 +521,13 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 	}
 #endif
 
-	int ret = Main::start();
-	os->set_exit_code(ret);
-	os->get_main_loop()->initialize();
-#ifdef TOOLS_ENABLED
-	if (Engine::get_singleton()->is_project_manager_hint() && FileAccess::exists("/tmp/preload.zip")) {
-		PackedStringArray ps;
-		ps.push_back("/tmp/preload.zip");
-		SceneTree::get_singleton()->get_root()->emit_signal(SNAME("files_dropped"), ps);
+#ifdef WEBGPU_ENABLED
+	if (godot_js_webgpu_is_streaming_pack()) {
+		emscripten_set_main_loop(wait_for_pack_callback, -1, false);
+		return EXIT_SUCCESS;
 	}
 #endif
-	emscripten_set_main_loop(main_loop_callback, -1, false);
-	// Immediately run the first iteration.
-	// We are inside an animation frame, we want to immediately draw on the newly setup canvas.
-	main_loop_callback();
+	start_main();
 
 	return os->get_exit_code();
 }

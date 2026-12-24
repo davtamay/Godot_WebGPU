@@ -310,6 +310,11 @@ if ( cd "$TESTBED" && "$NODE" "$REPO/misc/webgpu_scripts/test-wasm-recovery.mjs"
 else
 	fail "WASM body recovery" "see $LOGDIR/wasm-recovery.log"
 fi
+if ( cd "$TESTBED" && "$NODE" "$REPO/misc/webgpu_scripts/test-streamed-pack.mjs" ) > "$LOGDIR/streamed-pack.log" 2>&1; then
+	pass "early start"
+else
+	fail "early start" "see $LOGDIR/streamed-pack.log"
+fi
 if ( cd "$TESTBED" && "$NODE" "$REPO/misc/webgpu_scripts/pipeline-pack-smoke.mjs" ) > "$LOGDIR/pipeline-pack-smoke.log" 2>&1; then
 	pass "pipeline pack replay"
 else

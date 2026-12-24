@@ -533,6 +533,9 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 
 		Object.keys(loadingFiles).forEach(function (file) {
 			const stat = loadingFiles[file];
+			if (stat.poll) {
+				stat.poll();
+			}
 			if (!stat.done) {
 				progressIsFinal = false;
 			}
@@ -591,6 +594,201 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			}
 			WebGPUStartup['mark']('wasm_recovery_start');
 			return loadBuffered(file, loadingFiles, fileSize, streamKept.get(response));
+		});
+	};
+
+	// Runs as a worker: while the engine starts, the page's own thread is busy
+	// and would leave a download waiting. Writes the file into shared memory,
+	// state = [bytes written, 0 loading / 1 complete / 2 failed].
+	const STREAM_WORKER = `
+onmessage = async function (event) {
+	const { file, extension, bytes, state, start, stall, keep } = event.data;
+	const kept = [];
+	let keptLength = 0;
+	let validator = '';
+	let decode = false;
+	let at = 0;
+	let timer = 0;
+	const controller = new AbortController();
+	const touch = function () {
+		clearTimeout(timer);
+		timer = setTimeout(function () {
+			controller.abort(new Error('Download stalled'));
+		}, stall);
+	};
+	try {
+		touch();
+		const init = { signal: controller.signal };
+		let response = null;
+		if (extension) {
+			response = await fetch(file + extension, init);
+			decode = response.ok && !response.headers.get('content-encoding');
+			if (!response.ok) {
+				response.body && response.body.cancel().catch(function () {});
+				response = null;
+			}
+		}
+		response = response || await fetch(file, init);
+		if (response.status !== 200) {
+			throw new Error('HTTP ' + response.status);
+		}
+		if (!response.headers.get('content-encoding')) {
+			const etag = response.headers.get('etag') || '';
+			validator = etag && !etag.startsWith('W/') ? etag : response.headers.get('last-modified') || '';
+		}
+		let body = response.body;
+		if (decode) {
+			body = body.pipeThrough(new TransformStream({
+				transform: function (chunk, output) {
+					touch();
+					keptLength += chunk.length;
+					if (keptLength <= keep) {
+						kept.push(chunk);
+					} else {
+						kept.length = 0;
+					}
+					output.enqueue(chunk);
+				},
+			})).pipeThrough(new DecompressionStream('gzip'));
+		}
+		const reader = body.getReader();
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) {
+				break;
+			}
+			touch();
+			if (at + value.length > bytes.length) {
+				throw new Error('Not the size the export recorded');
+			}
+			bytes.set(value, at);
+			const before = at;
+			at += value.length;
+			Atomics.store(state, 0, at);
+			if (before < start && at >= start) {
+				postMessage({ status: 'start' });
+			}
+		}
+		if (at !== bytes.length) {
+			throw new Error('Not the size the export recorded');
+		}
+		Atomics.store(state, 1, 1);
+		postMessage({ status: 'complete' });
+	} catch (error) {
+		Atomics.store(state, 1, 2);
+		postMessage({ status: 'failed', validator: validator, gzip: decode, kept: kept, length: decode ? (kept.length ? keptLength : 0) : at });
+	}
+	clearTimeout(timer);
+};`;
+
+	// Resolves once a file preloadStreamed let the engine start with is whole.
+	this.streamed = null;
+
+	// Preloads a file into shared memory and resolves when its first `start`
+	// bytes are there; the engine's file system waits for the others if they are
+	// read before they arrive. Anything that prevents this preloads as usual.
+	this.preloadStreamed = function (file, path, fileSize, start) {
+		const me = this;
+		let bytes = new Uint8Array(0);
+		let state = new Int32Array(2);
+		let worker = null;
+		let source = '';
+		if (start > 0 && start < fileSize && window['crossOriginIsolated'] && typeof SharedArrayBuffer !== 'undefined' && typeof Worker !== 'undefined' && window.location.search.indexOf('nostreampack') < 0) {
+			try {
+				bytes = new Uint8Array(new SharedArrayBuffer(fileSize));
+				state = new Int32Array(new SharedArrayBuffer(8));
+				source = URL.createObjectURL(new Blob([STREAM_WORKER], { 'type': 'text/javascript' }));
+				worker = new Worker(source);
+			} catch (e) {
+				worker = null;
+			}
+			URL.revokeObjectURL(source);
+		}
+		if (!worker) {
+			return this.preload(file, path, fileSize);
+		}
+		const timing = WebGPUStartup['download'](file);
+		const status = {
+			total: fileSize,
+			loaded: 0,
+			done: false,
+			poll: function () {
+				status.loaded = Atomics.load(state, 0);
+				if (timing) {
+					timing['decoded_bytes'] = status.loaded;
+				}
+			},
+		};
+		loadingFiles[file] = status;
+		queueProgress();
+		return new Promise(function (resolve, reject) {
+			let started = false;
+			let finish = noop;
+			let fail = noop;
+			function complete() {
+				worker.terminate();
+				status.poll();
+				status.done = true;
+				if (timing) {
+					timing['body_end_ms'] = performance.now();
+				}
+				finish();
+			}
+			function failed(message) {
+				worker.terminate();
+				const seed = { enabled: false, gzip: !!message['gzip'], chunks: message['kept'] || [], length: message['length'] || 0, validator: message['validator'] || '' };
+				seed.enabled = !!seed.validator && seed.length > 0;
+				if (seed.enabled && !seed.gzip) {
+					seed.chunks = [bytes.slice(0, seed.length)];
+				}
+				const rest = loadBuffered(file, loadingFiles, fileSize, seed);
+				if (!started) {
+					rest.then(function (buffer) {
+						me.preloadedFiles.push({ path: path, buffer: buffer });
+						resolve();
+					}).catch(reject);
+					return;
+				}
+				rest.then(function (buffer) {
+					if (buffer.byteLength !== fileSize) {
+						throw new Error(`Failed loading file '${file}' (not the size the export recorded)`);
+					}
+					bytes.set(new Uint8Array(buffer));
+					Atomics.store(state, 0, fileSize);
+					Atomics.store(state, 1, 1);
+					finish();
+				}).catch(fail);
+			}
+			worker.onmessage = function (event) {
+				const message = event.data;
+				if (message['status'] === 'start') {
+					started = true;
+					me.streamed = new Promise(function (done, error) {
+						finish = done;
+						fail = error;
+					});
+					me.streamed.catch(noop); // Reported by whoever waits for it.
+					me.preloadedFiles.push({ path: path, bytes: bytes, state: state });
+					resolve();
+				} else if (message['status'] === 'complete') {
+					complete();
+				} else {
+					failed(message);
+				}
+			};
+			// The page's security policy may not allow this worker.
+			worker.onerror = function () {
+				failed({});
+			};
+			worker.postMessage({
+				'file': new URL(file, window.location.href).href,
+				'extension': compressedExt,
+				'bytes': bytes,
+				'state': state,
+				'start': start,
+				'stall': STALL_MS,
+				'keep': STREAM_KEEP_MAX,
+			});
 		});
 	};
 
