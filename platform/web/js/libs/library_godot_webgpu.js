@@ -547,6 +547,13 @@ const GodotWebGPU = {
 		},
 	},
 
+	godot_js_webgpu_use_late_fallbacks__sig: 'i',
+	godot_js_webgpu_use_late_fallbacks: function () {
+		// ?earlyfallbacks compiles the renderer's fallback scene shaders
+		// behind the loading screen, for A/B.
+		return window.location.search.indexOf('earlyfallbacks') >= 0 ? 0 : 1;
+	},
+
 	godot_js_webgpu_loading_shown__deps: ['$GodotWebGPUHold'],
 	godot_js_webgpu_loading_shown__sig: 'i',
 	godot_js_webgpu_loading_shown: function () {

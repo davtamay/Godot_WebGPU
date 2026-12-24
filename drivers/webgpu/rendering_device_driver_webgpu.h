@@ -626,6 +626,7 @@ private:
 		// Its background compile starts at the end of the frame (see
 		// _request_background_compile).
 		bool kick_deferred = false;
+		uint32_t fallback_skips = 0; // Binds skipped behind the loading screen (see _is_scene_fallback).
 		// Queued for, or done with, its other-MSAA twin (see _pump_msaa_twins).
 		bool msaa_twin_listed = false;
 		VertexFormatID render_vertex_format;
@@ -646,6 +647,9 @@ private:
 		bool key_recorded = false;
 		// Waiting in engine_compile_queue for a compile slot.
 		bool compile_queued = false;
+		// As key, without the scene settings (see pipelines_by_family).
+		uint64_t family = 0;
+		bool family_valid = false;
 	};
 
 	struct SwapChainInfo {
@@ -924,6 +928,21 @@ public:
 	// Deferred pipelines waiting for a background warm; a few are handed to
 	// the browser per presented frame (see _pump_pipeline_warm_queue).
 	LocalVector<PipelineInfo *> pipeline_warm_queue;
+	// Scene pipelines without compiled-in settings (the renderer's fallbacks)
+	// created behind the loading screen; compiled one at a time once it has
+	// gone (see _is_scene_fallback).
+	LocalVector<PipelineInfo *> fallback_queue;
+	bool use_late_fallbacks = true;
+	static constexpr uint32_t FALLBACK_SKIP_BINDS = 4;
+	bool _is_scene_fallback(const ShaderInfo *p_shader) const;
+	bool _defers_fallbacks() const;
+	// The scene pipeline last drawn with for each shader and state, whatever
+	// settings it has compiled in. While the fallbacks are not ready yet it
+	// stands in for a new one of its family: a light added meanwhile shows
+	// up late instead of the objects going missing until the compile ends.
+	HashMap<uint64_t, PipelineInfo *> pipelines_by_family;
+	bool _pipeline_family(PipelineInfo *p_pipeline);
+	PipelineInfo *_ready_relative(PipelineInfo *p_pipeline);
 	// Pipelines a previous run of this game bound, by _pipeline_key, read
 	// from res://webgpu_pipelines.keys. One created with a listed key starts
 	// compiling in the background at once, ahead of the warm queue: the

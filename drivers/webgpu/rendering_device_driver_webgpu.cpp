@@ -129,6 +129,7 @@ int godot_js_webgpu_precompile_max();
 int godot_js_webgpu_eager_modules();
 // 1 while the page's start-up loading screen is up (GodotWebGPUHold).
 int godot_js_webgpu_loading_shown();
+int godot_js_webgpu_use_late_fallbacks();
 // 0 when the page URL carries ?classicmsaa (A/B switch for resolving MSAA
 // inside the last pass that draws to the image).
 int godot_js_webgpu_use_in_pass_msaa_resolve();
@@ -444,6 +445,10 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	}
 	g_compile_skip_enabled = godot_js_webgpu_use_compile_skip() != 0;
 	use_lazy_modules = godot_js_webgpu_use_lazy_modules() != 0;
+	use_late_fallbacks = godot_js_webgpu_use_late_fallbacks() != 0;
+	if (!use_late_fallbacks) {
+		print_line("WebGPU: fallback scene shaders compile behind the loading screen (?earlyfallbacks).");
+	}
 	if (!use_lazy_modules) {
 		print_line("WebGPU: shader modules created with their shaders (?nolazymodules).");
 	}
@@ -6172,6 +6177,21 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 			return;
 		}
 	}
+	if (g_compile_skip_enabled && pipeline->render_pipeline == nullptr && !pipeline->render_failed && !pipeline->async_failed) {
+		PipelineInfo *relative = _ready_relative(pipeline);
+		if (relative != nullptr && _request_background_compile(pipeline)) {
+			pipeline = relative;
+		}
+	}
+	if (pipeline->render_pipeline == nullptr && pipeline->async_ticket == nullptr && !pipeline->compile_queued && pipeline->fallback_skips < FALLBACK_SKIP_BINDS && _defers_fallbacks() && _is_scene_fallback(pipeline->shader)) {
+		// The renderer has just asked for the pipeline this stands in for;
+		// the next frame draws with that one. Bounded, because a pipeline
+		// whose shader happens to use no setting looks the same and has
+		// nothing to replace it.
+		pipeline->fallback_skips++;
+		cb_info->render_skip_draws = true;
+		return;
+	}
 	if (g_compile_skip_enabled && pipeline->render_pipeline == nullptr && (pipeline->async_ticket != nullptr || pipeline->compile_queued || pipeline->kick_deferred) && skippable) {
 		// Its background compile has not finished. Creating it here would
 		// compile it a second time, synchronously, and the browser's GPU
@@ -6217,6 +6237,9 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 	cb_info->render_skip_draws = false;
 	if (!_ensure_render_pipeline(pipeline)) {
 		return;
+	}
+	if (!fallback_queue.is_empty() && pipeline->shader->draws_skippable_while_compiling && !_is_scene_fallback(pipeline->shader) && _pipeline_family(pipeline)) {
+		pipelines_by_family.insert(pipeline->family, pipeline);
 	}
 	// Depth-only passes (shadows) never use MSAA: only pipelines that draw
 	// colour get a twin.
@@ -6801,6 +6824,52 @@ bool RenderingDeviceDriverWebGPU::_pipeline_draws_scene_view(const PipelineInfo 
 	return false;
 }
 
+bool RenderingDeviceDriverWebGPU::_is_scene_fallback(const ShaderInfo *p_shader) const {
+	// The renderer compiles a scene's settings into its pipelines
+	// (specialization constants 0 and 1) and has one more per material that
+	// reads them at run time instead, to draw with while the right one still
+	// compiles. That one holds every branch, so it takes the longest.
+	if (p_shader == nullptr || !p_shader->draws_skippable_while_compiling) {
+		return false;
+	}
+	for (const HashSet<uint32_t> &ids : p_shader->module_override_ids) {
+		if (ids.has(0) || ids.has(1)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool RenderingDeviceDriverWebGPU::_pipeline_family(PipelineInfo *p_pipeline) {
+	if (!p_pipeline->family_valid) {
+		if (p_pipeline->shader == nullptr || !_pipeline_key(p_pipeline)) {
+			return false;
+		}
+		_build_render_pipeline(p_pipeline->shader, p_pipeline->render_vertex_format,
+				p_pipeline->render_primitive, p_pipeline->render_rasterization, p_pipeline->render_multisample,
+				p_pipeline->render_depth_stencil, p_pipeline->render_blend,
+				VectorView<int32_t>(p_pipeline->render_color_attachments.ptr(), p_pipeline->render_color_attachments.size()),
+				p_pipeline->render_dynamic_state, p_pipeline->render_pass, p_pipeline->render_subpass,
+				VectorView<PipelineSpecializationConstant>((const PipelineSpecializationConstant *)nullptr, 0), nullptr, &p_pipeline->family);
+		p_pipeline->family_valid = true;
+	}
+	return true;
+}
+
+RenderingDeviceDriverWebGPU::PipelineInfo *RenderingDeviceDriverWebGPU::_ready_relative(PipelineInfo *p_pipeline) {
+	if (fallback_queue.is_empty() || !_past_startup() || pipelines_by_family.is_empty() || p_pipeline->shader == nullptr || !p_pipeline->shader->draws_skippable_while_compiling || _is_scene_fallback(p_pipeline->shader) || !_pipeline_family(p_pipeline)) {
+		return nullptr;
+	}
+	PipelineInfo **found = pipelines_by_family.getptr(p_pipeline->family);
+	return found != nullptr && (*found)->render_pipeline != nullptr ? *found : nullptr;
+}
+
+bool RenderingDeviceDriverWebGPU::_defers_fallbacks() const {
+	// Behind the loading screen nothing is seen, so the first frames wait
+	// for the pipelines the scene is drawn with and skip the fallbacks.
+	return use_late_fallbacks && g_compile_skip_enabled && g_pipeline_hold_enabled && !_past_startup();
+}
+
 RenderingDeviceDriver::PipelineID RenderingDeviceDriverWebGPU::render_pipeline_create(ShaderID p_shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants) {
 	WEBGPU_MAIN_THREAD_GUARD(render_pipeline_create(p_shader, p_vertex_format, p_render_primitive, p_rasterization_state, p_multisample_state, p_depth_stencil_state, p_blend_state, p_color_attachments, p_dynamic_state, p_render_pass, p_render_subpass, p_specialization_constants));
 
@@ -6833,9 +6902,14 @@ RenderingDeviceDriver::PipelineID RenderingDeviceDriverWebGPU::render_pipeline_c
 	if (_share_identical_pipeline(pipeline, compiling) || compiling) {
 		return PipelineID(pipeline); // Nothing to compile (see pipelines_by_key).
 	}
-	pipeline_warm_queue.push_back(pipeline);
-	_replay_if_recorded(pipeline);
-	if (g_compile_skip_enabled && !_past_startup() && pipeline->shader->draws_skippable_while_compiling && pipeline->render_pipeline == nullptr && pipeline->async_ticket == nullptr && _pipeline_draws_scene_view(pipeline)) {
+	const bool late_fallback = _defers_fallbacks() && _is_scene_fallback(pipeline->shader);
+	if (late_fallback) {
+		fallback_queue.push_back(pipeline);
+	} else {
+		pipeline_warm_queue.push_back(pipeline);
+		_replay_if_recorded(pipeline);
+	}
+	if (!late_fallback && g_compile_skip_enabled && !_past_startup() && pipeline->shader->draws_skippable_while_compiling && pipeline->render_pipeline == nullptr && pipeline->async_ticket == nullptr && _pipeline_draws_scene_view(pipeline)) {
 		// A scene material pipeline created during start-up: the renderer
 		// creates these when an object is added (the ubershader variants it
 		// can always draw the object with). Compile it now and let the
@@ -6964,6 +7038,20 @@ void RenderingDeviceDriverWebGPU::_on_compute_pipeline_async(WGPUCreatePipelineA
 }
 
 void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
+	if (!fallback_queue.is_empty() && !_defers_fallbacks() && !godot_js_webgpu_loading_shown() && g_warm_inflight == 0 && frame_end_compiles.is_empty() && precompile_queue.is_empty() && engine_compile_queue.is_empty()) {
+		// One at a time: on a phone the browser compiles them one after the
+		// other, and anything the game asks for meanwhile waits its turn.
+		// It leaves the queue once compiled: until the queue is empty, a
+		// ready relative is preferred over a missing fallback.
+		PipelineInfo *pipeline = fallback_queue[0];
+		bool compiling = false;
+		if (pipeline->render_pipeline != nullptr || _share_identical_pipeline(pipeline, compiling) || (!compiling && !_request_background_compile(pipeline))) {
+			fallback_queue.remove_at(0);
+			if (fallback_queue.is_empty()) {
+				pipelines_by_family.clear();
+			}
+		}
+	}
 	// Deferred pipelines (see render/compute_pipeline_create) are handed to
 	// the browser for BACKGROUND compilation a few per presented frame: the
 	// bind-time sync create stays the correctness fence, and by then the
@@ -7522,6 +7610,9 @@ void RenderingDeviceDriverWebGPU::_precompile_recorded(const ShaderInfo *p_shade
 	if (recorded == nullptr) {
 		return;
 	}
+	if (_defers_fallbacks() && _is_scene_fallback(p_shader)) {
+		return; // Listed by a recording from before these waited.
+	}
 	// The browser parses a module on the thread that also shows frames
 	// (0.6-1.2 ms per KB of WGSL on a Galaxy S25 Ultra, 3-6 s for Glowline's
 	// 5 MB). Created when the shader loads, behind the loading screen, rather
@@ -7863,24 +7954,29 @@ bool RenderingDeviceDriverWebGPU::render_pipeline_is_compiled(PipelineID p_pipel
 	if (!use_pipeline_gate || pipeline == nullptr || pipeline->render_pipeline != nullptr || pipeline->render_failed || !pipeline->render_pending) {
 		return true;
 	}
+	if (pipeline->shader != nullptr && pipeline->shader->draws_skippable_while_compiling && _defers_fallbacks()) {
+		return true; // Behind the loading screen the bind compiles it in the background and frames wait for it.
+	}
 	// Binding it now would compile it synchronously on the browser's GPU
 	// thread, one pipeline at a time, stalling presentation. Compile it in
 	// the background instead (the browser spreads those across worker
 	// threads) and let the caller draw with its fallback until it is ready.
+	// While the fallbacks still wait for their own compile, a relative that
+	// is ready stands in for it at the bind.
 	if (pipeline->async_ticket != nullptr || pipeline->kick_deferred) {
-		return false;
+		return _ready_relative(pipeline) != nullptr;
 	}
 	bool compiling = false;
 	if (_share_identical_pipeline(pipeline, compiling)) {
 		return true;
 	}
 	if (compiling) {
-		return false;
+		return _ready_relative(pipeline) != nullptr;
 	}
 	// A pipeline that cannot be compiled in the background (no vertex
 	// stage, or the build failed before reaching the API) keeps the bind-time
 	// path, which reports the error once.
-	return !_request_background_compile(pipeline);
+	return !_request_background_compile(pipeline) || _ready_relative(pipeline) != nullptr;
 }
 
 bool RenderingDeviceDriverWebGPU::_ensure_render_pipeline(PipelineInfo *p_pipeline) {
@@ -8014,6 +8110,13 @@ void RenderingDeviceDriverWebGPU::pipeline_free(PipelineID p_pipeline) {
 	// Freed before it was warmed: the pump validates entries, but removing
 	// here keeps the queue from holding a dangling pointer.
 	pipeline_warm_queue.erase(pipeline);
+	fallback_queue.erase(pipeline);
+	if (pipeline->family_valid) {
+		PipelineInfo **relative = pipelines_by_family.getptr(pipeline->family);
+		if (relative != nullptr && *relative == pipeline) {
+			pipelines_by_family.erase(pipeline->family);
+		}
+	}
 	if (pipeline->key_valid) {
 		PipelineInfo **found = pipelines_by_key.getptr(pipeline->key);
 		if (found != nullptr && *found == pipeline) {
