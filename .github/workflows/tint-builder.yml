@@ -198,11 +198,14 @@ jobs:
           -DTINT_BUILD_WGSL_WRITER=ON
           && cmake --build out --config Release --target tint_cmd_tint_cmd --parallel 4
 
+      # SPIRV-Tools pastes the header path into CMake code, where the
+      # backslashes of a Windows workspace path are a syntax error.
       - name: Build spirv-opt from the same checkout
+        shell: bash
         run: >
           cmake -S third_party/spirv-tools/src -B out-spirv
           -DCMAKE_BUILD_TYPE=Release
-          -DSPIRV-Headers_SOURCE_DIR=${{ github.workspace }}/third_party/spirv-headers/src
+          "-DSPIRV-Headers_SOURCE_DIR=${GITHUB_WORKSPACE//\\//}/third_party/spirv-headers/src"
           -DSPIRV_SKIP_TESTS=ON
           -DSPIRV_WERROR=OFF
           && cmake --build out-spirv --config Release --target spirv-opt --parallel 4
