@@ -356,10 +356,13 @@ const GodotWebGPU = {
 		// frame, which stalled Glowline's menu for 120-140 ms on a phone right
 		// after the loading screen had gone, and made its dynamic resolution
 		// change scale (and build the upscaling pipelines) in the same moment.
-		// At most SMOOTH_MAX_MS, for a device that never runs that fast.
+		// At most SMOOTH_MAX_MS: that work takes a dozen frames, and a phone
+		// that keeps missing one frame in twenty for other reasons would sit
+		// behind the screen for the whole limit (Glowline on a Galaxy S25: 5
+		// seconds after its first 3D frame) with a playable game under it.
 		SMOOTH_MS: 1000,
 		GAP_MS: 50,
-		SMOOTH_MAX_MS: 5000,
+		SMOOTH_MAX_MS: 1000,
 		// That smoothness is judged in engine frames as well: once this many
 		// consecutive frames have run with nothing compiling and none of them
 		// over GAP_MS, the first-frame work is behind (shadow maps, a
