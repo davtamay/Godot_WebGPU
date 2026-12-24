@@ -6,7 +6,9 @@
 //     experimentalWebGPU),
 //   - Engine.isWebGPUAvailable is exposed and returns a boolean,
 //   - the WebGL-fallback warning fires when experimentalWebGPU is enabled
-//     but no WebGPU device can be acquired (and stays silent otherwise).
+//     but no WebGPU device can be acquired (and stays silent otherwise),
+//   - a page that offers WebGPU is not made to create a WebGL context, and
+//     one where neither can start says so instead of starting the engine.
 //
 // With mode `probe` it instead boots the wasm module directly (no engine
 // start) in a Chromium launched with software-WebGPU flags, calls the
@@ -62,6 +64,13 @@ engine.init('godot').then(function () {
 </body>
 </html>`;
 }
+
+// WebGPU is offered but has no adapter, and WebGL is off.
+const neitherPage = testPage(true).replace('<script></script>', `<script>
+Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => null }, configurable: true });
+window.__contexts = 0;
+HTMLCanvasElement.prototype.getContext = function () { window.__contexts++; return null; };
+</script>`);
 
 // Use the same software Vulkan implementation for WebGPU and presentation.
 // Selecting only the WebGPU adapter while enabling Vulkan compositing can
@@ -132,6 +141,7 @@ const routes = {
 	'/on.html': { body: testPage(true), type: 'text/html' },
 	'/off.html': { body: testPage(false), type: 'text/html' },
 	'/xr.html': { body: testPage(true, true), type: 'text/html' },
+	'/neither.html': { body: neitherPage, type: 'text/html' },
 	'/probe.html': { body: probePage, type: 'text/html' },
 };
 
@@ -221,6 +231,30 @@ async function runScenario(browser, base, scenario) {
 	}
 
 	console.log(`loader-smoke: [${scenario}] init OK, isWebGPUAvailable=${isAvailable}, canGetDevice=${canGetDevice}, fallbackWarnings=${fallbacks.length}, xrFallbacks=${xrFallbacks.length}, pageErrors=0`);
+	await page.close();
+}
+
+async function runNeither(browser, base) {
+	const page = await browser.newPage();
+	await page.goto(`${base}/neither.html`);
+	await page.waitForFunction('window.__smoke.done || window.__smoke.error', null, { timeout: 120000 });
+	const result = await page.evaluate(`(() => {
+		const smoke = window.__smoke;
+		const before = window.__contexts;
+		const skipped = Engine.getMissingFeatures({ 'threads': false, 'webgpu': true });
+		const contexts = window.__contexts - before;
+		return { smoke, skipped, contexts, checked: Engine.getMissingFeatures({ 'threads': false }) };
+	})()`);
+	if (!/neither WebGPU nor WebGL 2/.test(result.smoke.error ?? '')) {
+		fail(`[neither] expected a clear start-up error, got ${JSON.stringify(result.smoke)}`);
+	}
+	if (result.skipped.length !== 0 || result.contexts !== 0) {
+		fail(`[neither] a page offering WebGPU was checked for WebGL: ${JSON.stringify(result)}`);
+	}
+	if (!result.checked.some((m) => m.startsWith('WebGL2'))) {
+		fail('[neither] a WebGL page without WebGL reported nothing missing');
+	}
+	console.log(`loader-smoke: [neither] ${result.smoke.error}`);
 	await page.close();
 }
 
@@ -394,6 +428,7 @@ try {
 			await runScenario(browser, base, 'off');
 			await runScenario(browser, base, 'on');
 			await runScenario(browser, base, 'xr');
+			await runNeither(browser, base);
 		} finally {
 			await browser.close();
 		}
