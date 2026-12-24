@@ -1168,12 +1168,14 @@ Ref<Image> RasterizerSceneGLES3::sky_bake_panorama(RID p_sky, float p_energy, bo
 	texture.tex_id = 0;
 	GLES3::TextureStorage::get_singleton()->texture_free(tex_rid);
 
+	// The radiance already carries the brightness of the environment it was drawn for.
+	const float energy = sky->baked_exposure > 0.0 ? p_energy / sky->baked_exposure : p_energy;
 	for (int i = 0; i < p_size.width; i++) {
 		for (int j = 0; j < p_size.height; j++) {
 			Color c = img->get_pixel(i, j);
-			c.r *= p_energy;
-			c.g *= p_energy;
-			c.b *= p_energy;
+			c.r *= energy;
+			c.g *= energy;
+			c.b *= energy;
 			img->set_pixel(i, j, c);
 		}
 	}
@@ -1249,7 +1251,7 @@ Ref<Image> RasterizerSceneGLES3::environment_bake_panorama(RID p_env, bool p_bak
 	}
 
 	if (use_cube_map) {
-		Ref<Image> panorama = sky_bake_panorama(environment_get_sky(p_env), environment_get_bg_energy_multiplier(p_env), p_bake_irradiance, p_size);
+		Ref<Image> panorama = sky_bake_panorama(environment_get_sky(p_env), environment_get_bg_energy_multiplier(p_env) * environment_get_bg_intensity(p_env), p_bake_irradiance, p_size);
 		if (use_ambient_light) {
 			for (int x = 0; x < p_size.width; x++) {
 				for (int y = 0; y < p_size.height; y++) {

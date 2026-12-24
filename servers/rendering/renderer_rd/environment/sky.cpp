@@ -675,13 +675,16 @@ Ref<Image> SkyRD::Sky::bake_panorama(float p_energy, int p_roughness_layers, boo
 		Vector<uint8_t> data = RD::get_singleton()->texture_get_data(rad_tex, 0);
 		RD::get_singleton()->free_rid(rad_tex);
 
+		// The radiance already carries the brightness of the environment it was drawn for.
+		const float energy = baked_brightness > 0.0 ? p_energy / baked_brightness : p_energy;
+
 		Ref<Image> img = Image::create_from_data(p_size.width, p_size.height, false, Image::FORMAT_RGBAF, data);
 		for (int i = 0; i < p_size.width; i++) {
 			for (int j = 0; j < p_size.height; j++) {
 				Color c = img->get_pixel(i, j);
-				c.r *= p_energy;
-				c.g *= p_energy;
-				c.b *= p_energy;
+				c.r *= energy;
+				c.g *= energy;
+				c.b *= energy;
 				img->set_pixel(i, j, c);
 			}
 		}
@@ -1403,6 +1406,7 @@ void SkyRD::update_radiance_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, 
 			sky->processing_layer = 1;
 		}
 		sky->baked_exposure = p_luminance_multiplier;
+		sky->baked_brightness = p_brightness_multiplier;
 		sky->reflection.dirty = false;
 
 	} else {
