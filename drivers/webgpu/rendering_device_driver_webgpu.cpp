@@ -4829,6 +4829,13 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 		shader->source_hash = _fnv64(shader->source_hash, wgsl.ptr(), code_decompressed_size);
 	}
 
+	// The effects that sample the scene's depth buffer through a combined
+	// sampler (depth of field, subsurface scattering) call it source_depth;
+	// Tint names the texture half of the pair this way.
+	if (const uint64_t *source_depth = texture_names.getptr("source_depth_image")) {
+		shader->combined_depth_bindings.insert(*source_depth);
+	}
+
 	// Float texture slots never used with a filtering call become
 	// UnfilterableFloat, which additionally admits depth-aspect views (the
 	// GI pass texelFetches the raw depth buffer through a plain texture2D).
@@ -4857,6 +4864,15 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 				if (uniform.type == UNIFORM_TYPE_SAMPLER_WITH_TEXTURE) {
 					depth_scan_combined++;
 				}
+			}
+		}
+		// Volumetric fog reads the shadow atlases without a comparison, so
+		// nothing in its WGSL says they are depth textures.
+		for (const char *atlas : { "shadow_atlas", "directional_shadow_atlas" }) {
+			const uint64_t *slot = texture_names.getptr(atlas);
+			if (slot != nullptr && !depth_texture_bindings.has(*slot)) {
+				depth_slots.insert(*slot);
+				shader->load_only_float_bindings.insert(*slot);
 			}
 		}
 		for (const Pair<uint64_t, uint64_t> &pair : static_texture_sampler_pairs) {
@@ -5170,7 +5186,8 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 						// depth-aspect views (all float formats stay valid).
 						entry.texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
 					}
-					if (entry.texture.sampleType == WGPUTextureSampleType_Float && shader->combined_slots_read_depth) {
+					const bool reads_depth = shader->combined_slot_reads_depth((uint32_t)set_index, entry.binding);
+					if (entry.texture.sampleType == WGPUTextureSampleType_Float && reads_depth) {
 						entry.texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
 					}
 					cap_vertex_budget(entry);
@@ -5178,7 +5195,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 						WGPUBindGroupLayoutEntry sampler_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
 					sampler_entry.binding = remapped_binding + 1;
 					sampler_entry.visibility = binding_visibility((uint32_t)set_index, remapped_binding + 1);
-					sampler_entry.sampler.type = comparison_sampler_bindings.has(((uint64_t)set_index << 32) | sampler_entry.binding) ? WGPUSamplerBindingType_Comparison : (shader->combined_slots_read_depth ? WGPUSamplerBindingType_NonFiltering : WGPUSamplerBindingType_Filtering);
+					sampler_entry.sampler.type = comparison_sampler_bindings.has(((uint64_t)set_index << 32) | sampler_entry.binding) ? WGPUSamplerBindingType_Comparison : (reads_depth ? WGPUSamplerBindingType_NonFiltering : WGPUSamplerBindingType_Filtering);
 						cap_vertex_budget(sampler_entry);
 					entries.push_back(sampler_entry);
 					combined_before++;
@@ -5942,7 +5959,7 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 				entries.push_back(entry);
 				WGPUBindGroupEntry sampler_entry = WGPU_BIND_GROUP_ENTRY_INIT;
 				sampler_entry.binding = remapped_binding + 1;
-				sampler_entry.sampler = shader->combined_slots_read_depth ? _get_nonfiltering_sampler() : (WGPUSampler)uniform.ids[0].id;
+				sampler_entry.sampler = shader->combined_slot_reads_depth(p_set_index, remapped_binding) ? _get_nonfiltering_sampler() : (WGPUSampler)uniform.ids[0].id;
 				entries.push_back(sampler_entry);
 				combined_before++;
 				continue;
