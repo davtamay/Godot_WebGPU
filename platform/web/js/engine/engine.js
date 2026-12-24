@@ -274,6 +274,11 @@ const Engine = (function () {
 				// (see WebGPUPipelinePack).
 				const devicePromise = initWebGPUDevice(this.config).then(function (device) {
 					WebGPUStartup['mark']('device_ready');
+					if (!device && me.config.experimentalWebGPU && navigator['gpu'] && !Features.isWebGLAvailable(2)) {
+						// The page leaves this check to the fallback (see
+						// Features.getMissingFeatures).
+						throw new Error('This browser could start neither WebGPU nor WebGL 2. Check that hardware acceleration is on and that the browser and graphics driver are up to date.');
+					}
 					if (device) {
 						const search = new URLSearchParams(window.location.search);
 						const recording = search.has('recordpipelines');

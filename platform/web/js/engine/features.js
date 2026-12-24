@@ -100,16 +100,20 @@ const Features = {
 	 *
 	 * @returns {!Array<string>} A list of human-readable missing features.
 	 * @function Engine.getMissingFeatures
-	 * @param {{threads: (boolean|undefined)}=} supportedFeatures
+	 * @param {{threads: (boolean|undefined), webgpu: (boolean|undefined)}=} supportedFeatures
 	 */
 	getMissingFeatures: function (supportedFeatures = {}) {
 		const {
 			// Quotes are needed for the Closure compiler.
 			'threads': supportsThreads = true,
+			'webgpu': supportsWebGPU = false,
 		} = supportedFeatures;
 
 		const missing = [];
-		if (!Features.isWebGLAvailable(2)) {
+		// The check creates a WebGL context, which takes long enough to delay
+		// a WebGPU game. Where the browser offers WebGPU, the engine checks
+		// for WebGL itself if it has to fall back to it.
+		if (!(supportsWebGPU && Features.isWebGPUAvailable()) && !Features.isWebGLAvailable(2)) {
 			missing.push('WebGL2 - Check web browser configuration and hardware support');
 		}
 		if (!Features.isFetchAvailable()) {

@@ -45,7 +45,10 @@ Error RenderingContextDriverWebGPU::initialize() {
 	// one here is not possible because the browser API is asynchronous.
 	device = godot_js_webgpu_device_import();
 	if (device == nullptr) {
-		ERR_FAIL_V_MSG(ERR_UNAVAILABLE, "No pre-initialized WebGPU device. Enable `experimentalWebGPU` in the web export configuration.");
+		// Expected where the browser cannot deliver a device: the loader has
+		// said why, and the display server falls back to WebGL.
+		print_verbose("WebGPU: the page did not provide a device (`experimentalWebGPU` in the export configuration requests one).");
+		return ERR_UNAVAILABLE;
 	}
 
 	device_info.name = "WebGPU";
