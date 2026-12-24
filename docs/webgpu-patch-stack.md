@@ -655,6 +655,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 427 | Forward+: an object whose color shaders the browser is still compiling is left out of the depth pre-pass too. Its depth shader is small and ready first, so the object was drawn as a dark shape until the rest was compiled (2 s on a desktop for an object created during play that no recording has). Now that lasts one frame, then the object is absent until it can be drawn. WebGPU builds only. |
 | 428 | Effects that read depth through an ordinary texture slot get it: depth of field and subsurface scattering (their depth input is now an unfiltered slot of its own, the color inputs still filter; every frame with them was invalid) and the shadow atlases in volumetric fog (read as an empty placeholder, so fog ignored shadows and showed no light shafts). |
 | 429 | Copies of compressed textures cover whole 4x4 blocks in the mip levels smaller than one. Every compressed texture with mipmaps invalidated the frame that uploaded it. |
+| 430 | Forward+ writes motion vectors as four components: their buffer is RGBA16F where RG16F cannot be a storage image, and WebGPU rejects an output with fewer components than its target. Frames with TAA and an object drawn with motion vectors were invalid. |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
