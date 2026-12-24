@@ -1314,6 +1314,7 @@ public:
 		return pipeline == nullptr || driver->render_pipeline_is_compiled(pipeline->driver_id);
 	}
 	// See RenderingDeviceDriver.
+	void one_time_work_done() { driver->one_time_work_done(); }
 	bool render_pipeline_is_ready(RID p_pipeline) {
 		const RenderPipeline *pipeline = render_pipeline_owner.get_or_null(p_pipeline);
 		return pipeline == nullptr || driver->render_pipeline_is_ready(pipeline->driver_id);

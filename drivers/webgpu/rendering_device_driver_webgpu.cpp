@@ -140,6 +140,7 @@ int godot_js_webgpu_use_in_pass_msaa_resolve();
 int godot_js_webgpu_prefers_render_pass_effects();
 // Shows (pending > 0) or removes (0) the page note for held frames.
 void godot_js_webgpu_report_frame_hold(int p_pending);
+void godot_js_webgpu_report_one_time_work();
 int godot_js_webgpu_record_pipelines();
 // Publishes the recorded keys as the text of a keys file.
 void godot_js_webgpu_publish_pipeline_keys(const char *p_text);
@@ -6951,6 +6952,12 @@ void RenderingDeviceDriverWebGPU::_release_held_fallback(PipelineInfo *p_wanted)
 			fallback_queue.push_back(fallbacks_held[i]);
 			fallbacks_held.remove_at(i--);
 		}
+	}
+}
+
+void RenderingDeviceDriverWebGPU::one_time_work_done() {
+	if (!g_hold_startup_done) {
+		godot_js_webgpu_report_one_time_work();
 	}
 }
 

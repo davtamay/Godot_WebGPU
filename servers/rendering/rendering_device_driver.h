@@ -747,6 +747,10 @@ public:
 	// before then makes such a driver compile it on the spot.
 	virtual bool render_pipeline_is_compiled(PipelineID p_pipeline) { return true; }
 
+	// This frame did work that a scene needs only once, when it appears (a
+	// reflection probe's faces and layers, a sky's radiance).
+	virtual void one_time_work_done() {}
+
 	// False when a draw with this pipeline may be left out because it is not
 	// compiled yet. Unlike the above, asking does not start anything.
 	virtual bool render_pipeline_is_ready(PipelineID p_pipeline) { return true; }
