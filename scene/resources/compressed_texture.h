@@ -80,6 +80,11 @@ protected:
 public:
 	static Ref<Image> load_image_from_file(Ref<FileAccess> p_file);
 
+	// Where the image data starts in a file. A platform that unpacks images
+	// ahead of time hands them over here (an empty image: not unpacked).
+	static constexpr uint32_t IMAGE_OFFSET = 36;
+	static inline Ref<Image> (*unpacked_image)(const String &p_path) = nullptr;
+
 	typedef void (*TextureFormatRequestCallback)(const Ref<CompressedTexture2D> &);
 	typedef void (*TextureFormatRoughnessRequestCallback)(const Ref<CompressedTexture2D> &, const String &p_normal_path, RSE::TextureDetectRoughnessChannel p_roughness_channel);
 

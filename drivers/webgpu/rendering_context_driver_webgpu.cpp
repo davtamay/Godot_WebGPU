@@ -30,6 +30,8 @@
 
 #include "rendering_context_driver_webgpu.h"
 
+#include "first_images_webgpu.h"
+
 #include "rendering_device_driver_webgpu.h"
 
 // See platform/web/js/libs/library_godot_webgpu.js.
@@ -54,6 +56,7 @@ Error RenderingContextDriverWebGPU::initialize() {
 	device_info.name = "WebGPU";
 	device_info.vendor = Vendor::VENDOR_UNKNOWN;
 	device_info.type = DEVICE_TYPE_INTEGRATED_GPU;
+	WebGPUFirstImages::start();
 	return OK;
 }
 
@@ -176,6 +179,7 @@ bool RenderingContextDriverWebGPU::is_debug_utils_enabled() const {
 }
 
 RenderingContextDriverWebGPU::~RenderingContextDriverWebGPU() {
+	WebGPUFirstImages::finish();
 	if (device != nullptr) {
 		wgpuDeviceRelease(device);
 	}

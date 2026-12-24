@@ -30,6 +30,8 @@
 
 #include "rendering_device_driver_webgpu.h"
 
+#include "first_images_webgpu.h"
+
 
 
 #include "core/config/project_settings.h"
@@ -659,6 +661,9 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 	// the spontaneous completion callbacks also fire).
 	_pump_pipeline_warm_queue();
 	present_count++;
+	if (present_count == 120) {
+		WebGPUFirstImages::finish(); // The first scene has loaded.
+	}
 	g_present_count = present_count;
 	perf.frames++;
 	const uint32_t PERF_WINDOW = 120;

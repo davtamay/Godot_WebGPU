@@ -268,6 +268,13 @@ const GodotWebGPU = {
 		return window.location.search.indexOf('nodestroy') >= 0 ? 0 : 1;
 	},
 
+	// Unpack the first scene's images while the renderer starts (see
+	// WebGPUFirstImages); ?nofirstimages turns it off for comparison.
+	godot_js_webgpu_use_first_images__sig: 'i',
+	godot_js_webgpu_use_first_images: function () {
+		return window.location.search.indexOf('nofirstimages') < 0 ? 1 : 0;
+	},
+
 	godot_js_webgpu_use_bundles__sig: 'i',
 	godot_js_webgpu_use_bundles: function () {
 		const search = window.location.search;
