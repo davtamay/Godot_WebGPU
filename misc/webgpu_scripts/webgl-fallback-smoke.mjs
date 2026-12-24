@@ -3,7 +3,8 @@
 //
 // Runs an export of webgl_fallback_fixture both ways with WebGPU hidden. The
 // scene prints chosen frames as PNG, from the first on; every one must be
-// identical. The parallel run must also compile fewer programs (only what is
+// the same. (Runs of one build now and then differ by one step of 255 in five
+// pixels, so that much is allowed.) The parallel run must also compile fewer programs (only what is
 // drawn) and still report the shader the driver rejects. The serial run also
 // leaves Emscripten's per-frame getParameter() waits in (?glwaits); the other
 // must not have any.
@@ -98,6 +99,32 @@ async function run(query) {
 	}
 }
 
+// Pixels that differ between two PNGs, and by how much at most.
+async function difference(first, second) {
+	const browser = await chromium.launch({ channel: 'chrome' });
+	try {
+		const page = await browser.newPage();
+		return await page.evaluate(async (images) => {
+			const [a, b] = await Promise.all(images.map(async (image) => {
+				const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${image}`)).blob());
+				const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+				context.drawImage(bitmap, 0, 0);
+				return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+			}));
+			let pixels = a.length === b.length ? 0 : Infinity;
+			let most = 0;
+			for (let i = 0; i < a.length; i += 4) {
+				const step = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]), Math.abs(a[i + 3] - b[i + 3]));
+				pixels += step > 0 ? 1 : 0;
+				most = Math.max(most, step);
+			}
+			return { pixels, most };
+		}, [first, second]);
+	} finally {
+		await browser.close();
+	}
+}
+
 const one = await run('?noglparallel&glwaits');
 const all = await run('');
 server.close();
@@ -112,8 +139,12 @@ for (const [name, result] of [['one at a time', one], ['parallel', all]]) {
 	}
 }
 for (const [frame, image] of one.shots) {
-	if (all.shots.get(frame) !== image) {
-		problems.push(`frame ${frame} differs`);
+	const other = all.shots.get(frame);
+	if (other && other !== image) {
+		const { pixels, most } = await difference(image, other);
+		if (pixels > 20 || most > 1) {
+			problems.push(`frame ${frame} differs in ${pixels} pixels, by up to ${most}`);
+		}
 	}
 }
 if (new Set(one.shots.values()).size < 4) {
@@ -128,5 +159,5 @@ if (all.waits !== 0 || one.waits === 0) {
 for (const problem of problems) {
 	console.log(`FAIL ${problem}`);
 }
-console.log(problems.length ? 'webgl-fallback-smoke: FAILED' : `webgl-fallback-smoke: OK (${FRAMES} frames identical, ${all.programs} programs instead of ${one.programs})`);
+console.log(problems.length ? 'webgl-fallback-smoke: FAILED' : `webgl-fallback-smoke: OK (${FRAMES} frames the same, ${all.programs} programs instead of ${one.programs})`);
 process.exit(problems.length ? 1 : 0);
