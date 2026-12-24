@@ -517,6 +517,16 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
 	RID pipeline = RD::get_singleton()->render_pipeline_create(shader_rid, p_pipeline_key.framebuffer_format_id, p_pipeline_key.vertex_format_id, primitive_rd, raster_state, multisample_state, depth_stencil_state, blend_state, 0, 0, specialization_constants);
 	ERR_FAIL_COND(pipeline.is_null());
 
+	// The ubershader reads the settings and the cull mode at run time. The
+	// driver compares the targets itself: formats that differ here can be
+	// the same to it.
+	PipelineKey surface_key = p_pipeline_key;
+	surface_key.framebuffer_format_id = 0;
+	surface_key.cull_mode = RD::POLYGON_CULL_MAX;
+	surface_key.shader_specialization = {};
+	surface_key.ubershader = false;
+	RD::get_singleton()->render_pipeline_set_surface_key(pipeline, (version.get_id() << 32) ^ surface_key.hash());
+
 	pipeline_hash_map.add_compiled_pipeline(p_pipeline_key.hash(), pipeline);
 }
 

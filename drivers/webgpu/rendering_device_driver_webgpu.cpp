@@ -132,6 +132,7 @@ int godot_js_webgpu_eager_modules();
 // 1 while the page's start-up loading screen is up (GodotWebGPUHold).
 int godot_js_webgpu_loading_shown();
 int godot_js_webgpu_use_late_fallbacks();
+int godot_js_webgpu_use_held_fallbacks();
 // 0 when the page URL carries ?classicmsaa (A/B switch for resolving MSAA
 // inside the last pass that draws to the image).
 int godot_js_webgpu_use_in_pass_msaa_resolve();
@@ -448,6 +449,7 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	g_compile_skip_enabled = godot_js_webgpu_use_compile_skip() != 0;
 	use_lazy_modules = godot_js_webgpu_use_lazy_modules() != 0;
 	use_late_fallbacks = godot_js_webgpu_use_late_fallbacks() != 0;
+	use_held_fallbacks = godot_js_webgpu_use_held_fallbacks() != 0;
 	if (!use_late_fallbacks) {
 		print_line("WebGPU: fallback scene shaders compile behind the loading screen (?earlyfallbacks).");
 	}
@@ -6269,8 +6271,12 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 	if (!_ensure_render_pipeline(pipeline)) {
 		return;
 	}
-	if (!fallback_queue.is_empty() && pipeline->shader->draws_skippable_while_compiling && !_is_scene_fallback(pipeline->shader) && _pipeline_family(pipeline)) {
+	if ((!fallback_queue.is_empty() || !fallbacks_held.is_empty()) && pipeline->shader->draws_skippable_while_compiling && !_is_scene_fallback(pipeline->shader) && _pipeline_family(pipeline)) {
 		pipelines_by_family.insert(pipeline->family, pipeline);
+		const uint64_t surface = fallback_queue.is_empty() ? 0 : _pipeline_surface(pipeline);
+		if (surface != 0) {
+			pipelines_by_surface.insert(surface, pipeline);
+		}
 	}
 	// Depth-only passes (shadows) never use MSAA: only pipelines that draw
 	// colour get a twin.
@@ -6594,7 +6600,7 @@ static void _specialization_constants_to_wgpu(const HashSet<uint32_t> &p_module_
 
 // Builds the pipeline object. Split out from render_pipeline_create so the
 // work can happen at first bind instead of at creation.
-WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const ShaderInfo *shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket, uint64_t *r_key, LocalVector<uint32_t> *r_description) {
+WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const ShaderInfo *shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket, uint64_t *r_key, LocalVector<uint32_t> *r_description, uint64_t *r_targets) {
 	const RenderPassInfo *pass = (const RenderPassInfo *)p_render_pass.id;
 
 	WGPUPrimitiveTopology topology;
@@ -6802,6 +6808,14 @@ WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const Sha
 			}
 		}
 		*r_key = h;
+		if (r_targets != nullptr) {
+			h = _fnv64_value(14695981039346656037ULL, pipeline_desc.multisample.count);
+			h = _fnv64_value(h, depth_stencil_ptr != nullptr ? (uint32_t)depth_stencil.format : 0u);
+			for (const WGPUColorTargetState &target : targets) {
+				h = _fnv64_value(h, target.format);
+			}
+			*r_targets = h;
+		}
 		if (r_description != nullptr) {
 			_describe_render_pipeline(pipeline_desc, *r_description);
 		}
@@ -6881,18 +6895,42 @@ bool RenderingDeviceDriverWebGPU::_pipeline_family(PipelineInfo *p_pipeline) {
 				p_pipeline->render_depth_stencil, p_pipeline->render_blend,
 				VectorView<int32_t>(p_pipeline->render_color_attachments.ptr(), p_pipeline->render_color_attachments.size()),
 				p_pipeline->render_dynamic_state, p_pipeline->render_pass, p_pipeline->render_subpass,
-				VectorView<PipelineSpecializationConstant>((const PipelineSpecializationConstant *)nullptr, 0), nullptr, &p_pipeline->family);
+				VectorView<PipelineSpecializationConstant>((const PipelineSpecializationConstant *)nullptr, 0), nullptr, &p_pipeline->family, nullptr, &p_pipeline->targets);
 		p_pipeline->family_valid = true;
 	}
 	return true;
 }
 
 RenderingDeviceDriverWebGPU::PipelineInfo *RenderingDeviceDriverWebGPU::_ready_relative(PipelineInfo *p_pipeline) {
-	if (fallback_queue.is_empty() || !_past_startup() || pipelines_by_family.is_empty() || p_pipeline->shader == nullptr || !p_pipeline->shader->draws_skippable_while_compiling || _is_scene_fallback(p_pipeline->shader) || !_pipeline_family(p_pipeline)) {
+	if ((fallback_queue.is_empty() && fallbacks_held.is_empty()) || !_past_startup() || pipelines_by_family.is_empty() || p_pipeline->shader == nullptr || !p_pipeline->shader->draws_skippable_while_compiling || _is_scene_fallback(p_pipeline->shader) || !_pipeline_family(p_pipeline)) {
 		return nullptr;
 	}
 	PipelineInfo **found = pipelines_by_family.getptr(p_pipeline->family);
-	return found != nullptr && (*found)->render_pipeline != nullptr ? *found : nullptr;
+	if (found != nullptr && (*found)->render_pipeline != nullptr) {
+		return *found;
+	}
+	_release_held_fallback(p_pipeline);
+	return nullptr;
+}
+
+uint64_t RenderingDeviceDriverWebGPU::_pipeline_surface(PipelineInfo *p_pipeline) {
+	const uint64_t key = p_pipeline->surface_key;
+	return key == 0 || !_pipeline_family(p_pipeline) ? 0 : _fnv64_value(p_pipeline->targets, key);
+}
+
+void RenderingDeviceDriverWebGPU::_release_held_fallback(PipelineInfo *p_wanted) {
+	const uint64_t surface = fallbacks_held.is_empty() ? 0 : _pipeline_surface(p_wanted);
+	for (uint32_t i = 0; surface != 0 && i < fallbacks_held.size(); i++) {
+		if (_pipeline_surface(fallbacks_held[i]) == surface) {
+			fallbacks_held[i]->fallback_released = true;
+			fallback_queue.push_back(fallbacks_held[i]);
+			fallbacks_held.remove_at(i--);
+		}
+	}
+}
+
+void RenderingDeviceDriverWebGPU::render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {
+	((PipelineInfo *)p_pipeline.id)->surface_key = p_key;
 }
 
 bool RenderingDeviceDriverWebGPU::_defers_fallbacks() const {
@@ -7076,11 +7114,18 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 		// ready relative is preferred over a missing fallback.
 		PipelineInfo *pipeline = fallback_queue[0];
 		bool compiling = false;
-		if (pipeline->render_pipeline != nullptr || _share_identical_pipeline(pipeline, compiling) || (!compiling && !_request_background_compile(pipeline))) {
+		PipelineInfo **own = use_held_fallbacks && pipeline->render_pipeline == nullptr && !pipeline->fallback_released ? pipelines_by_surface.getptr(_pipeline_surface(pipeline)) : nullptr;
+		if (own != nullptr) {
+			fallbacks_held.push_back(pipeline);
 			fallback_queue.remove_at(0);
-			if (fallback_queue.is_empty()) {
+		} else if (pipeline->render_pipeline != nullptr || _share_identical_pipeline(pipeline, compiling) || (!compiling && !_request_background_compile(pipeline))) {
+			fallback_queue.remove_at(0);
+			if (fallback_queue.is_empty() && fallbacks_held.is_empty()) {
 				pipelines_by_family.clear();
 			}
+		}
+		if (fallback_queue.is_empty()) {
+			pipelines_by_surface.clear(); // Only read above.
 		}
 	}
 	// Deferred pipelines (see render/compute_pipeline_create) are handed to
@@ -8142,6 +8187,12 @@ void RenderingDeviceDriverWebGPU::pipeline_free(PipelineID p_pipeline) {
 	// here keeps the queue from holding a dangling pointer.
 	pipeline_warm_queue.erase(pipeline);
 	fallback_queue.erase(pipeline);
+	fallbacks_held.erase(pipeline);
+	const uint64_t surface = pipelines_by_surface.is_empty() || !pipeline->family_valid ? 0 : _pipeline_surface(pipeline);
+	PipelineInfo **of_surface = pipelines_by_surface.getptr(surface);
+	if (of_surface != nullptr && *of_surface == pipeline) {
+		pipelines_by_surface.erase(surface);
+	}
 	if (pipeline->family_valid) {
 		PipelineInfo **relative = pipelines_by_family.getptr(pipeline->family);
 		if (relative != nullptr && *relative == pipeline) {

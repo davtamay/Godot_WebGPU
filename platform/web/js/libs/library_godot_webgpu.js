@@ -557,6 +557,13 @@ const GodotWebGPU = {
 		},
 	},
 
+	godot_js_webgpu_use_held_fallbacks__sig: 'i',
+	godot_js_webgpu_use_held_fallbacks: function () {
+		// ?allfallbacks compiles every one of them after the loading screen,
+		// also for surfaces that have a pipeline of their own, for A/B.
+		return window.location.search.indexOf('allfallbacks') >= 0 ? 0 : 1;
+	},
+
 	godot_js_webgpu_use_late_fallbacks__sig: 'i',
 	godot_js_webgpu_use_late_fallbacks: function () {
 		// ?earlyfallbacks compiles the renderer's fallback scene shaders
