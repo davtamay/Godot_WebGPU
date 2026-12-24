@@ -565,6 +565,11 @@ private:
 		uint32_t surface_index = 0;
 		bool uses_lightmap_specular = false;
 		uint32_t color_pass_inclusion_mask = 0;
+#ifdef WEBGPU_ENABLED
+		// The browser was still compiling the shaders of its color pass the
+		// last time it was drawn.
+		bool color_pending = false;
+#endif
 
 		void *surface = nullptr;
 		RID material_uniform_set;

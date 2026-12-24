@@ -389,6 +389,9 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 	}
 
 	bool should_request_redraw = false;
+#ifdef WEBGPU_ENABLED
+	bool prev_pipeline_ready = true;
+#endif
 
 	for (uint32_t i = p_from_element; i < p_to_element; i++) {
 		const GeometryInstanceSurfaceDataCache *surf = p_params->elements[i];
@@ -403,6 +406,17 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		if (surf->owner->instance_count == 0) {
 			continue;
 		}
+
+#ifdef WEBGPU_ENABLED
+		if constexpr (p_pass_mode == PASS_MODE_DEPTH || p_pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS || p_pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS_VOXEL_GI) {
+			// Its depth alone would leave a dark hole in its shape. The color
+			// pass leaves it out as well, see below.
+			if (surf->color_pending) {
+				i += element_info.repeat - 1;
+				continue;
+			}
+		}
+#endif
 
 		push_constant.base_index = i + p_params->element_offset;
 
@@ -603,6 +617,24 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			}
 		}
 
+#ifdef WEBGPU_ENABLED
+		bool skip_draw = false;
+		if constexpr (p_pass_mode == PASS_MODE_COLOR) {
+			if (pipeline_rd.is_valid()) {
+				prev_pipeline_ready = !pipeline_key.ubershader || RD::get_singleton()->render_pipeline_is_compiled(pipeline_rd);
+			}
+			// The color pass does not write depth, so a surface whose depth
+			// was left out waits for the next frame even when it is ready.
+			skip_draw = surf->color_pending;
+			const bool pending = !pipeline_valid || !prev_pipeline_ready;
+			if (pending || skip_draw) {
+				for (uint32_t j = i; j < MIN(i + element_info.repeat, p_to_element); j++) {
+					p_params->elements[j]->color_pending = pending;
+				}
+			}
+		}
+#endif
+
 		if (pipeline_valid) {
 			if (!emulate_point_size) {
 				index_array_rd = mesh_storage->mesh_surface_get_index_array(mesh_surface, element_info.lod_index);
@@ -658,6 +690,13 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			} else {
 				push_constant_size = sizeof(SceneState::PushConstant) - sizeof(SceneState::PushConstantUbershader);
 			}
+
+#ifdef WEBGPU_ENABLED
+			if (skip_draw) {
+				i += element_info.repeat - 1;
+				continue;
+			}
+#endif
 
 			RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);
 
