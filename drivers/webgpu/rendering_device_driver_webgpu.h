@@ -189,6 +189,11 @@ private:
 		// conversion and screen-space depth downsampling). These need an
 		// unfilterable texture binding and a non-filtering sampler.
 		bool combined_slots_read_depth = false;
+		// Single slots of that kind, in shaders whose other textures filter.
+		HashSet<uint64_t> combined_depth_bindings;
+		bool combined_slot_reads_depth(uint32_t p_set, uint32_t p_binding) const {
+			return combined_slots_read_depth || combined_depth_bindings.has(((uint64_t)p_set << 32) | p_binding);
+		}
 		// Every sampled-texture layout entry's declared sample type and view
 		// dimension (set << 32 | binding). A bound texture of another class
 		// (an integer texture in a float slot or the reverse - typically a
