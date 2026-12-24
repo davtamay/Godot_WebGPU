@@ -80,6 +80,7 @@ func _ready() -> void:
 	mi.multimesh = mm
 	mi.material_override = mat(Color.WHITE, {"vertex_color_use_as_albedo": true})
 	add_child(mi)
+	_add_repeated_draws()
 	var probe := ReflectionProbe.new()
 	probe.size = Vector3(10, 6, 10)
 	probe.position.y = 1.5
@@ -100,6 +101,41 @@ func _ready() -> void:
 	var tr := TextureRect.new()
 	tr.texture = once.get_texture()
 	add_child(tr)
+
+
+# Many draws of few shaders that differ in what is sent with each draw: bounds
+# and UV range of compressed meshes, light layers, instance uniforms.
+func _add_repeated_draws() -> void:
+	var s := Shader.new()
+	s.code = "shader_type spatial; instance uniform vec4 tint : source_color = vec4(1.0); void fragment() { ALBEDO = tint.rgb * vec3(fract(UV * 4.0), 0.5); }"
+	var tinted := ShaderMaterial.new()
+	tinted.shader = s
+	var plain := mat(Color(0.5, 0.5, 0.5), {"uv1_scale": Vector3(2, 2, 2)})
+	var shapes: Array[Mesh] = []
+	for compressed in [true, false]:
+		for size in [0.3, 0.5]:
+			var box := BoxMesh.new()
+			box.size = Vector3(size, size * 1.6, size)
+			var arrays := box.get_mesh_arrays()
+			var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+			for i in uvs.size():
+				uvs[i] = uvs[i] * size * 5.0
+			arrays[Mesh.ARRAY_TEX_UV] = uvs
+			var m := ArrayMesh.new()
+			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES if compressed else 0)
+			shapes.push_back(m)
+	var red := OmniLight3D.new()
+	red.position = Vector3(0, 1.5, 4)
+	red.light_color = Color(1, 0, 0)
+	red.light_energy = 3
+	red.light_cull_mask = 2
+	add_child(red)
+	for i in 24:
+		var use_tint := i % 3 != 0
+		var o := mesh(shapes[(i * 5) % 4], Vector3((i % 12) * 0.45 - 2.5, 0.4 + (i / 12) * 0.9, 4), tinted if use_tint else plain)
+		o.layers = 1 + i % 3
+		if use_tint:
+			o.set_instance_shader_parameter("tint", Color.from_hsv(i / 24.0, 0.9, 1))
 
 
 func _process(_d: float) -> void:

@@ -4,7 +4,9 @@
 // Runs an export of webgl_fallback_fixture both ways with WebGPU hidden. The
 // scene prints chosen frames as PNG, from the first on; every one must be
 // identical. The parallel run must also compile fewer programs (only what is
-// drawn) and still report the shader the driver rejects.
+// drawn) and still report the shader the driver rejects. The serial run also
+// leaves Emscripten's per-frame getParameter() waits in (?glwaits); the other
+// must not have any.
 //
 // Usage (from a directory whose package.json provides playwright):
 //   node webgl-fallback-smoke.mjs <export_dir>
@@ -50,7 +52,7 @@ async function run(query) {
 	});
 	try {
 		const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-		const result = { shots: new Map(), log: [], programs: 0, parallel: false };
+		const result = { shots: new Map(), log: [], programs: 0, waits: 0, parallel: false };
 		let finished;
 		const done = new Promise((resolve) => {
 			finished = resolve;
@@ -74,10 +76,17 @@ async function run(query) {
 				window.__programs++;
 				link.call(this, program);
 			};
+			window.__waits = 0;
+			const getParameter = WebGL2RenderingContext.prototype.getParameter;
+			WebGL2RenderingContext.prototype.getParameter = function (name) {
+				window.__waits += name === this.SCISSOR_TEST ? 1 : 0;
+				return getParameter.call(this, name);
+			};
 		});
 		await page.goto(`${base}/index.html${query}`);
 		await Promise.race([done, page.waitForTimeout(90000)]);
 		result.programs = await page.evaluate(() => window.__programs);
+		result.waits = await page.evaluate(() => window.__waits);
 		result.parallel = await page.evaluate(() => document.createElement('canvas').getContext('webgl2').getExtension('KHR_parallel_shader_compile') !== null);
 		return result;
 	} finally {
@@ -85,7 +94,7 @@ async function run(query) {
 	}
 }
 
-const one = await run('?noglparallel');
+const one = await run('?noglparallel&glwaits');
 const all = await run('');
 server.close();
 
@@ -110,6 +119,9 @@ if (!all.parallel) {
 	console.log('webgl-fallback-smoke: this browser has no KHR_parallel_shader_compile, both runs took the same path');
 } else if (all.programs >= one.programs) {
 	problems.push(`parallel run linked ${all.programs} programs, one at a time ${one.programs}`);
+}
+if (all.waits !== 0 || one.waits === 0) {
+	problems.push(`frames that asked getParameter(SCISSOR_TEST): ${all.waits}, with ?glwaits ${one.waits}`);
 }
 for (const problem of problems) {
 	console.log(`FAIL ${problem}`);
