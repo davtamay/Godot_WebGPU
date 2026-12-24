@@ -34,6 +34,7 @@
 
 #include "core/input/input_enums.h"
 #include "core/os/keyboard.h"
+#include "core/templates/hash_map.h"
 #include "servers/display/display_server.h"
 
 #include <emscripten.h>
@@ -86,7 +87,7 @@ private:
 	Callable drop_files_callback;
 
 	String clipboard;
-	Point2 touches[32];
+	HashMap<int, Point2> touches; // Last position of each finger, by touch identifier.
 
 	Array voices;
 
