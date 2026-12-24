@@ -56,6 +56,11 @@ public:
 	virtual bool bakes_disabled_groups() const { return false; }
 	// Target-only source adapters; other platforms preserve the host sources.
 	virtual void prepare_stage_sources(Vector<String> &r_sources) const {}
+	// A platform with a slow translator can keep the containers it made and
+	// return one again for the same (prepared) sources. Called from the
+	// baking threads. An empty array bakes the shader.
+	virtual PackedByteArray load_baked_shader(const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers) const { return PackedByteArray(); }
+	virtual void store_baked_shader(const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers, const PackedByteArray &p_bytes) const {}
 	// The bytes stored for a shader cache file, e.g. compressed as a whole.
 	virtual PackedByteArray pack_cache_file(const PackedByteArray &p_bytes) const { return p_bytes; }
 	// Project files the target needs next to the baked shaders, which the

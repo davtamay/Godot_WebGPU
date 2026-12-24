@@ -41,6 +41,8 @@ public:
 	virtual bool skips_variant(const Vector<String> &p_stage_sources) const override;
 	virtual bool bakes_disabled_groups() const override;
 	virtual void prepare_stage_sources(Vector<String> &r_sources) const override;
+	virtual PackedByteArray load_baked_shader(const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers) const override;
+	virtual void store_baked_shader(const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers, const PackedByteArray &p_bytes) const override;
 	virtual PackedByteArray pack_cache_file(const PackedByteArray &p_bytes) const override;
 	virtual PackedStringArray get_extra_files() const override;
 	virtual void finish_bake(const Vector<PackedByteArray> &p_cache_files) override;
@@ -65,6 +67,12 @@ private:
 		LocalVector<TrimJob> jobs;
 		void run(uint32_t p_index, void *p_userdata);
 	};
+
+	// Results of earlier exports of any project, by a hash of everything that
+	// goes into them. Empty: nothing is kept.
+	String baked_shader_dir;
+	void _open_baked_shader_dir(const Vector<String> &p_tools);
+	String _get_baked_shader_path(const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers) const;
 
 	Ref<EditorExportPlatform> export_platform;
 	Ref<EditorExportPreset> export_preset;

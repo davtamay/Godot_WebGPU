@@ -52,6 +52,15 @@ errors again after presentation, and fails on a missing device or pixel mismatch
 It does not retry device loss. CI uses software rendering: these are correctness
 tests, never performance tests.
 
+## Baked shader cache
+
+The editor keeps the WebGPU shaders it bakes (`webgpu_baked_shaders` in its
+cache folder, about 100 MB per editor build, removed two weeks after its last
+use) and takes them from there in later exports of any project. A result is
+found by a hash of the shader's sources, the editor and the translators, so a
+change to any of them bakes it again. `GODOT_WEBGPU_NO_BAKE_CACHE=1` neither
+reads nor writes it; the local gates set it, to test the baking itself.
+
 ## Shader baking (patch 07)
 
 Baking WebGPU shaders needs an external Tint binary (interim until Tint is

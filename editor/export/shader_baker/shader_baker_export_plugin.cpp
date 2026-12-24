@@ -527,11 +527,20 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID 
 void ShaderBakerExportPlugin::_process_work_item(WorkItem p_work_item) {
 	if (!tasks_cancelled) {
 		// Only process the item if the tasks haven't been cancelled by the user yet.
+		PackedByteArray shader_bytes;
 		if (shader_container_platform.is_valid()) {
 			shader_container_platform->prepare_stage_sources(p_work_item.stage_sources);
+			shader_bytes = shader_container_platform->load_baked_shader(p_work_item.shader_name, p_work_item.stage_sources, p_work_item.dynamic_buffers);
 		}
-		Vector<RD::ShaderStageSPIRVData> spirv_data = ShaderRD::compile_stages(p_work_item.stage_sources, p_work_item.dynamic_buffers);
-		if (unlikely(spirv_data.is_empty())) {
+		const bool baked_before = !shader_bytes.is_empty();
+		Vector<RD::ShaderStageSPIRVData> spirv_data;
+		if (!baked_before) {
+			spirv_data = ShaderRD::compile_stages(p_work_item.stage_sources, p_work_item.dynamic_buffers);
+		}
+		if (baked_before) {
+			MutexLock lock(shader_work_results_mutex);
+			shader_work_results[p_work_item.cache_path].variant_data.ptrw()[p_work_item.variant] = shader_bytes;
+		} else if (unlikely(spirv_data.is_empty())) {
 			ERR_PRINT("Unable to retrieve SPIR-V data for shader.");
 		} else {
 			Ref<RenderingShaderContainer> shader_container = shader_container_format->create_container();
@@ -541,10 +550,13 @@ void ShaderBakerExportPlugin::_process_work_item(WorkItem p_work_item) {
 			if (unlikely(!code_compiled)) {
 				ERR_PRINT("Failed to compile code to native for SPIR-V.");
 			} else {
-				PackedByteArray shader_bytes = shader_container->to_bytes();
+				shader_bytes = shader_container->to_bytes();
 				{
 					MutexLock lock(shader_work_results_mutex);
 					shader_work_results[p_work_item.cache_path].variant_data.ptrw()[p_work_item.variant] = shader_bytes;
+				}
+				if (shader_container_platform.is_valid()) {
+					shader_container_platform->store_baked_shader(p_work_item.shader_name, p_work_item.stage_sources, p_work_item.dynamic_buffers, shader_bytes);
 				}
 			}
 		}
