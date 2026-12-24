@@ -30,6 +30,9 @@
 
 set -uo pipefail
 
+# The gates test the baking, so they do not take shaders from earlier exports.
+export GODOT_WEBGPU_NO_BAKE_CACHE=1
+
 SKIP_BUILD=0
 QUICK=0
 FORWARD_PLUS=0

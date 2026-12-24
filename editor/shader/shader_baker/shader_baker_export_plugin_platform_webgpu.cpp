@@ -31,16 +31,20 @@
 #include "shader_baker_export_plugin_platform_webgpu.h"
 
 #include "core/config/project_settings.h"
+#include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/marshalls.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "core/templates/hash_set.h"
+#include "core/version.h"
 #include "drivers/webgpu/rendering_shader_container_webgpu.h"
 #include "drivers/webgpu/shader_cache_pack_webgpu.h"
 #include "editor/export/editor_export_platform.h"
+#include "editor/file_system/editor_paths.h"
 
 static const char *PIPELINE_KEYS_PATH = "res://webgpu_pipelines.keys";
 
@@ -83,6 +87,7 @@ RenderingShaderContainerFormat *ShaderBakerExportPluginPlatformWebGPU::create_sh
 	if (!tint_subgroups_path.is_empty() && FileAccess::exists(tint_subgroups_path)) {
 		format->set_tint_subgroups_path(tint_subgroups_path);
 	}
+	_open_baked_shader_dir({ tint_path, fallback, tint_subgroups_path });
 	return format;
 }
 
@@ -299,8 +304,122 @@ bool ShaderBakerExportPluginPlatformWebGPU::trim_pipeline_pack(const String &p_s
 	return out->get_error() == OK;
 }
 
+void ShaderBakerExportPluginPlatformWebGPU::_open_baked_shader_dir(const Vector<String> &p_tools) {
+	baked_shader_dir = String();
+	if (EditorPaths::get_singleton() == nullptr || OS::get_singleton()->has_environment("GODOT_WEBGPU_NO_BAKE_CACHE") || OS::get_singleton()->has_environment("GODOT_WEBGPU_DUMP_SPV")) {
+		return;
+	}
+	// The editor (its translation passes) and the external translators. A
+	// development build keeps its version hash when it is recompiled, so the
+	// executable's date counts as well.
+	String builder = String(GODOT_VERSION_FULL_BUILD) + "|" + GODOT_VERSION_HASH + "|" + OS::get_singleton()->get_current_rendering_driver_name();
+	Vector<String> files = p_tools;
+	files.push_back(OS::get_singleton()->get_executable_path());
+	for (const String &file : files) {
+		builder += "|" + file;
+		if (!file.is_empty() && FileAccess::exists(file)) {
+			builder += ":" + itos(FileAccess::get_modified_time(file)) + ":" + itos(FileAccess::get_size(file));
+		}
+	}
+	const String root = EditorPaths::get_singleton()->get_cache_dir().path_join("webgpu_baked_shaders");
+	const String dir = root.path_join(builder.sha256_text().left(16));
+	if (DirAccess::make_dir_recursive_absolute(dir) != OK && !DirAccess::dir_exists_absolute(dir)) {
+		return;
+	}
+	const uint64_t now = OS::get_singleton()->get_unix_time();
+	Ref<FileAccess> used = FileAccess::open(dir.path_join("last_used"), FileAccess::WRITE);
+	if (used.is_null()) {
+		return;
+	}
+	used->store_string(itos(now));
+	used.unref();
+	// Results of editors nobody exported with for two weeks.
+	for (const String &name : DirAccess::get_directories_at(root)) {
+		const String other = root.path_join(name);
+		const String marker = other.path_join("last_used");
+		if (other != dir && FileAccess::exists(marker) && FileAccess::get_file_as_string(marker).to_int() + 14 * 24 * 60 * 60 < int64_t(now)) {
+			for (const String &file : DirAccess::get_files_at(other)) {
+				DirAccess::remove_absolute(other.path_join(file));
+			}
+			DirAccess::remove_absolute(other);
+		}
+	}
+	baked_shader_dir = dir;
+}
+
+static PackedByteArray _load_baked(const String &p_path) {
+	if (!FileAccess::exists(p_path)) {
+		return PackedByteArray();
+	}
+	// The contents follow their hash, so a file cut short is not used.
+	const PackedByteArray file = FileAccess::get_file_as_bytes(p_path);
+	if (file.size() <= 32) {
+		return PackedByteArray();
+	}
+	unsigned char hash[32];
+	CryptoCore::sha256(file.ptr() + 32, file.size() - 32, hash);
+	return memcmp(hash, file.ptr(), 32) == 0 ? file.slice(32) : PackedByteArray();
+}
+
+static void _store_baked(const String &p_path, const PackedByteArray &p_bytes) {
+	// Another export may be writing the same result.
+	const String temporary = p_path + vformat(".%d_%d", OS::get_singleton()->get_process_id(), uint64_t(Thread::get_caller_id()));
+	{
+		Ref<FileAccess> f = FileAccess::open(temporary, FileAccess::WRITE);
+		if (f.is_null()) {
+			return;
+		}
+		unsigned char hash[32];
+		CryptoCore::sha256(p_bytes.ptr(), p_bytes.size(), hash);
+		f->store_buffer(hash, 32);
+		f->store_buffer(p_bytes);
+	}
+	if (DirAccess::rename_absolute(temporary, p_path) != OK) {
+		DirAccess::remove_absolute(temporary);
+	}
+}
+
+String ShaderBakerExportPluginPlatformWebGPU::_get_baked_shader_path(const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers) const {
+	CryptoCore::SHA256Context context;
+	context.start();
+	const auto add = [&context](const CharString &p_text) {
+		const uint64_t length = p_text.length();
+		context.update((const uint8_t *)&length, sizeof(length));
+		context.update((const uint8_t *)p_text.get_data(), length);
+	};
+	add(p_name.utf8());
+	for (const String &source : p_stage_sources) {
+		add(source.utf8());
+	}
+	context.update((const uint8_t *)p_dynamic_buffers.ptr(), p_dynamic_buffers.size() * sizeof(uint64_t));
+	unsigned char hash[32];
+	context.finish(hash);
+	return baked_shader_dir.path_join(String::hex_encode_buffer(hash, 32));
+}
+
+PackedByteArray ShaderBakerExportPluginPlatformWebGPU::load_baked_shader(const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers) const {
+	return baked_shader_dir.is_empty() ? PackedByteArray() : _load_baked(_get_baked_shader_path(p_name, p_stage_sources, p_dynamic_buffers));
+}
+
+void ShaderBakerExportPluginPlatformWebGPU::store_baked_shader(const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers, const PackedByteArray &p_bytes) const {
+	if (!baked_shader_dir.is_empty()) {
+		_store_baked(_get_baked_shader_path(p_name, p_stage_sources, p_dynamic_buffers), p_bytes);
+	}
+}
+
 PackedByteArray ShaderBakerExportPluginPlatformWebGPU::pack_cache_file(const PackedByteArray &p_bytes) const {
-	return WebGPUShaderCachePack::pack(p_bytes);
+	if (baked_shader_dir.is_empty()) {
+		return WebGPUShaderCachePack::pack(p_bytes);
+	}
+	unsigned char hash[32];
+	CryptoCore::sha256(p_bytes.ptr(), p_bytes.size(), hash);
+	const String path = baked_shader_dir.path_join(String::hex_encode_buffer(hash, 32) + ".pack");
+	PackedByteArray packed = _load_baked(path);
+	if (packed.is_empty()) {
+		packed = WebGPUShaderCachePack::pack(p_bytes);
+		_store_baked(path, packed);
+	}
+	return packed;
 }
 
 PackedStringArray ShaderBakerExportPluginPlatformWebGPU::get_extra_files() const {
