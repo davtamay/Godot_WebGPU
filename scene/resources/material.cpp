@@ -1204,6 +1204,19 @@ void vertex() {)";
 				lessThan(COLOR.rgb, vec3(0.04045)));
 	}
 )";
+	} else if (OS::get_singleton()->get_current_rendering_method_source() == OS::RENDERING_SOURCE_FALLBACK && OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
+		// The Compatibility renderer always takes vertex colors as sRGB. A
+		// project made for another renderer that ends up here has linear
+		// ones, which would show darker and more saturated.
+		code += R"(
+	// Vertex Color is sRGB: Disabled, in the renderer the project was made for.
+	if (OUTPUT_IS_SRGB) {
+		COLOR.rgb = mix(
+				pow(max(COLOR.rgb, vec3(0.0)), vec3(1.0 / 2.4)) * 1.055 - vec3(0.055),
+				COLOR.rgb * 12.92,
+				lessThan(COLOR.rgb, vec3(0.0031308)));
+	}
+)";
 	}
 	if (flags[FLAG_USE_POINT_SIZE]) {
 		code += R"(
