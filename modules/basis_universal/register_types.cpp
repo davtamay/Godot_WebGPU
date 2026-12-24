@@ -39,8 +39,6 @@ void initialize_basis_universal_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
-	basis_universal_init();
-
 #ifdef TOOLS_ENABLED
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/basis_universal/rdo_dict_size", PROPERTY_HINT_RANGE, "64,65536,1"), 1024);
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/textures/basis_universal/zstd_supercompression"), true);

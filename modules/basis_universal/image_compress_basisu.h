@@ -43,8 +43,6 @@ enum BasisDecompressFormat {
 };
 constexpr uint32_t BASIS_DECOMPRESS_FLAG_KTX2 = 1 << 31;
 
-void basis_universal_init();
-
 #ifdef TOOLS_ENABLED
 Vector<uint8_t> basis_universal_packer(const Ref<Image> &p_image, Image::UsedChannels p_channels, const Image::BasisUniversalPackerParams &p_basisu_params);
 #endif
