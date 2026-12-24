@@ -378,6 +378,19 @@ const Engine = (function () {
 			},
 
 			/**
+			 * Preload the main pack, only as far as the engine needs to start
+			 * when the export allows it (see mainPackStart).
+			 *
+			 * @ignore
+			 * @param {string} pack
+			 * @return {!Promise}
+			 */
+			preloadMainPack: function (pack) {
+				preloader.setCompression(this.config.compression);
+				return preloader.preloadStreamed(pack, pack, this.config.fileSizes[pack], this.config.mainPackStart);
+			},
+
+			/**
 			 * Start the engine instance using the given override configuration (if any).
 			 * :js:meth:`startGame <Engine.prototype.startGame>` can be used in typical cases instead.
 			 *
@@ -394,6 +407,9 @@ const Engine = (function () {
 				this.config.update(override);
 				const me = this;
 				return me.init().then(function () {
+					// A build without WebGPU needs the whole pack.
+					return me.rtenv && !me.rtenv['streamToFS'] ? preloader.streamed : null;
+				}).then(function () {
 					if (!me.rtenv) {
 						return Promise.reject(new Error('The engine must be initialized before it can be started'));
 					}
@@ -421,20 +437,33 @@ const Engine = (function () {
 					return new Promise(function (resolve, reject) {
 						WebGPUStartup['mark']('copy_to_fs_start');
 						for (const file of preloader.preloadedFiles) {
-							me.rtenv['copyToFS'](file.path, file.buffer);
+							if (file.state && me.rtenv['streamToFS']) {
+								me.rtenv['streamToFS'](file.path, file.bytes, file.state);
+							} else {
+								me.rtenv['copyToFS'](file.path, file.buffer || file.bytes);
+							}
 						}
 						preloader.preloadedFiles.length = 0; // Clear memory
 						WebGPUStartup['mark']('copy_to_fs_end');
 						WebGPUStartup['mark']('main_start');
 						me.rtenv['callMain'](me.config.args);
 						WebGPUStartup['mark']('main_returned');
-						if (me.rtenv) {
-							removeFullscreenListeners = me.config.installFullscreenOnInteraction();
-						}
-						initPromise = null;
-						me.installServiceWorker();
-						GodotBackgroundDownload.finish(me.config);
-						resolve();
+						const streamed = preloader.streamed;
+						preloader.streamed = null;
+						// The engine loads the scene once its pack is whole.
+						(streamed || Promise.resolve()).then(function () {
+							if (streamed && me.rtenv && me.rtenv['streamedToFS']) {
+								WebGPUStartup['mark']('main_pack_complete');
+								me.rtenv['streamedToFS']();
+							}
+							if (me.rtenv) {
+								removeFullscreenListeners = me.config.installFullscreenOnInteraction();
+							}
+							initPromise = null;
+							me.installServiceWorker();
+							GodotBackgroundDownload.finish(me.config);
+							resolve();
+						}).catch(reject);
 					});
 				});
 			},
@@ -467,7 +496,7 @@ const Engine = (function () {
 				return GodotBackgroundDownload.prepare(this.config, share).then(function () {
 					return Promise.all([
 						me.init(exe),
-						me.preloadFile(pack, pack),
+						me.preloadMainPack(pack),
 					]);
 				}).then(function () {
 					return me.start.apply(me);

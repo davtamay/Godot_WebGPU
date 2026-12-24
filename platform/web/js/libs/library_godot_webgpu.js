@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-/* global WebGPU, GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold, _wgpuTextureRelease */ // WebGPU + _wgpuTextureRelease: emdawnwebgpu port; GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold: emitted from the $-objects below at link time.
+/* global WebGPU, GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold, GodotWebGPUStream, _wgpuTextureRelease */ // WebGPU + _wgpuTextureRelease: emdawnwebgpu port; GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold: emitted from the $-objects below at link time.
 
 const GodotWebGPU = {
 	/**
@@ -207,14 +207,15 @@ const GodotWebGPU = {
 		},
 	},
 
-	godot_js_webgpu_device_import__deps: ['$WebGPU', '$GodotWebGPUXR', '$GodotWebGPULoss', '$GodotWebGPUHold'],
+	godot_js_webgpu_device_import__deps: ['$WebGPU', '$GodotWebGPUXR', '$GodotWebGPULoss', '$GodotWebGPUHold', '$GodotWebGPUStream'],
 	godot_js_webgpu_device_import__sig: 'p',
 	godot_js_webgpu_device_import: function () {
 		const device = Module['preinitializedWebGPUDevice'];
 		if (!device) {
 			return 0;
 		}
-		GodotWebGPUHold.show();
+		// The page shows its own screen until the download is complete.
+		GodotWebGPUStream.when_complete(GodotWebGPUHold.show);
 		// These are emdawnwebgpu port internals, not standardized API, and
 		// the device key is already deprecated upstream. When an Emscripten
 		// upgrade renames one, the failure otherwise surfaces as "undefined
@@ -270,9 +271,65 @@ const GodotWebGPU = {
 
 	// Unpack the first scene's images while the renderer starts (see
 	// WebGPUFirstImages); ?nofirstimages turns it off for comparison.
+	// The game's pack while it downloads into shared memory (see
+	// preloadStreamed in preloader.js): reads wait for the bytes they ask for.
+	$GodotWebGPUStream__deps: ['$FS', '$GodotFS'],
+	$GodotWebGPUStream__postset: [
+		'Module["streamToFS"] = GodotWebGPUStream.open;',
+		'Module["streamedToFS"] = GodotWebGPUStream.complete;',
+	].join(''),
+	$GodotWebGPUStream: {
+		// What waits for all of it; null when nothing is streaming.
+		waiting: null,
+		open: function (path, bytes, state) {
+			GodotFS.copy_to_fs(path, new ArrayBuffer(0));
+			const node = FS.lookupPath(path).node;
+			const ops = node.stream_ops;
+			node.contents = bytes;
+			node.usedBytes = bytes.length;
+			node.stream_ops = Object.assign({}, ops, {
+				read: function (stream, buffer, offset, length, position) {
+					const end = Math.min(position + length, bytes.length);
+					while (Atomics.load(state, 0) < end) {
+						if (Atomics.load(state, 1) === 2) {
+							throw new FS.ErrnoError(29); // EIO
+						}
+					}
+					return ops.read(stream, buffer, offset, length, position);
+				},
+			});
+			GodotWebGPUStream.waiting = [];
+		},
+
+		complete: function () {
+			const callbacks = GodotWebGPUStream.waiting || [];
+			GodotWebGPUStream.waiting = null;
+			callbacks.forEach(function (callback) {
+				callback();
+			});
+		},
+
+		// Now, or once the file being streamed is whole.
+		when_complete: function (callback) {
+			if (GodotWebGPUStream.waiting) {
+				GodotWebGPUStream.waiting.push(callback);
+			} else {
+				callback();
+			}
+		},
+	},
+
+	godot_js_webgpu_is_streaming_pack__deps: ['$GodotWebGPUStream'],
+	godot_js_webgpu_is_streaming_pack__sig: 'i',
+	godot_js_webgpu_is_streaming_pack: function () {
+		return GodotWebGPUStream.waiting ? 1 : 0;
+	},
+
+	godot_js_webgpu_use_first_images__deps: ['$GodotWebGPUStream'],
 	godot_js_webgpu_use_first_images__sig: 'i',
 	godot_js_webgpu_use_first_images: function () {
-		return window.location.search.indexOf('nofirstimages') < 0 ? 1 : 0;
+		// Not while their files are still arriving: it is asked again then.
+		return !GodotWebGPUStream.waiting && window.location.search.indexOf('nofirstimages') < 0 ? 1 : 0;
 	},
 
 	godot_js_webgpu_use_bundles__sig: 'i',
@@ -571,11 +628,11 @@ const GodotWebGPU = {
 		return window.location.search.indexOf('earlyfallbacks') >= 0 ? 0 : 1;
 	},
 
-	godot_js_webgpu_loading_shown__deps: ['$GodotWebGPUHold'],
+	godot_js_webgpu_loading_shown__deps: ['$GodotWebGPUHold', '$GodotWebGPUStream'],
 	godot_js_webgpu_loading_shown__sig: 'i',
 	godot_js_webgpu_loading_shown: function () {
 		// The start-up loading screen is still up (GodotWebGPUHold).
-		return GodotWebGPUHold.timer ? 1 : 0;
+		return GodotWebGPUHold.timer || GodotWebGPUStream.waiting ? 1 : 0;
 	},
 
 	godot_js_webgpu_report_compiles_pending__deps: ['$GodotWebGPUHold'],

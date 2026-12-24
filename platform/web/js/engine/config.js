@@ -198,6 +198,16 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		pipelinePack: '',
 		/**
+		 * How much of the main pack the engine reads before it loads the scene
+		 * (the export puts it first). The loader starts the engine once that
+		 * much has arrived. 0 waits for the whole pack.
+		 *
+		 * @ignore
+		 * @export
+		 * @type {number}
+		 */
+		mainPackStart: 0,
+		/**
 		 * Format of the precompressed copies the export wrote next to the
 		 * payloads, if any: the loader asks for those instead when the browser
 		 * can decode them itself.

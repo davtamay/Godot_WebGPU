@@ -35,8 +35,13 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/compression.h"
+#include "core/io/config_file.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access_pack.h"
 #include "core/io/json.h"
+#include "core/io/marshalls.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_uid.h"
 #include "core/io/zip_io.h"
 #include "core/os/os.h"
 #include "core/version.h"
@@ -122,6 +127,146 @@ Error EditorExportPlatformWeb::_extract_template(const String &p_template, const
 	} while (unzGoToNextFile(pkg) == UNZ_OK);
 	unzClose(pkg);
 	return OK;
+}
+
+// Passed to the page with the file sizes (see _order_pack_for_start).
+static constexpr const char *MAIN_PACK_START = "main pack start";
+
+static uint64_t _align(uint64_t p_value, uint64_t p_alignment) {
+	return (p_value + p_alignment - 1) / p_alignment * p_alignment;
+}
+
+// Rewrites the pack with its directory first, then the files the engine reads
+// before it loads the scene, so the loader can start the engine while the rest
+// still downloads (see preloadStreamed in preloader.js). Returns how much of the
+// pack that is, or 0 when the pack was left as it is.
+uint64_t EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPreset> &p_preset, const String &p_path) {
+	constexpr uint64_t HEADER_SIZE = 24 + 8 + 8 + 64;
+	constexpr uint64_t ALIGNMENT = 16;
+	const Vector<uint8_t> src = FileAccess::get_file_as_bytes(p_path);
+	const uint8_t *data = src.ptr();
+	const uint64_t size = src.size();
+	if (size < HEADER_SIZE || decode_uint32(data) != PACK_HEADER_MAGIC || decode_uint32(data + 4) != PACK_FORMAT_VERSION_V4 || decode_uint32(data + 20) != PACK_REL_FILEBASE) {
+		return 0; // Includes an encrypted directory.
+	}
+	const uint64_t file_base = decode_uint64(data + 24);
+	const uint64_t directory = decode_uint64(data + 32);
+	ERR_FAIL_COND_V(file_base > directory || directory + 4 > size, 0);
+
+	struct PackedFile {
+		uint64_t entry = 0; // Its offset field, from the start of the directory.
+		uint64_t offset = 0;
+		uint64_t size = 0;
+	};
+	HashMap<String, PackedFile> files; // In directory order.
+	RBMap<uint64_t, uint64_t> ends; // By offset. As stored, which encryption makes larger than the size.
+	uint64_t at = directory + 4;
+	const uint32_t count = decode_uint32(data + directory);
+	for (uint32_t i = 0; i < count; i++) {
+		ERR_FAIL_COND_V(at + 4 > size, 0);
+		const uint32_t length = decode_uint32(data + at);
+		at += 4;
+		ERR_FAIL_COND_V(at + length + 36 > size, 0);
+		const String path = String::utf8((const char *)data + at, strnlen((const char *)data + at, length)).trim_prefix("res://");
+		at += length;
+		PackedFile file;
+		file.entry = at - directory;
+		file.offset = decode_uint64(data + at);
+		file.size = decode_uint64(data + at + 8);
+		at += 36;
+		ERR_FAIL_COND_V(file_base + file.offset + file.size > directory, 0);
+		files.insert(path, file);
+		ends.insert(file.offset, 0);
+	}
+	ERR_FAIL_COND_V(at != size, 0);
+	for (RBMap<uint64_t, uint64_t>::Element *E = ends.front(); E; E = E->next()) {
+		E->value() = E->next() ? E->next()->key() : directory - file_base;
+	}
+
+	// What the engine reads by itself, and what the project settings make it
+	// load: anything missing here is still found, but makes the start wait.
+	LocalVector<String> first = { "project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cache.bin", ".godot/extension_list.cfg", "webgpu_pipelines.keys" };
+	List<String> resources;
+	for (const char *setting : { "application/boot_splash/image", "display/mouse_cursor/custom_image", "gui/theme/custom", "gui/theme/custom_font" }) {
+		resources.push_back(get_project_setting(p_preset, setting));
+	}
+	for (const String &translation : PackedStringArray(get_project_setting(p_preset, "internationalization/locale/translations"))) {
+		resources.push_back(translation);
+	}
+	HashSet<String> seen;
+	while (!resources.is_empty()) {
+		String resource = resources.front()->get();
+		resources.pop_front();
+		if (resource.contains("::")) {
+			resource = resource.get_slice("::", 2); // uid::type::path
+		}
+		resource = ResourceUID::ensure_path(resource);
+		if (resource.is_empty() || seen.has(resource)) {
+			continue;
+		}
+		seen.insert(resource);
+		ResourceLoader::get_dependencies(resource, &resources);
+		const String path = resource.trim_prefix("res://");
+		first.push_back(path);
+		for (const char *redirect : { ".import", ".remap" }) {
+			const PackedFile *file = files.getptr(path + redirect);
+			if (!file) {
+				continue;
+			}
+			first.push_back(path + redirect);
+			Ref<ConfigFile> config;
+			config.instantiate();
+			if (config->parse(String::utf8((const char *)data + file_base + file->offset, file->size)) != OK || !config->has_section("remap")) {
+				continue;
+			}
+			for (const String &key : config->get_section_keys("remap")) {
+				if (key.begins_with("path")) {
+					first.push_back(String(config->get_value("remap", key)).trim_prefix("res://"));
+				}
+			}
+		}
+	}
+	for (const KeyValue<String, PackedFile> &file : files) {
+		if (file.key.begins_with(".godot/shader_cache/")) {
+			first.push_back(file.key);
+		}
+	}
+
+	Vector<uint8_t> dst;
+	const uint64_t directory_size = size - directory;
+	const uint64_t new_base = _align(HEADER_SIZE + directory_size, ALIGNMENT);
+	dst.resize(new_base + (directory - file_base) + ends.size() * ALIGNMENT);
+	uint8_t *out = dst.ptrw();
+	memset(out, 0, dst.size());
+	memcpy(out, data, HEADER_SIZE);
+	encode_uint64(new_base, out + 24);
+	encode_uint64(HEADER_SIZE, out + 32);
+	memcpy(out + HEADER_SIZE, data + directory, directory_size);
+	uint64_t end = new_base;
+	HashMap<uint64_t, uint64_t> moved; // Files with the same content share it.
+	auto place = [&](const PackedFile &p_file) {
+		uint64_t *offset = moved.getptr(p_file.offset);
+		if (!offset) {
+			const uint64_t stored = ends[p_file.offset] - p_file.offset;
+			memcpy(out + end, data + file_base + p_file.offset, stored);
+			offset = &moved.insert(p_file.offset, end - new_base)->value;
+			end = _align(end + stored, ALIGNMENT);
+		}
+		encode_uint64(*offset, out + HEADER_SIZE + p_file.entry);
+	};
+	for (const String &path : first) {
+		if (const PackedFile *file = files.getptr(path)) {
+			place(*file);
+		}
+	}
+	const uint64_t start_size = end;
+	for (const KeyValue<String, PackedFile> &file : files) {
+		place(file.value);
+	}
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
+	ERR_FAIL_COND_V(f.is_null(), 0);
+	f->store_buffer(out, end);
+	return start_size;
 }
 
 Error EditorExportPlatformWeb::_precompress_file(const String &p_path, int p_mode, uint64_t &r_raw, uint64_t &r_compressed) {
@@ -222,7 +367,10 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	config["gdextensionLibs"] = libs;
 	config["executable"] = p_name;
 	config["args"] = args;
-	config["fileSizes"] = p_file_sizes;
+	Dictionary file_sizes = p_file_sizes.duplicate();
+	config["mainPackStart"] = file_sizes.get(MAIN_PACK_START, 0);
+	file_sizes.erase(MAIN_PACK_START);
+	config["fileSizes"] = file_sizes;
 	{
 		// Tells the loader that precompressed copies exist, so it can ask
 		// for them rather than depending on the host to negotiate.
@@ -702,6 +850,9 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 
 	// Parse generated file sizes (pck and wasm, to help show a meaningful loading bar).
 	Dictionary file_sizes;
+	if (get_project_setting(p_preset, "rendering/rendering_device/driver.web") == "webgpu" && (bool)p_preset->get("variant/thread_support") && shared_objects.is_empty()) {
+		file_sizes[MAIN_PACK_START] = _order_pack_for_start(p_preset, pck_path);
+	}
 	Ref<FileAccess> f = FileAccess::open(pck_path, FileAccess::READ);
 	if (f.is_valid()) {
 		file_sizes[pck_path.get_file()] = (uint64_t)f->get_length();

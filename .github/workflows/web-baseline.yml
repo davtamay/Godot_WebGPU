@@ -340,6 +340,7 @@ jobs:
           node "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-content-bootstrap.mjs" "$RUNNER_TEMP/content-browser" chromium
           node "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-background-download.mjs" "$RUNNER_TEMP/content-browser" chromium
           node "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-fullscreen-browser.mjs" "$RUNNER_TEMP/content-browser"
+          node "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-streamed-pack.mjs" chromium
 
   # The checks the upstream-sync workflow runs after a replay, run on every
   # push instead, so a commit that would block the next Monday replay is
