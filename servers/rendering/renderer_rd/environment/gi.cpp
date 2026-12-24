@@ -1263,6 +1263,10 @@ void GI::SDFGI::update(RID p_env, const Vector3 &p_world_position) {
 				cascade.dirty_regions = SDFGI::Cascade::DIRTY_ALL;
 			}
 		}
+		if (cascade.incomplete) {
+			cascade.incomplete = false;
+			cascade.dirty_regions = SDFGI::Cascade::DIRTY_ALL;
+		}
 	}
 }
 

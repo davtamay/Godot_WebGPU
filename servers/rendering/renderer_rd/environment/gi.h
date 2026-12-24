@@ -582,6 +582,9 @@ public:
 				float pad2[4];
 			};
 
+			// Some of its geometry could not be drawn yet: draw it all again.
+			bool incomplete = false;
+
 			//cascade blocks are full-size for volume (128^3), half size for albedo/emission
 			RID sdf_tex;
 			RID light_tex;

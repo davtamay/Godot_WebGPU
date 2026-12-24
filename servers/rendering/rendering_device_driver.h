@@ -747,6 +747,10 @@ public:
 	// before then makes such a driver compile it on the spot.
 	virtual bool render_pipeline_is_compiled(PipelineID p_pipeline) { return true; }
 
+	// False when a draw with this pipeline may be left out because it is not
+	// compiled yet. Unlike the above, asking does not start anything.
+	virtual bool render_pipeline_is_ready(PipelineID p_pipeline) { return true; }
+
 	// Pipelines with the same key draw the same surfaces: the ones with the
 	// scene's settings compiled in, and the ubershader that stands in for them.
 	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {}

@@ -1314,6 +1314,10 @@ public:
 		return pipeline == nullptr || driver->render_pipeline_is_compiled(pipeline->driver_id);
 	}
 	// See RenderingDeviceDriver.
+	bool render_pipeline_is_ready(RID p_pipeline) {
+		const RenderPipeline *pipeline = render_pipeline_owner.get_or_null(p_pipeline);
+		return pipeline == nullptr || driver->render_pipeline_is_ready(pipeline->driver_id);
+	}
 	void render_pipeline_set_surface_key(RID p_pipeline, uint64_t p_key) {
 		const RenderPipeline *pipeline = render_pipeline_owner.get_or_null(p_pipeline);
 		if (pipeline != nullptr) {

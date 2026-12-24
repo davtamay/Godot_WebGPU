@@ -891,6 +891,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 		// This will not be available when rendering reflection probes.
 		rb_data = rb->get_custom_data(RB_SCOPE_MOBILE);
 	}
+	draws_incomplete = false;
 	bool is_reflection_probe = p_render_data->reflection_probe.is_valid();
 	bool is_multiview = rb->get_view_count() > 1;
 
@@ -1466,6 +1467,9 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 	}
 
 	_render_buffers_debug_draw(p_render_data);
+	if (is_reflection_probe && draws_incomplete) {
+		light_storage->reflection_probe_instance_set_dirty(p_render_data->reflection_probe);
+	}
 }
 
 /* these are being called from RendererSceneRenderRD::_pre_opaque_render */
@@ -2682,6 +2686,9 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 				pipeline_rd = shader->pipeline_hash_map.get_pipeline(pipeline_key, pipeline_hash, pipeline_key.ubershader == (ubershader_iterations - 1), pipeline_source);
 
 				if (pipeline_rd.is_valid()) {
+#ifdef WEBGPU_ENABLED
+					draws_incomplete = draws_incomplete || !RD::get_singleton()->render_pipeline_is_ready(pipeline_rd);
+#endif
 					pipeline_valid = true;
 					prev_shader = shader;
 					prev_pipeline_hash = pipeline_hash;

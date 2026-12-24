@@ -602,6 +602,9 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 				pipeline_rd = shader->pipeline_hash_map.get_pipeline(pipeline_key, pipeline_hash, pipeline_key.ubershader, pipeline_source);
 
 				if (pipeline_rd.is_valid()) {
+#ifdef WEBGPU_ENABLED
+					draws_incomplete = draws_incomplete || !RD::get_singleton()->render_pipeline_is_ready(pipeline_rd);
+#endif
 					pipeline_valid = true;
 					prev_shader = shader;
 					prev_pipeline_hash = pipeline_hash;
@@ -626,6 +629,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			// The color pass does not write depth, so a surface whose depth
 			// was left out waits for the next frame even when it is ready.
 			skip_draw = surf->color_pending;
+			draws_incomplete = draws_incomplete || skip_draw;
 			const bool pending = !pipeline_valid || !prev_pipeline_ready;
 			if (pending || skip_draw) {
 				for (uint32_t j = i; j < MIN(i + element_info.repeat, p_to_element); j++) {
@@ -1418,7 +1422,17 @@ void RenderForwardClustered::_update_sdfgi(RenderDataRD *p_render_data) {
 			exposure_normalization = RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
 		}
 		for (int i = 0; i < p_render_data->render_sdfgi_region_count; i++) {
+			draws_incomplete = false;
 			sdfgi->render_region(rb, p_render_data->render_sdfgi_regions[i].region, p_render_data->render_sdfgi_regions[i].instances, exposure_normalization);
+			if (draws_incomplete) {
+				// It is drawn once and kept, so it has to be done again.
+				Vector3i offset, size;
+				AABB bounds;
+				const int cascade = sdfgi->get_pending_region_data(p_render_data->render_sdfgi_regions[i].region, offset, size, bounds);
+				if (cascade >= 0) {
+					sdfgi->cascades[cascade].incomplete = true;
+				}
+			}
 		}
 		if (p_render_data->sdfgi_update_data->update_static) {
 			sdfgi->render_static_lights(p_render_data, rb, p_render_data->sdfgi_update_data->static_cascade_count, p_render_data->sdfgi_update_data->static_cascade_indices, p_render_data->sdfgi_update_data->static_positional_lights);
@@ -1913,6 +1927,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		// This will not be available when rendering reflection probes.
 		rb_data = rb->get_custom_data(RB_SCOPE_FORWARD_CLUSTERED);
 	}
+	draws_incomplete = false;
 	bool is_reflection_probe = p_render_data->reflection_probe.is_valid();
 	bool is_multiview = rb->get_view_count() > 1;
 
@@ -2896,6 +2911,9 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 			sdfgi->debug_draw(p_render_data->scene_data->view_count, p_render_data->scene_data->view_projection, p_render_data->scene_data->cam_transform, size.x, size.y, rb->get_render_target(), source_texture, view_rids);
 		}
+	}
+	if (is_reflection_probe && draws_incomplete) {
+		light_storage->reflection_probe_instance_set_dirty(p_render_data->reflection_probe);
 	}
 }
 

@@ -656,6 +656,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 428 | Effects that read depth through an ordinary texture slot get it: depth of field and subsurface scattering (their depth input is now an unfiltered slot of its own, the color inputs still filter; every frame with them was invalid) and the shadow atlases in volumetric fog (read as an empty placeholder, so fog ignored shadows and showed no light shafts). |
 | 429 | Copies of compressed textures cover whole 4x4 blocks in the mip levels smaller than one. Every compressed texture with mipmaps invalidated the frame that uploaded it. |
 | 430 | Forward+ writes motion vectors as four components: their buffer is RGBA16F where RG16F cannot be a storage image, and WebGPU rejects an output with fewer components than its target. Frames with TAA and an object drawn with motion vectors were invalid. |
+| 431 | What the renderer draws once and keeps is drawn again when part of it was left out because its shaders were still compiling: SDFGI's scan of the scene (geometry stayed missing, so sky light leaked in everywhere) and reflection probes that update once (they stayed empty). |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
