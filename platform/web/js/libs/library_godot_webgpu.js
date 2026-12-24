@@ -332,6 +332,12 @@ const GodotWebGPU = {
 		return !GodotWebGPUStream.waiting && window.location.search.indexOf('nofirstimages') < 0 ? 1 : 0;
 	},
 
+	// WebGL fallback: scene shaders compile in parallel (?noglparallel).
+	godot_js_webgl_compile_in_parallel__sig: 'i',
+	godot_js_webgl_compile_in_parallel: function () {
+		return new URLSearchParams(window.location.search).has('noglparallel') ? 0 : 1;
+	},
+
 	godot_js_webgpu_use_bundles__sig: 'i',
 	godot_js_webgpu_use_bundles: function () {
 		const search = window.location.search;

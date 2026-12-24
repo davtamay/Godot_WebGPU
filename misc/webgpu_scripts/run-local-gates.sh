@@ -513,6 +513,25 @@ else
 	fi
 fi
 
+# The WebGL fallback: scene shaders compiled in parallel must give the same
+# frames as one at a time, from the first frame on.
+GLF_PROJECT="$LOGDIR/webgl_fallback_project"
+GLF_OUT="$TESTBED/webgl_fallback_gate_out"
+GLF_LOG="$LOGDIR/webgl-fallback.log"
+rm -rf "$GLF_PROJECT" "$GLF_OUT"
+mkdir -p "$GLF_OUT"
+cp -r "$REPO/misc/webgpu_scripts/webgl_fallback_fixture" "$GLF_PROJECT"
+rm -rf "$GLF_PROJECT/.godot"
+sed -i "s#^custom_template/release=.*#custom_template/release=\"$(cygpath -m "$REPO/bin/godot.web.template_release.wasm32.zip")\"#; s#^variant/thread_support=.*#variant/thread_support=true#" "$GLF_PROJECT/export_presets.cfg"
+"$EDITOR_EXE" --headless --path "$GLF_PROJECT" --import > "$LOGDIR/webgl-fallback-import.log" 2>&1
+if ! "$EDITOR_EXE" --headless --path "$GLF_PROJECT" --export-release "Web" "$GLF_OUT/index.html" > "$LOGDIR/webgl-fallback-export.log" 2>&1 || [ ! -f "$GLF_OUT/index.pck" ]; then
+	fail "WebGL fallback" "export failed; see $LOGDIR/webgl-fallback-export.log"
+elif ( cd "$TESTBED" && "$NODE" "$REPO/misc/webgpu_scripts/webgl-fallback-smoke.mjs" "$GLF_OUT" ) > "$GLF_LOG" 2>&1; then
+	pass "WebGL fallback" "($(tail -1 "$GLF_LOG" | sed 's/^webgl-fallback-smoke: OK (//; s/)$//'))"
+else
+	fail "WebGL fallback" "see $GLF_LOG"
+fi
+
 if [ "$FORWARD_PLUS" = 1 ]; then
 	# Forward+ shaders are only instantiated when the editor itself runs the
 	# clustered renderer, so the project has to be flipped for the bake. The

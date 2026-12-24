@@ -106,7 +106,12 @@ private:
 	};
 
 	void _get_uniform_locations(Version::Specialization &spec, Version *p_version);
-	void _compile_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization);
+	void _compile_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization, bool p_only_start = false);
+
+	// Browsers compile programs in parallel as long as nobody asks for the
+	// result, which waits for it. See version_start_compiling().
+	bool compile_in_parallel = false;
+	void _finish_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization);
 
 	void _clear_version(Version *p_version);
 	void _initialize_version(Version *p_version);
@@ -209,8 +214,7 @@ protected:
 				}
 			}
 		} else if (spec->build_queued) {
-			// Still queued, wait
-			spec = version->variants[p_variant].getptr(specialization_default_mask);
+			_finish_specialization(*spec, p_variant, version, p_specialization);
 		}
 
 		if (!spec || !spec->ok) {
@@ -244,6 +248,13 @@ public:
 	bool version_is_valid(RID p_version);
 
 	bool version_free(RID p_version);
+
+	// Returns whether it is on, which takes KHR_parallel_shader_compile.
+	bool set_compile_in_parallel(bool p_enable);
+	// Starts compiling without waiting for the result, which the first bind
+	// does. Returns true if there was something to start: callers can then
+	// start all they are about to use before binding the first.
+	bool version_start_compiling(RID p_version, int p_variant, uint64_t p_specialization);
 
 	static void set_shader_cache_dir(const String &p_dir);
 	static void set_shader_cache_save_compressed(bool p_enable);
