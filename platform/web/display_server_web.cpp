@@ -1200,6 +1200,10 @@ DisplayServerWeb::DisplayServerWeb(const String &p_rendering_driver, DisplayServ
 	bool webgl2_inited = false;
 #ifdef WEBGPU_ENABLED
 	const bool rd_active = rendering_device != nullptr;
+	if (!rd_active && p_rendering_driver == "webgpu") {
+		OS::get_singleton()->set_current_rendering_driver_name("opengl3", OS::RENDERING_SOURCE_FALLBACK);
+		OS::get_singleton()->set_current_rendering_method("gl_compatibility", OS::RENDERING_SOURCE_FALLBACK);
+	}
 #else
 	const bool rd_active = false;
 #endif
