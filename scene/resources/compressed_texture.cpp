@@ -86,7 +86,10 @@ Error CompressedTexture2D::_load_data(const String &p_path, int &r_width, int &r
 
 #endif
 
-	image = load_image_from_file(f);
+	image = unpacked_image ? unpacked_image(p_path) : Ref<Image>();
+	if (image.is_null()) {
+		image = load_image_from_file(f);
+	}
 
 	if (image.is_null() || image->is_empty()) {
 		return ERR_CANT_OPEN;
