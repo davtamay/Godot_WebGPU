@@ -52,6 +52,15 @@ errors again after presentation, and fails on a missing device or pixel mismatch
 It does not retry device loss. CI uses software rendering: these are correctness
 tests, never performance tests.
 
+## Checking a change in the browser
+
+    node misc/webgpu_scripts/preview-web.mjs <project> [--debug] [--webgl] [--watch]
+
+exports the project without compression, opens it in Chrome and prints one line
+of JSON: whether it started and when, the renderer, errors, and the path of a
+screenshot. `--debug` needs the debug web template and is the one that reports
+errors in running scripts. The file's header lists the other options.
+
 ## Baked shader cache
 
 The editor keeps the WebGPU shaders it bakes (`webgpu_baked_shaders` in its
