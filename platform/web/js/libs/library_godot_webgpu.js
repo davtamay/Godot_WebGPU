@@ -338,6 +338,24 @@ const GodotWebGPU = {
 		return new URLSearchParams(window.location.search).has('noglparallel') ? 0 : 1;
 	},
 
+	// WebGL fallback: Emscripten asks getParameter() whether capabilities are
+	// on each time it shows a frame. In Chrome that waits for the GPU process
+	// (2 ms a frame in a large scene); isEnabled() gives the same answer from
+	// the page's own copy. ?glwaits leaves it as it is.
+	godot_js_webgl_avoid_waits__deps: ['$GL'],
+	godot_js_webgl_avoid_waits__sig: 'v',
+	godot_js_webgl_avoid_waits: function () {
+		if (!GL.currentContext || new URLSearchParams(window.location.search).has('glwaits')) {
+			return;
+		}
+		const gl = GL.currentContext.GLctx;
+		const capabilities = [gl.SCISSOR_TEST, gl.BLEND, gl.CULL_FACE, gl.DEPTH_TEST, gl.STENCIL_TEST];
+		const getParameter = gl.getParameter;
+		gl.getParameter = function (name) {
+			return capabilities.indexOf(name) >= 0 ? gl.isEnabled(name) : getParameter.call(gl, name);
+		};
+	},
+
 	godot_js_webgpu_use_bundles__sig: 'i',
 	godot_js_webgpu_use_bundles: function () {
 		const search = window.location.search;

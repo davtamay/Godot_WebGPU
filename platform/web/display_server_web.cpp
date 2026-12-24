@@ -59,6 +59,8 @@
 
 #ifdef WEBGPU_ENABLED
 #include "drivers/webgpu/webgpu_probe.h"
+
+extern "C" void godot_js_webgl_avoid_waits();
 #endif
 
 #include <emscripten.h>
@@ -1228,6 +1230,9 @@ DisplayServerWeb::DisplayServerWeb(const String &p_rendering_driver, DisplayServ
 		webgl2_inited = webgl_ctx && emscripten_webgl_make_context_current(webgl_ctx) == EMSCRIPTEN_RESULT_SUCCESS;
 	}
 	if (webgl2_inited) {
+#ifdef WEBGPU_ENABLED
+		godot_js_webgl_avoid_waits();
+#endif
 		if (!emscripten_webgl_enable_extension(webgl_ctx, "OVR_multiview2")) {
 			print_verbose("Failed to enable WebXR extension.");
 		}
