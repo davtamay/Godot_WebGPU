@@ -4731,45 +4731,71 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 			// passed to a helper function that may sample it — disqualifies
 			// the slot (Dawn validates texture/sampler pairings statically
 			// through calls).
-			for (const KeyValue<String, uint64_t> &tn : texture_names) {
-				if (filter_used_texture_keys.has(tn.value)) {
-					continue;
-				}
-				const CharString name_utf8 = tn.key.utf8();
-				const int64_t name_len = name_utf8.length();
-				const char *hay = scan_text;
-				const char *hit;
-				while ((hit = strstr(hay, name_utf8.get_data())) != nullptr) {
-					const char *after = hit + name_len;
-					hay = after;
-					const bool left_ok = hit == scan_text || !(is_ascii_alphanumeric_char(hit[-1]) || hit[-1] == '_');
-					const bool right_ok = !(is_ascii_alphanumeric_char(*after) || *after == '_');
-					if (!left_ok || !right_ok) {
+			// One pass over the identifiers: a scene shader is hundreds of
+			// kilobytes with dozens of textures, and searching it once per
+			// name was a good part of the time to load a shader.
+			{
+				struct TextureName {
+					const char *text;
+					uint32_t length;
+					uint64_t key;
+				};
+				LocalVector<CharString> name_storage;
+				LocalVector<TextureName> names;
+				name_storage.resize(texture_names.size());
+				// Which lengths a name starting with this character can have
+				// (bit 63: 63 or longer).
+				uint64_t lengths_by_first[128] = {};
+				for (const KeyValue<String, uint64_t> &tn : texture_names) {
+					if (filter_used_texture_keys.has(tn.value)) {
 						continue;
 					}
-					const char *colon = after;
-					while (*colon == ' ') {
-						colon++;
+					CharString &name = name_storage[names.size()];
+					name = tn.key.utf8();
+					const uint32_t length = name.length();
+					names.push_back({ name.get_data(), length, tn.value });
+					lengths_by_first[(uint8_t)name[0] & 127] |= uint64_t(1) << MIN(length, 63u);
+				}
+				const char *p = scan_text;
+				while (*p != 0 && !names.is_empty()) {
+					if (!is_ascii_alphanumeric_char(*p) && *p != '_') {
+						p++;
+						continue;
 					}
-					if (*colon == ':') {
-						continue; // Declaration site.
+					const char *start = p;
+					while (is_ascii_alphanumeric_char(*p) || *p == '_') {
+						p++;
 					}
-					bool is_load = false;
-					const char *lp = hit;
-					while (lp > scan_text && lp[-1] == ' ') {
-						lp--;
+					const uint32_t length = p - start;
+					if (!(lengths_by_first[(uint8_t)*start & 127] & (uint64_t(1) << MIN(length, 63u)))) {
+						continue;
 					}
-					if (lp > scan_text && lp[-1] == '(') {
-						lp--;
+					for (uint32_t n = 0; n < names.size(); n++) {
+						if (names[n].length != length || memcmp(names[n].text, start, length) != 0) {
+							continue;
+						}
+						const char *colon = p;
+						while (*colon == ' ') {
+							colon++;
+						}
+						if (*colon == ':') {
+							break; // Declaration site.
+						}
+						const char *lp = start;
 						while (lp > scan_text && lp[-1] == ' ') {
 							lp--;
 						}
-						if (lp - scan_text >= 11 && strncmp(lp - 11, "textureLoad", 11) == 0) {
-							is_load = true;
+						if (lp > scan_text && lp[-1] == '(') {
+							lp--;
+							while (lp > scan_text && lp[-1] == ' ') {
+								lp--;
+							}
+							if (lp - scan_text >= 11 && strncmp(lp - 11, "textureLoad", 11) == 0) {
+								break;
+							}
 						}
-					}
-					if (!is_load) {
-						filter_used_texture_keys.insert(tn.value);
+						filter_used_texture_keys.insert(names[n].key);
+						names.remove_at_unordered(n);
 						break;
 					}
 				}
