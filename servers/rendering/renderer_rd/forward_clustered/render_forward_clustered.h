@@ -176,6 +176,9 @@ private:
 	virtual void setup_render_buffer_data(Ref<RenderSceneBuffersRD> p_render_buffers) override;
 
 	bool prefer_opaque_sky_pass = false;
+	// A draw since this was cleared may have been left out, its shaders not
+	// being compiled yet. What is drawn once and kept is then drawn again.
+	bool draws_incomplete = false;
 	bool prefer_depth_in_color_pass = false;
 	bool prefer_code_per_light = false;
 	RID render_base_uniform_set;

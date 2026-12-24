@@ -79,6 +79,9 @@ private:
 
 	SceneShaderForwardMobile scene_shader;
 	bool disable_ubershaders = false;
+	// A draw since this was cleared may have been left out, its shaders not
+	// being compiled yet. What is drawn once and kept is then drawn again.
+	bool draws_incomplete = false;
 
 	/* Render Buffer */
 

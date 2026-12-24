@@ -6954,6 +6954,11 @@ void RenderingDeviceDriverWebGPU::_release_held_fallback(PipelineInfo *p_wanted)
 	}
 }
 
+bool RenderingDeviceDriverWebGPU::render_pipeline_is_ready(PipelineID p_pipeline) {
+	const PipelineInfo *pipeline = (const PipelineInfo *)p_pipeline.id;
+	return !g_compile_skip_enabled || pipeline->render_pipeline != nullptr || pipeline->render_failed || !pipeline->render_pending;
+}
+
 void RenderingDeviceDriverWebGPU::render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {
 	((PipelineInfo *)p_pipeline.id)->surface_key = p_key;
 }
