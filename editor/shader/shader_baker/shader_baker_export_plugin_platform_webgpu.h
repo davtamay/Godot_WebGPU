@@ -45,7 +45,27 @@ public:
 	virtual PackedStringArray get_extra_files() const override;
 	virtual void finish_bake(const Vector<PackedByteArray> &p_cache_files) override;
 
+	// Writes the project's recorded pipeline pack to p_target with a trimmed
+	// version of its shaders added. False when nothing was written: the
+	// tools are not there, or no shader got smaller.
+	static bool trim_pipeline_pack(const String &p_source, const String &p_target, String &r_report);
+
 private:
+	struct TrimJob {
+		String code;
+		String entry_point;
+		String overrides;
+		bool fragment = false;
+		String trimmed_code;
+		String trimmed_entry_point;
+	};
+	struct TrimBatch {
+		String tint_path;
+		String optimizer_path;
+		LocalVector<TrimJob> jobs;
+		void run(uint32_t p_index, void *p_userdata);
+	};
+
 	Ref<EditorExportPlatform> export_platform;
 	Ref<EditorExportPreset> export_preset;
 };

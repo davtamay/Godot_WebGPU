@@ -19,8 +19,10 @@
  * engine build.
  *
  * File format: a JSON header line (engine build, device features, canvas
- * format), then a JSON body (shader code, bind group layouts, pipeline
- * layouts, pipeline descriptors referring to them by index).
+ * format), then a JSON body line (shader code, bind group layouts, pipeline
+ * layouts, pipeline descriptors referring to them by index), and optionally a
+ * line the exporter adds: shaders trimmed to what a pipeline's constants use,
+ * and which stages of which pipeline they replace.
  */
 const WebGPUPipelinePack = (function () {
 	// Features that change which shaders, formats or layouts the engine
@@ -355,7 +357,37 @@ const WebGPUPipelinePack = (function () {
 			return layouts.get(v);
 		};
 		const createModule = device['createShaderModule'].bind(device);
+		// Shader code the pack replaces with a trimmed version for every
+		// pipeline that uses it (see `trimmed` below). The browser would read
+		// the full code for nothing, so a stand-in is handed out and the
+		// module is only created if a pipeline outside the pack needs it.
+		const trimmedCodes = new Set();
+		const standIns = new WeakMap();
+		const standIn = function (desc) {
+			const object = { 'label': desc['label'] || '', 'getCompilationInfo': function () {
+				return Promise.resolve({ 'messages': [] });
+			} };
+			standIns.set(object, { desc: desc, module: null });
+			codes.set(object, desc['code']);
+			return object;
+		};
+		// `skip`: stages that get another module anyway.
+		const withModules = function (desc, skip) {
+			let result = desc;
+			['vertex', 'fragment', 'compute'].forEach(function (stage) {
+				const held = desc[stage] && !(skip && skip[stage]) && standIns.get(desc[stage]['module']);
+				if (held) {
+					held.module = held.module || createModule(held.desc);
+					result = result === desc ? Object.assign({}, desc) : result;
+					result[stage] = Object.assign({}, desc[stage], { 'module': held.module });
+				}
+			});
+			return result;
+		};
 		device['createShaderModule'] = function (desc) {
+			if (desc && trimmedCodes.has(desc['code']) && !deviceLost) {
+				return standIn(desc);
+			}
 			// Reuse only validated, unnamed modules from this device's pack.
 			// Named modules and compilation hints retain their normal API path.
 			// In particular, an invalid/pending module must not hide validation
@@ -401,8 +433,8 @@ const WebGPUPipelinePack = (function () {
 						stats['reused']++;
 						return pipeline;
 					}
-					return orig(desc); // A failed preparation must not suppress the engine request.
-				}) : orig(desc);
+					return orig(withModules(desc, null)); // A failed preparation must not suppress the engine request.
+				}) : orig(withModules(desc, null));
 			};
 		});
 		['createRenderPipeline', 'createComputePipeline'].forEach(function (name) {
@@ -418,7 +450,7 @@ const WebGPUPipelinePack = (function () {
 					stats['sync_reused']++;
 					return entry.pipeline;
 				}
-				return orig(desc); // A synchronous request cannot wait for a pending compile.
+				return orig(withModules(desc, null)); // A synchronous request cannot wait for a pending compile.
 			};
 		});
 		if (device['lost']) {
@@ -427,6 +459,7 @@ const WebGPUPipelinePack = (function () {
 				prepared.clear();
 				codeIndex.clear();
 				reusableModules.clear();
+				trimmedCodes.clear();
 			});
 		}
 
@@ -457,7 +490,10 @@ const WebGPUPipelinePack = (function () {
 				return;
 			}
 			const header = JSON.parse(text.slice(0, split));
-			const pack = JSON.parse(text.slice(split + 1));
+			// An exporter with the trimming tools adds a third line.
+			const second = text.indexOf('\n', split + 1);
+			const pack = JSON.parse(text.slice(split + 1, second < 0 ? undefined : second));
+			const extra = second < 0 ? null : JSON.parse(text.slice(second + 1));
 			if (header['features'].join() !== shaderFeatures(device).join()) {
 				console.log('WebGPU: the pipeline pack was recorded on a device with other features; compiling as the game needs instead.'); // eslint-disable-line no-console
 				report();
@@ -467,6 +503,37 @@ const WebGPUPipelinePack = (function () {
 			codeIndex = new Map(pack['modules'].map(function (code, i) {
 				return [code, i];
 			}));
+			// Pipelines whose shaders the exporter trimmed to what their
+			// constants use: the engine asks for the full ones, and gets
+			// these. `?notrim` compiles the full ones, for A/B, and so does a
+			// recording, which must keep what the engine asks for.
+			const search = window.location.search;
+			const trim = search.indexOf('notrim') < 0 && search.indexOf('recordpipelines') < 0 ? extra : null;
+			if (trim) {
+				const full = new Set();
+				pack['pipelines'].forEach(function (entry, index) {
+					const stages = trim['pipelines'][index] || {};
+					['vertex', 'fragment', 'compute'].forEach(function (stage) {
+						const state = entry['desc'][stage];
+						if (state) {
+							(stages[stage] ? trimmedCodes : full).add(pack['modules'][state['module']['m']]);
+						}
+					});
+				});
+				full.forEach(function (code) {
+					trimmedCodes.delete(code);
+				});
+			}
+			const trimmedModules = [];
+			const trimmed = function (desc, stages) {
+				const result = Object.assign({}, withModules(desc, stages));
+				Object.keys(stages).forEach(function (stage) {
+					const i = stages[stage]['m'];
+					trimmedModules[i] = trimmedModules[i] || createModule({ 'code': trim['modules'][i] });
+					result[stage] = Object.assign({}, desc[stage], { 'module': trimmedModules[i], 'entryPoint': stages[stage]['entryPoint'], 'constants': {} });
+				});
+				return result;
+			};
 			const modules = [];
 			const bgls = [];
 			const pls = [];
@@ -525,7 +592,15 @@ const WebGPUPipelinePack = (function () {
 						return;
 					}
 					row['submitted_ms'] = performance.now();
-					promise = entry['kind'] === 'render' ? create['createRenderPipelineAsync'](desc) : create['createComputePipelineAsync'](desc);
+					const make = create[entry['kind'] === 'render' ? 'createRenderPipelineAsync' : 'createComputePipelineAsync'];
+					if (trim && trim['pipelines'][index]) {
+						promise = make(trimmed(desc, trim['pipelines'][index])).catch(function () {
+							stats['trim_failed'] = (stats['trim_failed'] || 0) + 1;
+							return make(withModules(desc, null));
+						});
+					} else {
+						promise = make(withModules(desc, null));
+					}
 					row['submit_call_ms'] = performance.now() - row['submitted_ms'];
 					stats['submit_call_ms'] += row['submit_call_ms'];
 				} catch (e) {
