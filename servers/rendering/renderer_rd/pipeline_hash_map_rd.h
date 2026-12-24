@@ -190,6 +190,20 @@ public:
 			// Request compilation. The method will ignore the request if it's already being compiled.
 			compile_pipeline(p_key, p_key_hash, p_source, p_wait_for_compilation);
 
+#ifdef WEBGPU_ENABLED
+			if (!p_wait_for_compilation) {
+				// Creating it does not compile it here: the driver does that
+				// in the background and reports below whether it can be drawn
+				// with, so the caller need not fall back for a frame.
+				wait_for_pipeline(p_key_hash);
+				_add_new_pipelines_to_map();
+				e = hash_map.find(p_key_hash);
+				if (e == nullptr) {
+					return RID();
+				}
+				return RD::get_singleton()->render_pipeline_is_compiled(e->value()) ? e->value() : RID();
+			}
+#endif
 			if (p_wait_for_compilation) {
 				wait_for_pipeline(p_key_hash);
 				_add_new_pipelines_to_map();
