@@ -1978,6 +1978,10 @@ bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_
 		atlas->reflections.write[rpi->atlas_index].owner = p_instance;
 	}
 
+	if (reflection_probe_get_update_mode(rpi->probe) == RSE::REFLECTION_PROBE_UPDATE_ONCE) {
+		RD::get_singleton()->one_time_work_done();
+	}
+
 	rpi->atlas = p_reflection_atlas;
 	rpi->rendering = true;
 	rpi->dirty = false;
@@ -2038,6 +2042,7 @@ bool LightStorage::reflection_probe_instance_postprocess_step(RID p_instance) {
 		return true;
 	}
 
+	RD::get_singleton()->one_time_work_done();
 	atlas->reflections.write[rpi->atlas_index].data.create_reflection_importance_sample(false, rpi->processing_layer, RendererSceneRenderRD::get_singleton()->get_sky()->sky_ggx_samples_quality);
 
 	rpi->processing_layer++;

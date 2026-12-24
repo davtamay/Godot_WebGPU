@@ -1283,6 +1283,7 @@ public:
 	virtual void command_render_set_line_width(CommandBufferID p_cmd_buffer, float p_width) override { ERR_FAIL_MSG(UNIMPLEMENTED); }
 	virtual PipelineID render_pipeline_create(ShaderID p_shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants) override;
 	virtual bool render_pipeline_is_compiled(PipelineID p_pipeline) override;
+	virtual void one_time_work_done() override;
 	virtual bool render_pipeline_is_ready(PipelineID p_pipeline) override;
 	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) override;
 	virtual void command_bind_compute_pipeline(CommandBufferID p_cmd_buffer, PipelineID p_pipeline) override;

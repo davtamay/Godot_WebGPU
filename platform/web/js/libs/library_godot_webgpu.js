@@ -437,6 +437,12 @@ const GodotWebGPU = {
 		// (on a desktop, a fifth to a quarter of a cold start). A slow device
 		// takes proportionally longer to show the same frames.
 		SMOOTH_FRAMES: 20,
+		// Without such work (the renderer reports it) a few frames are enough:
+		// those the browser may still have in flight.
+		FLIGHT_FRAMES: 4,
+		one_time: 0,
+		// ?longcover always waits for SMOOTH_FRAMES, for A/B.
+		long: false,
 		last_frame: 0,
 		last_gap: 0,
 		clean_frames: 0,
@@ -457,7 +463,8 @@ const GodotWebGPU = {
 				return;
 			}
 			hold.clean_frames++;
-			if (hold.clean_frames >= hold.SMOOTH_FRAMES) {
+			hold.one_time++;
+			if (hold.clean_frames >= hold.SMOOTH_FRAMES || (Math.min(hold.clean_frames, hold.one_time) > hold.FLIGHT_FRAMES && !hold.long)) {
 				hold.finish();
 			}
 		},
@@ -510,6 +517,7 @@ const GodotWebGPU = {
 				return;
 			}
 			GodotWebGPUHold.shown_at = performance.now();
+			GodotWebGPUHold.long = window.location.search.indexOf('longcover') >= 0;
 			// The default page's loading screen (#status: splash and download
 			// bar) is removed once the engine starts. Keep a copy of it up
 			// instead, with the bar where the download left it (the loader
@@ -641,6 +649,13 @@ const GodotWebGPU = {
 		// Pipelines still compiling in the background (0 when none).
 		window['__godotWebGPUCompilesPending'] = pending;
 		GodotWebGPUHold.compiles = Math.max(0, pending);
+	},
+
+	godot_js_webgpu_report_one_time_work__deps: ['$GodotWebGPUHold'],
+	godot_js_webgpu_report_one_time_work__proxy: 'async',
+	godot_js_webgpu_report_one_time_work__sig: 'v',
+	godot_js_webgpu_report_one_time_work: function () {
+		GodotWebGPUHold.one_time = 0;
 	},
 
 	godot_js_webgpu_report_frame_hold__deps: ['$GodotWebGPUHold'],
