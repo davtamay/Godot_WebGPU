@@ -53,7 +53,7 @@ jobs:
         run: |
           python -m pip install scons
           sudo apt-get update && sudo apt-get install -y brotli
-          git apply ../slim/mip-bias.patch ../slim/webgpu-without-webgl.patch ../slim/browser-images.patch ../slim/fast-start.patch ../slim/fast-start-hold.patch
+          git apply ../slim/mip-bias.patch ../slim/webgpu-without-webgl.patch ../slim/browser-images.patch ../slim/fast-start.patch ../slim/fast-start-hold.patch ../slim/vertex-shadows.patch
           python - <<'PY'
           import os
           s = open("methods.py").read()
