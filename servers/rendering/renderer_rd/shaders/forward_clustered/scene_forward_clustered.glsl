@@ -2485,7 +2485,7 @@ void fragment_shader(in SceneData scene_data) {
 						uint blend_count = 0;
 						const uint blend_max = blend_splits ? 2 : 1;
 
-						if (depth_z < directional_lights.data[i].shadow_split_offsets.x) {
+						if (sc_single_directional_split() || depth_z < directional_lights.data[i].shadow_split_offsets.x) {
 							vec4 v = vec4(vertex, 1.0);
 
 							BIAS_FUNC(v, 0)
@@ -2579,7 +2579,7 @@ void fragment_shader(in SceneData scene_data) {
 						vec4 pssm_coord;
 						float blur_factor;
 
-						if (depth_z < directional_lights.data[i].shadow_split_offsets.x) {
+						if (sc_single_directional_split() || depth_z < directional_lights.data[i].shadow_split_offsets.x) {
 							vec4 v = vec4(vertex, 1.0);
 
 							BIAS_FUNC(v, 0)

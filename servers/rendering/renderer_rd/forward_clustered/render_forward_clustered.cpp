@@ -926,6 +926,7 @@ void RenderForwardClustered::_skip_unused_features(const RenderDataRD *p_render_
 	r_specialization.skip_directional_lights = p_render_data->scene_data->directional_light_count == 0;
 	r_specialization.single_directional_light = p_render_data->scene_data->directional_light_count == 1;
 	r_specialization.skip_directional_split_blend = RendererRD::LightStorage::get_singleton()->get_directional_light_blend_splits(p_render_data->scene_data->directional_light_count) == 0;
+	r_specialization.single_directional_split = !RendererRD::LightStorage::get_singleton()->has_directional_shadow_splits(p_render_data->scene_data->directional_light_count);
 	r_specialization.single_lightmap = !RendererRD::LightStorage::get_singleton()->has_several_lightmap_instances();
 	r_specialization.single_reflection_probe = !RendererRD::LightStorage::get_singleton()->has_several_reflection_probe_instances();
 	if (prefer_code_per_light) {
