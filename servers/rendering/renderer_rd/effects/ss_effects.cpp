@@ -534,7 +534,14 @@ SSEffects::~SSEffects() {
 
 /* SS Downsampler */
 
-void SSEffects::downsample_depth(Ref<RenderSceneBuffersRD> p_render_buffers, uint32_t p_view, const Projection &p_projection) {
+bool SSEffects::reads_every_second_pixel(bool p_use_ssao, bool p_use_ssil) const {
+	// The higher SSAO qualities compare normals at offsets counted in full size
+	// pixels, and SSIL reads them at its samples. With both sizes in use the
+	// depth of the half size effect is an average instead of one of these pixels.
+	return p_use_ssao && !p_use_ssil && ssao_half_size && ssil_half_size && ssao_quality <= RSE::ENV_SSAO_QUALITY_MEDIUM;
+}
+
+void SSEffects::downsample_depth(Ref<RenderSceneBuffersRD> p_render_buffers, uint32_t p_view, const Projection &p_projection, RID p_half_size_depth) {
 	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
 	ERR_FAIL_NULL(uniform_set_cache);
 	MaterialStorage *material_storage = MaterialStorage::get_singleton();
@@ -577,6 +584,13 @@ void SSEffects::downsample_depth(Ref<RenderSceneBuffersRD> p_render_buffers, uin
 			downsample_mode = SS_EFFECTS_DOWNSAMPLE_MIPMAP;
 			use_mips = true;
 		}
+	}
+
+	if (p_half_size_depth.is_valid()) {
+		// Every pixel of it is one that the half size shader would pick, which
+		// is what the full size one reads. The depth ends up in the same place.
+		DEV_ASSERT(use_half_size && !use_full_mips);
+		downsample_mode--;
 	}
 
 	RID shader = ss_effects.downsample_shader.version_get_shader(ss_effects.downsample_shader_version, downsample_mode);
@@ -625,13 +639,14 @@ void SSEffects::downsample_depth(Ref<RenderSceneBuffersRD> p_render_buffers, uin
 		ss_effects.downsample_push_constant.z_near = p_projection.get_z_near();
 		ss_effects.downsample_push_constant.z_far = p_projection.get_z_far();
 	}
-	ss_effects.downsample_push_constant.pixel_size[0] = 1.0 / full_screen_size.x;
-	ss_effects.downsample_push_constant.pixel_size[1] = 1.0 / full_screen_size.y;
+	const Size2i source_size = p_half_size_depth.is_valid() ? size : full_screen_size;
+	ss_effects.downsample_push_constant.pixel_size[0] = 1.0 / source_size.x;
+	ss_effects.downsample_push_constant.pixel_size[1] = 1.0 / source_size.y;
 	ss_effects.downsample_push_constant.radius_sq = 1.0;
 
 	RID default_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
 
-	RID depth_texture = p_render_buffers->get_depth_texture(p_view);
+	RID depth_texture = p_half_size_depth.is_valid() ? p_half_size_depth : p_render_buffers->get_depth_texture(p_view);
 	RID depth_mipmap = p_render_buffers->get_texture_slice(RB_SCOPE_SSDS, RB_LINEAR_DEPTH, p_view * 4, depth_index, 4, 1);
 
 	RD::Uniform u_depth_buffer(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ default_sampler, depth_texture }));
@@ -1234,7 +1249,7 @@ void SSEffects::generate_ssao(Ref<RenderSceneBuffersRD> p_render_buffers, SSAORe
 
 		ssao.gather_push_constant.detail_intensity = p_settings.detail;
 		ssao.gather_push_constant.quality = MAX(0, ssao_quality - 1);
-		ssao.gather_push_constant.size_multiplier = ssao_half_size ? 2 : 1;
+		ssao.gather_push_constant.size_multiplier = ssao_half_size && !p_settings.half_size_normals ? 2 : 1;
 
 		// We are using our uniform cache so our uniform sets are automatically freed when our textures are freed.
 		// It also ensures that we're reusing the right cached entry in a multiview situation without us having to

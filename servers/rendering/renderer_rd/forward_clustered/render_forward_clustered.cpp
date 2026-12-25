@@ -287,6 +287,20 @@ RID RenderForwardClustered::RenderBufferDataForwardClustered::get_single_sampled
 	return FramebufferCacheRD::get_singleton()->get_cache_multiview(render_buffers->get_view_count(), depth, get_normal_roughness());
 }
 
+// The same with only every second pixel of every second line, for effects that
+// read no others.
+RID RenderForwardClustered::RenderBufferDataForwardClustered::get_half_size_depth_fb() {
+	ERR_FAIL_NULL_V(render_buffers, RID());
+
+	if (!render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_DEPTH_HALF_SIZE)) {
+		const bool can_be_storage = render_buffers->get_can_be_storage();
+		const Size2i size = (render_buffers->get_internal_size() + Size2i(1, 1)) / 2;
+		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_DEPTH_HALF_SIZE, RenderSceneBuffersRD::get_depth_format(false, false, can_be_storage), RenderSceneBuffersRD::get_depth_usage_bits(false, false, can_be_storage), RD::TEXTURE_SAMPLES_1, size);
+		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_NORMAL_HALF_SIZE, get_normal_roughness_format(), get_normal_roughness_usage_bits(false, false, can_be_storage), RD::TEXTURE_SAMPLES_1, size);
+	}
+	return FramebufferCacheRD::get_singleton()->get_cache_multiview(render_buffers->get_view_count(), get_half_size_depth(), get_half_size_normal());
+}
+
 RID RenderForwardClustered::RenderBufferDataForwardClustered::get_specular_only_fb() {
 	bool use_msaa = render_buffers->get_msaa_3d() != RSE::VIEWPORT_MSAA_DISABLED;
 
@@ -1580,7 +1594,7 @@ void RenderForwardClustered::setup_added_decal(const Transform3D &p_transform, c
 
 /* Render scene */
 
-void RenderForwardClustered::_process_ssao(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_environment, const RID *p_normal_buffers, const Projection *p_projections) {
+void RenderForwardClustered::_process_ssao(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_environment, const RID *p_normal_buffers, const Projection *p_projections, bool p_half_size_normals) {
 	ERR_FAIL_NULL(ss_effects);
 	ERR_FAIL_COND(p_render_buffers.is_null());
 	ERR_FAIL_COND(p_environment.is_null());
@@ -1597,6 +1611,7 @@ void RenderForwardClustered::_process_ssao(Ref<RenderSceneBuffersRD> p_render_bu
 	settings.detail = environment_get_ssao_detail(p_environment);
 	settings.horizon = environment_get_ssao_horizon(p_environment);
 	settings.sharpness = environment_get_ssao_sharpness(p_environment);
+	settings.half_size_normals = p_half_size_normals;
 	settings.full_screen_size = p_render_buffers->get_internal_size();
 
 	ss_effects->ssao_allocate_buffers(p_render_buffers, rb_data->ss_effects_data.ssao, settings);
@@ -1711,7 +1726,7 @@ void RenderForwardClustered::_copy_framebuffer_to_ss_effects(Ref<RenderSceneBuff
 	ss_effects->copy_internal_texture_to_last_frame(p_render_buffers, *copy_effects);
 }
 
-void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, bool p_use_ssao, bool p_use_ssil, bool p_use_ssr, bool p_use_sscs, bool p_use_gi, const RID *p_normal_roughness_slices, const RID *p_voxel_gi_buffer_slices) {
+void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, bool p_use_ssao, bool p_use_ssil, bool p_use_ssr, bool p_use_sscs, bool p_use_gi, const RID *p_normal_roughness_slices, const RID *p_voxel_gi_buffer_slices, RID p_half_size_depth) {
 	// Render shadows while GI is rendering, due to how barriers are handled, this should happen at the same time
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
@@ -1831,11 +1846,11 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
 			RENDER_TIMESTAMP("Prepare Depth for SSAO/SSIL");
 			// Convert our depth buffer data to linear data in
 			for (uint32_t v = 0; v < rb->get_view_count(); v++) {
-				ss_effects->downsample_depth(rb, v, p_render_data->scene_data->view_projection[v]);
+				ss_effects->downsample_depth(rb, v, p_render_data->scene_data->view_projection[v], p_half_size_depth);
 			}
 
 			if (p_use_ssao) {
-				_process_ssao(rb, p_render_data->environment, p_normal_roughness_slices, p_render_data->scene_data->view_projection);
+				_process_ssao(rb, p_render_data->environment, p_normal_roughness_slices, p_render_data->scene_data->view_projection, p_half_size_depth.is_valid());
 			}
 
 			if (p_use_ssil) {
@@ -2043,6 +2058,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	PassMode depth_pass_mode = PASS_MODE_DEPTH;
 	bool depth_in_color_pass = false;
+	bool half_size_pre_pass = false;
 	uint32_t color_pass_flags = 0;
 	Vector<Color> depth_pass_clear;
 	bool using_separate_specular = false;
@@ -2175,12 +2191,18 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 				!using_motion_pass && !using_ssr && !using_sdfgi && !using_voxelgi && !scene_state.used_sss && !ce_needs_separate_specular && !rb->has_texture(RB_SCOPE_VRS, RB_TEXTURE) &&
 				!_has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_OPAQUE, p_render_data);
 
+		// When screen-space ambient occlusion at half size is all that reads the
+		// pre-pass, only the pixels it reads are drawn, a quarter of them.
+		half_size_pre_pass = depth_in_color_pass && depth_pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS && ss_effects->reads_every_second_pixel(using_ssao, using_ssil) &&
+				!using_sscs && !ce_needs_normal_roughness && !scene_state.used_normal_texture && p_render_data->render_region == Rect2i() && get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_NORMAL_BUFFER &&
+				!_compositor_effects_has_flag(p_render_data, RSE::COMPOSITOR_EFFECT_FLAG_ACCESS_RESOLVED_DEPTH, RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_OPAQUE) && !_compositor_effects_has_flag(p_render_data, RSE::COMPOSITOR_EFFECT_FLAG_ACCESS_RESOLVED_DEPTH, RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_OPAQUE);
+
 		switch (depth_pass_mode) {
 			case PASS_MODE_DEPTH: {
 				depth_framebuffer = depth_in_color_pass ? rb_data->get_single_sampled_depth_fb(false) : rb_data->get_depth_fb();
 			} break;
 			case PASS_MODE_DEPTH_NORMAL_ROUGHNESS: {
-				depth_framebuffer = depth_in_color_pass ? rb_data->get_single_sampled_depth_fb(true) : rb_data->get_depth_fb(RenderBufferDataForwardClustered::DEPTH_FB_ROUGHNESS);
+				depth_framebuffer = half_size_pre_pass ? rb_data->get_half_size_depth_fb() : depth_in_color_pass ? rb_data->get_single_sampled_depth_fb(true) : rb_data->get_depth_fb(RenderBufferDataForwardClustered::DEPTH_FB_ROUGHNESS);
 				depth_pass_clear.push_back(Color(0, 0, 0, 0));
 			} break;
 			case PASS_MODE_DEPTH_NORMAL_ROUGHNESS_VOXEL_GI: {
@@ -2359,6 +2381,29 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	if (depth_in_color_pass) {
 		global_pipeline_data_required.use_depth_in_color_pass = true;
 	}
+	uint32_t half_size_uniform_buffer_index = 0;
+	if (half_size_pre_pass) {
+		// Move the picture so that the center of each pixel lands on the center
+		// of the one it stands for.
+		const Size2i half_size = (screen_size + Size2i(1, 1)) / 2;
+		const Vector2 scale = Vector2(screen_size) / Vector2(half_size * 2);
+		Vector2 offset = scale - Vector2(1, 1) + Vector2(0.5, 0.5) / Vector2(half_size);
+		if (p_render_data->scene_data->flip_y) {
+			offset.y = -offset.y;
+		}
+		Projection to_half_size;
+		to_half_size.columns[0][0] = scale.x;
+		to_half_size.columns[1][1] = scale.y;
+		to_half_size.columns[3][0] = offset.x;
+		to_half_size.columns[3][1] = offset.y;
+		const Projection cam_projection = p_render_data->scene_data->cam_projection;
+		const Projection view_projection = p_render_data->scene_data->view_projection[0];
+		p_render_data->scene_data->cam_projection = to_half_size * cam_projection;
+		p_render_data->scene_data->view_projection[0] = to_half_size * view_projection;
+		half_size_uniform_buffer_index = _setup_environment(p_render_data, is_reflection_probe, half_size, screen_size, p_default_bg_color, false);
+		p_render_data->scene_data->cam_projection = cam_projection;
+		p_render_data->scene_data->view_projection[0] = view_projection;
+	}
 	RID depth_rp_uniform_set;
 
 	if (depth_pre_pass) { //depth pre pass
@@ -2378,7 +2423,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 		RD::get_singleton()->draw_command_begin_label("Render Depth Pre-Pass");
 
-		depth_rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, nullptr, is_multiview, RID(), samplers, depth_prepass_uniform_buffer_index);
+		depth_rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, nullptr, is_multiview, RID(), samplers, half_size_pre_pass ? half_size_uniform_buffer_index : depth_prepass_uniform_buffer_index);
 
 		bool finish_depth = using_ssao || using_ssil || using_sscs || using_sdfgi || using_voxelgi || ce_pre_opaque_resolved_depth || ce_post_opaque_resolved_depth;
 		RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, depth_pass_mode, 0, rb_data.is_null(), p_render_data->directional_light_soft_shadows, depth_rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
@@ -2390,7 +2435,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		RD::get_singleton()->draw_command_end_label();
 
 		if (depth_in_color_pass) {
-			if (depth_pass_mode != PASS_MODE_DEPTH || finish_depth) {
+			if (!half_size_pre_pass && (depth_pass_mode != PASS_MODE_DEPTH || finish_depth)) {
 				RENDER_TIMESTAMP("Copy Depth Pre-Pass");
 				copy_effects->copy_depth_to_rect(rb_data->get_single_sampled_depth(), rb->get_depth_texture(), Rect2i(Point2i(), rb->get_internal_size()));
 			}
@@ -2411,6 +2456,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	}
 
 	const SceneShaderForwardClustered::ShaderSpecialization depth_specialization = base_specialization;
+	if (half_size_pre_pass) {
+		// The color pass draws its own depth from where the camera really is.
+		depth_rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, nullptr, is_multiview, RID(), samplers, depth_prepass_uniform_buffer_index);
+	}
 
 	{
 		if (ce_pre_opaque_resolved_color) {
@@ -2431,7 +2480,9 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	RID voxel_gi_views[RendererSceneRender::MAX_RENDER_VIEWS];
 
 	if (rb_data.is_valid()) {
-		if (rb_data->has_normal_roughness()) {
+		if (half_size_pre_pass) {
+			normal_roughness_views[0] = rb_data->get_half_size_normal();
+		} else if (rb_data->has_normal_roughness()) {
 			for (uint32_t v = 0; v < rb->get_view_count(); v++) {
 				normal_roughness_views[v] = rb_data->get_normal_roughness(v);
 			}
@@ -2442,7 +2493,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			}
 		}
 	}
-	_pre_opaque_render(p_render_data, using_ssao, using_ssil, using_ssr, using_sscs, using_sdfgi || using_voxelgi, normal_roughness_views, voxel_gi_views);
+	_pre_opaque_render(p_render_data, using_ssao, using_ssil, using_ssr, using_sscs, using_sdfgi || using_voxelgi, normal_roughness_views, voxel_gi_views, half_size_pre_pass ? rb_data->get_half_size_depth() : RID());
 
 	if (current_cluster_builder) {
 		base_specialization.cluster_has_area_light = current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_AREA_LIGHT) != 0;

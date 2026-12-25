@@ -94,7 +94,11 @@ public:
 
 	/* SS Downsampler */
 
-	void downsample_depth(Ref<RenderSceneBuffersRD> p_render_buffers, uint32_t p_view, const Projection &p_projection);
+	// Whether every depth and normal the enabled effects read lies on every
+	// second pixel of every second line, so that drawing only those will do.
+	bool reads_every_second_pixel(bool p_use_ssao, bool p_use_ssil) const;
+	// With p_half_size_depth, that depth instead of the one of the render buffers.
+	void downsample_depth(Ref<RenderSceneBuffersRD> p_render_buffers, uint32_t p_view, const Projection &p_projection, RID p_half_size_depth = RID());
 
 	/* SSIL */
 	void ssil_set_quality(RSE::EnvironmentSSILQuality p_quality, bool p_half_size, float p_adaptive_target, int p_blur_passes, float p_fadeout_from, float p_fadeout_to);
@@ -137,6 +141,7 @@ public:
 		float detail = 0.5;
 		float horizon = 0.06;
 		float sharpness = 0.98;
+		bool half_size_normals = false;
 
 		Size2i full_screen_size;
 	};
