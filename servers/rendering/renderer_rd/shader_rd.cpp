@@ -780,7 +780,10 @@ void ShaderRD::_compile_version_start(Version *p_version, int p_group) {
 	}
 #endif
 
-#ifdef WEBGPU_ENABLED
+#if defined(WEBGPU_MISSED_SHADERS_ENABLED)
+	WebGPUMissedShaders::report(name, p_version->material_source);
+	return;
+#elif defined(WEBGPU_ENABLED)
 	// This platform cannot compile shaders at runtime, so a version that
 	// missed the baked cache stays unavailable (version_get_shader returns
 	// a null RID); report the actionable cause once instead of letting
@@ -880,6 +883,11 @@ void ShaderRD::_version_set(Version *p_version, const HashMap<String, String> &p
 	for (const String &custom_define : p_custom_defines) {
 		p_version->custom_defines.push_back(custom_define.utf8());
 	}
+
+#ifdef WEBGPU_MISSED_SHADERS_ENABLED
+	// The version may compile later, outside the call that set its code.
+	p_version->material_source = WebGPUMissedShaders::get_current_source();
+#endif
 
 	p_version->dirty = true;
 	if (p_version->initialize_needed) {

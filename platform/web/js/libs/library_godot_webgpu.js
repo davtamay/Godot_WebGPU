@@ -904,6 +904,70 @@ const GodotWebGPU = {
 		window['__godotWebGPUPipelineKeys'] = text;
 	},
 
+	godot_js_webgpu_add_missed_shaders__sig: 'vi',
+	godot_js_webgpu_add_missed_shaders: function (p_json) {
+		// Development builds: the shaders the export did not bake, as a list
+		// the next export bakes when it is in the project as
+		// res://webgpu_shaders.missed. __godotWebGPUSaveMissedShaders()
+		// downloads it. The list starts from the one the game shipped with
+		// and from what this browser found earlier with the same engine
+		// build and project; ?missedshaders=fresh starts from nothing.
+		const STORE = 'godot_webgpu_missed_shaders';
+		const message = JSON.parse(GodotRuntime.parseString(p_json));
+		let list = window['__godotWebGPUMissedShaders'];
+		const add = function (entries) {
+			(Array.isArray(entries) ? entries : []).forEach(function (entry) {
+				if (entry && entry['code'] && !list.some((e) => e['code'] === entry['code'] && e['renderer'] === entry['renderer'])) {
+					list.push(entry);
+				}
+			});
+		};
+		const parse = function (text) {
+			try {
+				return JSON.parse(text) || {};
+			} catch (e) {
+				return {};
+			}
+		};
+		const text = function () {
+			return `${JSON.stringify({ 'version': 1, 'engine': message['engine'], 'project': message['project'], 'shaders': list }, null, '\t')}\n`;
+		};
+		const first = list === undefined;
+		if (first) {
+			list = [];
+			window['__godotWebGPUMissedShaders'] = list;
+			if (window.location.search.indexOf('missedshaders=fresh') < 0) {
+				add(parse(message['shipped'])['shaders']);
+				try {
+					const stored = parse(window.localStorage.getItem(STORE));
+					if (stored['engine'] === message['engine'] && stored['project'] === message['project']) {
+						add(stored['shaders']);
+					}
+				} catch (e) {
+					// Storage blocked (private window): this session's shaders only.
+				}
+			}
+			window['__godotWebGPUSaveMissedShaders'] = function () {
+				const url = URL.createObjectURL(new Blob([text()], { type: 'application/json' }));
+				const link = document.createElement('a');
+				link.href = url;
+				link.download = 'webgpu_shaders.missed';
+				link.click();
+				window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+				return list.length;
+			};
+		}
+		add(message['shaders']);
+		try {
+			window.localStorage.setItem(STORE, text());
+		} catch (e) {
+			// Storage blocked or full: the page still has the list.
+		}
+		if (first) {
+			GodotRuntime.print('WebGPU: this page keeps a list of the shaders the export did not bake. Run __godotWebGPUSaveMissedShaders() in the browser console, put the file in the project folder as webgpu_shaders.missed and export again to bake them.');
+		}
+	},
+
 	godot_js_webgpu_use_fastpath__sig: 'i',
 	godot_js_webgpu_use_fastpath: function () {
 		// ?nofastpath disables the identity (memcmp) bundle fast path for
