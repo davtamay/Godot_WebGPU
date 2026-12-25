@@ -1,0 +1,99 @@
+name: slim-web
+on:
+  push:
+    branches: [slim-web]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  EM_VERSION: 6.0.12
+  # Engine source, and the version hash the recorded shader pack is keyed to.
+  ENGINE_REF: 244bb8b1997e3c83728098a38367ae3eff151fef
+  ENGINE_HASH: 462ddc9fdd10e7e613846357fdfe7d43db5ee81b
+jobs:
+  build:
+    name: ${{ matrix.leg }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: profile
+            flags: ""
+          - leg: modules
+            flags: >-
+              module_text_server_adv_enabled=no module_text_server_fb_enabled=yes
+              module_bmp_enabled=no module_camera_enabled=no module_csg_enabled=no
+              module_dds_enabled=no module_enet_enabled=no module_fbx_enabled=no
+              module_gltf_enabled=no module_gridmap_enabled=no module_hdr_enabled=no
+              module_interactive_music_enabled=no module_jpg_enabled=no
+              module_jsonrpc_enabled=no module_ktx_enabled=no module_mbedtls_enabled=no
+              module_mobile_vr_enabled=no module_mp3_enabled=no module_multiplayer_enabled=no
+              module_noise_enabled=no module_ogg_enabled=no module_vorbis_enabled=no
+              module_theora_enabled=no module_raycast_enabled=no module_tga_enabled=no
+              module_tilemap_enabled=no module_tinyexr_enabled=no module_upnp_enabled=no
+              module_visual_shader_enabled=no module_webrtc_enabled=no
+              module_websocket_enabled=no module_webxr_enabled=no module_zip_enabled=no
+              module_basis_universal_enabled=no module_vhacd_enabled=no
+              module_xatlas_unwrap_enabled=no minizip=no deprecated=no
+          - leg: webgpu-only
+            flags: >-
+              opengl3=no forward_mobile_renderer=no
+              module_text_server_adv_enabled=no module_text_server_fb_enabled=yes
+              module_bmp_enabled=no module_camera_enabled=no module_csg_enabled=no
+              module_dds_enabled=no module_enet_enabled=no module_fbx_enabled=no
+              module_gltf_enabled=no module_gridmap_enabled=no module_hdr_enabled=no
+              module_interactive_music_enabled=no module_jpg_enabled=no
+              module_jsonrpc_enabled=no module_ktx_enabled=no module_mbedtls_enabled=no
+              module_mobile_vr_enabled=no module_mp3_enabled=no module_multiplayer_enabled=no
+              module_noise_enabled=no module_ogg_enabled=no module_vorbis_enabled=no
+              module_theora_enabled=no module_raycast_enabled=no module_tga_enabled=no
+              module_tilemap_enabled=no module_tinyexr_enabled=no module_upnp_enabled=no
+              module_visual_shader_enabled=no module_webrtc_enabled=no
+              module_websocket_enabled=no module_webxr_enabled=no module_zip_enabled=no
+              module_basis_universal_enabled=no module_vhacd_enabled=no
+              module_xatlas_unwrap_enabled=no minizip=no deprecated=no
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: slim
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.ENGINE_REF }}
+          path: engine
+      - uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: ${{ env.EM_VERSION }}
+          no-cache: true
+      - name: Prepare the source
+        working-directory: engine
+        run: |
+          python -m pip install scons
+          sudo apt-get update && sudo apt-get install -y brotli
+          git apply ../slim/mip-bias.patch
+          python - <<'PY'
+          import os
+          s = open("methods.py").read()
+          key = '    return {\n        "git_hash": git_hash,'
+          assert s.count(key) == 1
+          open("methods.py", "w").write(s.replace(key, '    git_hash = "%s"\n%s' % (os.environ["ENGINE_HASH"], key)))
+          PY
+      - name: Build
+        working-directory: engine
+        run: >-
+          scons platform=web target=template_release threads=no webgpu=yes
+          production=yes optimize=size_extra lto=none use_closure_compiler=yes
+          build_profile=../slim/coolguy.build redirect_build_objects=no
+          ${{ matrix.flags }}
+      - name: Report the size
+        working-directory: engine
+        run: |
+          ls -la bin
+          unzip -o bin/*.zip godot.wasm -d out
+          brotli -q 11 -w 24 -k out/godot.wasm
+          ls -l out | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-${{ matrix.leg }}
+          path: engine/bin/*.zip

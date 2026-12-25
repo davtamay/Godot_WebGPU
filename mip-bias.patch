@@ -1,0 +1,603 @@
+From 4a1931b522035e557cbfb7f7aaa36b6845a21109 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 22:47:33 -0600
+Subject: [PATCH] [wgpu 447] webgpu: Apply sampler mip bias in the shader
+
+WebGPU samplers have no LOD bias, and sampler_create() dropped the one the
+engine sets. Godot biases the scene samplers by -0.5 with TAA or FSR 2, by
+-0.25 with FXAA, and by the viewport's texture_mipmap_bias, so 3D materials
+and decals sampled coarser mips than on Vulkan and looked blurrier.
+
+The bake adds the bias to implicit, explicit and gradient lookups through the
+standalone samplers of the scene shaders' render pass set, fragment stages
+only. The values come from a uniform buffer the driver fills from the samplers
+it binds, so one shader serves every setting and nothing recompiles when it
+changes. Samplers without mipmaps are left alone. The container version goes
+up: exports have to be baked again.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ docs/webgpu-patch-stack.md                    |   1 +
+ .../webgpu/rendering_device_driver_webgpu.cpp |  54 +++
+ .../webgpu/rendering_device_driver_webgpu.h   |  10 +
+ .../rendering_shader_container_webgpu.cpp     |   5 +-
+ .../rendering_shader_container_webgpu.h       |   8 +
+ drivers/webgpu/spirv_preprocess.cpp           | 370 ++++++++++++++++++
+ drivers/webgpu/spirv_preprocess.h             |  10 +
+ 7 files changed, 457 insertions(+), 1 deletion(-)
+
+diff --git a/docs/webgpu-patch-stack.md b/docs/webgpu-patch-stack.md
+index 67b1d18c..5a4c143d 100644
+--- a/docs/webgpu-patch-stack.md
++++ b/docs/webgpu-patch-stack.md
+@@ -672,6 +672,7 @@ for physical evidence, limitations, source identity and continuation workflow.
+ | 444 | `[shared]` The Forward+ scene shader baked for WebGPU no longer reads a directional light's shadow map for pixels that face away from the light, where the result is multiplied by zero. Not for materials that light from behind can reach (own light code, transmittance, backlight, rim, clearcoat, wrapped or toon shading, shadow to opacity). Galaxy S25, stone room, 8 readings, same clock, switched within one run: main pass 10.2 to 9.96 ms (and 10.9 to 10.7 with the change below). Same picture. Tried and left out: writing the 8 readings out one by one, as is done for 4; it cost 0.7 ms. |
+ | 445 | `[shared]` With at most one LightmapGI in the scene, the Forward+ scene shader takes its lightmap by a constant index (specialization bit 28). WGSL cannot index an array of textures, so patch 62 turns a variable index into a switch over all 16 textures; with directional lightmaps and bicubic filtering that was four switches with a copy of the filter in every case. Whole scene, not what is in view, so that moving the camera does not switch pipelines. Galaxy S25, stone room, same clock, switched within one run: main pass 9.98 to 8.00 ms, frame 17.4 to 15.5 ms. Same picture; one to four and back to one lightmap at run time matches native. Scenes with several lightmaps are unchanged. Tried and left out: filtering the four layers in one function with shared weights, 0.3 ms slower. |
+ | 446 | `[shared]` Lightmaps, the DFG and LTC tables and the screen space buffers are filtered again in the scene shaders. WebGPU forbids filtering a depth texture, so a sampler that reads one without a comparison anywhere in a shader is bound as a nearest one for everything it samples there, and SAMPLER_LINEAR_CLAMP did both: baked light was blocky. In the WebGPU bake the raw shadow map reads (penumbra search, transmittance) now use SAMPLER_NEAREST_CLAMP, which is what they got anyway. Same for SDFGI occlusion in the fog's density pass. Patch 90 was the first case of this. Four lightmapped rooms against native: from 2892 pixels more than 10 of 255 off to none, at most 1 of 255. |
++| 447 | Textures keep the mip bias the engine asks for. WebGPU samplers have none, and the driver dropped it without a word: with TAA or FSR 2 (-0.5), FXAA (-0.25) or a `texture_mipmap_bias` of the project, 3D materials and decals were blurrier than on Vulkan. The bake now adds it to the lookups of fragment stages, from a uniform buffer the driver fills from the samplers it binds. Exports have to be baked again (shader container version 3), and pipeline lists and packs recorded again. Not covered: lookups in vertex and compute stages, samplers passed to a function, combined image samplers. |
+ 
+ The fullscreen helper is larger than the usual shared-file guideline because it
+ owns trusted-activation filtering and engine-exit cleanup in the existing loader.
+diff --git a/drivers/webgpu/rendering_device_driver_webgpu.cpp b/drivers/webgpu/rendering_device_driver_webgpu.cpp
+index 6d6894a6..77316366 100644
+--- a/drivers/webgpu/rendering_device_driver_webgpu.cpp
++++ b/drivers/webgpu/rendering_device_driver_webgpu.cpp
+@@ -3723,12 +3723,17 @@ RenderingDeviceDriver::SamplerID RenderingDeviceDriverWebGPU::sampler_create(con
+ 	if (p_state.enable_compare) {
+ 		comparison_samplers.insert((uint64_t)sampler);
+ 	}
++	if (p_state.lod_bias != 0.0f) {
++		// Not a sampler property in WebGPU; see _get_sampler_bias_buffer().
++		sampler_lod_biases[(uint64_t)sampler] = p_state.lod_bias;
++	}
+ 	return SamplerID(sampler);
+ }
+ 
+ void RenderingDeviceDriverWebGPU::sampler_free(SamplerID p_sampler) {
+ 	comparison_samplers.erase((uint64_t)p_sampler.id);
+ 	WEBGPU_MAIN_THREAD_GUARD(sampler_free(p_sampler));
++	sampler_lod_biases.erase((uint64_t)p_sampler.id);
+ 	perf.bundle_sampler_invalidations++;
+ 	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
+ 	wgpuSamplerRelease((WGPUSampler)p_sampler.id);
+@@ -4484,6 +4489,9 @@ RenderingDeviceDriverWebGPU::~RenderingDeviceDriverWebGPU() {
+ 	_clear_shader_dictionaries();
+ 	_free_regional_depth_clear_warm();
+ 	_free_index_arena();
++	for (const SamplerBiasBuffer &entry : sampler_bias_buffers) {
++		wgpuBufferRelease(entry.buffer);
++	}
+ }
+ 
+ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_container(const Ref<RenderingShaderContainer> &p_shader_container, const Vector<ImmutableSampler> &p_immutable_samplers) {
+@@ -5228,6 +5236,17 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
+ 			entries.push_back(pc_entry);
+ 		}
+ 
++		if ((uint32_t)set_index == RenderingShaderContainerWebGPU::SAMPLER_BIAS_GROUP) {
++			const WGPUShaderStage bias_visibility = binding_visibility(RenderingShaderContainerWebGPU::SAMPLER_BIAS_GROUP, RenderingShaderContainerWebGPU::SAMPLER_BIAS_BINDING);
++			if (bias_visibility != WGPUShaderStage_None) {
++				WGPUBindGroupLayoutEntry bias_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
++				bias_entry.binding = RenderingShaderContainerWebGPU::SAMPLER_BIAS_BINDING;
++				bias_entry.visibility = bias_visibility;
++				bias_entry.buffer.type = WGPUBufferBindingType_Uniform;
++				entries.push_back(bias_entry);
++			}
++		}
++
+ 		{
+ 			const String over = check_budget(entries, set_index);
+ 			if (!over.is_empty()) {
+@@ -5776,6 +5795,32 @@ WGPUSampler RenderingDeviceDriverWebGPU::_get_nonfiltering_sampler() {
+ 	return nonfiltering_substitute_sampler;
+ }
+ 
++WGPUBuffer RenderingDeviceDriverWebGPU::_get_sampler_bias_buffer(VectorView<BoundUniform> p_uniforms) {
++	SamplerBiasBuffer wanted;
++	for (uint32_t i = 0; i < p_uniforms.size(); i++) {
++		const BoundUniform &uniform = p_uniforms[i];
++		// The shader indexes by the engine's binding, before the shift that
++		// combined image samplers cause.
++		if (uniform.type == UNIFORM_TYPE_SAMPLER && uniform.ids.size() == 1 && uniform.binding < RenderingShaderContainerWebGPU::SAMPLER_BIAS_COUNT) {
++			const float *bias = sampler_lod_biases.getptr((uint64_t)uniform.ids[0].id);
++			wanted.biases[uniform.binding] = bias != nullptr ? *bias : 0.0f;
++		}
++	}
++	for (const SamplerBiasBuffer &entry : sampler_bias_buffers) {
++		if (memcmp(entry.biases, wanted.biases, sizeof(wanted.biases)) == 0) {
++			return entry.buffer;
++		}
++	}
++	WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
++	desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
++	desc.size = sizeof(wanted.biases);
++	wanted.buffer = wgpuDeviceCreateBuffer(device, &desc);
++	ERR_FAIL_NULL_V(wanted.buffer, nullptr);
++	_counted_write_buffer(wanted.buffer, 0, wanted.biases, sizeof(wanted.biases));
++	sampler_bias_buffers.push_back(wanted);
++	return wanted.buffer;
++}
++
+ void RenderingDeviceDriverWebGPU::_uniform_set_cache_group(UniformSetInfo *p_set, WGPUBindGroupLayout p_layout, WGPUBindGroup p_group) {
+ 	DEV_ASSERT(!p_set->layout_groups.has(p_layout));
+ 	p_set->layout_groups.insert(p_layout, p_group);
+@@ -5996,6 +6041,15 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
+ 		}
+ 	}
+ 
++	if (p_set_index == RenderingShaderContainerWebGPU::SAMPLER_BIAS_GROUP && shader->layout_bindings[p_set_index].has(uint32_t(RenderingShaderContainerWebGPU::SAMPLER_BIAS_BINDING))) {
++		WGPUBindGroupEntry bias_entry = WGPU_BIND_GROUP_ENTRY_INIT;
++		bias_entry.binding = RenderingShaderContainerWebGPU::SAMPLER_BIAS_BINDING;
++		bias_entry.buffer = _get_sampler_bias_buffer(p_uniforms);
++		bias_entry.size = WGPU_WHOLE_SIZE;
++		ERR_FAIL_NULL_V(bias_entry.buffer, nullptr);
++		entries.push_back(bias_entry);
++	}
++
+ 	WGPUBindGroupDescriptor bind_group_desc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+ 	bind_group_desc.layout = shader->bind_group_layouts[p_set_index];
+ 	bind_group_desc.entryCount = entries.size();
+diff --git a/drivers/webgpu/rendering_device_driver_webgpu.h b/drivers/webgpu/rendering_device_driver_webgpu.h
+index 96af4a46..2c4a7c24 100644
+--- a/drivers/webgpu/rendering_device_driver_webgpu.h
++++ b/drivers/webgpu/rendering_device_driver_webgpu.h
+@@ -756,6 +756,16 @@ private:
+ 	WGPUSampler nonfiltering_substitute_sampler = nullptr;
+ 	HashSet<uint64_t> comparison_samplers;
+ 	WGPUSampler _get_nonfiltering_sampler();
++	// Mip biases of the samplers that have one, and the uniform buffers that
++	// carry them to the shaders (SAMPLER_BIAS_BINDING). Contents never change
++	// and few combinations exist, so uniform sets share the buffers.
++	HashMap<uint64_t, float> sampler_lod_biases;
++	struct SamplerBiasBuffer {
++		float biases[RenderingShaderContainerWebGPU::SAMPLER_BIAS_COUNT] = {};
++		WGPUBuffer buffer = nullptr;
++	};
++	LocalVector<SamplerBiasBuffer> sampler_bias_buffers;
++	WGPUBuffer _get_sampler_bias_buffer(VectorView<BoundUniform> p_uniforms);
+ 	WGPUTexture placeholder_float_texture = nullptr;
+ 	WGPUTextureView placeholder_float_view = nullptr;
+ 	WGPUTextureView _get_placeholder_float_view();
+diff --git a/drivers/webgpu/rendering_shader_container_webgpu.cpp b/drivers/webgpu/rendering_shader_container_webgpu.cpp
+index 4f47a309..8a0758c2 100644
+--- a/drivers/webgpu/rendering_shader_container_webgpu.cpp
++++ b/drivers/webgpu/rendering_shader_container_webgpu.cpp
+@@ -48,7 +48,7 @@ bool RenderingShaderContainerWebGPU::_compress_wgsl(const uint8_t *p_code, uint3
+ 	return true;
+ }
+ 
+-const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 2;
++const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 3;
+ 
+ // SPIR-V constants used by the pre-transform.
+ enum {
+@@ -1574,6 +1574,9 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
+ 		spirv = spirv_preprocess::unwrap_multisampled_sampled_images(spirv);
+ 		spirv = spirv_preprocess::retype_sampled_image_results(spirv);
+ 		spirv = spirv_preprocess::sample_read_only_storage_images(spirv);
++		// WebGPU samplers have no mip bias, which TAA, FSR 2, FXAA and the
++		// texture_mipmap_bias setting rely on: add it to the lookups.
++		spirv = spirv_preprocess::apply_sampler_lod_bias(spirv, SAMPLER_BIAS_GROUP, SAMPLER_BIAS_BINDING, SAMPLER_BIAS_COUNT);
+ 		// The clustered renderer uses subgroup ops (as a wave-coherence
+ 		// optimization) and the HelperInvocation builtin unconditionally;
+ 		// Tint's reader supports neither. Lower both to exact degraded
+diff --git a/drivers/webgpu/rendering_shader_container_webgpu.h b/drivers/webgpu/rendering_shader_container_webgpu.h
+index 7d0974f6..07260e50 100644
+--- a/drivers/webgpu/rendering_shader_container_webgpu.h
++++ b/drivers/webgpu/rendering_shader_container_webgpu.h
+@@ -54,6 +54,14 @@ public:
+ 	//   bindings, and each synthesized sampler lands right after its texture.
+ 	static const uint32_t PUSH_CONSTANT_GROUP = 0;
+ 	static const uint32_t PUSH_CONSTANT_BINDING = 510;
++	// WebGPU samplers have no mip bias. Fragment stages that sample through a
++	// standalone sampler of this set (the scene renderers' material, decal and
++	// projector samplers, the only ones the engine biases) read it from a
++	// uniform buffer at this binding: one float per sampler binding below
++	// SAMPLER_BIAS_COUNT. The driver fills it from the samplers it binds.
++	static const uint32_t SAMPLER_BIAS_GROUP = 1;
++	static const uint32_t SAMPLER_BIAS_BINDING = 511;
++	static const uint32_t SAMPLER_BIAS_COUNT = 64;
+ 	// Arrays of textures/samplers cannot be expressed in WGSL; each element
+ 	// becomes its own binding in a reserved high range (Godot's binding
+ 	// numbering is dense, so consecutive slots after the array's binding
+diff --git a/drivers/webgpu/spirv_preprocess.cpp b/drivers/webgpu/spirv_preprocess.cpp
+index db06e090..468f5190 100644
+--- a/drivers/webgpu/spirv_preprocess.cpp
++++ b/drivers/webgpu/spirv_preprocess.cpp
+@@ -3741,4 +3741,374 @@ Vector<uint8_t> sample_read_only_storage_images(const Vector<uint8_t> &p_bytes)
+ 	return bytes;
+ }
+ 
++// ---- apply_sampler_lod_bias ----
++
++Vector<uint8_t> apply_sampler_lod_bias(const Vector<uint8_t> &p_bytes, uint32_t p_set, uint32_t p_buffer_binding, uint32_t p_max_binding) {
++	const int64_t len = p_bytes.size();
++	const uint32_t total_words = (uint32_t)(len / 4);
++	if (total_words < 5) {
++		return p_bytes;
++	}
++	const uint8_t *data = p_bytes.ptr();
++	constexpr uint16_t SB_OP_NAME = 5;
++	constexpr uint16_t SB_OP_EXT_INST_IMPORT = 11;
++	constexpr uint16_t SB_OP_EXT_INST = 12;
++	constexpr uint16_t SB_OP_TYPE_STRUCT = 30;
++	constexpr uint16_t SB_OP_SAMPLED_IMAGE = 86;
++	constexpr uint16_t SB_OP_IMAGE_SAMPLE_IMPLICIT_LOD = 87;
++	constexpr uint16_t SB_OP_IMAGE_SAMPLE_EXPLICIT_LOD = 88;
++	constexpr uint16_t SB_OP_IMAGE_SAMPLE_PROJ_IMPLICIT_LOD = 91;
++	constexpr uint16_t SB_OP_IMAGE_SAMPLE_PROJ_EXPLICIT_LOD = 92;
++	constexpr uint16_t SB_OP_FADD = 129;
++	constexpr uint16_t SB_OP_VECTOR_TIMES_SCALAR = 142;
++	constexpr uint32_t SB_GLSL_EXP2 = 29;
++	constexpr uint32_t SB_EXEC_MODEL_FRAGMENT = 4;
++	constexpr uint32_t SB_SC_UNIFORM = 2;
++	constexpr uint32_t SB_DECO_BLOCK = 2;
++	constexpr uint32_t SB_DECO_ARRAY_STRIDE = 6;
++	constexpr uint32_t SB_DECO_BINDING = 33;
++	constexpr uint32_t SB_DECO_DESCRIPTOR_SET = 34;
++	constexpr uint32_t SB_DECO_OFFSET = 35;
++	constexpr uint32_t SB_IMAGE_OPERANDS_BIAS = 0x1;
++	constexpr uint32_t SB_IMAGE_OPERANDS_LOD = 0x2;
++	constexpr uint32_t SB_IMAGE_OPERANDS_GRAD = 0x4;
++
++	struct ImageType {
++		uint32_t dim = 0;
++		uint32_t depth = 0;
++	};
++	bool is_fragment = false;
++	uint32_t glsl_import = 0;
++	uint32_t type_float = 0;
++	uint32_t type_uint = 0;
++	uint32_t type_vec[5] = {}; // Float vector types by component count.
++	uint32_t sampler_type = 0;
++	uint32_t first_type_pos = 0;
++	uint32_t first_function_pos = 0;
++	HashMap<uint32_t, uint32_t> sets;
++	HashMap<uint32_t, uint32_t> bindings;
++	HashMap<uint32_t, ImageType> image_types;
++	HashMap<uint32_t, uint32_t> image_of_sampled; // Sampled-image type id -> image type id.
++	HashSet<uint32_t> sampler_pointers;
++	HashMap<uint32_t, uint32_t> sampler_variables; // Variable id -> binding.
++	HashSet<uint32_t> level_zero_samplers;
++
++	uint32_t pos = 5;
++	while (pos < total_words) {
++		const uint32_t w0 = read_word(data, len, pos);
++		const uint32_t wc = (w0 >> 16);
++		const uint16_t op = (uint16_t)(w0 & 0xFFFF);
++		if (wc == 0 || pos + wc > total_words) {
++			return p_bytes;
++		}
++		if (first_type_pos == 0 && op >= 19 && op <= 39) { // OpTypeVoid .. OpTypeForwardPointer.
++			first_type_pos = pos;
++		}
++		switch (op) {
++			case OP_ENTRY_POINT:
++				is_fragment = is_fragment || read_word(data, len, pos + 1) == SB_EXEC_MODEL_FRAGMENT;
++				break;
++			case SB_OP_NAME: {
++				// The engine's samplers without mipmaps (SAMPLER_LINEAR_CLAMP
++				// and so on) stay on level 0 whatever the bias; shadow and GI
++				// loops use them. Without names they only cost an addition.
++				const char *name = (const char *)data + (pos + 2) * 4;
++				const size_t name_size = (wc - 2) * 4;
++				if (wc > 2 && memchr(name, 0, name_size) != nullptr && strncmp(name, "SAMPLER_", 8) == 0 && strstr(name, "MIPMAPS") == nullptr) {
++					level_zero_samplers.insert(read_word(data, len, pos + 1));
++				}
++			} break;
++			case SB_OP_EXT_INST_IMPORT:
++				if (wc == 6 && memcmp(data + (pos + 2) * 4, "GLSL.std.450", 13) == 0) {
++					glsl_import = read_word(data, len, pos + 1);
++				}
++				break;
++			case OP_DECORATE:
++				if (wc == 4 && read_word(data, len, pos + 2) == SB_DECO_DESCRIPTOR_SET) {
++					sets[read_word(data, len, pos + 1)] = read_word(data, len, pos + 3);
++				} else if (wc == 4 && read_word(data, len, pos + 2) == SB_DECO_BINDING) {
++					bindings[read_word(data, len, pos + 1)] = read_word(data, len, pos + 3);
++				}
++				break;
++			case OP_TYPE_FLOAT:
++				if (read_word(data, len, pos + 2) == 32) {
++					type_float = read_word(data, len, pos + 1);
++				}
++				break;
++			case OP_TYPE_INT:
++				if (read_word(data, len, pos + 2) == 32 && read_word(data, len, pos + 3) == 0) {
++					type_uint = read_word(data, len, pos + 1);
++				}
++				break;
++			case OP_TYPE_VECTOR:
++				if (type_float != 0 && read_word(data, len, pos + 2) == type_float && read_word(data, len, pos + 3) <= 4) {
++					type_vec[read_word(data, len, pos + 3)] = read_word(data, len, pos + 1);
++				}
++				break;
++			case OP_TYPE_IMAGE:
++				if (wc >= 9) {
++					ImageType image;
++					image.dim = read_word(data, len, pos + 3);
++					image.depth = read_word(data, len, pos + 4);
++					image_types[read_word(data, len, pos + 1)] = image;
++				}
++				break;
++			case OP_TYPE_SAMPLED_IMAGE:
++				image_of_sampled[read_word(data, len, pos + 1)] = read_word(data, len, pos + 2);
++				break;
++			case OP_TYPE_SAMPLER:
++				sampler_type = read_word(data, len, pos + 1);
++				break;
++			case OP_TYPE_POINTER:
++				if (sampler_type != 0 && read_word(data, len, pos + 3) == sampler_type) {
++					sampler_pointers.insert(read_word(data, len, pos + 1));
++				}
++				break;
++			case OP_VARIABLE: {
++				const uint32_t id = read_word(data, len, pos + 2);
++				const uint32_t *set = sets.getptr(id);
++				const uint32_t *binding = bindings.getptr(id);
++				if (sampler_pointers.has(read_word(data, len, pos + 1)) && set != nullptr && *set == p_set && binding != nullptr && *binding < p_max_binding && !level_zero_samplers.has(id)) {
++					sampler_variables[id] = *binding;
++				}
++			} break;
++			case OP_FUNCTION:
++				if (first_function_pos == 0) {
++					first_function_pos = pos;
++				}
++				break;
++			default:
++				break;
++		}
++		pos += wc;
++	}
++	if (!is_fragment || sampler_variables.is_empty() || type_float == 0 || first_type_pos == 0 || first_function_pos == 0) {
++		return p_bytes;
++	}
++
++	// Lookups through these samplers: instruction position -> what to do.
++	struct Lookup {
++		uint32_t binding = 0;
++		uint32_t operand = 0; // SB_IMAGE_OPERANDS_*.
++		uint32_t gradient_type = 0;
++	};
++	HashMap<uint32_t, Lookup> lookups;
++	HashMap<uint32_t, uint32_t> loaded; // Loaded sampler id -> binding.
++	HashMap<uint32_t, Lookup> sampled; // OpSampledImage result id -> binding, gradient type.
++	pos = first_function_pos;
++	while (pos < total_words) {
++		const uint32_t w0 = read_word(data, len, pos);
++		const uint32_t wc = (w0 >> 16);
++		const uint16_t op = (uint16_t)(w0 & 0xFFFF);
++		if ((op == OP_LOAD || op == OP_COPY_OBJECT) && wc >= 4) {
++			const uint32_t source = read_word(data, len, pos + 3);
++			const uint32_t *binding = op == OP_LOAD ? sampler_variables.getptr(source) : loaded.getptr(source);
++			if (binding != nullptr) {
++				const uint32_t value = *binding;
++				loaded[read_word(data, len, pos + 2)] = value;
++			}
++		} else if (op == SB_OP_SAMPLED_IMAGE && wc == 5) {
++			const uint32_t *binding = loaded.getptr(read_word(data, len, pos + 4));
++			const uint32_t *image_type_id = image_of_sampled.getptr(read_word(data, len, pos + 1));
++			const ImageType *image = image_type_id != nullptr ? image_types.getptr(*image_type_id) : nullptr;
++			// WGSL biases neither 1D nor depth textures.
++			if (binding != nullptr && image != nullptr && image->dim >= 1 && image->dim <= 3 && image->depth != 1) {
++				Lookup lookup;
++				lookup.binding = *binding;
++				lookup.gradient_type = type_vec[image->dim == 1 ? 2 : 3]; // 2D, otherwise 3D and cube.
++				sampled[read_word(data, len, pos + 2)] = lookup;
++			}
++		} else if ((op == SB_OP_IMAGE_SAMPLE_IMPLICIT_LOD || op == SB_OP_IMAGE_SAMPLE_PROJ_IMPLICIT_LOD || op == SB_OP_IMAGE_SAMPLE_EXPLICIT_LOD || op == SB_OP_IMAGE_SAMPLE_PROJ_EXPLICIT_LOD) && wc >= 5) {
++			const Lookup *source = sampled.getptr(read_word(data, len, pos + 3));
++			if (source != nullptr) {
++				Lookup lookup = *source;
++				const uint32_t mask = wc >= 6 ? read_word(data, len, pos + 5) : 0;
++				if (op == SB_OP_IMAGE_SAMPLE_IMPLICIT_LOD || op == SB_OP_IMAGE_SAMPLE_PROJ_IMPLICIT_LOD) {
++					lookup.operand = SB_IMAGE_OPERANDS_BIAS;
++				} else if ((mask & SB_IMAGE_OPERANDS_LOD) != 0 && wc >= 7) {
++					lookup.operand = SB_IMAGE_OPERANDS_LOD;
++				} else if ((mask & SB_IMAGE_OPERANDS_GRAD) != 0 && wc >= 8 && glsl_import != 0 && lookup.gradient_type != 0) {
++					lookup.operand = SB_IMAGE_OPERANDS_GRAD;
++				}
++				if (lookup.operand != 0) {
++					lookups[pos] = lookup;
++				}
++			}
++		}
++		pos += wc;
++	}
++	if (lookups.is_empty()) {
++		return p_bytes;
++	}
++
++	// struct { vec4 biases[]; }: std140 arrays have a stride of 16 bytes, so
++	// four samplers share an element.
++	uint32_t bound = read_word(data, len, 3);
++	Vector<uint8_t> declarations;
++	if (type_uint == 0) {
++		type_uint = bound++;
++		push_word(declarations, (4u << 16) | OP_TYPE_INT);
++		push_word(declarations, type_uint);
++		push_word(declarations, 32);
++		push_word(declarations, 0);
++	}
++	uint32_t type_vec4 = type_vec[4];
++	if (type_vec4 == 0) {
++		type_vec4 = bound++;
++		push_word(declarations, (4u << 16) | OP_TYPE_VECTOR);
++		push_word(declarations, type_vec4);
++		push_word(declarations, type_float);
++		push_word(declarations, 4);
++	}
++	HashMap<uint32_t, uint32_t> uint_constants;
++	auto uint_constant = [&](uint32_t p_value) -> uint32_t {
++		const uint32_t *existing = uint_constants.getptr(p_value);
++		if (existing != nullptr) {
++			return *existing;
++		}
++		const uint32_t id = bound++;
++		push_word(declarations, (4u << 16) | OP_CONSTANT);
++		push_word(declarations, type_uint);
++		push_word(declarations, id);
++		push_word(declarations, p_value);
++		uint_constants[p_value] = id;
++		return id;
++	};
++	const uint32_t zero = uint_constant(0);
++	for (const KeyValue<uint32_t, Lookup> &kv : lookups) {
++		uint_constant(kv.value.binding / 4);
++		uint_constant(kv.value.binding % 4);
++	}
++	const uint32_t array_length = uint_constant((p_max_binding + 3) / 4);
++	const uint32_t type_array = bound++;
++	push_word(declarations, (4u << 16) | OP_TYPE_ARRAY);
++	push_word(declarations, type_array);
++	push_word(declarations, type_vec4);
++	push_word(declarations, array_length);
++	const uint32_t type_struct = bound++;
++	push_word(declarations, (3u << 16) | SB_OP_TYPE_STRUCT);
++	push_word(declarations, type_struct);
++	push_word(declarations, type_array);
++	const uint32_t type_struct_pointer = bound++;
++	push_word(declarations, (4u << 16) | OP_TYPE_POINTER);
++	push_word(declarations, type_struct_pointer);
++	push_word(declarations, SB_SC_UNIFORM);
++	push_word(declarations, type_struct);
++	// Pointer types may be declared twice; the engine's own uniform blocks
++	// usually have this one already.
++	const uint32_t type_float_pointer = bound++;
++	push_word(declarations, (4u << 16) | OP_TYPE_POINTER);
++	push_word(declarations, type_float_pointer);
++	push_word(declarations, SB_SC_UNIFORM);
++	push_word(declarations, type_float);
++	const uint32_t variable = bound++;
++	push_word(declarations, (4u << 16) | OP_VARIABLE);
++	push_word(declarations, type_struct_pointer);
++	push_word(declarations, variable);
++	push_word(declarations, SB_SC_UNIFORM);
++
++	Vector<uint8_t> decorations;
++	push_word(decorations, (4u << 16) | OP_DECORATE);
++	push_word(decorations, type_array);
++	push_word(decorations, SB_DECO_ARRAY_STRIDE);
++	push_word(decorations, 16);
++	push_word(decorations, (3u << 16) | OP_DECORATE);
++	push_word(decorations, type_struct);
++	push_word(decorations, SB_DECO_BLOCK);
++	push_word(decorations, (5u << 16) | OP_MEMBER_DECORATE);
++	push_word(decorations, type_struct);
++	push_word(decorations, 0);
++	push_word(decorations, SB_DECO_OFFSET);
++	push_word(decorations, 0);
++	push_word(decorations, (4u << 16) | OP_DECORATE);
++	push_word(decorations, variable);
++	push_word(decorations, SB_DECO_DESCRIPTOR_SET);
++	push_word(decorations, p_set);
++	push_word(decorations, (4u << 16) | OP_DECORATE);
++	push_word(decorations, variable);
++	push_word(decorations, SB_DECO_BINDING);
++	push_word(decorations, p_buffer_binding);
++
++	Vector<uint8_t> out;
++	append_bytes(out, data, 0, 5 * 4);
++	pos = 5;
++	while (pos < total_words) {
++		const uint32_t w0 = read_word(data, len, pos);
++		const uint32_t wc = (w0 >> 16);
++		const uint16_t op = (uint16_t)(w0 & 0xFFFF);
++		if (pos == first_type_pos) {
++			append_bytes(out, decorations.ptr(), 0, decorations.size());
++		}
++		if (pos == first_function_pos) {
++			append_bytes(out, declarations.ptr(), 0, declarations.size());
++		}
++		const Lookup *lookup = lookups.getptr(pos);
++		if (lookup == nullptr) {
++			append_bytes(out, data, (int64_t)pos * 4, (int64_t)wc * 4);
++			pos += wc;
++			continue;
++		}
++
++		const uint32_t pointer = bound++;
++		push_word(out, (7u << 16) | OP_ACCESS_CHAIN);
++		push_word(out, type_float_pointer);
++		push_word(out, pointer);
++		push_word(out, variable);
++		push_word(out, zero);
++		push_word(out, uint_constants[lookup->binding / 4]);
++		push_word(out, uint_constants[lookup->binding % 4]);
++		const uint32_t bias = bound++;
++		push_word(out, (4u << 16) | OP_LOAD);
++		push_word(out, type_float);
++		push_word(out, bias);
++		push_word(out, pointer);
++
++		const uint32_t mask = wc >= 6 ? read_word(data, len, pos + 5) : 0;
++		if (lookup->operand == SB_IMAGE_OPERANDS_BIAS && (mask & SB_IMAGE_OPERANDS_BIAS) == 0) {
++			// Bias has the lowest bit, so its operand comes first.
++			const uint32_t rest = wc >= 6 ? wc - 6 : 0;
++			push_word(out, ((7u + rest) << 16) | op);
++			append_bytes(out, data, (int64_t)(pos + 1) * 4, 4 * 4);
++			push_word(out, mask | SB_IMAGE_OPERANDS_BIAS);
++			push_word(out, bias);
++			append_bytes(out, data, (int64_t)(pos + 6) * 4, (int64_t)rest * 4);
++		} else if (lookup->operand == SB_IMAGE_OPERANDS_GRAD) {
++			const uint32_t scale = bound++;
++			push_word(out, (6u << 16) | SB_OP_EXT_INST);
++			push_word(out, type_float);
++			push_word(out, scale);
++			push_word(out, glsl_import);
++			push_word(out, SB_GLSL_EXP2);
++			push_word(out, bias);
++			uint32_t gradients[2];
++			for (uint32_t i = 0; i < 2; i++) {
++				gradients[i] = bound++;
++				push_word(out, (5u << 16) | SB_OP_VECTOR_TIMES_SCALAR);
++				push_word(out, lookup->gradient_type);
++				push_word(out, gradients[i]);
++				push_word(out, read_word(data, len, pos + 6 + i));
++				push_word(out, scale);
++			}
++			append_bytes(out, data, (int64_t)pos * 4, 6 * 4);
++			push_word(out, gradients[0]);
++			push_word(out, gradients[1]);
++			append_bytes(out, data, (int64_t)(pos + 8) * 4, (int64_t)(wc - 8) * 4);
++		} else {
++			// The lookup's own bias or level.
++			const uint32_t sum = bound++;
++			push_word(out, (5u << 16) | SB_OP_FADD);
++			push_word(out, type_float);
++			push_word(out, sum);
++			push_word(out, read_word(data, len, pos + 6));
++			push_word(out, bias);
++			append_bytes(out, data, (int64_t)pos * 4, 6 * 4);
++			push_word(out, sum);
++			append_bytes(out, data, (int64_t)(pos + 7) * 4, (int64_t)(wc - 7) * 4);
++		}
++		pos += wc;
++	}
++	memcpy(out.ptrw() + 3 * 4, &bound, 4);
++	return out;
++}
++
+ } // namespace spirv_preprocess
+diff --git a/drivers/webgpu/spirv_preprocess.h b/drivers/webgpu/spirv_preprocess.h
+index 9b60e5b2..175a874c 100644
+--- a/drivers/webgpu/spirv_preprocess.h
++++ b/drivers/webgpu/spirv_preprocess.h
+@@ -126,4 +126,14 @@ Vector<uint8_t> unwrap_multisampled_sampled_images(const Vector<uint8_t> &p_byte
+ // textures in only a few formats).
+ Vector<uint8_t> sample_read_only_storage_images(const Vector<uint8_t> &p_bytes);
+ 
++// Apply the mip bias of the standalone samplers of set p_set in fragment
++// stages, since WebGPU samplers have none. The biases come from a uniform
++// buffer of p_max_binding floats at (p_set, p_buffer_binding), indexed by the
++// sampler's own binding, which the driver fills from the samplers it binds.
++// Like a sampler bias in Vulkan it reaches implicit, explicit and gradient
++// lookups. Left alone: samplers at or above p_max_binding, the engine's
++// samplers without mipmaps, comparison lookups and handles that arrive as
++// function parameters.
++Vector<uint8_t> apply_sampler_lod_bias(const Vector<uint8_t> &p_bytes, uint32_t p_set, uint32_t p_buffer_binding, uint32_t p_max_binding);
++
+ } // namespace spirv_preprocess
+-- 
+2.43.0
+
