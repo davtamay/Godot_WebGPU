@@ -7,8 +7,10 @@ import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 
 const { chromium } = createRequire(path.join(process.cwd(), 'package.json'))('playwright');
-const source = ['features', 'preloader', 'pipeline_pack', 'startup', 'background_download', 'config', 'engine']
-    .map(name => fs.readFileSync(new URL('../../platform/web/js/engine/' + name + '.js', import.meta.url), 'utf8')).join('\n');
+// The files of the loader, in the order SCsub joins them.
+const web = new URL('../../platform/web/', import.meta.url);
+const files = fs.readFileSync(new URL('SCsub', web), 'utf8').match(/^engine = \[([^\]]*)\]/m)[1].match(/js\/engine\/\w+\.js/g);
+const source = files.map(name => fs.readFileSync(new URL(name, web), 'utf8')).join('\n');
 function leb(value) {
     const bytes = [];
     do { let byte = value & 127; value >>>= 7; if (value) byte |= 128; bytes.push(byte); } while (value);
