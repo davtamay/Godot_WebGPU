@@ -1,6 +1,7 @@
-[gd_scene load_steps=21 format=3]
+[gd_scene load_steps=22 format=3]
 
 [ext_resource type="Script" path="res://view.gd" id="view"]
+[ext_resource type="Script" path="res://speed_test.gd" id="speed"]
 [ext_resource type="PackedScene" path="res://coolguy.glb" id="guy"]
 [ext_resource type="Material" path="res://mat/body_fast.tres" id="body"]
 [ext_resource type="Material" path="res://mat/eye_l.tres" id="eye_l"]
@@ -167,5 +168,7 @@ theme_override_colors/font_color = Color(1, 1, 1, 0.7)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.6)
 theme_override_constants/outline_size = 4
 
+[node name="SpeedTest" type="Node" parent="."]
+script = ExtResource("speed")
 
 [editable path="CoolGuy"]

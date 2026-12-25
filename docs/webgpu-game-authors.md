@@ -169,6 +169,22 @@ The export warns: "Phones cannot draw a material of shader ...".
 Compute in `fragment()`, or hand values to a custom `light()` through a built-in it does
 not otherwise use, such as `BACKLIGHT`.
 
+## Hair, fur and leaves in two passes
+
+`ALPHA_ANTIALIASING_EDGE` (Alpha Antialiasing in a StandardMaterial3D) moves an alpha
+scissor material to the transparent pass. Nothing sorts or hides its layers by depth there,
+so every card of a hairstyle is lit, and gaps appear where cards draw in the wrong order.
+Draw it in two passes instead:
+
+1. The solid middle: `ALPHA_SCISSOR_THRESHOLD` around 0.6 and no alpha antialiasing. The
+   depth prepass sorts it and each pixel is lit once.
+2. Its `next_pass`: the same, blended, with `depth_draw_never` and `shadows_disabled`, and
+   `discard` before lighting where the first pass drew or nothing is left to draw.
+
+A blended material of mostly empty cards (brows, lashes) should `discard` below an alpha of
+0.04 as well: an invisible pixel costs as much light as a visible one. Both shaders are in
+`misc/webgpu_scripts/metahuman_benchmark/godot/mat`.
+
 ## Touch and mouse together
 
 Godot also sends made-up mouse events for touches. A script that handles both kinds must
