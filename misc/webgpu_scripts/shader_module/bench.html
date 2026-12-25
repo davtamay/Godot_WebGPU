@@ -17,14 +17,14 @@ td:first-child,th:first-child{text-align:left}
 .wide{overflow-x:auto}.wide td,.wide th{white-space:nowrap}.wide td:first-child{white-space:normal;min-width:11em}
 button{font:inherit;font-weight:700;min-height:44px;padding:0 20px;border:0;background:var(--ink);color:var(--bg)}
 button:disabled{opacity:.5}button:focus-visible{outline:3px solid var(--band);outline-offset:3px}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+label{display:block;font-weight:600}textarea{width:100%;font:13px/1.4 monospace;background:var(--bg);color:var(--ink);border:1px solid var(--ink);padding:8px}#copied{font-weight:600;margin:12px 0}
 </style></head><body>
 <header><h1>Shader module benchmark</h1>
 <p>Compiles real Godot scene shaders from GLSL to WGSL on this device. Keep the page visible until it says done, one to three minutes.</p></header>
 <section id="state" role="status">Starting</section>
 <section><h2>First missing material</h2><table id="summary"></table></section>
 <section><h2>Each set of shaders</h2><div class="wide" tabindex="0" role="region" aria-label="Times for each set"><table id="sets"></table></div></section>
-<section><button id="copy" disabled>Copy results</button> <button id="again" disabled>Run again</button><pre id="json"></pre></section>
+<section><button id="copy" disabled>Copy results</button> <button id="again" disabled>Run again</button><p id="copied" role="status"></p><label for="json">Results</label><textarea id="json" readonly rows="8"></textarea></section>
 <script>
 {
 	const $ = (id) => document.getElementById(id);
@@ -165,12 +165,34 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 		);
 		$('sets').replaceChildren(row(['Set', 'Stages', 'First', 'Later', 'glslang', 'Tint', 'Failed'], 'th'),
 			...result.builds.flatMap((b) => b.sets.map((s) => row([`${s.name} (${b.label.toLowerCase()})`, s.stages, ms(s.first_ms), s.later_ms ? ms(s.later_ms) : '-', ms(s.split_ms[0]), ms(s.split_ms[2]), s.failed]))));
-		$('json').textContent = JSON.stringify(result, (_, value) => (typeof value === 'number' ? +value.toFixed(1) : value));
+		$('json').value = JSON.stringify(result, (_, value) => (typeof value === 'number' ? +value.toFixed(1) : value));
 	}
 
 	const go = () => run().catch((error) => { say(`Failed: ${error.message}`); window.benchResult = { error: String(error) }; $('again').disabled = false; });
 	$('again').onclick = go;
-	$('copy').onclick = () => navigator.clipboard.writeText($('json').textContent).then(() => say('Copied.'), () => say('Copying was refused: select the text below instead.'));
+	// A page inside another one may not be allowed to use the clipboard, and on
+	// some phones the refusal is silent. The older command runs first, within
+	// the tap, and the text stays selected for copying by hand.
+	$('copy').onclick = async () => {
+		const box = $('json');
+		box.focus();
+		box.setSelectionRange(0, box.value.length);
+		let copied = false;
+		try {
+			copied = document.execCommand('copy');
+		} catch (error) {
+			copied = false;
+		}
+		try {
+			await navigator.clipboard.writeText(box.value);
+			copied = true;
+		} catch (error) {
+			// The older command's answer stands.
+		}
+		$('copied').textContent = copied
+			? 'Copied. If pasting gives nothing, the text below is selected: hold it and choose Copy, or send a screenshot of the first table.'
+			: 'This browser refused to copy. The text below is selected: hold it and choose Copy, or send a screenshot of the first table.';
+	};
 	go();
 }
 </script></body></html>
