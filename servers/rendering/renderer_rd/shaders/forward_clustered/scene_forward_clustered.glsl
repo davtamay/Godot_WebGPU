@@ -2397,6 +2397,12 @@ void fragment_shader(in SceneData scene_data) {
 
 		// Do shadow and lighting in two passes to reduce register pressure.
 #ifndef SHADOWS_DISABLED
+
+		// Only for materials that a light from behind cannot reach in any way.
+#if defined(WEBGPU_SCENE_BAKE) && !defined(USE_VERTEX_LIGHTING) && !defined(LIGHT_CODE_USED) && !defined(LIGHT_TRANSMITTANCE_USED) && !defined(LIGHT_BACKLIGHT_USED) && !defined(LIGHT_RIM_USED) && !defined(LIGHT_CLEARCOAT_USED) && !defined(DIFFUSE_LAMBERT_WRAP) && !defined(DIFFUSE_TOON) && !defined(SPECULAR_TOON) && !defined(USE_SHADOW_TO_OPACITY) && !defined(DEBUG_DRAW_PSSM_SPLITS)
+#define SKIP_SHADOW_FACING_AWAY
+#endif
+
 		uint shadow0 = 0;
 		uint shadow1 = 0;
 
@@ -2447,7 +2453,12 @@ void fragment_shader(in SceneData scene_data) {
 
 				float shadow = 1.0;
 
+#ifdef SKIP_SHADOW_FACING_AWAY
+				// This light adds nothing to a surface that faces away from it.
+				if (directional_lights.data[i].shadow_opacity > 0.001 && dot(normal, directional_lights.data[i].direction) + directional_lights.data[i].size > 0.0) {
+#else
 				if (directional_lights.data[i].shadow_opacity > 0.001) {
+#endif
 					float depth_z = -vertex.z;
 					const bool blend_splits = !sc_skip_directional_split_blend() && directional_lights.data[i].blend_splits;
 					vec3 light_dir = directional_lights.data[i].direction;
