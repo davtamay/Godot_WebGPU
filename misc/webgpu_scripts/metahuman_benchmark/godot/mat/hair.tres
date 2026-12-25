@@ -1,0 +1,15 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://mat/cards.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://tex/hair.png" id="2"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/strands = ExtResource("2")
+shader_parameter/color = Color(0.66, 0.67, 0.68, 1)
+shader_parameter/variation = 0.88
+shader_parameter/density = 1.3
+shader_parameter/gloss = 0.5
+shader_parameter/backlight = 0.0
+shader_parameter/map_size = 2048.0
+shader_parameter/cutoff = 0.33

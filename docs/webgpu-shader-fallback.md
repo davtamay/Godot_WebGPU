@@ -245,6 +245,18 @@ a shadow, a sky and a label; particles were left out because they move. An
 earlier small build made that WGSL; the final build's differs from it only in
 the order of functions.
 
+### After merging patches 450 to 458
+
+The stack had gained a pass (`apply_sampler_lod_bias`). `extract_passes.py`
+picked it up but not its constants, so the module would not have built; it now
+takes along every constant of the container's header that the passes name.
+Repeated on the merged tree with the small build (`.wasm` 875,404 bytes with
+Brotli), against a fresh bake: SPIR-V and layouts equal for all 588 Mobile and
+720 Forward+ stages (5,333 and 7,933 entries), WGSL equal except for the order
+of functions in 42 of them, no differing pixel on either renderer. The module
+from before the merge fails the same check on its bindings. Times were not
+measured again.
+
 ### Not measured
 
 - Chrome itself on the S25, slower phones, and a phone that is busy with a game.

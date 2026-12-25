@@ -1,0 +1,11 @@
+# The character and his textures are not ours to hand on (see README.md).
+*.glb
+*.bin
+*.webp
+*.ctex
+*.pck
+*.wasm
+*.br
+/godot/tex/
+/godot/.godot/
+/playcanvas/playcanvas.js

@@ -191,3 +191,30 @@ pipeline list.
 - The device check (`testbed/devcheck`, outside this repository) runs a set
   of rendering cases on any phone and reports pixel mismatches against
   desktop reference colours.
+
+## Phones reject shaders that desktops accept
+
+A phone passes at most 16 values between the vertex and fragment stage, a desktop up to
+28, and a lit, normal-mapped material already uses 15. A shader with more varyings is
+invalid there and the material is drawn blank white, with an error only in the console.
+The export warns: "Phones cannot draw a material of shader ...".
+Compute in `fragment()`, or hand values to a custom `light()` through a built-in it does
+not otherwise use, such as `BACKLIGHT`.
+
+## Touch and mouse together
+
+Godot also sends made-up mouse events for touches. A script that handles both kinds must
+skip events whose `device` is `InputEvent.DEVICE_ID_EMULATION`, or every drag counts twice.
+
+## Faster loading
+
+- Turn on **Fast Start** in the Web preset. Copy `wasm-split` and `wasm-dis` (Emscripten's
+  `upstream/bin`) next to the editor and export. Open the export with `?recordengine`, play
+  the first minute, press the button, put the file into the project folder and export
+  again. The game then starts with about half the engine and fetches the rest meanwhile.
+  Record on a desktop and on a phone; every `web_engine*.recording` counts. Record again
+  after an engine update: the export says so.
+- Build an engine for your game: `misc/webgpu_scripts/build-web-profiled.sh`.
+- Without threads, opaque WebP images are unpacked by the browser while the game downloads.
+- Browsers may not keep very large files. See `webgpu-metahuman-benchmark.md` for a page
+  that keeps them itself and for splitting the engine.

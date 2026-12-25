@@ -35,6 +35,13 @@
 #include <webp/decode.h>
 #include <webp/encode.h>
 
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(THREADS_ENABLED)
+// The browser unpacks the images of a game while it downloads; see
+// platform/web/js/engine/first_images.js.
+#define WEBP_FROM_BROWSER
+extern "C" int godot_js_first_image_take(const uint8_t *p_data, int p_length, int p_width, int p_height, uint8_t *p_target);
+#endif
+
 namespace WebPCommon {
 Vector<uint8_t> _webp_lossy_pack(const Ref<Image> &p_image, float p_quality) {
 	ERR_FAIL_COND_V(p_image.is_null() || p_image->is_empty(), Vector<uint8_t>());
@@ -131,6 +138,11 @@ Ref<Image> _webp_unpack(const Vector<uint8_t> &p_buffer) {
 		ERR_FAIL_V_MSG(Ref<Image>(), "Error unpacking WebP image.");
 	}
 
+#ifdef WEBP_FROM_BROWSER
+	// Four channels for every image: what the browser hands over, and what the
+	// renderer would turn three into.
+	features.has_alpha = true;
+#endif
 	Vector<uint8_t> dst_image;
 	int datasize = features.width * features.height * (features.has_alpha ? 4 : 3);
 	dst_image.resize(datasize);
@@ -138,6 +150,11 @@ Ref<Image> _webp_unpack(const Vector<uint8_t> &p_buffer) {
 	uint8_t *dst_w = dst_image.ptrw();
 
 	bool errdec = false;
+#ifdef WEBP_FROM_BROWSER
+	if (godot_js_first_image_take(r, size, features.width, features.height, dst_w) != 0) {
+		return memnew(Image(features.width, features.height, false, Image::FORMAT_RGBA8, dst_image));
+	}
+#endif
 	if (features.has_alpha) {
 		errdec = WebPDecodeRGBAInto(r, size, dst_w, datasize, 4 * features.width) == nullptr;
 	} else {

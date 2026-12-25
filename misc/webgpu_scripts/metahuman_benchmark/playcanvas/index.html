@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CoolGuy in PlayCanvas</title>
+<meta name="claude:search" content="A real-time 3D character viewer: a man with a platinum faux-hawk, moustache and a black shirt with teal trim, made with MetaHuman and drawn by the PlayCanvas engine through WebGPU. Turn him with a finger, pinch to zoom, and read the frame rate and GPU time. A comparison build for a phone rendering benchmark.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+html, body { margin: 0; height: 100%; background: #07080a; overflow: hidden; touch-action: none; color: #e9edf2; font: 16px/1.45 system-ui, sans-serif; }
+canvas { display: block; outline: none; width: 100%; height: 100%; touch-action: none; }
+#label { position: fixed; left: 14px; top: 10px; margin: 0; font: 13px/1.5 system-ui, sans-serif; color: #ffffffb3; text-shadow: 0 1px 3px #000; white-space: pre; pointer-events: none; }
+#wait { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #07080a; padding: 24px; text-align: center; }
+#wait h1 { font-size: 34px; line-height: 1.05; margin: 0; }
+#wait p { margin: 0; max-width: 34ch; white-space: pre-line; color: #b9c2cd; }
+progress { width: min(280px, 70vw); height: 8px; accent-color: #35d6d0; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<p id="label"></p>
+<div id="wait" role="status">
+	<h1>CoolGuy</h1>
+	<progress id="bar" max="1" value="0"></progress>
+	<p id="note">Downloading</p>
+</div>
+<script type="module" src="viewer.js"></script>
+</body>
+</html>

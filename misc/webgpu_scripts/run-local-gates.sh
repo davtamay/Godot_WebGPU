@@ -237,7 +237,12 @@ phase "Closure"
 CLOSURE_CLI="${EMSDK:-$HOME/emsdk}/upstream/emscripten/node_modules/google-closure-compiler/cli.js"
 if [ -f "$CLOSURE_CLI" ]; then
 	CLOSURE_LOG="$LOGDIR/closure.log"
-	if "$NODE" "$CLOSURE_CLI" --compilation_level ADVANCED_OPTIMIZATIONS --extra_annotation_name header --extra_annotation_name callback --jscomp_error='*' 			--externs "$REPO/platform/web/js/engine/engine.externs.js" 			--js "$REPO/platform/web/js/engine/features.js" 			--js "$REPO/platform/web/js/engine/preloader.js" 			--js "$REPO/platform/web/js/engine/pipeline_pack.js" --js "$REPO/platform/web/js/engine/startup.js" --js "$REPO/platform/web/js/engine/background_download.js" 			--js "$REPO/platform/web/js/engine/config.js" 			--js "$REPO/platform/web/js/engine/engine.js" 			--js_output_file "$LOGDIR/closure-engine.js" > "$CLOSURE_LOG" 2>&1; then
+	# The files of the loader, in the order SCsub joins them.
+	ENGINE_JS=()
+	while IFS= read -r js_file; do
+		ENGINE_JS+=(--js "$REPO/platform/web/$js_file")
+	done < <(tr -d '\r' < "$REPO/platform/web/SCsub" | sed -n '/^engine = \[/,/^\]/s/^ *"\(js\/engine\/.*\)",$/\1/p')
+	if "$NODE" "$CLOSURE_CLI" --compilation_level ADVANCED_OPTIMIZATIONS --extra_annotation_name header --extra_annotation_name callback --jscomp_error='*' 			--externs "$REPO/platform/web/js/engine/engine.externs.js" 			"${ENGINE_JS[@]}" --js_output_file "$LOGDIR/closure-engine.js" > "$CLOSURE_LOG" 2>&1; then
 		pass "closure" "(loader sources)"
 	else
 		fail "closure" "see $CLOSURE_LOG"
@@ -255,7 +260,7 @@ else
 fi
 
 phase "Startup preparation"
-for test in test-pipeline-preparation test-webgpu-startup test-preloader-stream; do
+for test in test-pipeline-preparation test-webgpu-startup test-split-engine test-preloader-stream; do
 	if "$NODE" "misc/webgpu_scripts/$test.mjs" > "$LOGDIR/$test.log" 2>&1; then
 		pass "$test"
 	else

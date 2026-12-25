@@ -845,6 +845,7 @@ uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render
 		scene_state.ubo.cluster_width = cluster_screen_width;
 	}
 
+	scene_state.ubo.light_counts = RendererRD::LightStorage::get_singleton()->get_omni_and_spot_light_counts();
 	scene_state.ubo.gi_upscale_for_msaa = false;
 	scene_state.ubo.volumetric_fog_enabled = false;
 
@@ -926,6 +927,7 @@ void RenderForwardClustered::_skip_unused_features(const RenderDataRD *p_render_
 	r_specialization.skip_directional_lights = p_render_data->scene_data->directional_light_count == 0;
 	r_specialization.single_directional_light = p_render_data->scene_data->directional_light_count == 1;
 	r_specialization.skip_directional_split_blend = RendererRD::LightStorage::get_singleton()->get_directional_light_blend_splits(p_render_data->scene_data->directional_light_count) == 0;
+	r_specialization.plain_positional_lights = RendererRD::LightStorage::get_singleton()->has_only_plain_positional_lights();
 	r_specialization.single_directional_split = !RendererRD::LightStorage::get_singleton()->has_directional_shadow_splits(p_render_data->scene_data->directional_light_count);
 	r_specialization.single_lightmap = !RendererRD::LightStorage::get_singleton()->has_several_lightmap_instances();
 	r_specialization.single_reflection_probe = !RendererRD::LightStorage::get_singleton()->has_several_reflection_probe_instances();

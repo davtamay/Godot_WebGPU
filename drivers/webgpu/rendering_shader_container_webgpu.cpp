@@ -35,6 +35,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/marshalls.h"
+#include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "core/templates/safe_refcount.h"
 #include "core/templates/hash_set.h"
@@ -48,7 +49,7 @@ bool RenderingShaderContainerWebGPU::_compress_wgsl(const uint8_t *p_code, uint3
 	return true;
 }
 
-const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 2;
+const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 3;
 
 // SPIR-V constants used by the pre-transform.
 enum {
@@ -1481,6 +1482,36 @@ static bool _unwrap_reader_atomic_taint(String &r_text) {
 // Dawn only rejects it at pipeline creation (which poisons the frame), so
 // gate the generated WGSL here at bake time, where a failure is a benign
 // runtime cache miss instead.
+// How many values a stage passes to or takes from the other one, as WebGPU counts
+// them for maxInterStageShaderVariables.
+static int _wgsl_inter_stage_values(const String &p_text) {
+	const auto count_locations = [](const String &p_part) {
+		int count = 0;
+		for (int at = p_part.find("@location("); at >= 0; at = p_part.find("@location(", at + 1)) {
+			count = MAX(count, int(p_part.substr(at + 10, 4).to_int()) + 1); // Holes count, too.
+		}
+		return count;
+	};
+	const int vertex = p_text.find("@vertex");
+	if (vertex >= 0) {
+		const int arrow = p_text.find("->", vertex);
+		const int body = p_text.find_char('{', arrow);
+		const String result = p_text.substr(arrow + 2, body - arrow - 2).strip_edges();
+		const int members = arrow < 0 ? -1 : p_text.find("struct " + result + " {");
+		return members < 0 ? 0 : count_locations(p_text.substr(members, p_text.find_char('}', members) - members));
+	}
+	const int fragment = p_text.find("@fragment");
+	if (fragment < 0) {
+		return 0;
+	}
+	const String inputs = p_text.substr(fragment, p_text.find("->", fragment) - fragment);
+	int count = count_locations(inputs);
+	for (const char *builtin : { "@builtin(front_facing)", "@builtin(sample_index)", "@builtin(sample_mask)" }) {
+		count += inputs.contains(builtin) ? 1 : 0;
+	}
+	return count;
+}
+
 static bool _wgsl_storage_textures_supported(const String &p_text) {
 	static const char *supported_formats[] = { "rgba8unorm", "rgba8snorm", "rgba8uint", "rgba8sint", "rgba16uint", "rgba16sint", "rgba16float", "r32uint", "r32sint", "r32float", "rg32uint", "rg32sint", "rg32float", "rgba32uint", "rgba32sint", "rgba32float", "rgb10a2unorm" };
 	int pos = 0;
@@ -1574,6 +1605,9 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 		spirv = spirv_preprocess::unwrap_multisampled_sampled_images(spirv);
 		spirv = spirv_preprocess::retype_sampled_image_results(spirv);
 		spirv = spirv_preprocess::sample_read_only_storage_images(spirv);
+		// WebGPU samplers have no mip bias, which TAA, FSR 2, FXAA and the
+		// texture_mipmap_bias setting rely on: add it to the lookups.
+		spirv = spirv_preprocess::apply_sampler_lod_bias(spirv, SAMPLER_BIAS_GROUP, SAMPLER_BIAS_BINDING, SAMPLER_BIAS_COUNT);
 		// The clustered renderer uses subgroup ops (as a wave-coherence
 		// optimization) and the HelperInvocation builtin unconditionally;
 		// Tint's reader supports neither. Lower both to exact degraded
@@ -1748,6 +1782,24 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 			return false;
 		}
 		_drop_unreachable_returns(wgsl, tint_path, spirv_path);
+		{
+			// Phones allow 16, desktops up to 28. A pipeline over the limit is
+			// invalid, and the material is then drawn blank white.
+			constexpr int PHONE_LIMIT = 16;
+			String text;
+			text.append_utf8((const char *)wgsl.ptr(), wgsl.size());
+			const int values = _wgsl_inter_stage_values(text);
+			if (values > PHONE_LIMIT) {
+				static Mutex reported_mutex;
+				static HashSet<String> reported;
+				const String name = String::utf8(shader_name.get_data()).get_slicec(':', 0);
+				MutexLock lock(reported_mutex);
+				if (!reported.has(name)) {
+					reported.insert(name);
+					WARN_PRINT(vformat("Phones cannot draw a material of shader '%s': it passes %d values from vertex() to fragment(), and they allow %d, of which the engine itself uses most. Compute them in fragment() or pack several into one varying.", name, values, PHONE_LIMIT));
+				}
+			}
+		}
 		shader.code_decompressed_size = wgsl.size();
 		shader.code_compressed_bytes.resize(wgsl.size());
 		uint32_t compressed_size = 0;
