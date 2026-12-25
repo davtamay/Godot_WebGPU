@@ -43,6 +43,8 @@ def corpus(dump, out):
         }
         stages.setdefault(str(glsl), entry)
         versions.setdefault((shader, cache_path.split("/")[-1]), []).append(entry)
+    if not stages:
+        sys.exit("No stage has a WGSL reference: was the editor built with corpus-dump.patch?")
     out.mkdir(parents=True, exist_ok=True)
     (out / "corpus.json").write_text(json.dumps(list(stages.values())))
     (out / "versions.json").write_text(json.dumps([{"shader": s, "version": v, "stages": e} for (s, v), e in versions.items()]))

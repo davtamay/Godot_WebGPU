@@ -68,9 +68,10 @@ new Engine({ canvasResizePolicy: 0, experimentalWebGPU: true, fileSizes: ${JSON.
 	});
 	await page.goto(`http://127.0.0.1:${server.address().port}/`);
 	// Materials appear as their pipelines finish: wait for a picture that has
-	// stopped changing.
+	// stopped changing, and for the shaders that are still being created.
 	let last = null;
 	let same = 0;
+	let created = 0;
 	const limit = Date.now() + 240000;
 	while (Date.now() < limit && same < 4) {
 		await page.waitForTimeout(1500);
@@ -84,8 +85,10 @@ new Engine({ canvasResizePolicy: 0, experimentalWebGPU: true, fileSizes: ${JSON.
 			context.drawImage(bitmap, 0, 0);
 			return new Set(new Uint32Array(context.getImageData(0, 0, bitmap.width, bitmap.height).data.buffer)).size;
 		}, shot.toString('base64'));
-		same = colors > 500 && last && shot.equals(last) ? same + 1 : 0;
+		const count = await page.evaluate(() => window.shaders.length);
+		same = colors > 500 && last && shot.equals(last) && count === created ? same + 1 : 0;
 		last = shot;
+		created = count;
 	}
 	const { shaders, rejected } = await page.evaluate(() => ({ shaders: window.shaders, rejected: window.rejected }));
 	fs.writeFileSync(path.join(output, `${name}.png`), last);
@@ -127,6 +130,7 @@ const report = {
 	settled: [a.settled, b.settled],
 	shaders: [a.shaders.length, b.shaders.length],
 	text_not_in_baked: b.shaders.filter((code) => !known.has(code)).length,
+	not_created: a.shaders.filter((code) => !b.shaders.includes(code)).length,
 	rejected: [a.rejected.length, b.rejected.length],
 	errors: [a.errors.length, b.errors.length],
 	new_errors: newErrors.slice(0, 5),

@@ -1,15 +1,15 @@
 diff -ru a/drivers/webgpu/rendering_shader_container_webgpu.cpp b/drivers/webgpu/rendering_shader_container_webgpu.cpp
---- a/drivers/webgpu/rendering_shader_container_webgpu.cpp	2026-12-25 16:55:44.816345167 +0000
-+++ b/drivers/webgpu/rendering_shader_container_webgpu.cpp	2026-12-25 16:56:20.576995406 +0000
-@@ -1543,6 +1543,7 @@
+--- a/drivers/webgpu/rendering_shader_container_webgpu.cpp
++++ b/drivers/webgpu/rendering_shader_container_webgpu.cpp
+@@ -370,6 +370,7 @@
  	native_shaders.resize(spirv_stages.size());
  	for (uint32_t i = 0; i < spirv_stages.size(); i++) {
  		Vector<uint8_t> spirv = spirv_stages[i].spirv_data();
 +		const String corpus_key = String::hex_encode_buffer(spirv.ptr(), 0) + itos(hash_murmur3_buffer(spirv.ptr(), spirv.size())) + "_" + itos(spirv.size());
- 		ERR_FAIL_COND_V_MSG(!_transform_spirv(spirv), false, "Malformed SPIR-V module.");
- 		// Tint rejects arrays of handle types. Fan them out into one binding
- 		// per element at the layout the driver builds for arrayed uniforms
-@@ -1741,6 +1742,19 @@
+ 		Vector<uint8_t> spirv_native;
+ 		ERR_FAIL_COND_V_MSG(!WebGPUShaderPasses::run(spirv, tint_subgroups_path.is_empty() ? nullptr : &spirv_native), false, "Malformed SPIR-V module.");
+ 
+@@ -508,6 +509,19 @@
  		DirAccess::remove_absolute(wgsl_path);
  		ERR_FAIL_COND_V_MSG(wgsl.is_empty(), false, "Tint produced no WGSL output.");
  
@@ -30,8 +30,8 @@ diff -ru a/drivers/webgpu/rendering_shader_container_webgpu.cpp b/drivers/webgpu
  		shader.shader_stage = spirv_stages[i].shader_stage;
  		if (!_finalize_wgsl(wgsl)) {
 diff -ru a/editor/export/shader_baker/shader_baker_export_plugin.cpp b/editor/export/shader_baker/shader_baker_export_plugin.cpp
---- a/editor/export/shader_baker/shader_baker_export_plugin.cpp	2026-12-25 16:55:44.801810341 +0000
-+++ b/editor/export/shader_baker/shader_baker_export_plugin.cpp	2026-12-25 16:55:44.803978302 +0000
+--- a/editor/export/shader_baker/shader_baker_export_plugin.cpp
++++ b/editor/export/shader_baker/shader_baker_export_plugin.cpp
 @@ -29,6 +29,9 @@
  /**************************************************************************/
  
@@ -42,7 +42,7 @@ diff -ru a/editor/export/shader_baker/shader_baker_export_plugin.cpp b/editor/ex
  #include "servers/rendering/renderer_rd/shaders/effects/bokeh_dof_raster.glsl.gen.h"
  
  #include "core/config/engine.h"
-@@ -546,6 +549,21 @@
+@@ -563,6 +566,21 @@
  			Ref<RenderingShaderContainer> shader_container = shader_container_format->create_container();
  
  			// Compile shader binary from SPIR-V.
