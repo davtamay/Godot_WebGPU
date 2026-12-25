@@ -1077,9 +1077,16 @@ void fragment() {
 void SceneShaderForwardClustered::set_default_specialization(const ShaderSpecialization &p_specialization) {
 	default_specialization = p_specialization;
 
+#ifndef WEBGPU_ENABLED
+	// The pipelines are looked up by their whole specialization, so the ones
+	// for the previous settings are never picked by mistake. On the web they
+	// stay, and the ubershader pipelines with them: new ones compile in the
+	// background there, which can take seconds on a phone, and with nothing
+	// left to draw with every object would vanish until then.
 	for (ShaderData &shader_data : shader_list) {
 		shader_data.pipeline_hash_map.clear_pipelines();
 	}
+#endif
 }
 
 void SceneShaderForwardClustered::enable_multiview_shader_group() {
