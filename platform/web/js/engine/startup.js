@@ -69,7 +69,9 @@ const WebGPUStartup = {
 					mark('wasm_instantiate_start');
 					return WebAssembly.instantiate(compiled, imports).then(function (instance) {
 						mark('wasm_instantiate_end');
-						done(instance, compiled);
+						return WebSplitEngine.instantiated(config, instance).then(function () {
+							done(instance, compiled);
+						});
 					});
 				}).catch(fail);
 				return {};

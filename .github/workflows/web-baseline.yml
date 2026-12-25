@@ -328,6 +328,8 @@ jobs:
           node --experimental-global-webcrypto misc/webgpu_scripts/test-content-store.cjs
           node misc/webgpu_scripts/test-pipeline-pack.mjs
           node misc/webgpu_scripts/test-pipeline-preparation.mjs
+          node misc/webgpu_scripts/test-webgpu-startup.mjs
+          node misc/webgpu_scripts/test-split-engine.mjs
           node misc/webgpu_scripts/test-frame-pacing-profile.mjs
           node misc/webgpu_scripts/test-keyboard-route.mjs
           node misc/webgpu_scripts/test-android-browser-session.mjs

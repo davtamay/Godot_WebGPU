@@ -30,6 +30,8 @@
 
 #include "export_plugin.h"
 
+#include "engine_splitter.h"
+
 #include "logo_svg.gen.h"
 #include "run_icon_svg.gen.h"
 
@@ -348,6 +350,47 @@ void EditorExportPlatformWeb::_replace_strings(const HashMap<String, String> &p_
 	}
 }
 
+// Leaves the export as it is, with a message, whenever the engine cannot be split.
+void EditorExportPlatformWeb::_split_engine(const Ref<EditorExportPreset> &p_preset, const String &p_base_path, Dictionary &r_file_sizes) {
+	const String engine = p_base_path + ".wasm";
+	const String recorder = p_base_path + ".recorder.wasm";
+	const String rest = p_base_path + ".rest.wasm";
+	for (const String &stale : { recorder, rest, rest + ".gz", rest + ".br" }) {
+		if (FileAccess::exists(stale)) {
+			DirAccess::remove_absolute(stale);
+		}
+	}
+	if (get_project_setting(p_preset, "rendering/rendering_device/driver.web") != "webgpu" || (bool)p_preset->get("variant/thread_support") || (bool)p_preset->get("variant/extensions_support")) {
+		add_message(EXPORT_MESSAGE_WARNING, TTR("Fast Start"), TTR("Fast Start needs the WebGPU driver and an engine without thread and extension support. The engine was exported in one piece."));
+		return;
+	}
+	if (!WebEngineSplitter::has_tools()) {
+		add_message(EXPORT_MESSAGE_WARNING, TTR("Fast Start"), TTR("Fast Start needs wasm-split and wasm-dis. Copy them from upstream/bin of an Emscripten SDK next to the editor, or name their folder in GODOT_WEBGPU_TRIM_TOOLS. The engine was exported in one piece."));
+		return;
+	}
+	const uint64_t size = FileAccess::get_size(engine);
+	const Vector<String> recordings = WebEngineSplitter::find_recordings("res://");
+	String problem = TTR("There is no recording of this game yet.");
+	if (!recordings.is_empty()) {
+		problem = String();
+		if (WebEngineSplitter::split(engine, rest, recordings, problem) == OK) {
+			r_file_sizes[engine.get_file()] = (uint64_t)FileAccess::get_size(engine);
+			r_file_sizes[rest.get_file()] = (uint64_t)FileAccess::get_size(rest);
+			add_message(EXPORT_MESSAGE_INFO, TTR("Fast Start"), vformat(TTR("The game starts with %s of the engine's %s."), String::humanize_size(FileAccess::get_size(engine)), String::humanize_size(size)));
+			return;
+		}
+		if (FileAccess::exists(rest)) {
+			DirAccess::remove_absolute(rest);
+		}
+	}
+	String error;
+	if (WebEngineSplitter::instrument(engine, recorder, error) != OK) {
+		add_message(EXPORT_MESSAGE_WARNING, TTR("Fast Start"), problem + " " + error);
+		return;
+	}
+	add_message(EXPORT_MESSAGE_WARNING, TTR("Fast Start"), problem + " " + vformat(TTR("Open this export with ?recordengine at the end of the address, play the first minute, press \"Save engine recording\", put the file into the project folder and export again. Delete %s before you publish."), recorder.get_file()));
+}
+
 void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<EditorExportPreset> &p_preset, const String &p_name, bool p_debug, BitField<EditorExportPlatform::DebugFlags> p_flags, const Vector<SharedObject> p_shared_objects, const Dictionary &p_file_sizes) {
 	// Engine.js config
 	Dictionary config;
@@ -384,6 +427,10 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	if (p_file_sizes.has(p_name + ".pipelines.pack")) {
 		// Compiled by the loader during the download (see export_project).
 		config["pipelinePack"] = p_name + ".pipelines.pack";
+	}
+	if (p_file_sizes.has(p_name + ".rest.wasm")) {
+		// Joins the engine while it starts (see _split_engine).
+		config["engineRest"] = p_name + ".rest.wasm";
 	}
 	config["ensureCrossOriginIsolationHeaders"] = (bool)p_preset->get("progressive_web_app/ensure_cross_origin_isolation_headers");
 
@@ -515,6 +562,9 @@ Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_prese
 	};
 	if (p_has_pipeline_pack) {
 		opt_cache_files.push_back(name + ".pipelines.pack" + heavy_suffix);
+	}
+	if (FileAccess::exists(dir.path_join(name + ".rest.wasm"))) {
+		opt_cache_files.push_back(name + ".rest.wasm" + heavy_suffix);
 	}
 	if (extensions) {
 		opt_cache_files.push_back(name + ".side.wasm");
@@ -671,6 +721,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false)); // Bake shaders (required by the WebGPU driver).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webxr/uses_webxr"), false)); // Keep a WebXR-capable driver on browsers where WebGPU cannot render immersive sessions.
 
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "fast_start/enabled"), false)); // Start with the part of the engine a recorded run used.
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "compression/mode", PROPERTY_HINT_ENUM, "Disabled,Gzip,Brotli"), 0));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "html/export_icon"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/custom_html_shell", PROPERTY_HINT_FILE, "*.html"), ""));
@@ -894,6 +945,10 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		}
 	}
 
+	if (p_preset->get("fast_start/enabled")) {
+		_split_engine(p_preset, base_path, file_sizes);
+	}
+
 	// Read the HTML shell file (custom or from template).
 	const String html_path = custom_html.is_empty() ? base_path + ".html" : custom_html;
 	Vector<uint8_t> html;
@@ -955,6 +1010,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		compress_paths.push_back(base_path + ".audio.worklet.js");
 		compress_paths.push_back(base_path + ".audio.position.worklet.js");
 		compress_paths.push_back(base_path + ".pipelines.pack");
+		compress_paths.push_back(base_path + ".rest.wasm");
 		uint64_t total_raw = 0;
 		uint64_t total_compressed = 0;
 		for (const String &path : compress_paths) {
