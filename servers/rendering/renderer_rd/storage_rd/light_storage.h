@@ -900,6 +900,16 @@ public:
 	}
 	RID get_directional_light_buffer() { return directional_light_buffer; }
 	uint32_t get_max_directional_lights() { return max_directional_lights; }
+	// Whether any of the lights has more than one shadow split.
+	bool has_directional_shadow_splits(uint32_t p_directional_light_count) const {
+		for (uint32_t i = 0; i < p_directional_light_count; i++) {
+			if (directional_lights[i].shadow_opacity > 0.001 && directional_lights[i].shadow_split_offsets[0] != directional_lights[i].shadow_split_offsets[3]) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	uint32_t get_directional_light_blend_splits(uint32_t p_directional_light_count) const {
 		uint32_t blend_splits = 0;
 		for (uint32_t i = 0; i < p_directional_light_count; i++) {

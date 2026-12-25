@@ -250,6 +250,12 @@ bool sc_single_reflection_probe() {
 #endif
 }
 
+// True when no directional light in view has more than one shadow split. The
+// other splits then repeat the first one and their code compiles out.
+bool sc_single_directional_split() {
+	return ((sc_packed_1() >> 30) & 1U) != 0;
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;

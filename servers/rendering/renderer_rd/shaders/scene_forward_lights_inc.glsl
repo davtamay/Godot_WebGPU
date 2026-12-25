@@ -352,6 +352,26 @@ half sample_directional_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec
 		avg += tap3;
 		return half(avg * 0.25);
 	}
+
+	// Most of what is on screen lies in full shadow or in full light. Take the
+	// outermost five samples first. They enclose the other three (see
+	// get_vogel_disk), so where they agree no straight shadow edge runs through
+	// the kernel. Only a kernel of up to 3 texels stops there: a wider one can
+	// miss the shadow of a leaf. The higher qualities always take every sample.
+	if (sc_directional_soft_shadow_samples() == 8u) {
+#define DIRECTIONAL_PCF_TAP(i) textureLod(sampler2DShadow(shadow, shadow_sampler), vec3(pos + shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy), depth), 0.0)
+		for (uint i = 3; i < 8; i++) {
+			avg += DIRECTIONAL_PCF_TAP(i);
+		}
+		if ((avg == 0.0 || avg == 5.0) && shadow_pixel_size.x <= scene_data_block.data.directional_shadow_pixel_size.x * 3.001) {
+			return half(avg * 0.2);
+		}
+		for (uint i = 0; i < 3; i++) {
+			avg += DIRECTIONAL_PCF_TAP(i);
+		}
+#undef DIRECTIONAL_PCF_TAP
+		return half(avg * 0.125);
+	}
 #endif
 
 	SPEC_CONSTANT_LOOP_ANNOTATION
