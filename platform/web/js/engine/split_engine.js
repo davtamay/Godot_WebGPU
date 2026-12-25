@@ -3,10 +3,11 @@
  * export option).
  *
  * The export cuts the finished engine in two by which functions a recorded run
- * used. The first part starts the game; the rest is fetched and compiled by a
- * worker meanwhile and joins when start-up is done. Nothing is left out. Should
- * the game need something from the rest before it joined, the call traps, and
- * the page starts over once with the whole engine.
+ * used. The first part starts the engine; a worker fetches and compiles the rest
+ * meanwhile, and the engine loads the project once it has joined. Nothing is left
+ * out, and changing the game does not outdate its recording. Should starting need
+ * something from the rest (another kind of device), the call traps, and the page
+ * starts over once with the whole engine.
  *
  * Recording: export with the option on, open the export with ?recordengine, go
  * through what a player does first, press the button, and put the file it
@@ -144,7 +145,7 @@ const WebSplitEngine = { // eslint-disable-line no-unused-vars
 		} catch (e) {
 			return false; // It would start over forever.
 		}
-		console.warn(`The game needed a part of the engine that its recording misses, and starts over with all of it. Record it again with ?recordengine on this device. ${error['stack']}`); // eslint-disable-line no-console
+		console.warn(`The game needed a part of the engine that its recording misses, and starts over with all of it. To record it again, on this device too, move the web_engine*.recording files out of the project, export, and open the export with ?recordengine. ${error['stack']}`); // eslint-disable-line no-console
 		window.location.reload();
 		return true;
 	},

@@ -277,6 +277,7 @@ const GodotWebGPU = {
 	$GodotWebGPUStream__postset: [
 		'Module["streamToFS"] = GodotWebGPUStream.open;',
 		'Module["streamedToFS"] = GodotWebGPUStream.complete;',
+		'Module["holdGame"] = GodotWebGPUStream.hold;',
 	].join(''),
 	$GodotWebGPUStream: {
 		// What waits for all of it; null when nothing is streaming.
@@ -298,7 +299,13 @@ const GodotWebGPU = {
 					return ops.read(stream, buffer, offset, length, position);
 				},
 			});
-			GodotWebGPUStream.waiting = [];
+			GodotWebGPUStream.hold();
+		},
+
+		// The engine starts but does not load the project until complete(): also
+		// for the rest of the engine itself (see split_engine.js).
+		hold: function () {
+			GodotWebGPUStream.waiting = GodotWebGPUStream.waiting || [];
 		},
 
 		complete: function () {

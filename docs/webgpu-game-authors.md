@@ -179,9 +179,12 @@ skip events whose `device` is `InputEvent.DEVICE_ID_EMULATION`, or every drag co
 - Turn on **Fast Start** in the Web preset. Copy `wasm-split` and `wasm-dis` (Emscripten's
   `upstream/bin`) next to the editor and export. Open the export with `?recordengine`, play
   the first minute, press the button, put the file into the project folder and export
-  again. The game then starts with about half the engine and fetches the rest meanwhile.
-  Record on a desktop and on a phone; every `web_engine*.recording` counts. Record again
-  after an engine update: the export says so.
+  again. The engine then starts with about half of itself while the rest arrives, and loads
+  your project once it is whole. Record on a desktop and on a phone; every
+  `web_engine*.recording` counts. Changing the game needs no new recording. Record again
+  after an engine update (the export says so), or when the console says that a device
+  started over: move the old recordings out of the project first, or the export has no
+  recorder.
 - Build an engine for your game: `misc/webgpu_scripts/build-web-profiled.sh`.
 - Without threads, opaque WebP images are unpacked by the browser while the game downloads.
 - Browsers may not keep very large files. See `webgpu-metahuman-benchmark.md` for a page

@@ -453,7 +453,8 @@ static void start_main() {
 
 #ifdef WEBGPU_ENABLED
 // The engine started with the first part of the project's pack (see
-// preloadStreamed in preloader.js) and loads the project once all of it arrived.
+// preloadStreamed in preloader.js), or with the first part of itself (see
+// split_engine.js), and loads the project once all of it arrived.
 static void wait_for_pack_callback() {
 	if (godot_js_webgpu_is_streaming_pack()) {
 		return;
