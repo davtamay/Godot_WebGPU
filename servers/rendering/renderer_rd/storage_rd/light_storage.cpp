@@ -783,7 +783,8 @@ void LightStorage::set_max_lights(const uint32_t p_max_lights) {
 		// LIGHTS_PER_TYPE define is this max_lights, from the same project
 		// setting); the fog system keeps binding the three separate ones.
 		light_buffer = RD::get_singleton()->storage_buffer_create(light_buffer_size * 3);
-		few_light_buffer = RD::get_singleton()->uniform_buffer_create(sizeof(FewLightData) * MAX_FEW_LIGHTS * 2);
+		few_light_buffer = RD::get_singleton()->uniform_buffer_create(sizeof(FewLightsData));
+		few_light_buffer_empty = false;
 	}
 
 	max_directional_lights = RendererSceneRender::MAX_DIRECTIONAL_LIGHTS;
@@ -1371,19 +1372,25 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			RD::get_singleton()->buffer_update(light_buffer, region_size * 2, sizeof(LightData) * area_light_count, area_lights);
 		}
 
-		if (omni_light_count || spot_light_count) {
-			FewLightData few_lights[MAX_FEW_LIGHTS * 2] = {};
+		const bool few_lights_empty = omni_light_count == 0 && spot_light_count == 0 && reflection_count == 0;
+		if (!few_lights_empty || !few_light_buffer_empty) {
+			FewLightsData few_lights = {};
 			for (uint32_t i = 0; i < MAX_FEW_LIGHTS * 2; i++) {
 				const bool is_spot = i >= MAX_FEW_LIGHTS;
 				const uint32_t index = is_spot ? i - MAX_FEW_LIGHTS : i;
 				if (index < (is_spot ? spot_light_count : omni_light_count)) {
 					const uint8_t *light = reinterpret_cast<const uint8_t *>(&(is_spot ? spot_lights : omni_lights)[index]);
-					memcpy(few_lights[i].before_pad, light, sizeof(few_lights[i].before_pad));
-					memcpy(few_lights[i].after_pad, light + offsetof(LightData, atlas_rect), sizeof(few_lights[i].after_pad));
+					memcpy(few_lights.lights[i].before_pad, light, sizeof(few_lights.lights[i].before_pad));
+					memcpy(few_lights.lights[i].after_pad, light + offsetof(LightData, atlas_rect), sizeof(few_lights.lights[i].after_pad));
 				}
 			}
-			RD::get_singleton()->buffer_update(few_light_buffer, 0, sizeof(few_lights), few_lights);
+			// Written along with the lights, a buffer update of its own splits compute passes.
+			if (reflection_count) {
+				few_lights.reflection = reflections[0];
+			}
+			RD::get_singleton()->buffer_update(few_light_buffer, 0, sizeof(few_lights), &few_lights);
 		}
+		few_light_buffer_empty = few_lights_empty;
 	}
 
 	if (r_directional_light_count) {
@@ -2126,6 +2133,7 @@ void LightStorage::set_max_reflection_probes(const uint32_t p_max_reflection_pro
 	reflections = memnew_arr(ReflectionData, max_reflections);
 	reflection_sort = memnew_arr(ReflectionProbeInstanceSort, max_reflections);
 	reflection_buffer = RD::get_singleton()->storage_buffer_create(sizeof(ReflectionData) * max_reflections);
+	reflection_buffer_empty = false;
 }
 
 void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, const PagedArray<RID> &p_reflections, const Transform3D &p_camera_inverse_transform, RID p_environment) {
@@ -2213,9 +2221,16 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 		RendererSceneRenderRD::get_singleton()->setup_added_reflection_probe(transform, extents);
 	}
 
-	if (reflection_count) {
-		RD::get_singleton()->buffer_update(reflection_buffer, 0, reflection_count * sizeof(ReflectionData), reflections);
+	// The scene shader reads the first entry without asking whether it is in view
+	// when the scene has a single probe. An empty one reaches nothing.
+	const bool empty = reflection_count == 0;
+	if (empty && !reflection_buffer_empty) {
+		reflections[0] = {};
 	}
+	if (!empty || !reflection_buffer_empty) {
+		RD::get_singleton()->buffer_update(reflection_buffer, 0, MAX(reflection_count, 1u) * sizeof(ReflectionData), reflections);
+	}
+	reflection_buffer_empty = empty;
 }
 
 RD::DataFormat LightStorage::get_reflection_probe_color_format() {

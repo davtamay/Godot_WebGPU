@@ -927,6 +927,7 @@ void RenderForwardClustered::_skip_unused_features(const RenderDataRD *p_render_
 	r_specialization.single_directional_light = p_render_data->scene_data->directional_light_count == 1;
 	r_specialization.skip_directional_split_blend = RendererRD::LightStorage::get_singleton()->get_directional_light_blend_splits(p_render_data->scene_data->directional_light_count) == 0;
 	r_specialization.single_lightmap = !RendererRD::LightStorage::get_singleton()->has_several_lightmap_instances();
+	r_specialization.single_reflection_probe = !RendererRD::LightStorage::get_singleton()->has_several_reflection_probe_instances();
 	if (prefer_code_per_light) {
 		r_specialization.few_omni_lights = RendererRD::LightStorage::get_singleton()->get_few_omni_lights();
 		r_specialization.few_spot_lights = RendererRD::LightStorage::get_singleton()->get_few_spot_lights();
@@ -1885,10 +1886,11 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
 		if (!RSG::light_storage->reflection_probe_renders_shadows(light_storage->reflection_probe_instance_get_probe(p_render_data->reflection_probe))) {
 			using_shadows = false;
 		}
-	} else {
-		//do not render reflections when rendering a reflection probe
-		light_storage->update_reflection_probe_buffer(p_render_data, *p_render_data->reflection_probes, p_render_data->scene_data->cam_transform.affine_inverse(), p_render_data->environment);
 	}
+
+	// Do not render reflections when rendering a reflection probe.
+	const PagedArray<RID> no_reflection_probes;
+	light_storage->update_reflection_probe_buffer(p_render_data, p_render_data->reflection_probe.is_valid() ? no_reflection_probes : *p_render_data->reflection_probes, p_render_data->scene_data->cam_transform.affine_inverse(), p_render_data->environment);
 
 	uint32_t directional_light_count = 0;
 	uint32_t positional_light_count = 0;

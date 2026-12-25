@@ -2159,7 +2159,17 @@ void fragment_shader(in SceneData scene_data) {
 		// Interpolate between mirror and rough reflection by using linear_roughness * linear_roughness.
 		ref_vec = mix(ref_vec, bent_normal, roughness * roughness * roughness * roughness);
 
-		for (uint i = item_from; !sc_skip_reflection_probes() && i < item_to; i++) {
+		if (sc_single_reflection_probe() && !sc_skip_reflection_probes()) {
+			if (bool(reflections.data[0].mask & instances.data[instance_index].layer_mask)) {
+				reflection_process(0, vertex, ref_vec, normal, roughness, ambient_light,
+#ifdef LIGHT_CLEARCOAT_USED
+						cc_ref_vec, mix(0.001, 0.1, clearcoat_roughness), cc_reflection_accum,
+#endif
+						ambient_accum, reflection_accum);
+			}
+		}
+
+		for (uint i = item_from; !sc_skip_reflection_probes() && !sc_single_reflection_probe() && i < item_to; i++) {
 			uint mask = cluster_buffer.data[cluster_reflection_offset + i];
 			mask &= cluster_get_range_clip_mask(i, item_min, item_max);
 

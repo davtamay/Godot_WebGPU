@@ -240,6 +240,16 @@ uint sc_lightmap_index(uint index) {
 	return ((sc_packed_1() >> 28) & 1U) != 0 ? 0 : index;
 }
 
+// True when the scene has at most one reflection probe. It is then the first
+// one, there is no need to look for it.
+bool sc_single_reflection_probe() {
+#ifdef UBERSHADER
+	return false;
+#else
+	return ((sc_packed_1() >> 29) & 1U) != 0;
+#endif
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;
@@ -311,6 +321,7 @@ lights;
 layout(set = 0, binding = 4, std140) uniform FewLights {
 	LightData omni[MAX_FEW_LIGHTS];
 	LightData spot[MAX_FEW_LIGHTS];
+	ReflectionData reflection;
 }
 few_lights;
 
@@ -321,6 +332,7 @@ few_lights;
 // Not a copy of the whole light, which would read all of it for every light.
 #define OMNI_LIGHT(m_member) (sc_few_omni_lights() != 0 ? few_lights.omni[idx].m_member : lights.data[idx].m_member)
 #define SPOT_LIGHT(m_member) (sc_few_spot_lights() != 0 ? few_lights.spot[idx].m_member : lights.data[SPOT_LIGHT_INDEX(idx)].m_member)
+#define REFLECTION_PROBE(m_member) (sc_single_reflection_probe() ? few_lights.reflection.m_member : reflections.data[ref_index].m_member)
 #endif // !UBERSHADER
 #else
 layout(set = 0, binding = 3, std430) restrict readonly buffer OmniLights {
