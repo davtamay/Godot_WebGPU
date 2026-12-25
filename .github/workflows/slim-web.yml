@@ -66,7 +66,7 @@ jobs:
         run: >-
           scons platform=web target=template_release threads=no webgpu=yes
           production=yes optimize=size_extra lto=none use_closure_compiler=yes
-          build_profile=../slim/coolguy.build linkflags=--emit-symbol-map redirect_build_objects=no
+          build_profile=../slim/coolguy.build redirect_build_objects=no
           ${{ matrix.flags }}
       - name: Report the size
         working-directory: engine
@@ -78,9 +78,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: engine-${{ matrix.leg }}
-          path: |
-            engine/bin/*.zip
-            engine/bin/**/*.symbols
+          path: engine/bin/*.zip
   store:
     # Keeps the finished engine on this branch, and only there.
     needs: build
@@ -100,9 +98,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y brotli
           mkdir -p engines/modules
           unzip -o $(find built -name '*.zip') -d engines/modules
-          find built -name '*.symbols' -exec cp {} engines/modules/godot.symbols \;
           brotli -q 11 -w 24 --rm -f engines/modules/godot.wasm
-          if [ -f engines/modules/godot.symbols ]; then brotli --rm -f engines/modules/godot.symbols; fi
           rm -rf built
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
