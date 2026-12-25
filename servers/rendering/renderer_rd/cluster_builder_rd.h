@@ -99,10 +99,25 @@ class ClusterBuilderSharedDataRD {
 			uint32_t cluster_screen_size[2];
 			uint32_t render_element_count_div_32; // divided by 32
 			uint32_t max_cluster_element_count_div_32; // divided by 32
-
-			uint32_t pad1;
-			uint32_t pad2;
+			uint32_t render_element_count;
+			uint32_t orthogonal;
 		};
+
+		// Finds what each cluster touches by itself, nothing is rendered.
+		struct DirectPushConstant : public PushConstant {
+			float rect_offset[2];
+			float rect_size[2];
+			float rect_margin[2];
+			float inv_z_far;
+			float pad;
+		};
+
+		enum ShaderVariant {
+			SHADER_NORMAL,
+			SHADER_DIRECT,
+		};
+
+		bool use_direct = false;
 
 		ClusterStoreShaderRD cluster_store_shader;
 		RID shader_version;
@@ -216,6 +231,7 @@ private:
 	// Persistent data.
 
 	void _clear();
+	void _store_direct();
 
 	struct StateUniform {
 		float projection[16];
