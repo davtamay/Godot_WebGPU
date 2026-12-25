@@ -1,0 +1,709 @@
+diff --git a/platform/web/SCsub b/platform/web/SCsub
+index 43b86390..9c1977e5 100644
+--- a/platform/web/SCsub
++++ b/platform/web/SCsub
+@@ -134,6 +134,7 @@ engine = [
+     "js/engine/preloader.js",
+     "js/engine/pipeline_pack.js",
+     "js/engine/startup.js",
++    "js/engine/split_engine.js",
+     "js/engine/background_download.js",
+     "js/engine/config.js",
+     "js/engine/engine.js",
+diff --git a/platform/web/doc_classes/EditorExportPlatformWeb.xml b/platform/web/doc_classes/EditorExportPlatformWeb.xml
+index 2a448c58..236c1694 100644
+--- a/platform/web/doc_classes/EditorExportPlatformWeb.xml
++++ b/platform/web/doc_classes/EditorExportPlatformWeb.xml
+@@ -18,6 +18,10 @@
+ 		<member name="custom_template/release" type="String" setter="" getter="">
+ 			File path to the custom export template used for release builds. If left empty, the default template is used.
+ 		</member>
++		<member name="fast_start/enabled" type="bool" setter="" getter="">
++			If [code]true[/code], the game starts with the part of the engine a recorded run of it used, and the rest is downloaded while it starts. The first export also writes an engine that records: open the export with [code]?recordengine[/code] at the end of its address, play the first minute, press the button that saves the recording, and put the file into the project folder. Every export uses all files named [code]web_engine*.recording[/code] there; one from a desktop and one from a phone cover more than either.
++			Needs the WebGPU driver, [member variant/thread_support] and [member variant/extensions_support] off, and the tools [code]wasm-split[/code] and [code]wasm-dis[/code] of the Emscripten SDK next to the editor.
++		</member>
+ 		<member name="html/canvas_resize_policy" type="int" setter="" getter="">
+ 			Determines how the canvas should be resized by Godot.
+ 			- [b]None:[/b] The canvas is not automatically resized.
+diff --git a/platform/web/export/engine_splitter.cpp b/platform/web/export/engine_splitter.cpp
+new file mode 100644
+index 00000000..4c8d0402
+--- /dev/null
++++ b/platform/web/export/engine_splitter.cpp
+@@ -0,0 +1,216 @@
++/**************************************************************************/
++/*  engine_splitter.cpp                                                   */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#include "engine_splitter.h"
++
++#include "core/io/dir_access.h"
++#include "core/io/file_access.h"
++#include "core/os/os.h"
++#include "core/templates/hash_map.h"
++#include "core/templates/local_vector.h"
++
++// A recording is a hash of the engine it was made with, then for each function
++// a number that is zero when it never ran.
++static constexpr int RECORDING_HEADER = 8;
++
++static String _find_tool(const String &p_name) {
++	String dir = OS::get_singleton()->get_environment("GODOT_WEBGPU_TRIM_TOOLS");
++	if (dir.is_empty()) {
++		dir = OS::get_singleton()->get_executable_path().get_base_dir();
++	}
++	for (const String &name : { p_name + ".exe", p_name }) {
++		if (FileAccess::exists(dir.path_join(name))) {
++			return dir.path_join(name);
++		}
++	}
++	return String();
++}
++
++bool WebEngineSplitter::has_tools() {
++	return !_find_tool("wasm-split").is_empty() && !_find_tool("wasm-dis").is_empty();
++}
++
++Error WebEngineSplitter::_run(const String &p_tool, const List<String> &p_arguments, String &r_error) {
++	String output;
++	int exit_code = -1;
++	const Error error = OS::get_singleton()->execute(_find_tool(p_tool), p_arguments, &output, &exit_code, true);
++	if (error != OK || exit_code != 0) {
++		r_error = p_tool + ": " + output.strip_edges().left(500);
++		return error != OK ? error : FAILED;
++	}
++	return OK;
++}
++
++Error WebEngineSplitter::instrument(const String &p_engine, const String &p_recorder, String &r_error) {
++	return _run("wasm-split", { "--instrument", p_engine, "-o", p_recorder, "--profile-export=__write_profile", "-all" }, r_error);
++}
++
++Vector<String> WebEngineSplitter::find_recordings(const String &p_directory) {
++	Vector<String> recordings;
++	for (const String &file : DirAccess::get_files_at(p_directory)) {
++		if (file.begins_with("web_engine") && file.get_extension() == "recording") {
++			recordings.push_back(p_directory.path_join(file));
++		}
++	}
++	return recordings;
++}
++
++Error WebEngineSplitter::_merge_recordings(const Vector<String> &p_recordings, Vector<uint8_t> &r_used, String &r_error) {
++	for (const String &path : p_recordings) {
++		const Vector<uint8_t> recording = FileAccess::get_file_as_bytes(path);
++		if (recording.size() <= RECORDING_HEADER || recording.size() % 4 != 0) {
++			r_error = vformat(TTR("%s is not an engine recording."), path.get_file());
++			return ERR_INVALID_DATA;
++		}
++		if (r_used.is_empty()) {
++			r_used = recording;
++			continue;
++		}
++		if (recording.size() != r_used.size() || memcmp(recording.ptr(), r_used.ptr(), RECORDING_HEADER) != 0) {
++			r_error = TTR("The recordings were made with different engine builds.");
++			return ERR_INVALID_DATA;
++		}
++		uint8_t *used = r_used.ptrw();
++		for (int64_t i = RECORDING_HEADER; i < recording.size(); i++) {
++			used[i] |= recording[i];
++		}
++	}
++	return OK;
++}
++
++// Another device takes other branches: everything the recorded functions can call
++// directly comes along. Calls through a table (virtual methods, signals) still can
++// miss, for which the loader is prepared.
++Error WebEngineSplitter::_add_called_functions(const String &p_engine, Vector<uint8_t> &r_used, String &r_error) {
++	const String text_path = OS::get_singleton()->get_temp_path().path_join(vformat("godot_engine_split_%d.wat", OS::get_singleton()->get_process_id()));
++	Error error = _run("wasm-dis", { p_engine, "-all", "-o", text_path }, r_error);
++	if (error != OK) {
++		return error;
++	}
++	const Vector<uint8_t> text = FileAccess::get_file_as_bytes(text_path);
++	DirAccess::remove_absolute(text_path);
++
++	// Functions are numbered in the order they are defined in; their names are
++	// numbers too unless the template kept its symbols.
++	HashMap<String, uint32_t> index_of_name;
++	LocalVector<LocalVector<String>> calls;
++	const char *at = reinterpret_cast<const char *>(text.ptr());
++	const char *end = at + text.size();
++	while (at < end) {
++		const char *line_end = static_cast<const char *>(memchr(at, '\n', end - at));
++		line_end = line_end ? line_end : end;
++		const char *c = at;
++		while (c < line_end && *c == ' ') {
++			c++;
++		}
++		const bool definition = c == at + 1 && line_end - c > 7 && memcmp(c, "(func $", 7) == 0;
++		int name_offset = definition ? 7 : 0;
++		if (!definition) {
++			for (const char *call : { "(call $", "(return_call $" }) {
++				const int length = strlen(call);
++				if (line_end - c > length && memcmp(c, call, length) == 0) {
++					name_offset = length;
++				}
++			}
++		}
++		if (name_offset != 0) {
++			const char *name = c + name_offset;
++			const char *name_end = name;
++			while (name_end < line_end && *name_end != ' ' && *name_end != ')') {
++				name_end++;
++			}
++			const String function = String::utf8(name, name_end - name);
++			if (definition) {
++				index_of_name.insert(function, calls.size());
++				calls.push_back(LocalVector<String>());
++			} else if (!calls.is_empty()) {
++				calls[calls.size() - 1].push_back(function);
++			}
++		}
++		at = line_end + 1;
++	}
++	const uint32_t count = (r_used.size() - RECORDING_HEADER) / 4;
++	if (calls.size() != count) {
++		r_error = TTR("The recording was made with another engine build. Record it again with ?recordengine.");
++		return ERR_INVALID_DATA;
++	}
++
++	uint8_t *used = r_used.ptrw() + RECORDING_HEADER;
++	LocalVector<uint32_t> pending;
++	for (uint32_t i = 0; i < count; i++) {
++		if (used[i * 4] || used[i * 4 + 1] || used[i * 4 + 2] || used[i * 4 + 3]) {
++			used[i * 4] = 1;
++			pending.push_back(i);
++		}
++	}
++	while (!pending.is_empty()) {
++		const uint32_t function = pending[pending.size() - 1];
++		pending.resize(pending.size() - 1);
++		for (const String &name : calls[function]) {
++			const uint32_t *called = index_of_name.getptr(name); // Imports are not in it.
++			if (called && !used[*called * 4]) {
++				used[*called * 4] = 1;
++				pending.push_back(*called);
++			}
++		}
++	}
++	return OK;
++}
++
++Error WebEngineSplitter::split(const String &p_engine, const String &p_rest, const Vector<String> &p_recordings, String &r_error) {
++	Vector<uint8_t> used;
++	Error error = _merge_recordings(p_recordings, used, r_error);
++	if (error != OK) {
++		return error;
++	}
++	error = _add_called_functions(p_engine, used, r_error);
++	if (error != OK) {
++		return error;
++	}
++	const String base = OS::get_singleton()->get_temp_path().path_join(vformat("godot_engine_split_%d", OS::get_singleton()->get_process_id()));
++	const String profile = base + ".prof";
++	const String first = base + ".wasm";
++	{
++		Ref<FileAccess> f = FileAccess::open(profile, FileAccess::WRITE);
++		ERR_FAIL_COND_V(f.is_null(), ERR_FILE_CANT_WRITE);
++		f->store_buffer(used);
++	}
++	// Without placeholders a function of the rest is an empty table slot, and calling
++	// it early traps. With them the first part would import a JavaScript function
++	// for each.
++	error = _run("wasm-split", { p_engine, "--profile=" + profile, "-o1", first, "-o2", p_rest, "--export-prefix=%", "--import-namespace=primary", "--no-placeholders", "-all" }, r_error);
++	DirAccess::remove_absolute(profile);
++	if (error == OK) {
++		// Both parts exist now: replace the whole engine.
++		error = DirAccess::copy_absolute(first, p_engine);
++	}
++	DirAccess::remove_absolute(first);
++	return error;
++}
+diff --git a/platform/web/export/engine_splitter.h b/platform/web/export/engine_splitter.h
+new file mode 100644
+index 00000000..3864d7d1
+--- /dev/null
++++ b/platform/web/export/engine_splitter.h
+@@ -0,0 +1,51 @@
++/**************************************************************************/
++/*  engine_splitter.h                                                     */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#pragma once
++
++#include "core/string/ustring.h"
++#include "core/templates/vector.h"
++
++// Cuts a finished web engine in two by what recorded runs of a game used (see
++// platform/web/js/engine/split_engine.js), with Binaryen's wasm-split and
++// wasm-dis. Emscripten ships them in upstream/bin.
++class WebEngineSplitter {
++	static Error _run(const String &p_tool, const List<String> &p_arguments, String &r_error);
++	static Error _merge_recordings(const Vector<String> &p_recordings, Vector<uint8_t> &r_used, String &r_error);
++	static Error _add_called_functions(const String &p_engine, Vector<uint8_t> &r_used, String &r_error);
++
++public:
++	static bool has_tools();
++	// Writes an engine that records which functions run.
++	static Error instrument(const String &p_engine, const String &p_recorder, String &r_error);
++	// Replaces the engine by its first part and writes the rest beside it.
++	static Error split(const String &p_engine, const String &p_rest, const Vector<String> &p_recordings, String &r_error);
++	static Vector<String> find_recordings(const String &p_directory);
++};
+diff --git a/platform/web/export/export_plugin.cpp b/platform/web/export/export_plugin.cpp
+index eb43387d..a858263d 100644
+--- a/platform/web/export/export_plugin.cpp
++++ b/platform/web/export/export_plugin.cpp
+@@ -30,6 +30,8 @@
+ 
+ #include "export_plugin.h"
+ 
++#include "engine_splitter.h"
++
+ #include "logo_svg.gen.h"
+ #include "run_icon_svg.gen.h"
+ 
+@@ -348,6 +350,47 @@ void EditorExportPlatformWeb::_replace_strings(const HashMap<String, String> &p_
+ 	}
+ }
+ 
++// Leaves the export as it is, with a message, whenever the engine cannot be split.
++void EditorExportPlatformWeb::_split_engine(const Ref<EditorExportPreset> &p_preset, const String &p_base_path, Dictionary &r_file_sizes) {
++	const String engine = p_base_path + ".wasm";
++	const String recorder = p_base_path + ".recorder.wasm";
++	const String rest = p_base_path + ".rest.wasm";
++	for (const String &stale : { recorder, rest, rest + ".gz", rest + ".br" }) {
++		if (FileAccess::exists(stale)) {
++			DirAccess::remove_absolute(stale);
++		}
++	}
++	if (get_project_setting(p_preset, "rendering/rendering_device/driver.web") != "webgpu" || (bool)p_preset->get("variant/thread_support") || (bool)p_preset->get("variant/extensions_support")) {
++		add_message(EXPORT_MESSAGE_WARNING, TTR("Fast Start"), TTR("Fast Start needs the WebGPU driver and an engine without thread and extension support. The engine was exported in one piece."));
++		return;
++	}
++	if (!WebEngineSplitter::has_tools()) {
++		add_message(EXPORT_MESSAGE_WARNING, TTR("Fast Start"), TTR("Fast Start needs wasm-split and wasm-dis. Copy them from upstream/bin of an Emscripten SDK next to the editor, or name their folder in GODOT_WEBGPU_TRIM_TOOLS. The engine was exported in one piece."));
++		return;
++	}
++	const uint64_t size = FileAccess::get_size(engine);
++	const Vector<String> recordings = WebEngineSplitter::find_recordings("res://");
++	String problem = TTR("There is no recording of this game yet.");
++	if (!recordings.is_empty()) {
++		problem = String();
++		if (WebEngineSplitter::split(engine, rest, recordings, problem) == OK) {
++			r_file_sizes[engine.get_file()] = (uint64_t)FileAccess::get_size(engine);
++			r_file_sizes[rest.get_file()] = (uint64_t)FileAccess::get_size(rest);
++			add_message(EXPORT_MESSAGE_INFO, TTR("Fast Start"), vformat(TTR("The game starts with %s of the engine's %s."), String::humanize_size(FileAccess::get_size(engine)), String::humanize_size(size)));
++			return;
++		}
++		if (FileAccess::exists(rest)) {
++			DirAccess::remove_absolute(rest);
++		}
++	}
++	String error;
++	if (WebEngineSplitter::instrument(engine, recorder, error) != OK) {
++		add_message(EXPORT_MESSAGE_WARNING, TTR("Fast Start"), problem + " " + error);
++		return;
++	}
++	add_message(EXPORT_MESSAGE_WARNING, TTR("Fast Start"), problem + " " + vformat(TTR("Open this export with ?recordengine at the end of the address, play the first minute, press \"Save engine recording\", put the file into the project folder and export again. Delete %s before you publish."), recorder.get_file()));
++}
++
+ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<EditorExportPreset> &p_preset, const String &p_name, bool p_debug, BitField<EditorExportPlatform::DebugFlags> p_flags, const Vector<SharedObject> p_shared_objects, const Dictionary &p_file_sizes) {
+ 	// Engine.js config
+ 	Dictionary config;
+@@ -385,6 +428,10 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
+ 		// Compiled by the loader during the download (see export_project).
+ 		config["pipelinePack"] = p_name + ".pipelines.pack";
+ 	}
++	if (p_file_sizes.has(p_name + ".rest.wasm")) {
++		// Joins the engine while it starts (see _split_engine).
++		config["engineRest"] = p_name + ".rest.wasm";
++	}
+ 	config["ensureCrossOriginIsolationHeaders"] = (bool)p_preset->get("progressive_web_app/ensure_cross_origin_isolation_headers");
+ 
+ 	if (get_project_setting(p_preset, "rendering/rendering_device/driver.web") == "webgpu") {
+@@ -516,6 +563,9 @@ Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_prese
+ 	if (p_has_pipeline_pack) {
+ 		opt_cache_files.push_back(name + ".pipelines.pack" + heavy_suffix);
+ 	}
++	if (FileAccess::exists(dir.path_join(name + ".rest.wasm"))) {
++		opt_cache_files.push_back(name + ".rest.wasm" + heavy_suffix);
++	}
+ 	if (extensions) {
+ 		opt_cache_files.push_back(name + ".side.wasm");
+ 		for (int i = 0; i < p_shared_objects.size(); i++) {
+@@ -671,6 +721,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options)
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false)); // Bake shaders (required by the WebGPU driver).
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webxr/uses_webxr"), false)); // Keep a WebXR-capable driver on browsers where WebGPU cannot render immersive sessions.
+ 
++	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "fast_start/enabled"), false)); // Start with the part of the engine a recorded run used.
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "compression/mode", PROPERTY_HINT_ENUM, "Disabled,Gzip,Brotli"), 0));
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "html/export_icon"), true));
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/custom_html_shell", PROPERTY_HINT_FILE, "*.html"), ""));
+@@ -894,6 +945,10 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
+ 		}
+ 	}
+ 
++	if (p_preset->get("fast_start/enabled")) {
++		_split_engine(p_preset, base_path, file_sizes);
++	}
++
+ 	// Read the HTML shell file (custom or from template).
+ 	const String html_path = custom_html.is_empty() ? base_path + ".html" : custom_html;
+ 	Vector<uint8_t> html;
+@@ -955,6 +1010,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
+ 		compress_paths.push_back(base_path + ".audio.worklet.js");
+ 		compress_paths.push_back(base_path + ".audio.position.worklet.js");
+ 		compress_paths.push_back(base_path + ".pipelines.pack");
++		compress_paths.push_back(base_path + ".rest.wasm");
+ 		uint64_t total_raw = 0;
+ 		uint64_t total_compressed = 0;
+ 		for (const String &path : compress_paths) {
+diff --git a/platform/web/export/export_plugin.h b/platform/web/export/export_plugin.h
+index 8a0efdfa..f8aa6dd1 100644
+--- a/platform/web/export/export_plugin.h
++++ b/platform/web/export/export_plugin.h
+@@ -102,6 +102,7 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
+ 
+ 	Error _extract_template(const String &p_template, const String &p_dir, const String &p_name, bool pwa);
+ 	void _replace_strings(const HashMap<String, String> &p_replaces, Vector<uint8_t> &r_template);
++	void _split_engine(const Ref<EditorExportPreset> &p_preset, const String &p_base_path, Dictionary &r_file_sizes);
+ 	void _fix_html(Vector<uint8_t> &p_html, const Ref<EditorExportPreset> &p_preset, const String &p_name, bool p_debug, BitField<EditorExportPlatform::DebugFlags> p_flags, const Vector<SharedObject> p_shared_objects, const Dictionary &p_file_sizes);
+ 	Error _add_manifest_icon(const Ref<EditorExportPreset> &p_preset, const String &p_path, const String &p_icon, int p_size, Array &r_arr);
+ 	Error _build_pwa(const Ref<EditorExportPreset> &p_preset, const String p_path, const Vector<SharedObject> &p_shared_objects, bool p_has_pipeline_pack);
+diff --git a/platform/web/js/engine/config.js b/platform/web/js/engine/config.js
+index 499e6c80..358e6d63 100644
+--- a/platform/web/js/engine/config.js
++++ b/platform/web/js/engine/config.js
+@@ -197,6 +197,15 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
+ 		 * @type {string}
+ 		 */
+ 		pipelinePack: '',
++		/**
++		 * The part of the engine the game starts without (see
++		 * ``WebSplitEngine``). Empty when the engine is in one piece.
++		 *
++		 * @ignore
++		 * @export
++		 * @type {string}
++		 */
++		engineRest: '',
+ 		/**
+ 		 * How much of the main pack the engine reads before it loads the scene
+ 		 * (the export puts it first). The loader starts the engine once that
+diff --git a/platform/web/js/engine/engine.js b/platform/web/js/engine/engine.js
+index d4bfd499..034457d4 100644
+--- a/platform/web/js/engine/engine.js
++++ b/platform/web/js/engine/engine.js
+@@ -44,7 +44,7 @@ const Engine = (function () {
+ 	Engine.load = function (basePath, size) {
+ 		if (loadPromise == null) {
+ 			loadPath = basePath;
+-			loadPromise = preloader.loadPromise(`${loadPath}.wasm`, size, true);
++			loadPromise = preloader.loadPromise(`${loadPath}${WebSplitEngine.isRecording() ? '.recorder' : ''}.wasm`, size, true);
+ 			requestAnimationFrame(preloader.animateProgress);
+ 		}
+ 		return loadPromise;
+@@ -334,7 +334,7 @@ const Engine = (function () {
+ 				preloader.setProgressFunc(onProgress);
+ 				initPromise = this.config.experimentalWebGPU
+ 					? WebGPUStartup['init'](this.config, loadPath, loadPromise, devicePromise, function (response, error) {
+-						return preloader.recoverResponse(response, error, `${loadPath}.wasm`, me.config.fileSizes[`${loadPath}.wasm`]).then(function (bytes) {
++						return preloader.recoverResponse(response, error, `${loadPath}${WebSplitEngine.isRecording() ? '.recorder' : ''}.wasm`, me.config.fileSizes[`${loadPath}.wasm`]).then(function (bytes) {
+ 							if (!me.config.unloadAfterInit) {
+ 								// Retain recovered bytes, not the interrupted response,
+ 								// when the caller explicitly requests reusable loading.
+@@ -407,6 +407,9 @@ const Engine = (function () {
+ 				this.config.update(override);
+ 				const me = this;
+ 				return me.init().then(function () {
++					if (WebSplitEngine.first) {
++						WebSplitEngine.prepare(me.config);
++					}
+ 					// A build without WebGPU needs the whole pack.
+ 					return me.rtenv && !me.rtenv['streamToFS'] ? preloader.streamed : null;
+ 				}).then(function () {
+@@ -450,6 +453,9 @@ const Engine = (function () {
+ 						WebGPUStartup['mark']('main_start');
+ 						me.rtenv['callMain'](me.config.args);
+ 						WebGPUStartup['mark']('main_returned');
++						if (WebSplitEngine.first) {
++							WebSplitEngine.join(me.config);
++						}
+ 						if (window['__godotFirstImages']) {
+ 							window['__godotFirstImages']['finish']();
+ 						}
+@@ -470,6 +476,11 @@ const Engine = (function () {
+ 							resolve();
+ 						}).catch(reject);
+ 					});
++				}).catch(function (error) {
++					if (WebSplitEngine.missed(error)) {
++						return new Promise(function () {}); // The page reloads.
++					}
++					throw error;
+ 				});
+ 			},
+ 
+diff --git a/platform/web/js/engine/split_engine.js b/platform/web/js/engine/split_engine.js
+new file mode 100644
+index 00000000..75840e8d
+--- /dev/null
++++ b/platform/web/js/engine/split_engine.js
+@@ -0,0 +1,187 @@
++/**
++ * Starts a game with the part of the engine it needs (the "fast_start/enabled"
++ * export option).
++ *
++ * The export cuts the finished engine in two by which functions a recorded run
++ * used. The first part starts the game; the rest is fetched and compiled by a
++ * worker meanwhile and joins when start-up is done. Nothing is left out. Should
++ * the game need something from the rest before it joined, the call traps, and
++ * the page starts over once with the whole engine.
++ *
++ * Recording: export with the option on, open the export with ?recordengine, go
++ * through what a player does first, press the button, and put the file it
++ * downloads into the project folder. Files of several devices add up: any file
++ * named web_engine*.recording counts.
++ */
++const WebSplitEngine = { // eslint-disable-line no-unused-vars
++	SESSION_KEY: 'godot-whole-engine',
++
++	WORKER: `onmessage = async function (event) {
++		try {
++			let response = await fetch(event.data.url);
++			if (!response.ok) {
++				throw new Error('HTTP ' + response.status);
++			}
++			let body = response.body;
++			if (event.data.gzip && !response.headers.get('content-encoding')) {
++				body = body.pipeThrough(new DecompressionStream('gzip'));
++			}
++			response = new Response(body, { headers: { 'Content-Type': 'application/wasm' } });
++			postMessage({ code: await WebAssembly.compileStreaming(response) });
++		} catch (error) {
++			postMessage({ error: String(error) });
++		}
++		close();
++	};`,
++
++	first: null,
++	code: null,
++	joined: null,
++	hasJoined: false,
++	whole: false,
++
++	isRecording: function () {
++		return typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('recordengine');
++	},
++
++	// Whether to wait for all of the engine before it starts.
++	wantsWhole: function () {
++		try {
++			return window.sessionStorage.getItem(WebSplitEngine.SESSION_KEY) !== null;
++		} catch (e) {
++			return false;
++		}
++	},
++
++	// Fetches and compiles the rest away from the page's own thread, which is
++	// busy starting the engine.
++	prepare: function (config) {
++		const me = WebSplitEngine;
++		if (me.code) {
++			return me.code;
++		}
++		const gzip = config.compression === 'gzip' && typeof DecompressionStream !== 'undefined';
++		const url = new URL(config.engineRest + (gzip ? '.gz' : ''), window.location.href).href;
++		me.code = new Promise(function (resolve, reject) {
++			const source = URL.createObjectURL(new Blob([me.WORKER], { 'type': 'text/javascript' }));
++			const worker = new Worker(source);
++			worker.onmessage = function (event) {
++				URL.revokeObjectURL(source);
++				if (event.data['code']) {
++					resolve(event.data['code']);
++				} else {
++					reject(new Error(event.data['error']));
++				}
++			};
++			// The page's security policy may not allow this worker.
++			worker.onerror = function () {
++				reject(new Error('No worker'));
++			};
++			worker.postMessage({ 'url': url, 'gzip': gzip });
++		}).catch(function () {
++			return fetch(url).then(function (response) {
++				if (!response.ok) {
++					throw new Error(`Failed loading file '${config.engineRest}' (HTTP ${response.status})`);
++				}
++				const packed = gzip && !response.headers.get('content-encoding');
++				return new Response(packed ? response.body.pipeThrough(new DecompressionStream('gzip')) : response.body).arrayBuffer();
++			}).then(function (bytes) {
++				return WebAssembly.compile(bytes);
++			});
++		});
++		return me.code;
++	},
++
++	// Tries until it worked: the engine is not complete without it.
++	join: function (config) {
++		const me = WebSplitEngine;
++		me.joined = me.joined || me.prepare(config).then(function (code) {
++			return WebAssembly.instantiate(code, { 'primary': me.first['exports'] });
++		}).then(function () {
++			me.hasJoined = true;
++			WebGPUStartup['mark']('engine_rest_joined');
++		}).catch(function (error) {
++			console.warn(`${error} Trying again.`); // eslint-disable-line no-console
++			me.code = null;
++			me.joined = null;
++			return new Promise(function (resolve) {
++				setTimeout(resolve, 3000);
++			}).then(function () {
++				return me.join(config);
++			});
++		});
++		return me.joined;
++	},
++
++	// Called with the engine's instance before anything runs in it.
++	instantiated: function (config, instance) {
++		const me = WebSplitEngine;
++		if (me.isRecording()) {
++			me.offerRecording(instance);
++			return Promise.resolve();
++		}
++		if (!config.engineRest) {
++			return Promise.resolve();
++		}
++		me.first = instance;
++		me.whole = me.wantsWhole();
++		window.addEventListener('error', function (event) {
++			me.missed(event.error);
++		});
++		return me.whole ? me.join(config) : Promise.resolve();
++	},
++
++	// Whether the error came from a call into the part that is not there yet; the
++	// page starts over then.
++	missed: function (error) {
++		const me = WebSplitEngine;
++		if (!me.first || me.whole || me.hasJoined || !(error instanceof WebAssembly.RuntimeError)) {
++			return false;
++		}
++		try {
++			window.sessionStorage.setItem(me.SESSION_KEY, '1');
++		} catch (e) {
++			return false; // It would start over forever.
++		}
++		console.warn(`The game needed a part of the engine that its recording misses, and starts over with all of it. Record it again with ?recordengine on this device. ${error['stack']}`); // eslint-disable-line no-console
++		window.location.reload();
++		return true;
++	},
++
++	// The recorder's export writes into the engine's memory: borrow some.
++	recording: function (instance) {
++		const exported = instance['exports'];
++		const memory = Object.values(exported).find(function (value) {
++			return value instanceof WebAssembly.Memory;
++		});
++		const at = 1024;
++		const size = exported['__write_profile'](0, 0);
++		const bytes = new Uint8Array(memory['buffer'], at, size);
++		const before = bytes.slice();
++		exported['__write_profile'](at, size);
++		const result = bytes.slice();
++		bytes.set(before);
++		return result;
++	},
++
++	offerRecording: function (instance) {
++		const me = WebSplitEngine;
++		if (!instance['exports']['__write_profile']) {
++			console.warn('This engine records nothing: export with "Fast Start" on.'); // eslint-disable-line no-console
++			return;
++		}
++		window['__godotEngineRecording'] = function () {
++			return me.recording(instance);
++		};
++		const button = document.createElement('button');
++		button.textContent = 'Save engine recording';
++		button.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:1000;padding:12px;font:16px sans-serif';
++		button.onclick = function () {
++			const link = document.createElement('a');
++			link.href = URL.createObjectURL(new Blob([me.recording(instance)]));
++			link.download = `web_engine_${/Android|iPhone|iPad/.test(navigator.userAgent) ? 'phone' : 'desktop'}.recording`;
++			link.click();
++		};
++		document.body.appendChild(button);
++	},
++};
+diff --git a/platform/web/js/engine/startup.js b/platform/web/js/engine/startup.js
+index e521b07c..866036ef 100644
+--- a/platform/web/js/engine/startup.js
++++ b/platform/web/js/engine/startup.js
+@@ -69,7 +69,9 @@ const WebGPUStartup = {
+ 					mark('wasm_instantiate_start');
+ 					return WebAssembly.instantiate(compiled, imports).then(function (instance) {
+ 						mark('wasm_instantiate_end');
+-						done(instance, compiled);
++						return WebSplitEngine.instantiated(config, instance).then(function () {
++							done(instance, compiled);
++						});
+ 					});
+ 				}).catch(fail);
+ 				return {};
