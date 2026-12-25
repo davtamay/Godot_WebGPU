@@ -30,6 +30,8 @@ var slowest := 0.0
 var fingers := {}
 var seen := false
 var reports := 0
+## While the speed test runs the camera stands still.
+var held := false
 ## One row a second: frames, slowest ms, GPU ms, distance, fingers down, width, height.
 var session: Array[Array] = []
 
@@ -54,7 +56,7 @@ func _process(delta: float) -> void:
 		seen = true
 		if OS.has_feature("web"):
 			JavaScriptBridge.eval(LOAD_REPORT, true)
-	idle_time += delta
+	idle_time += delta * float(not held)
 	if idle_time > 2.0:
 		drift += delta * AUTO_SPEED
 	_place_camera()
@@ -89,16 +91,31 @@ func _log_second() -> void:
 		snappedf(RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid()), 0.1),
 		snappedf(distance, 0.01), fingers.size(), int(size.x), int(size.y)])
 	if reports in [8, 20, 40, 60, 90, 120, 180]:
-		_save({"idle": label.text, "session": session.map(func(row: Array) -> String: return ",".join(row.map(str)))})
+		save_data({"idle": label.text, "session": session.map(func(row: Array) -> String: return ",".join(row.map(str)))})
 
 
 ## Hand the numbers to the page, which keeps them with the artifact.
-func _save(data: Dictionary) -> void:
+func save_data(data: Dictionary) -> void:
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.coolguySave && window.coolguySave(%s)" % JSON.stringify(data), true)
 
 
+func hold(at_yaw: float, at_distance: float) -> void:
+	held = true
+	idle_time = 0.0
+	drift = 0.0
+	yaw = at_yaw
+	pitch = 0.03
+	distance = at_distance
+
+
+func release() -> void:
+	held = false
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if held:
+		return
 	# Touches also arrive as made-up mouse events, which would turn him twice.
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return

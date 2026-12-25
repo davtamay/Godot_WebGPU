@@ -12,16 +12,32 @@ canvas { display: block; outline: none; }
 #status h1 { font-size: 34px; line-height: 1.05; margin: 0; }
 #status-progress-label { margin: 0; max-width: 34ch; white-space: pre-line; color: #b9c2cd; }
 progress { width: min(280px, 70vw); height: 8px; accent-color: #35d6d0; }
+#test { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 12px 22px; min-width: 190px; border: 1px solid #ffffff40; border-radius: 999px; background: #10151bcc; color: #e9edf2; font: inherit; }
+#test:disabled { opacity: 0.75; }
 </style>
 </head>
 <body>
 <canvas id="canvas">Your browser does not support the canvas tag.</canvas>
+<button id="test" type="button" hidden>Speed test</button>
 <div id="status" role="status">
 	<h1>CoolGuy</h1>
 	<progress id="status-progress" max="1" value="0"></progress>
 	<span id="status-progress-label">Downloading</span>
 </div>
 <script>
+// The engine offers its speed test here and says how far it is.
+{
+	const button = document.getElementById('test');
+	window.coolguyTest = (text) => {
+		button.hidden = false;
+		button.textContent = text;
+		button.disabled = text !== 'Speed test';
+	};
+	button.addEventListener('click', () => {
+		button.disabled = true;
+		window.coolguyTestWanted = true;
+	});
+}
 // The engine asks for index.wasm and index.pck. Both are stored with Brotli, so unpack them
 // on the way in and count what arrives for the bar.
 {

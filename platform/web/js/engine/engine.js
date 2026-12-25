@@ -451,21 +451,29 @@ const Engine = (function () {
 						preloader.preloadedFiles.length = 0; // Clear memory
 						WebGPUStartup['mark']('copy_to_fs_end');
 						WebGPUStartup['mark']('main_start');
+						const rest = WebSplitEngine.first && !WebSplitEngine.hasJoined ? WebSplitEngine.join(me.config) : null;
+						if (rest && me.rtenv['holdGame']) {
+							me.rtenv['holdGame']();
+						}
 						me.rtenv['callMain'](me.config.args);
 						WebGPUStartup['mark']('main_returned');
-						if (WebSplitEngine.first) {
-							WebSplitEngine.join(me.config);
-						}
-						if (window['__godotFirstImages']) {
-							window['__godotFirstImages']['finish']();
-						}
 						const streamed = preloader.streamed;
 						preloader.streamed = null;
-						// The engine loads the scene once its pack is whole.
-						(streamed || Promise.resolve()).then(function () {
-							if (streamed && me.rtenv && me.rtenv['streamedToFS']) {
+						// The engine loads the project once its pack and the engine are whole.
+						Promise.all([streamed, rest]).then(function () {
+							if (streamed) {
 								WebGPUStartup['mark']('main_pack_complete');
+							}
+							if ((streamed || rest) && me.rtenv && me.rtenv['streamedToFS']) {
 								me.rtenv['streamedToFS']();
+							}
+							// It does so in its next frame, which comes before this one.
+							return rest ? new Promise(function (loaded) {
+								requestAnimationFrame(loaded);
+							}) : null;
+						}).then(function () {
+							if (window['__godotFirstImages']) {
+								window['__godotFirstImages']['finish']();
 							}
 							if (me.rtenv) {
 								removeFullscreenListeners = me.config.installFullscreenOnInteraction();
@@ -510,6 +518,9 @@ const Engine = (function () {
 				const me = this;
 				const share = this.config.experimentalWebGPU && navigator['gpu'] ? WEBGPU_DOWNLOAD_SHARE : 1;
 				return GodotBackgroundDownload.prepare(this.config, share).then(function () {
+					if (me.config.engineRest && !WebSplitEngine.isRecording()) {
+						WebSplitEngine.prepare(me.config).catch(function () {}); // join() tries again.
+					}
 					return Promise.all([
 						me.init(exe),
 						me.preloadMainPack(pack),
