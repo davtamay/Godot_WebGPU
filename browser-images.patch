@@ -77,10 +77,10 @@ index 4fd941c8..d4bfd499 100644
  						// The engine loads the scene once its pack is whole.
 diff --git a/platform/web/js/engine/first_images.js b/platform/web/js/engine/first_images.js
 new file mode 100644
-index 00000000..f8215b5d
+index 00000000..3299e433
 --- /dev/null
 +++ b/platform/web/js/engine/first_images.js
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,182 @@
 +/**
 + * Lets the browser unpack the WebP images of a game's pack.
 + *
@@ -107,7 +107,7 @@ index 00000000..f8215b5d
 +	stats: { 'found': 0, 'unpacked': 0, 'taken': 0, 'failed': 0, 'first_ms': 0, 'last_ms': 0, 'waited_ms': 0 },
 +
 +	enabled: function () {
-+		return typeof window !== 'undefined' && !window['crossOriginIsolated'] && typeof window['ImageDecoder'] === 'function'
++		return typeof window !== 'undefined' && !window['crossOriginIsolated'] && typeof window['VideoFrame'] === 'function' && typeof createImageBitmap === 'function'
 +			&& window.location.search.indexOf('nofirstimages') < 0;
 +	},
 +
@@ -121,27 +121,44 @@ index 00000000..f8215b5d
 +		return `${length}:${hash}`;
 +	},
 +
++	// The browser multiplies colors by their alpha on the way, which loses some:
++	// images with alpha are left to the engine.
++	opaque: function (bytes, at) {
++		if (bytes[at + 12] !== 0x56 || bytes[at + 13] !== 0x50 || bytes[at + 14] !== 0x38) { // "VP8"
++			return false;
++		}
++		switch (bytes[at + 15]) {
++		case 0x20: // "VP8 ", which has no alpha.
++			return true;
++		case 0x4c: // "VP8L"
++			return (bytes[at + 24] & 0x10) === 0;
++		case 0x58: // "VP8X"
++			return (bytes[at + 20] & 0x10) === 0;
++		default:
++			return false;
++		}
++	},
++
 +	unpack: function (data, width, height) {
 +		const me = WebFirstImages;
 +		const key = me.key(data, 0, data.length);
 +		me.memory += width * height * 4;
 +		me.stats['found']++;
 +		me.stats['first_ms'] = me.stats['first_ms'] || performance.now();
-+		const decoder = new window['ImageDecoder']({
-+			'data': data,
-+			'type': 'image/webp',
-+			'colorSpaceConversion': 'none',
++		// By way of a bitmap: it is unpacked exactly as the engine would, where an
++		// ImageDecoder keeps the video format inside and rounds the colors again.
++		me.pending.push(createImageBitmap(new Blob([data], { 'type': 'image/webp' }), {
 +			'premultiplyAlpha': 'none',
-+		});
-+		me.pending.push(decoder['decode']().then(function (result) {
-+			const image = result['image'];
-+			const pixels = new Uint8Array(width * height * 4);
-+			if (image['codedWidth'] !== width || image['codedHeight'] !== height) {
++			'colorSpaceConversion': 'none',
++		}).then(function (bitmap) {
++			if (bitmap.width !== width || bitmap.height !== height) {
 +				throw new Error('Not the size the pack recorded');
 +			}
-+			return image['copyTo'](pixels, { 'format': 'RGBA' }).then(function () {
-+				image['close']();
-+				decoder['close']();
++			const frame = new window['VideoFrame'](bitmap, { 'timestamp': 0 });
++			const pixels = new Uint8Array(width * height * 4);
++			return frame['copyTo'](pixels, { 'format': 'RGBA' }).then(function () {
++				frame['close']();
++				bitmap.close();
 +				me.unpacked.set(key, pixels);
 +				me.stats['unpacked']++;
 +				me.stats['last_ms'] = performance.now();
@@ -201,7 +218,7 @@ index 00000000..f8215b5d
 +					continue;
 +				}
 +				for (const image of images) {
-+					if (me.memory + image[2] * image[3] * 4 <= me.MEMORY_LIMIT) {
++					if (me.opaque(bytes, image[0]) && me.memory + image[2] * image[3] * 4 <= me.MEMORY_LIMIT) {
 +						me.unpack(bytes.slice(image[0], image[0] + image[1]), image[2], image[3]);
 +					}
 +				}
