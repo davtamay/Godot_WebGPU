@@ -60,9 +60,10 @@ public:
 // The source of the innermost scope, or an empty one.
 Source get_current_source();
 
-// Reports a shader missing from the baked cache, once, and queues its source
-// for the page. Can be called from any thread.
-void report(const String &p_shader_name, const Source &p_source);
+// Queues the source of a shader missing from the baked cache for the page, once,
+// and reports it as an error unless it is compiled while the game runs. Can be
+// called from any thread.
+void report(const String &p_shader_name, const Source &p_source, bool p_is_compiled = false);
 
 // Hands queued sources to the page. Called once per frame by the driver.
 void flush();

@@ -1702,6 +1702,11 @@ RendererRD::MaterialStorage::ShaderData *RendererCanvasRenderRD::_create_shader_
 bool RendererCanvasRenderRD::CanvasMaterialData::update_parameters(const HashMap<StringName, Variant> &p_parameters, bool p_uniform_dirty, bool p_textures_dirty) {
 	RendererCanvasRenderRD *canvas_singleton = static_cast<RendererCanvasRenderRD *>(RendererCanvasRender::singleton);
 	RID shader_to_update = canvas_singleton->shader.canvas_shader.version_get_shader(shader_data->version, 0);
+#ifdef WEBGPU_ENABLED
+	if (shader_to_update.is_null() && shader_data->version.is_valid() && canvas_singleton->shader.canvas_shader.version_awaits_variant(shader_data->version, 0)) {
+		return false; // Updated again when it is there.
+	}
+#endif
 	MutexLock lock(canvas_singleton->shader.mutex);
 	bool uniform_set_changed = update_parameters_uniform_set(p_parameters, p_uniform_dirty, p_textures_dirty, shader_data->uniforms, shader_data->ubo_offsets.ptr(), shader_data->texture_uniforms, shader_data->default_texture_params, shader_data->ubo_size, uniform_set, shader_to_update, MATERIAL_UNIFORM_SET, true, false);
 	bool uniform_set_srgb_changed = update_parameters_uniform_set(p_parameters, p_uniform_dirty, p_textures_dirty, shader_data->uniforms, shader_data->ubo_offsets.ptr(), shader_data->texture_uniforms, shader_data->default_texture_params, shader_data->ubo_size, uniform_set_srgb, shader_to_update, MATERIAL_UNIFORM_SET, false, false);
@@ -2331,6 +2336,11 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 					material_data->set_as_used();
 				}
 			}
+#ifdef WEBGPU_ENABLED
+			else if (material_data->shader_data->version.is_valid() && shader.canvas_shader.version_is_pending(material_data->shader_data->version)) {
+				continue; // Left out until its shader is compiled.
+			}
+#endif
 		}
 
 		_render_batch(draw_list, shader_data, fb_format, p_lights, current_batch, r_render_info);
@@ -3057,6 +3067,13 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list, CanvasSha
 	pipeline_key.shader_specialization.use_lcd = p_batch->use_lcd;
 	pipeline_key.lcd_blend = p_batch->has_blend;
 
+#ifdef WEBGPU_ENABLED
+	const bool is_mesh = p_batch->command_type == Item::Command::TYPE_MESH || p_batch->command_type == Item::Command::TYPE_MULTIMESH || p_batch->command_type == Item::Command::TYPE_PARTICLES;
+	if (!is_mesh && p_shader_data != shader.default_version_data && shader.canvas_shader.version_awaits_variant(p_shader_data->version, pipeline_key.variant)) {
+		return;
+	}
+#endif
+
 	switch (p_batch->command_type) {
 		case Item::Command::TYPE_RECT:
 		case Item::Command::TYPE_NINEPATCH: {
@@ -3199,6 +3216,12 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list, CanvasSha
 				pipeline_key.variant = primitive == RSE::PRIMITIVE_POINTS ? SHADER_VARIANT_ATTRIBUTES_POINTS : SHADER_VARIANT_ATTRIBUTES;
 				pipeline_key.render_primitive = _primitive_type_to_render_primitive(primitive);
 				pipeline_key.vertex_format_id = RD::INVALID_FORMAT_ID;
+
+#ifdef WEBGPU_ENABLED
+				if (p_shader_data != shader.default_version_data && shader.canvas_shader.version_awaits_variant(p_shader_data->version, pipeline_key.variant)) {
+					continue;
+				}
+#endif
 
 				pipeline = _get_pipeline_specialization_or_ubershader(p_shader_data, pipeline_key, push_constant, mesh_instance, surface, j, &vertex_array);
 				RD::get_singleton()->draw_list_bind_render_pipeline(p_draw_list, pipeline);

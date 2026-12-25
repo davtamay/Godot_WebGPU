@@ -38,6 +38,7 @@
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
 #include "servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
+#include "servers/rendering/rendering_server_default.h"
 #include "servers/rendering/storage/variant_converters.h"
 
 #include "modules/modules_enabled.gen.h" // For texture_streaming.
@@ -1339,6 +1340,11 @@ void MaterialStorage::TexBlitShaderData::set_code(const String &p_code) {
 #endif
 
 	texture_storage->tex_blit_shader.shader.version_set_code(version, gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX], gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines);
+#ifdef WEBGPU_ENABLED
+	if (texture_storage->tex_blit_shader.shader.version_is_pending(version)) {
+		return; // Called again when it is compiled.
+	}
+#endif
 	ERR_FAIL_COND(!texture_storage->tex_blit_shader.shader.version_is_valid(version));
 
 	ubo_size = gen_code.uniform_total_size;
@@ -2458,6 +2464,35 @@ void MaterialStorage::_material_queue_update(Material *material, bool p_uniform,
 }
 
 void MaterialStorage::_update_queued_materials() {
+#ifdef WEBGPU_ENABLED
+	if (ShaderRD::has_late_requests()) {
+		// Shaders that were not baked arrive between frames, so there has to be
+		// a next one.
+		RenderingServerDefault::redraw_request();
+		const HashMap<ShaderRD::ShaderVersionPair, bool> changed = ShaderRD::take_late_variants();
+		LocalVector<RID> shaders;
+		if (!changed.is_empty()) {
+			shaders = shader_owner.get_owned_list();
+		}
+		for (const RID &rid : shaders) {
+			Shader *shader = shader_owner.get_or_null(rid);
+			const bool *is_valid = shader->data ? changed.getptr(shader->data->get_native_shader_and_version()) : nullptr;
+			if (!is_valid) {
+				continue;
+			}
+			MutexLock lock(*shader->mutex);
+			if (*is_valid && shader->type != SHADER_TYPE_2D && shader->type != SHADER_TYPE_3D) {
+				// The other types make their pipelines there.
+				shader->data->set_code(shader->code);
+			}
+			for (Material *material : shader->owners) {
+				material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
+				_material_queue_update(material, true, true);
+			}
+		}
+	}
+#endif
+
 	SelfList<Material>::List copy;
 	{
 		MutexLock lock(material_update_list_mutex);

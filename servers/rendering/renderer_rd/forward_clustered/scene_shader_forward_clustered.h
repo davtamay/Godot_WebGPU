@@ -346,6 +346,10 @@ public:
 		uint64_t get_vertex_input_mask(PipelineVersion p_pipeline_version, uint32_t p_color_pass_flags, bool p_ubershader);
 		RD::PolygonCullMode get_cull_mode_from_cull_variant(CullVariant p_cull_variant);
 		bool is_valid() const;
+#ifdef WEBGPU_ENABLED
+		// It was not baked and is being compiled, see ShaderRD.
+		bool is_pending() const;
+#endif
 
 		SelfList<ShaderData> shader_list_element;
 		ShaderData();

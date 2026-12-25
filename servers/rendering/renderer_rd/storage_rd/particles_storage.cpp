@@ -1584,6 +1584,13 @@ void ParticlesStorage::update_particles() {
 			}
 		}
 
+#ifdef WEBGPU_ENABLED
+		const ParticleProcessMaterialData *process_data = static_cast<ParticleProcessMaterialData *>(MaterialStorage::get_singleton()->material_get_data(particles->process_material, MaterialStorage::SHADER_TYPE_PARTICLES));
+		if (process_data && !process_data->shader_data->valid && process_data->shader_data->version.is_valid() && particles_shader.shader.version_is_pending(process_data->shader_data->version)) {
+			continue; // It starts when its shader is compiled.
+		}
+#endif
+
 		float todo = particles->clear ? particles->pre_process_time : 0;
 		todo = todo > particles->request_process_time ? todo : particles->request_process_time;
 		todo = todo > particles->request_process_time_residual ? todo : particles->request_process_time_residual;
@@ -1816,6 +1823,11 @@ void ParticlesStorage::ParticlesShaderData::set_code(const String &p_code) {
 	}
 
 	particles_storage->particles_shader.shader.version_set_compute_code(version, gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_COMPUTE], gen_code.defines);
+#ifdef WEBGPU_ENABLED
+	if (particles_storage->particles_shader.shader.version_is_pending(version)) {
+		return; // Called again when it is compiled.
+	}
+#endif
 	ERR_FAIL_COND(!particles_storage->particles_shader.shader.version_is_valid(version));
 
 	ubo_size = gen_code.uniform_total_size;

@@ -69,6 +69,20 @@ private:
 	Vector<RD::PipelineImmutableSampler> immutable_samplers;
 	Vector<uint64_t> dynamic_buffers;
 
+#ifdef WEBGPU_ENABLED
+	// A variant that is compiled at run time because it was not baked.
+	struct LateVariant {
+		enum State {
+			STATE_NONE, // Baked, arrived, or one that no export contains.
+			STATE_MISSING, // Nobody has needed it yet.
+			STATE_REQUESTED,
+			STATE_FAILED,
+		};
+		State state = STATE_NONE;
+		uint64_t request = 0;
+	};
+#endif
+
 	struct Version {
 		Mutex *mutex = nullptr;
 		CharString uniforms;
@@ -91,6 +105,14 @@ private:
 #ifdef WEBGPU_MISSED_SHADERS_ENABLED
 		WebGPUMissedShaders::Source material_source;
 #endif
+#ifdef WEBGPU_ENABLED
+		// One per variant if a group of a material's shader was not baked,
+		// else empty. See version_awaits_variant().
+		Vector<LateVariant> late_variants;
+		String late_source_sha1;
+		RID self;
+		bool from_material = false;
+#endif
 
 		bool valid;
 		bool dirty;
@@ -112,6 +134,16 @@ private:
 	void _compile_version_end(Version *p_version, int p_group);
 	void _compile_ensure_finished(Version *p_version);
 	void _allocate_placeholders(Version *p_version, int p_group);
+
+#ifdef WEBGPU_ENABLED
+	// drivers/webgpu/late_variants_webgpu.cpp, as version_is_pending() below.
+	void _report_missing(Version *p_version);
+	bool _start_late_version(Version *p_version, int p_group);
+	bool _keeps_late_variants(Version *p_version);
+	void _forget_late_variants(Version *p_version);
+	void _request_late_variant(Version *p_version, int p_variant);
+	bool _finish_late_variant(Version *p_version, int p_variant, const Vector<uint8_t> &p_bytecode, bool p_failed);
+#endif
 
 	RID_Owner<Version, true> version_owner;
 	Mutex versions_mutex;
@@ -239,6 +271,26 @@ public:
 	bool version_is_valid(RID p_version);
 
 	bool version_free(RID p_version);
+
+#ifdef WEBGPU_ENABLED
+	// A material's shader that was not baked is compiled while the game runs,
+	// variant by variant as they are needed. Until the first ones are there the
+	// version is not valid but pending: whoever would draw with it leaves the
+	// draw out, without an error and without storing an empty pipeline.
+	bool version_is_pending(RID p_version);
+	// Whether any of its variants came or will come late.
+	bool version_is_late(RID p_version);
+	// Whether the variant is to be left out for now, or for good if it could not
+	// be compiled. Asking for one that is missing has it compiled.
+	bool version_awaits_variant(RID p_version, int p_variant);
+
+	static bool has_late_requests();
+	// Takes the variants that have arrived, once per frame. Returns the versions
+	// that changed, and whether each of them is valid now.
+	static HashMap<ShaderVersionPair, bool> take_late_variants();
+#else
+	static bool has_late_requests() { return false; }
+#endif
 
 	// Enable/disable variants for things that you know won't be used at engine initialization time .
 	void set_variant_enabled(int p_variant, bool p_enabled);

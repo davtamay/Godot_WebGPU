@@ -891,7 +891,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 		// This will not be available when rendering reflection probes.
 		rb_data = rb->get_custom_data(RB_SCOPE_MOBILE);
 	}
-	draws_incomplete = false;
+	draws_incomplete = ShaderRD::has_late_requests(); // Their surfaces are left out.
 	bool is_reflection_probe = p_render_data->reflection_probe.is_valid();
 	bool is_multiview = rb->get_view_count() > 1;
 
@@ -2656,6 +2656,13 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 		while (pipeline_key.ubershader < ubershader_iterations) {
 			// Skeleton and blend shape.
 			uint64_t input_mask = shader->get_vertex_input_mask(pipeline_key.version, pipeline_key.ubershader);
+#ifdef WEBGPU_ENABLED
+			if (input_mask == 0 && scene_shader.shader.version_is_late(shader->version)) {
+				// Not compiled yet, so no pipeline is asked for either.
+				draws_incomplete = draws_incomplete || ShaderRD::has_late_requests();
+				break;
+			}
+#endif
 			if (surf->owner->mesh_instance.is_valid()) {
 				mesh_storage->mesh_instance_surface_get_vertex_arrays_and_format(surf->owner->mesh_instance, surf->surface_index, input_mask, p_pass_mode == PASS_MODE_MOTION_VECTORS, emulate_point_size, vertex_array_rd, vertex_format);
 			} else {
@@ -3097,6 +3104,20 @@ void RenderForwardMobile::_geometry_instance_add_surface_with_material(GeometryI
 #endif
 }
 
+#ifdef WEBGPU_ENABLED
+// Whether to leave the material's surface out until its shader is compiled.
+// That changes the material, which brings the instance back here.
+bool RenderForwardMobile::_geometry_instance_awaits_material(GeometryInstanceForwardMobile *ginstance, const SceneShaderForwardMobile::MaterialData *p_material, RID p_mat_src) {
+	if (!p_material || !p_material->shader_data->is_pending()) {
+		return false;
+	}
+	if (ginstance->data->dirty_dependencies) {
+		RendererRD::MaterialStorage::get_singleton()->material_update_dependency(p_mat_src, &ginstance->data->dependency_tracker);
+	}
+	return true;
+}
+#endif
+
 void RenderForwardMobile::_geometry_instance_add_surface_with_material_chain(GeometryInstanceForwardMobile *ginstance, uint32_t p_surface, SceneShaderForwardMobile::MaterialData *p_material, RID p_mat_src, RID p_mesh) {
 	SceneShaderForwardMobile::MaterialData *material = p_material;
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
@@ -3107,6 +3128,9 @@ void RenderForwardMobile::_geometry_instance_add_surface_with_material_chain(Geo
 		RID next_pass = material->next_pass;
 		material = static_cast<SceneShaderForwardMobile::MaterialData *>(material_storage->material_get_data(next_pass, RendererRD::MaterialStorage::SHADER_TYPE_3D));
 		if (!material || !material->shader_data->is_valid()) {
+#ifdef WEBGPU_ENABLED
+			_geometry_instance_awaits_material(ginstance, material, next_pass);
+#endif
 			break;
 		}
 		if (ginstance->data->dirty_dependencies) {
@@ -3127,6 +3151,11 @@ void RenderForwardMobile::_geometry_instance_add_surface(GeometryInstanceForward
 	if (m_src.is_valid()) {
 		material = static_cast<SceneShaderForwardMobile::MaterialData *>(material_storage->material_get_data(m_src, RendererRD::MaterialStorage::SHADER_TYPE_3D));
 		if (!material || !material->shader_data->is_valid()) {
+#ifdef WEBGPU_ENABLED
+			if (_geometry_instance_awaits_material(ginstance, material, m_src)) {
+				return;
+			}
+#endif
 			material = nullptr;
 		}
 	}
@@ -3155,6 +3184,11 @@ void RenderForwardMobile::_geometry_instance_add_surface(GeometryInstanceForward
 
 			_geometry_instance_add_surface_with_material_chain(ginstance, p_surface, material, m_src, p_mesh);
 		}
+#ifdef WEBGPU_ENABLED
+		else {
+			_geometry_instance_awaits_material(ginstance, material, m_src);
+		}
+#endif
 	}
 }
 
@@ -3439,6 +3473,11 @@ void RenderForwardMobile::_mesh_compile_pipeline_for_surface(SceneShaderForwardM
 		return;
 	}
 
+#ifdef WEBGPU_ENABLED
+	if (scene_shader.shader.version_is_late(p_shader->version)) {
+		return; // Only what a draw needs is compiled.
+	}
+#endif
 	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
 	uint64_t input_mask = p_shader->get_vertex_input_mask(r_pipeline_key.version, true);
 	bool emulate_point_size = p_shader->uses_point_size && scene_shader.emulate_point_size;

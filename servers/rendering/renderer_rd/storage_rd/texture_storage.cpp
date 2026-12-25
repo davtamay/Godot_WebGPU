@@ -1772,6 +1772,12 @@ void TextureStorage::texture_drawable_blit_rect(const TypedArray<RID> &p_texture
 	RendererRD::MaterialStorage::TexBlitShaderData *shader_data = m->shader_data;
 	ERR_FAIL_NULL(shader_data);
 	material_storage->_update_queued_materials();
+#ifdef WEBGPU_ENABLED
+	if (shader_data->version.is_valid() && tex_blit_shader.shader.version_is_pending(shader_data->version)) {
+		WARN_PRINT_ONCE("A texture blit was left out because its shader is still being compiled. Export the shader as a resource file so that it is baked.");
+		return;
+	}
+#endif
 	RID shaderRD = tex_blit_shader.shader.version_get_shader(shader_data->version, p_source_textures.size() - 1);
 
 	RID tar_textures[4];

@@ -387,6 +387,11 @@ void Fog::FogShaderData::set_code(const String &p_code) {
 	}
 
 	fog_singleton->volumetric_fog.shader.version_set_compute_code(version, gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_COMPUTE], gen_code.defines);
+#ifdef WEBGPU_ENABLED
+	if (fog_singleton->volumetric_fog.shader.version_is_pending(version)) {
+		return; // Called again when it is compiled.
+	}
+#endif
 	ERR_FAIL_COND(!fog_singleton->volumetric_fog.shader.version_is_valid(version));
 
 	ubo_size = gen_code.uniform_total_size;
@@ -677,6 +682,11 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 
 			if (fog_material.is_valid()) {
 				material = static_cast<FogMaterialData *>(material_storage->material_get_data(fog_material, RendererRD::MaterialStorage::SHADER_TYPE_FOG));
+#ifdef WEBGPU_ENABLED
+				if (material && !material->shader_data->valid && material->shader_data->version.is_valid() && volumetric_fog.shader.version_is_pending(material->shader_data->version)) {
+					continue; // No fog until its shader is compiled.
+				}
+#endif
 				if (!material || !material->shader_data->valid) {
 					material = nullptr;
 				}

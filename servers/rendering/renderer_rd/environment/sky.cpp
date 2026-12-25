@@ -132,6 +132,11 @@ void SkyRD::SkyShaderData::set_code(const String &p_code) {
 #endif
 
 	scene_singleton->sky.sky_shader.shader.version_set_code(version, gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX], gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines);
+#ifdef WEBGPU_ENABLED
+	if (scene_singleton->sky.sky_shader.shader.version_is_pending(version)) {
+		return; // Called again when it is compiled.
+	}
+#endif
 	ERR_FAIL_COND(!scene_singleton->sky.sky_shader.shader.version_is_valid(version));
 
 	ubo_size = gen_code.uniform_total_size;

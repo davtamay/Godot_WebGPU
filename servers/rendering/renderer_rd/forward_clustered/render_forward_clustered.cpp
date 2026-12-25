@@ -586,6 +586,13 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			RD::VertexFormatID vertex_format = -1;
 			bool pipeline_motion_vectors = pipeline_key.color_pass_flags & SceneShaderForwardClustered::PIPELINE_COLOR_PASS_FLAG_MOTION_VECTORS;
 			uint64_t input_mask = shader->get_vertex_input_mask(pipeline_key.version, pipeline_key.color_pass_flags, pipeline_key.ubershader);
+#ifdef WEBGPU_ENABLED
+			if (input_mask == 0 && scene_shader.shader.version_is_late(shader->version)) {
+				// Not compiled yet, so no pipeline is asked for either.
+				draws_incomplete = draws_incomplete || ShaderRD::has_late_requests();
+				break;
+			}
+#endif
 			if (surf->owner->mesh_instance.is_valid()) {
 				mesh_storage->mesh_instance_surface_get_vertex_arrays_and_format(surf->owner->mesh_instance, surf->surface_index, input_mask, pipeline_motion_vectors, emulate_point_size, vertex_array_rd, vertex_format);
 			} else {
@@ -1439,7 +1446,7 @@ void RenderForwardClustered::_update_sdfgi(RenderDataRD *p_render_data) {
 			exposure_normalization = RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
 		}
 		for (int i = 0; i < p_render_data->render_sdfgi_region_count; i++) {
-			draws_incomplete = false;
+			draws_incomplete = ShaderRD::has_late_requests(); // Their surfaces are left out.
 			sdfgi->render_region(rb, p_render_data->render_sdfgi_regions[i].region, p_render_data->render_sdfgi_regions[i].instances, exposure_normalization);
 			if (draws_incomplete) {
 				// It is drawn once and kept, so it has to be done again.
@@ -1946,7 +1953,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		// This will not be available when rendering reflection probes.
 		rb_data = rb->get_custom_data(RB_SCOPE_FORWARD_CLUSTERED);
 	}
-	draws_incomplete = false;
+	draws_incomplete = ShaderRD::has_late_requests(); // Their surfaces are left out.
 	bool is_reflection_probe = p_render_data->reflection_probe.is_valid();
 	bool is_multiview = rb->get_view_count() > 1;
 
@@ -4741,6 +4748,20 @@ void RenderForwardClustered::_geometry_instance_add_surface_with_material(Geomet
 #endif
 }
 
+#ifdef WEBGPU_ENABLED
+// Whether to leave the material's surface out until its shader is compiled.
+// That changes the material, which brings the instance back here.
+bool RenderForwardClustered::_geometry_instance_awaits_material(GeometryInstanceForwardClustered *ginstance, const SceneShaderForwardClustered::MaterialData *p_material, RID p_mat_src) {
+	if (!p_material || !p_material->shader_data->is_pending()) {
+		return false;
+	}
+	if (ginstance->data->dirty_dependencies) {
+		RendererRD::MaterialStorage::get_singleton()->material_update_dependency(p_mat_src, &ginstance->data->dependency_tracker);
+	}
+	return true;
+}
+#endif
+
 void RenderForwardClustered::_geometry_instance_add_surface_with_material_chain(GeometryInstanceForwardClustered *ginstance, uint32_t p_surface, SceneShaderForwardClustered::MaterialData *p_material, RID p_mat_src, RID p_mesh) {
 	SceneShaderForwardClustered::MaterialData *material = p_material;
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
@@ -4751,6 +4772,9 @@ void RenderForwardClustered::_geometry_instance_add_surface_with_material_chain(
 		RID next_pass = material->next_pass;
 		material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(next_pass, RendererRD::MaterialStorage::SHADER_TYPE_3D));
 		if (!material || !material->shader_data->is_valid()) {
+#ifdef WEBGPU_ENABLED
+			_geometry_instance_awaits_material(ginstance, material, next_pass);
+#endif
 			break;
 		}
 		if (ginstance->data->dirty_dependencies) {
@@ -4771,6 +4795,11 @@ void RenderForwardClustered::_geometry_instance_add_surface(GeometryInstanceForw
 	if (m_src.is_valid()) {
 		material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(m_src, RendererRD::MaterialStorage::SHADER_TYPE_3D));
 		if (!material || !material->shader_data->is_valid()) {
+#ifdef WEBGPU_ENABLED
+			if (_geometry_instance_awaits_material(ginstance, material, m_src)) {
+				return;
+			}
+#endif
 			material = nullptr;
 		}
 	}
@@ -4799,6 +4828,11 @@ void RenderForwardClustered::_geometry_instance_add_surface(GeometryInstanceForw
 
 			_geometry_instance_add_surface_with_material_chain(ginstance, p_surface, material, m_src, p_mesh);
 		}
+#ifdef WEBGPU_ENABLED
+		else {
+			_geometry_instance_awaits_material(ginstance, material, m_src);
+		}
+#endif
 	}
 }
 
@@ -5104,6 +5138,11 @@ static RD::FramebufferFormatID _get_reflection_probe_depth_framebuffer_format_fo
 }
 
 void RenderForwardClustered::_mesh_compile_pipeline_for_surface(SceneShaderForwardClustered::ShaderData *p_shader, void *p_mesh_surface, bool p_ubershader, bool p_instanced_surface, RSE::PipelineSource p_source, SceneShaderForwardClustered::ShaderData::PipelineKey &r_pipeline_key, Vector<ShaderPipelinePair> *r_pipeline_pairs) {
+#ifdef WEBGPU_ENABLED
+	if (scene_shader.shader.version_is_late(p_shader->version)) {
+		return; // Only what a draw needs is compiled.
+	}
+#endif
 	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
 	uint64_t input_mask = p_shader->get_vertex_input_mask(r_pipeline_key.version, r_pipeline_key.color_pass_flags, p_ubershader);
 	bool pipeline_motion_vectors = r_pipeline_key.color_pass_flags & SceneShaderForwardClustered::PIPELINE_COLOR_PASS_FLAG_MOTION_VECTORS;

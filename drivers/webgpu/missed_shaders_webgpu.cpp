@@ -54,6 +54,7 @@ static const char *MISSED_SHADERS_PATH = "res://webgpu_shaders.missed";
 static thread_local const Source *current_source = nullptr;
 
 static Mutex mutex;
+static HashSet<String> listed;
 static HashSet<String> reported;
 static Array queued;
 static SafeFlag has_queued;
@@ -85,17 +86,13 @@ static String _describe(const Source &p_source) {
 	return vformat("of a material made in code (%s)", p_source.code.substr(start, end - start));
 }
 
-void report(const String &p_shader_name, const Source &p_source) {
+void report(const String &p_shader_name, const Source &p_source, bool p_is_compiled) {
 	const String renderer = OS::get_singleton()->get_current_rendering_method();
 	{
 		MutexLock lock(mutex);
 		const String key = p_shader_name + "\n" + p_source.code;
-		if (reported.has(key)) {
-			return; // Another group of variants of the same shader.
-		}
-		reported.insert(key);
-
-		if (!p_source.code.is_empty()) {
+		if (!listed.has(key) && !p_source.code.is_empty()) {
+			listed.insert(key);
 			Dictionary entry;
 			entry["renderer"] = renderer;
 			entry["path"] = p_source.path;
@@ -103,6 +100,18 @@ void report(const String &p_shader_name, const Source &p_source) {
 			queued.push_back(entry);
 			has_queued.set();
 		}
+
+		if (reported.has(key)) {
+			return; // Another group of variants of the same shader.
+		}
+		if (!p_is_compiled) {
+			reported.insert(key);
+		}
+	}
+
+	if (p_is_compiled) {
+		print_verbose(vformat("Shader '%s' %s is missing from the baked shader cache and is compiled now (renderer: %s). It was added to this page's list of missed shaders.", p_shader_name, _describe(p_source), renderer));
+		return;
 	}
 
 	if (p_source.code.is_empty()) {

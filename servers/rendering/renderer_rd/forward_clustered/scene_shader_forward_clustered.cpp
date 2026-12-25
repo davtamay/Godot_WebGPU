@@ -565,6 +565,11 @@ uint64_t SceneShaderForwardClustered::ShaderData::get_vertex_input_mask(Pipeline
 	uint64_t input_mask = vertex_input_masks[shader_version].load(std::memory_order_relaxed);
 	if (input_mask == 0) {
 		RID shader_rid = _get_shader_variant(shader_version);
+#ifdef WEBGPU_ENABLED
+		if (shader_rid.is_null() && version.is_valid() && SceneShaderForwardClustered::singleton->shader.version_awaits_variant(version, shader_version + SceneShaderForwardClustered::singleton->compact_variant_offset)) {
+			return 0;
+		}
+#endif
 		ERR_FAIL_COND_V(shader_rid.is_null(), 0);
 
 		input_mask = RD::get_singleton()->shader_get_vertex_input_attribute_mask(shader_rid);
@@ -582,6 +587,23 @@ bool SceneShaderForwardClustered::ShaderData::is_valid() const {
 		return false;
 	}
 }
+
+#ifdef WEBGPU_ENABLED
+bool SceneShaderForwardClustered::ShaderData::is_pending() const {
+	if (version.is_null()) {
+		return false;
+	}
+	ERR_FAIL_NULL_V(SceneShaderForwardClustered::singleton, false);
+	ShaderRD &shader_rd = SceneShaderForwardClustered::singleton->shader;
+	// What a first draw needs; the material's uniform set is made from the
+	// depth pass as well. The other variants are asked for when a draw needs
+	// them, see get_vertex_input_mask().
+	const int offset = SceneShaderForwardClustered::singleton->compact_variant_offset;
+	shader_rd.version_awaits_variant(version, offset + _get_shader_version(PIPELINE_VERSION_DEPTH_PASS, 0, false));
+	shader_rd.version_awaits_variant(version, offset + _get_shader_version(PIPELINE_VERSION_COLOR_PASS, 0, false));
+	return shader_rd.version_is_pending(version);
+}
+#endif
 
 SceneShaderForwardClustered::ShaderData::ShaderData() :
 		shader_list_element(this) {
@@ -616,6 +638,11 @@ void SceneShaderForwardClustered::MaterialData::set_next_pass(RID p_pass) {
 bool SceneShaderForwardClustered::MaterialData::update_parameters(const HashMap<StringName, Variant> &p_parameters, bool p_uniform_dirty, bool p_textures_dirty) {
 	if (shader_data->version.is_valid()) {
 		RID shader_rid = SceneShaderForwardClustered::singleton->shader.version_get_shader(shader_data->version, SceneShaderForwardClustered::singleton->compact_variant_offset);
+#ifdef WEBGPU_ENABLED
+		if (shader_rid.is_null() && shader_data->is_pending()) {
+			return false; // Updated again when it is there.
+		}
+#endif
 
 		MutexLock lock(SceneShaderForwardClustered::singleton_mutex);
 		return update_parameters_uniform_set(p_parameters, p_uniform_dirty, p_textures_dirty, shader_data->uniforms, shader_data->ubo_offsets.ptr(), shader_data->texture_uniforms, shader_data->default_texture_params, shader_data->ubo_size, uniform_set, shader_rid, RenderForwardClustered::MATERIAL_UNIFORM_SET, true, true);

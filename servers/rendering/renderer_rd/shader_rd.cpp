@@ -254,6 +254,9 @@ RID ShaderRD::version_create(bool p_embedded) {
 		MutexLock lock(versions_mutex);
 		version_mutexes.insert(rid, version.mutex);
 	}
+#ifdef WEBGPU_ENABLED
+	version_owner.get_or_null(rid)->self = rid;
+#endif
 
 	if (p_embedded) {
 		MutexLock lock(shader_versions_embedded_set_mutex);
@@ -277,6 +280,10 @@ void ShaderRD::_initialize_version(Version *p_version) {
 
 void ShaderRD::_clear_version(Version *p_version) {
 	_compile_ensure_finished(p_version);
+
+#ifdef WEBGPU_ENABLED
+	_forget_late_variants(p_version);
+#endif
 
 	// Clear versions if they exist.
 	if (!p_version->variants.is_empty()) {
@@ -780,18 +787,10 @@ void ShaderRD::_compile_version_start(Version *p_version, int p_group) {
 	}
 #endif
 
-#if defined(WEBGPU_MISSED_SHADERS_ENABLED)
-	WebGPUMissedShaders::report(name, p_version->material_source);
-	return;
-#elif defined(WEBGPU_ENABLED)
-	// This platform cannot compile shaders at runtime, so a version that
-	// missed the baked cache stays unavailable (version_get_shader returns
-	// a null RID); report the actionable cause once instead of letting
-	// every variant fail compilation. The usual culprit is a material
-	// constructed at runtime (e.g. StandardMaterial3D.new() in a script):
-	// the export-time shader baker only sees saved resources, so store
-	// such materials as .tres files.
-	ERR_PRINT(vformat("Shader '%s' is missing from the baked shader cache and cannot be compiled at runtime. If a script builds materials in code (e.g. StandardMaterial3D.new()), save them as resource files so the exporter can bake their shaders.", name));
+#ifdef WEBGPU_ENABLED
+	if (!_start_late_version(p_version, p_group)) {
+		_report_missing(p_version);
+	}
 	return;
 #endif
 
@@ -883,6 +882,12 @@ void ShaderRD::_version_set(Version *p_version, const HashMap<String, String> &p
 	for (const String &custom_define : p_custom_defines) {
 		p_version->custom_defines.push_back(custom_define.utf8());
 	}
+
+#ifdef WEBGPU_ENABLED
+	if (_keeps_late_variants(p_version)) {
+		return;
+	}
+#endif
 
 #ifdef WEBGPU_MISSED_SHADERS_ENABLED
 	// The version may compile later, outside the call that set its code.
