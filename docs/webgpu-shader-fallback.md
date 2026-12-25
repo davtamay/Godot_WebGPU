@@ -1,8 +1,8 @@
 # Run-time shader fallback (roadmap item 2)
 
-Status: standalone prototype done and measured on a desktop CPU. The list of
-misses in development builds is in the engine. The module is not: that waits for
-the Galaxy S25 run.
+Status: standalone prototype done and measured on a desktop CPU and a Galaxy S25
+Ultra, where it passes the limit set for it. The list of misses in development
+builds is in the engine. The module is not yet.
 
 ## The problem
 
@@ -199,6 +199,27 @@ module's own functions, so later materials cost about a quarter. The module's
 heap reaches 46 MB for Mobile and 67 MB for Forward+. The fast build gains 5% on
 a first miss for 290 KB more, which is why the small one is proposed.
 
+### Compile time on a Galaxy S25 Ultra
+
+SM-S938U1, Android 17, the Claude app's web view (Chromium 159), not Chrome
+itself. One session, medians of five cold runs, the range in brackets. No stage
+failed.
+
+| Work | Small build | Fast build |
+|---|---|---|
+| **Total after the download, first lit Mobile material** | **746 ms** | 1,059 ms |
+| Its 4 stages alone | 727 ms (661 to 754) | 1,030 ms (758 to 1,405) |
+| The same with its fallback shaders, 8 stages | 1,008 ms (952 to 1,645) | 1,676 ms (1,235 to 1,803) |
+| First lit Forward+ material, 4 stages | 1,486 ms (972 to 1,572) | 1,229 ms (1,191 to 1,249) |
+| Mobile colour and shadow again, module warm | 172 ms | 174 ms |
+| All 56 Mobile stages of one material, one run | 3,515 ms | 5,278 ms |
+
+The very first worker of each build took 134 to 144 ms to start instead of about
+7, so a real first miss is nearer 0.9 s. The fast build always ran second, on a
+warmer phone, so its times do not show that it is slower; nothing here speaks
+for its larger download either. The browser's own compile of the WGSL and the
+game running at the same time are not included.
+
 ### Match with the baked output
 
 `verify.mjs` compiles the GLSL that real bakes of the test fixture used and
@@ -226,7 +247,7 @@ the order of functions.
 
 ### Not measured
 
-- **Galaxy S25.** No phone could be reached from the machine that did this.
+- Chrome itself on the S25, slower phones, and a phone that is busy with a game.
 - Other GPUs and browsers, in particular Safari.
 - The browser's own compile of the WGSL, which comes after the module's work
   and is the same for a baked shader.
@@ -265,6 +286,8 @@ limits for the first lit Mobile material, small build:
 - up to 3 s after the download: go on;
 - 3 to 6 s: only as an export option that is off by default;
 - more than 6 s, or a crash: drop the module and keep the miss log (E).
+
+The S25 Ultra took 0.75 s, so the module goes on.
 
 Later sessions read the WGSL from the cache and wait for neither.
 
