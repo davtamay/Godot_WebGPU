@@ -146,6 +146,14 @@ private:
 			VOLUMETRIC_FOG_PROCESS_SHADER_MAX,
 		};
 
+		// What there is for the density pass to look at; the rest it skips.
+		enum FogFeatures {
+			FOG_FEATURE_VOLUMES = 1 << 0,
+			FOG_FEATURE_OMNI_LIGHTS = 1 << 1,
+			FOG_FEATURE_SPOT_LIGHTS = 1 << 2,
+			FOG_FEATURE_AREA_LIGHTS = 1 << 3,
+		};
+
 		struct ParamsUBO {
 			float fog_frustum_size_begin[2];
 			float fog_frustum_size_end[2];
@@ -182,7 +190,8 @@ private:
 			float temporal_blend;
 
 			float sky_border_size[2];
-			float pad[2];
+			uint32_t features;
+			float pad;
 
 			float cam_rotation[12];
 			float to_prev_view[16];
