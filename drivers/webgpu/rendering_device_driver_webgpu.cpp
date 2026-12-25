@@ -3723,12 +3723,17 @@ RenderingDeviceDriver::SamplerID RenderingDeviceDriverWebGPU::sampler_create(con
 	if (p_state.enable_compare) {
 		comparison_samplers.insert((uint64_t)sampler);
 	}
+	if (p_state.lod_bias != 0.0f) {
+		// Not a sampler property in WebGPU; see _get_sampler_bias_buffer().
+		sampler_lod_biases[(uint64_t)sampler] = p_state.lod_bias;
+	}
 	return SamplerID(sampler);
 }
 
 void RenderingDeviceDriverWebGPU::sampler_free(SamplerID p_sampler) {
 	comparison_samplers.erase((uint64_t)p_sampler.id);
 	WEBGPU_MAIN_THREAD_GUARD(sampler_free(p_sampler));
+	sampler_lod_biases.erase((uint64_t)p_sampler.id);
 	perf.bundle_sampler_invalidations++;
 	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
 	wgpuSamplerRelease((WGPUSampler)p_sampler.id);
@@ -4484,6 +4489,7 @@ RenderingDeviceDriverWebGPU::~RenderingDeviceDriverWebGPU() {
 	_clear_shader_dictionaries();
 	_free_regional_depth_clear_warm();
 	_free_index_arena();
+	_free_sampler_bias_buffers();
 }
 
 RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_container(const Ref<RenderingShaderContainer> &p_shader_container, const Vector<ImmutableSampler> &p_immutable_samplers) {
@@ -5228,6 +5234,17 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 			entries.push_back(pc_entry);
 		}
 
+		if ((uint32_t)set_index == RenderingShaderContainerWebGPU::SAMPLER_BIAS_GROUP) {
+			const WGPUShaderStage bias_visibility = binding_visibility(RenderingShaderContainerWebGPU::SAMPLER_BIAS_GROUP, RenderingShaderContainerWebGPU::SAMPLER_BIAS_BINDING);
+			if (bias_visibility != WGPUShaderStage_None) {
+				WGPUBindGroupLayoutEntry bias_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+				bias_entry.binding = RenderingShaderContainerWebGPU::SAMPLER_BIAS_BINDING;
+				bias_entry.visibility = bias_visibility;
+				bias_entry.buffer.type = WGPUBufferBindingType_Uniform;
+				entries.push_back(bias_entry);
+			}
+		}
+
 		{
 			const String over = check_budget(entries, set_index);
 			if (!over.is_empty()) {
@@ -5776,6 +5793,39 @@ WGPUSampler RenderingDeviceDriverWebGPU::_get_nonfiltering_sampler() {
 	return nonfiltering_substitute_sampler;
 }
 
+WGPUBuffer RenderingDeviceDriverWebGPU::_get_sampler_bias_buffer(VectorView<BoundUniform> p_uniforms) {
+	SamplerBiasBuffer wanted;
+	for (uint32_t i = 0; i < p_uniforms.size(); i++) {
+		const BoundUniform &uniform = p_uniforms[i];
+		// The shader indexes by the engine's binding, before the shift that
+		// combined image samplers cause.
+		if (uniform.type == UNIFORM_TYPE_SAMPLER && uniform.ids.size() == 1 && uniform.binding < RenderingShaderContainerWebGPU::SAMPLER_BIAS_COUNT) {
+			const float *bias = sampler_lod_biases.getptr((uint64_t)uniform.ids[0].id);
+			wanted.biases[uniform.binding] = bias != nullptr ? *bias : 0.0f;
+		}
+	}
+	for (const SamplerBiasBuffer &entry : sampler_bias_buffers) {
+		if (memcmp(entry.biases, wanted.biases, sizeof(wanted.biases)) == 0) {
+			return entry.buffer;
+		}
+	}
+	WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+	desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+	desc.size = sizeof(wanted.biases);
+	wanted.buffer = wgpuDeviceCreateBuffer(device, &desc);
+	ERR_FAIL_NULL_V(wanted.buffer, nullptr);
+	_counted_write_buffer(wanted.buffer, 0, wanted.biases, sizeof(wanted.biases));
+	sampler_bias_buffers.push_back(wanted);
+	return wanted.buffer;
+}
+
+void RenderingDeviceDriverWebGPU::_free_sampler_bias_buffers() {
+	for (const SamplerBiasBuffer &entry : sampler_bias_buffers) {
+		wgpuBufferRelease(entry.buffer);
+	}
+	sampler_bias_buffers.clear();
+}
+
 void RenderingDeviceDriverWebGPU::_uniform_set_cache_group(UniformSetInfo *p_set, WGPUBindGroupLayout p_layout, WGPUBindGroup p_group) {
 	DEV_ASSERT(!p_set->layout_groups.has(p_layout));
 	p_set->layout_groups.insert(p_layout, p_group);
@@ -5994,6 +6044,15 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 		if (p_bookkeeping != nullptr) {
 			p_bookkeeping->has_push_constant_offset = true;
 		}
+	}
+
+	if (p_set_index == RenderingShaderContainerWebGPU::SAMPLER_BIAS_GROUP && shader->layout_bindings[p_set_index].has(uint32_t(RenderingShaderContainerWebGPU::SAMPLER_BIAS_BINDING))) {
+		WGPUBindGroupEntry bias_entry = WGPU_BIND_GROUP_ENTRY_INIT;
+		bias_entry.binding = RenderingShaderContainerWebGPU::SAMPLER_BIAS_BINDING;
+		bias_entry.buffer = _get_sampler_bias_buffer(p_uniforms);
+		bias_entry.size = WGPU_WHOLE_SIZE;
+		ERR_FAIL_NULL_V(bias_entry.buffer, nullptr);
+		entries.push_back(bias_entry);
 	}
 
 	WGPUBindGroupDescriptor bind_group_desc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;

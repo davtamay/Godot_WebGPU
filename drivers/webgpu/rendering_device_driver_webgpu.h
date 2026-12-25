@@ -756,6 +756,17 @@ private:
 	WGPUSampler nonfiltering_substitute_sampler = nullptr;
 	HashSet<uint64_t> comparison_samplers;
 	WGPUSampler _get_nonfiltering_sampler();
+	// Mip biases of the samplers that have one, and the uniform buffers that
+	// carry them to the shaders (SAMPLER_BIAS_BINDING). Contents never change
+	// and few combinations exist, so uniform sets share the buffers.
+	HashMap<uint64_t, float> sampler_lod_biases;
+	struct SamplerBiasBuffer {
+		float biases[RenderingShaderContainerWebGPU::SAMPLER_BIAS_COUNT] = {};
+		WGPUBuffer buffer = nullptr;
+	};
+	LocalVector<SamplerBiasBuffer> sampler_bias_buffers;
+	void _free_sampler_bias_buffers();
+	WGPUBuffer _get_sampler_bias_buffer(VectorView<BoundUniform> p_uniforms);
 	WGPUTexture placeholder_float_texture = nullptr;
 	WGPUTextureView placeholder_float_view = nullptr;
 	WGPUTextureView _get_placeholder_float_view();

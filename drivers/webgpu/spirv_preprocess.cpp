@@ -3741,4 +3741,374 @@ Vector<uint8_t> sample_read_only_storage_images(const Vector<uint8_t> &p_bytes) 
 	return bytes;
 }
 
+// ---- apply_sampler_lod_bias ----
+
+Vector<uint8_t> apply_sampler_lod_bias(const Vector<uint8_t> &p_bytes, uint32_t p_set, uint32_t p_buffer_binding, uint32_t p_max_binding) {
+	const int64_t len = p_bytes.size();
+	const uint32_t total_words = (uint32_t)(len / 4);
+	if (total_words < 5) {
+		return p_bytes;
+	}
+	const uint8_t *data = p_bytes.ptr();
+	constexpr uint16_t SB_OP_NAME = 5;
+	constexpr uint16_t SB_OP_EXT_INST_IMPORT = 11;
+	constexpr uint16_t SB_OP_EXT_INST = 12;
+	constexpr uint16_t SB_OP_TYPE_STRUCT = 30;
+	constexpr uint16_t SB_OP_SAMPLED_IMAGE = 86;
+	constexpr uint16_t SB_OP_IMAGE_SAMPLE_IMPLICIT_LOD = 87;
+	constexpr uint16_t SB_OP_IMAGE_SAMPLE_EXPLICIT_LOD = 88;
+	constexpr uint16_t SB_OP_IMAGE_SAMPLE_PROJ_IMPLICIT_LOD = 91;
+	constexpr uint16_t SB_OP_IMAGE_SAMPLE_PROJ_EXPLICIT_LOD = 92;
+	constexpr uint16_t SB_OP_FADD = 129;
+	constexpr uint16_t SB_OP_VECTOR_TIMES_SCALAR = 142;
+	constexpr uint32_t SB_GLSL_EXP2 = 29;
+	constexpr uint32_t SB_EXEC_MODEL_FRAGMENT = 4;
+	constexpr uint32_t SB_SC_UNIFORM = 2;
+	constexpr uint32_t SB_DECO_BLOCK = 2;
+	constexpr uint32_t SB_DECO_ARRAY_STRIDE = 6;
+	constexpr uint32_t SB_DECO_BINDING = 33;
+	constexpr uint32_t SB_DECO_DESCRIPTOR_SET = 34;
+	constexpr uint32_t SB_DECO_OFFSET = 35;
+	constexpr uint32_t SB_IMAGE_OPERANDS_BIAS = 0x1;
+	constexpr uint32_t SB_IMAGE_OPERANDS_LOD = 0x2;
+	constexpr uint32_t SB_IMAGE_OPERANDS_GRAD = 0x4;
+
+	struct ImageType {
+		uint32_t dim = 0;
+		uint32_t depth = 0;
+	};
+	bool is_fragment = false;
+	uint32_t glsl_import = 0;
+	uint32_t type_float = 0;
+	uint32_t type_uint = 0;
+	uint32_t type_vec[5] = {}; // Float vector types by component count.
+	uint32_t sampler_type = 0;
+	uint32_t first_type_pos = 0;
+	uint32_t first_function_pos = 0;
+	HashMap<uint32_t, uint32_t> sets;
+	HashMap<uint32_t, uint32_t> bindings;
+	HashMap<uint32_t, ImageType> image_types;
+	HashMap<uint32_t, uint32_t> image_of_sampled; // Sampled-image type id -> image type id.
+	HashSet<uint32_t> sampler_pointers;
+	HashMap<uint32_t, uint32_t> sampler_variables; // Variable id -> binding.
+	HashSet<uint32_t> level_zero_samplers;
+
+	uint32_t pos = 5;
+	while (pos < total_words) {
+		const uint32_t w0 = read_word(data, len, pos);
+		const uint32_t wc = (w0 >> 16);
+		const uint16_t op = (uint16_t)(w0 & 0xFFFF);
+		if (wc == 0 || pos + wc > total_words) {
+			return p_bytes;
+		}
+		if (first_type_pos == 0 && op >= 19 && op <= 39) { // OpTypeVoid .. OpTypeForwardPointer.
+			first_type_pos = pos;
+		}
+		switch (op) {
+			case OP_ENTRY_POINT:
+				is_fragment = is_fragment || read_word(data, len, pos + 1) == SB_EXEC_MODEL_FRAGMENT;
+				break;
+			case SB_OP_NAME: {
+				// The engine's samplers without mipmaps (SAMPLER_LINEAR_CLAMP
+				// and so on) stay on level 0 whatever the bias; shadow and GI
+				// loops use them. Without names they only cost an addition.
+				const char *name = (const char *)data + (pos + 2) * 4;
+				const size_t name_size = (wc - 2) * 4;
+				if (wc > 2 && memchr(name, 0, name_size) != nullptr && strncmp(name, "SAMPLER_", 8) == 0 && strstr(name, "MIPMAPS") == nullptr) {
+					level_zero_samplers.insert(read_word(data, len, pos + 1));
+				}
+			} break;
+			case SB_OP_EXT_INST_IMPORT:
+				if (wc == 6 && memcmp(data + (pos + 2) * 4, "GLSL.std.450", 13) == 0) {
+					glsl_import = read_word(data, len, pos + 1);
+				}
+				break;
+			case OP_DECORATE:
+				if (wc == 4 && read_word(data, len, pos + 2) == SB_DECO_DESCRIPTOR_SET) {
+					sets[read_word(data, len, pos + 1)] = read_word(data, len, pos + 3);
+				} else if (wc == 4 && read_word(data, len, pos + 2) == SB_DECO_BINDING) {
+					bindings[read_word(data, len, pos + 1)] = read_word(data, len, pos + 3);
+				}
+				break;
+			case OP_TYPE_FLOAT:
+				if (read_word(data, len, pos + 2) == 32) {
+					type_float = read_word(data, len, pos + 1);
+				}
+				break;
+			case OP_TYPE_INT:
+				if (read_word(data, len, pos + 2) == 32 && read_word(data, len, pos + 3) == 0) {
+					type_uint = read_word(data, len, pos + 1);
+				}
+				break;
+			case OP_TYPE_VECTOR:
+				if (type_float != 0 && read_word(data, len, pos + 2) == type_float && read_word(data, len, pos + 3) <= 4) {
+					type_vec[read_word(data, len, pos + 3)] = read_word(data, len, pos + 1);
+				}
+				break;
+			case OP_TYPE_IMAGE:
+				if (wc >= 9) {
+					ImageType image;
+					image.dim = read_word(data, len, pos + 3);
+					image.depth = read_word(data, len, pos + 4);
+					image_types[read_word(data, len, pos + 1)] = image;
+				}
+				break;
+			case OP_TYPE_SAMPLED_IMAGE:
+				image_of_sampled[read_word(data, len, pos + 1)] = read_word(data, len, pos + 2);
+				break;
+			case OP_TYPE_SAMPLER:
+				sampler_type = read_word(data, len, pos + 1);
+				break;
+			case OP_TYPE_POINTER:
+				if (sampler_type != 0 && read_word(data, len, pos + 3) == sampler_type) {
+					sampler_pointers.insert(read_word(data, len, pos + 1));
+				}
+				break;
+			case OP_VARIABLE: {
+				const uint32_t id = read_word(data, len, pos + 2);
+				const uint32_t *set = sets.getptr(id);
+				const uint32_t *binding = bindings.getptr(id);
+				if (sampler_pointers.has(read_word(data, len, pos + 1)) && set != nullptr && *set == p_set && binding != nullptr && *binding < p_max_binding && !level_zero_samplers.has(id)) {
+					sampler_variables[id] = *binding;
+				}
+			} break;
+			case OP_FUNCTION:
+				if (first_function_pos == 0) {
+					first_function_pos = pos;
+				}
+				break;
+			default:
+				break;
+		}
+		pos += wc;
+	}
+	if (!is_fragment || sampler_variables.is_empty() || type_float == 0 || first_type_pos == 0 || first_function_pos == 0) {
+		return p_bytes;
+	}
+
+	// Lookups through these samplers: instruction position -> what to do.
+	struct Lookup {
+		uint32_t binding = 0;
+		uint32_t operand = 0; // SB_IMAGE_OPERANDS_*.
+		uint32_t gradient_type = 0;
+	};
+	HashMap<uint32_t, Lookup> lookups;
+	HashMap<uint32_t, uint32_t> loaded; // Loaded sampler id -> binding.
+	HashMap<uint32_t, Lookup> sampled; // OpSampledImage result id -> binding, gradient type.
+	pos = first_function_pos;
+	while (pos < total_words) {
+		const uint32_t w0 = read_word(data, len, pos);
+		const uint32_t wc = (w0 >> 16);
+		const uint16_t op = (uint16_t)(w0 & 0xFFFF);
+		if ((op == OP_LOAD || op == OP_COPY_OBJECT) && wc >= 4) {
+			const uint32_t source = read_word(data, len, pos + 3);
+			const uint32_t *binding = op == OP_LOAD ? sampler_variables.getptr(source) : loaded.getptr(source);
+			if (binding != nullptr) {
+				const uint32_t value = *binding;
+				loaded[read_word(data, len, pos + 2)] = value;
+			}
+		} else if (op == SB_OP_SAMPLED_IMAGE && wc == 5) {
+			const uint32_t *binding = loaded.getptr(read_word(data, len, pos + 4));
+			const uint32_t *image_type_id = image_of_sampled.getptr(read_word(data, len, pos + 1));
+			const ImageType *image = image_type_id != nullptr ? image_types.getptr(*image_type_id) : nullptr;
+			// WGSL biases neither 1D nor depth textures.
+			if (binding != nullptr && image != nullptr && image->dim >= 1 && image->dim <= 3 && image->depth != 1) {
+				Lookup lookup;
+				lookup.binding = *binding;
+				lookup.gradient_type = type_vec[image->dim == 1 ? 2 : 3]; // 2D, otherwise 3D and cube.
+				sampled[read_word(data, len, pos + 2)] = lookup;
+			}
+		} else if ((op == SB_OP_IMAGE_SAMPLE_IMPLICIT_LOD || op == SB_OP_IMAGE_SAMPLE_PROJ_IMPLICIT_LOD || op == SB_OP_IMAGE_SAMPLE_EXPLICIT_LOD || op == SB_OP_IMAGE_SAMPLE_PROJ_EXPLICIT_LOD) && wc >= 5) {
+			const Lookup *source = sampled.getptr(read_word(data, len, pos + 3));
+			if (source != nullptr) {
+				Lookup lookup = *source;
+				const uint32_t mask = wc >= 6 ? read_word(data, len, pos + 5) : 0;
+				if (op == SB_OP_IMAGE_SAMPLE_IMPLICIT_LOD || op == SB_OP_IMAGE_SAMPLE_PROJ_IMPLICIT_LOD) {
+					lookup.operand = SB_IMAGE_OPERANDS_BIAS;
+				} else if ((mask & SB_IMAGE_OPERANDS_LOD) != 0 && wc >= 7) {
+					lookup.operand = SB_IMAGE_OPERANDS_LOD;
+				} else if ((mask & SB_IMAGE_OPERANDS_GRAD) != 0 && wc >= 8 && glsl_import != 0 && lookup.gradient_type != 0) {
+					lookup.operand = SB_IMAGE_OPERANDS_GRAD;
+				}
+				if (lookup.operand != 0) {
+					lookups[pos] = lookup;
+				}
+			}
+		}
+		pos += wc;
+	}
+	if (lookups.is_empty()) {
+		return p_bytes;
+	}
+
+	// struct { vec4 biases[]; }: std140 arrays have a stride of 16 bytes, so
+	// four samplers share an element.
+	uint32_t bound = read_word(data, len, 3);
+	Vector<uint8_t> declarations;
+	if (type_uint == 0) {
+		type_uint = bound++;
+		push_word(declarations, (4u << 16) | OP_TYPE_INT);
+		push_word(declarations, type_uint);
+		push_word(declarations, 32);
+		push_word(declarations, 0);
+	}
+	uint32_t type_vec4 = type_vec[4];
+	if (type_vec4 == 0) {
+		type_vec4 = bound++;
+		push_word(declarations, (4u << 16) | OP_TYPE_VECTOR);
+		push_word(declarations, type_vec4);
+		push_word(declarations, type_float);
+		push_word(declarations, 4);
+	}
+	HashMap<uint32_t, uint32_t> uint_constants;
+	auto uint_constant = [&](uint32_t p_value) -> uint32_t {
+		const uint32_t *existing = uint_constants.getptr(p_value);
+		if (existing != nullptr) {
+			return *existing;
+		}
+		const uint32_t id = bound++;
+		push_word(declarations, (4u << 16) | OP_CONSTANT);
+		push_word(declarations, type_uint);
+		push_word(declarations, id);
+		push_word(declarations, p_value);
+		uint_constants[p_value] = id;
+		return id;
+	};
+	const uint32_t zero = uint_constant(0);
+	for (const KeyValue<uint32_t, Lookup> &kv : lookups) {
+		uint_constant(kv.value.binding / 4);
+		uint_constant(kv.value.binding % 4);
+	}
+	const uint32_t array_length = uint_constant((p_max_binding + 3) / 4);
+	const uint32_t type_array = bound++;
+	push_word(declarations, (4u << 16) | OP_TYPE_ARRAY);
+	push_word(declarations, type_array);
+	push_word(declarations, type_vec4);
+	push_word(declarations, array_length);
+	const uint32_t type_struct = bound++;
+	push_word(declarations, (3u << 16) | SB_OP_TYPE_STRUCT);
+	push_word(declarations, type_struct);
+	push_word(declarations, type_array);
+	const uint32_t type_struct_pointer = bound++;
+	push_word(declarations, (4u << 16) | OP_TYPE_POINTER);
+	push_word(declarations, type_struct_pointer);
+	push_word(declarations, SB_SC_UNIFORM);
+	push_word(declarations, type_struct);
+	// Pointer types may be declared twice; the engine's own uniform blocks
+	// usually have this one already.
+	const uint32_t type_float_pointer = bound++;
+	push_word(declarations, (4u << 16) | OP_TYPE_POINTER);
+	push_word(declarations, type_float_pointer);
+	push_word(declarations, SB_SC_UNIFORM);
+	push_word(declarations, type_float);
+	const uint32_t variable = bound++;
+	push_word(declarations, (4u << 16) | OP_VARIABLE);
+	push_word(declarations, type_struct_pointer);
+	push_word(declarations, variable);
+	push_word(declarations, SB_SC_UNIFORM);
+
+	Vector<uint8_t> decorations;
+	push_word(decorations, (4u << 16) | OP_DECORATE);
+	push_word(decorations, type_array);
+	push_word(decorations, SB_DECO_ARRAY_STRIDE);
+	push_word(decorations, 16);
+	push_word(decorations, (3u << 16) | OP_DECORATE);
+	push_word(decorations, type_struct);
+	push_word(decorations, SB_DECO_BLOCK);
+	push_word(decorations, (5u << 16) | OP_MEMBER_DECORATE);
+	push_word(decorations, type_struct);
+	push_word(decorations, 0);
+	push_word(decorations, SB_DECO_OFFSET);
+	push_word(decorations, 0);
+	push_word(decorations, (4u << 16) | OP_DECORATE);
+	push_word(decorations, variable);
+	push_word(decorations, SB_DECO_DESCRIPTOR_SET);
+	push_word(decorations, p_set);
+	push_word(decorations, (4u << 16) | OP_DECORATE);
+	push_word(decorations, variable);
+	push_word(decorations, SB_DECO_BINDING);
+	push_word(decorations, p_buffer_binding);
+
+	Vector<uint8_t> out;
+	append_bytes(out, data, 0, 5 * 4);
+	pos = 5;
+	while (pos < total_words) {
+		const uint32_t w0 = read_word(data, len, pos);
+		const uint32_t wc = (w0 >> 16);
+		const uint16_t op = (uint16_t)(w0 & 0xFFFF);
+		if (pos == first_type_pos) {
+			append_bytes(out, decorations.ptr(), 0, decorations.size());
+		}
+		if (pos == first_function_pos) {
+			append_bytes(out, declarations.ptr(), 0, declarations.size());
+		}
+		const Lookup *lookup = lookups.getptr(pos);
+		if (lookup == nullptr) {
+			append_bytes(out, data, (int64_t)pos * 4, (int64_t)wc * 4);
+			pos += wc;
+			continue;
+		}
+
+		const uint32_t pointer = bound++;
+		push_word(out, (7u << 16) | OP_ACCESS_CHAIN);
+		push_word(out, type_float_pointer);
+		push_word(out, pointer);
+		push_word(out, variable);
+		push_word(out, zero);
+		push_word(out, uint_constants[lookup->binding / 4]);
+		push_word(out, uint_constants[lookup->binding % 4]);
+		const uint32_t bias = bound++;
+		push_word(out, (4u << 16) | OP_LOAD);
+		push_word(out, type_float);
+		push_word(out, bias);
+		push_word(out, pointer);
+
+		const uint32_t mask = wc >= 6 ? read_word(data, len, pos + 5) : 0;
+		if (lookup->operand == SB_IMAGE_OPERANDS_BIAS && (mask & SB_IMAGE_OPERANDS_BIAS) == 0) {
+			// Bias has the lowest bit, so its operand comes first.
+			const uint32_t rest = wc >= 6 ? wc - 6 : 0;
+			push_word(out, ((7u + rest) << 16) | op);
+			append_bytes(out, data, (int64_t)(pos + 1) * 4, 4 * 4);
+			push_word(out, mask | SB_IMAGE_OPERANDS_BIAS);
+			push_word(out, bias);
+			append_bytes(out, data, (int64_t)(pos + 6) * 4, (int64_t)rest * 4);
+		} else if (lookup->operand == SB_IMAGE_OPERANDS_GRAD) {
+			const uint32_t scale = bound++;
+			push_word(out, (6u << 16) | SB_OP_EXT_INST);
+			push_word(out, type_float);
+			push_word(out, scale);
+			push_word(out, glsl_import);
+			push_word(out, SB_GLSL_EXP2);
+			push_word(out, bias);
+			uint32_t gradients[2];
+			for (uint32_t i = 0; i < 2; i++) {
+				gradients[i] = bound++;
+				push_word(out, (5u << 16) | SB_OP_VECTOR_TIMES_SCALAR);
+				push_word(out, lookup->gradient_type);
+				push_word(out, gradients[i]);
+				push_word(out, read_word(data, len, pos + 6 + i));
+				push_word(out, scale);
+			}
+			append_bytes(out, data, (int64_t)pos * 4, 6 * 4);
+			push_word(out, gradients[0]);
+			push_word(out, gradients[1]);
+			append_bytes(out, data, (int64_t)(pos + 8) * 4, (int64_t)(wc - 8) * 4);
+		} else {
+			// The lookup's own bias or level.
+			const uint32_t sum = bound++;
+			push_word(out, (5u << 16) | SB_OP_FADD);
+			push_word(out, type_float);
+			push_word(out, sum);
+			push_word(out, read_word(data, len, pos + 6));
+			push_word(out, bias);
+			append_bytes(out, data, (int64_t)pos * 4, 6 * 4);
+			push_word(out, sum);
+			append_bytes(out, data, (int64_t)(pos + 7) * 4, (int64_t)(wc - 7) * 4);
+		}
+		pos += wc;
+	}
+	memcpy(out.ptrw() + 3 * 4, &bound, 4);
+	return out;
+}
+
 } // namespace spirv_preprocess
