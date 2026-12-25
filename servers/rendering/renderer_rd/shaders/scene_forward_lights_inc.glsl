@@ -527,6 +527,23 @@ half get_omni_attenuation(float distance, float inv_range, float decay) {
 	return half(nd * pow(max(distance, 0.0001), -decay));
 }
 
+#ifdef FEW_LIGHTS
+// For omni and spot lights, whose decay is 1 when all of them are plain.
+half get_positional_attenuation(float distance, float inv_range, float decay) {
+	if (sc_plain_positional_lights()) {
+		float nd = distance * inv_range;
+		nd *= nd;
+		nd *= nd; // nd^4
+		nd = max(1.0 - nd, 0.0);
+		nd *= nd; // nd^2
+		return half(nd / max(distance, 0.0001));
+	}
+	return get_omni_attenuation(distance, inv_range, decay);
+}
+#else
+#define get_positional_attenuation get_omni_attenuation
+#endif
+
 // Reads one member of the light being processed.
 #ifndef FEW_LIGHTS
 #define OMNI_LIGHT(m_member) omni_lights.data[idx].m_member
@@ -556,7 +573,7 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	// Omni light attenuation.
 	vec3 light_rel_vec = OMNI_LIGHT(position) - vertex;
 	float light_length = length(light_rel_vec);
-	half omni_attenuation = get_omni_attenuation(light_length, OMNI_LIGHT(inv_radius), OMNI_LIGHT(attenuation));
+	half omni_attenuation = get_positional_attenuation(light_length, OMNI_LIGHT(inv_radius), OMNI_LIGHT(attenuation));
 
 	// Compute size.
 	half size = half(0.0);
@@ -862,7 +879,7 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	vec3 light_rel_vec = SPOT_LIGHT(position) - vertex;
 	float light_length = length(light_rel_vec);
 	hvec3 light_rel_vec_norm = hvec3(light_rel_vec / light_length);
-	half spot_attenuation = get_omni_attenuation(light_length, SPOT_LIGHT(inv_radius), SPOT_LIGHT(attenuation));
+	half spot_attenuation = get_positional_attenuation(light_length, SPOT_LIGHT(inv_radius), SPOT_LIGHT(attenuation));
 	vec3 spot_dir = SPOT_LIGHT(direction);
 	float cone_angle = SPOT_LIGHT(cone_angle);
 	float scos = max(dot(-vec3(light_rel_vec_norm), spot_dir), cone_angle);

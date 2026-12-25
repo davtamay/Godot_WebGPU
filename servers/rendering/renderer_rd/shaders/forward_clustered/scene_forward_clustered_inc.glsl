@@ -252,6 +252,12 @@ bool sc_single_reflection_probe() {
 
 // True when no directional light in view has more than one shadow split. The
 // other splits then repeat the first one and their code compiles out.
+// True when every omni and spot light in the scene has the default falloff,
+// lights every layer and is not static.
+bool sc_plain_positional_lights() {
+	return ((sc_packed_1() >> 31) & 1U) != 0;
+}
+
 bool sc_single_directional_split() {
 	return ((sc_packed_1() >> 30) & 1U) != 0;
 }
@@ -483,7 +489,7 @@ struct ImplementationData {
 	uint ss_effects_flags;
 	float ssao_light_affect;
 	float ssao_ao_affect;
-	uint pad1;
+	uint light_counts;
 
 	mat4 sdf_to_bounds;
 

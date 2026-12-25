@@ -331,7 +331,7 @@ private:
 			uint32_t ss_effects_flags;
 			float ssao_light_affect;
 			float ssao_ao_affect;
-			uint32_t pad1;
+			uint32_t light_counts; // Omni lights, and spot lights in the high half.
 
 			float sdf_to_bounds[16];
 

@@ -205,6 +205,9 @@ private:
 	FewLightCount few_omni_lights;
 	FewLightCount few_spot_lights;
 	uint32_t _few_lights_option(FewLightCount &r_count);
+	bool scene_has_only_plain_lights = true;
+	bool plain_lights_compiled = true;
+	uint64_t plain_lights_last_refused_msec = 0;
 	LightData *omni_lights = nullptr;
 	LightData *spot_lights = nullptr;
 	LightData *area_lights = nullptr;
@@ -885,6 +888,12 @@ public:
 	RID get_area_light_buffer() { return area_light_buffer; }
 	RID get_light_buffer() { return light_buffer; }
 	RID get_few_light_buffer() { return few_light_buffer; }
+	uint32_t get_omni_and_spot_light_counts() const { return omni_light_count | (spot_light_count << 16); }
+	// True while every omni and spot light in the scene has the default falloff,
+	// lights every layer and is not static: the scene shader then leaves the
+	// tests for those out. Turns true again only after a while, each change
+	// compiles pipelines.
+	bool has_only_plain_positional_lights();
 	// The scene's light count plus one, or 0 for more than MAX_FEW_LIGHTS.
 	uint32_t get_few_omni_lights() { return _few_lights_option(few_omni_lights); }
 	uint32_t get_few_spot_lights() { return _few_lights_option(few_spot_lights); }
