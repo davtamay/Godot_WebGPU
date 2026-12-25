@@ -1,0 +1,315 @@
+diff --git a/modules/webp/webp_common.cpp b/modules/webp/webp_common.cpp
+index cab5e939..e5245035 100644
+--- a/modules/webp/webp_common.cpp
++++ b/modules/webp/webp_common.cpp
+@@ -35,6 +35,13 @@
+ #include <webp/decode.h>
+ #include <webp/encode.h>
+ 
++#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(THREADS_ENABLED)
++// The browser unpacks the images of a game while it downloads; see
++// platform/web/js/engine/first_images.js.
++#define WEBP_FROM_BROWSER
++extern "C" int godot_js_first_image_take(const uint8_t *p_data, int p_length, int p_width, int p_height, uint8_t *p_target);
++#endif
++
+ namespace WebPCommon {
+ Vector<uint8_t> _webp_lossy_pack(const Ref<Image> &p_image, float p_quality) {
+ 	ERR_FAIL_COND_V(p_image.is_null() || p_image->is_empty(), Vector<uint8_t>());
+@@ -131,6 +138,11 @@ Ref<Image> _webp_unpack(const Vector<uint8_t> &p_buffer) {
+ 		ERR_FAIL_V_MSG(Ref<Image>(), "Error unpacking WebP image.");
+ 	}
+ 
++#ifdef WEBP_FROM_BROWSER
++	// Four channels for every image: what the browser hands over, and what the
++	// renderer would turn three into.
++	features.has_alpha = true;
++#endif
+ 	Vector<uint8_t> dst_image;
+ 	int datasize = features.width * features.height * (features.has_alpha ? 4 : 3);
+ 	dst_image.resize(datasize);
+@@ -138,6 +150,11 @@ Ref<Image> _webp_unpack(const Vector<uint8_t> &p_buffer) {
+ 	uint8_t *dst_w = dst_image.ptrw();
+ 
+ 	bool errdec = false;
++#ifdef WEBP_FROM_BROWSER
++	if (godot_js_first_image_take(r, size, features.width, features.height, dst_w) != 0) {
++		return memnew(Image(features.width, features.height, false, Image::FORMAT_RGBA8, dst_image));
++	}
++#endif
+ 	if (features.has_alpha) {
+ 		errdec = WebPDecodeRGBAInto(r, size, dst_w, datasize, 4 * features.width) == nullptr;
+ 	} else {
+diff --git a/platform/web/SCsub b/platform/web/SCsub
+index 749eb2c8..43b86390 100644
+--- a/platform/web/SCsub
++++ b/platform/web/SCsub
+@@ -130,6 +130,7 @@ sys_env.Depends(build[0], sys_env["JS_EXTERNS"])
+ 
+ engine = [
+     "js/engine/features.js",
++    "js/engine/first_images.js",
+     "js/engine/preloader.js",
+     "js/engine/pipeline_pack.js",
+     "js/engine/startup.js",
+diff --git a/platform/web/js/engine/engine.js b/platform/web/js/engine/engine.js
+index 4fd941c8..d4bfd499 100644
+--- a/platform/web/js/engine/engine.js
++++ b/platform/web/js/engine/engine.js
+@@ -409,6 +409,8 @@ const Engine = (function () {
+ 				return me.init().then(function () {
+ 					// A build without WebGPU needs the whole pack.
+ 					return me.rtenv && !me.rtenv['streamToFS'] ? preloader.streamed : null;
++				}).then(function () {
++					return WebFirstImages.ready();
+ 				}).then(function () {
+ 					if (!me.rtenv) {
+ 						return Promise.reject(new Error('The engine must be initialized before it can be started'));
+@@ -448,6 +450,9 @@ const Engine = (function () {
+ 						WebGPUStartup['mark']('main_start');
+ 						me.rtenv['callMain'](me.config.args);
+ 						WebGPUStartup['mark']('main_returned');
++						if (window['__godotFirstImages']) {
++							window['__godotFirstImages']['finish']();
++						}
+ 						const streamed = preloader.streamed;
+ 						preloader.streamed = null;
+ 						// The engine loads the scene once its pack is whole.
+diff --git a/platform/web/js/engine/first_images.js b/platform/web/js/engine/first_images.js
+new file mode 100644
+index 00000000..f8215b5d
+--- /dev/null
++++ b/platform/web/js/engine/first_images.js
+@@ -0,0 +1,165 @@
++/**
++ * Lets the browser unpack the WebP images of a game's pack.
++ *
++ * An engine without threads unpacks them one by one while the page stands
++ * still. The browser has the same decoder, native and on its own threads, and
++ * can start as soon as an image has arrived, long before the engine asks for
++ * it. The engine takes the finished pixels (godot_js_first_image_take) and
++ * unpacks whatever is not here itself, so nothing depends on this.
++ *
++ * Builds with threads do it in the engine (WebGPUFirstImages).
++ */
++const WebFirstImages = { // eslint-disable-line no-unused-vars
++	// Unpacked pixels held for the engine, at most.
++	MEMORY_LIMIT: 128 * 1024 * 1024,
++	// Smaller ones cost more to hand over than to unpack.
++	SMALLEST: 128,
++	// The engine starts after this long even if the browser is still busy.
++	WAIT_MS: 1000,
++	HEADER: 52,
++
++	memory: 0,
++	unpacked: new Map(),
++	pending: [],
++	stats: { 'found': 0, 'unpacked': 0, 'taken': 0, 'failed': 0, 'first_ms': 0, 'last_ms': 0, 'waited_ms': 0 },
++
++	enabled: function () {
++		return typeof window !== 'undefined' && !window['crossOriginIsolated'] && typeof window['ImageDecoder'] === 'function'
++			&& window.location.search.indexOf('nofirstimages') < 0;
++	},
++
++	// The engine knows an image only by its bytes.
++	key: function (bytes, at, length) {
++		let hash = 0x811c9dc5;
++		const step = Math.max(1, Math.floor(length / 509));
++		for (let i = 0; i < length; i += step) {
++			hash = Math.imul(hash ^ bytes[at + i], 0x01000193) >>> 0;
++		}
++		return `${length}:${hash}`;
++	},
++
++	unpack: function (data, width, height) {
++		const me = WebFirstImages;
++		const key = me.key(data, 0, data.length);
++		me.memory += width * height * 4;
++		me.stats['found']++;
++		me.stats['first_ms'] = me.stats['first_ms'] || performance.now();
++		const decoder = new window['ImageDecoder']({
++			'data': data,
++			'type': 'image/webp',
++			'colorSpaceConversion': 'none',
++			'premultiplyAlpha': 'none',
++		});
++		me.pending.push(decoder['decode']().then(function (result) {
++			const image = result['image'];
++			const pixels = new Uint8Array(width * height * 4);
++			if (image['codedWidth'] !== width || image['codedHeight'] !== height) {
++				throw new Error('Not the size the pack recorded');
++			}
++			return image['copyTo'](pixels, { 'format': 'RGBA' }).then(function () {
++				image['close']();
++				decoder['close']();
++				me.unpacked.set(key, pixels);
++				me.stats['unpacked']++;
++				me.stats['last_ms'] = performance.now();
++			});
++		}).catch(function (error) {
++			me.stats['failed']++;
++			me.stats['error'] = String(error);
++		}));
++	},
++
++	// Follows a pack while it arrives. Returns a function to call with the
++	// pack's buffer and how much of it is there.
++	follow: function () {
++		const me = WebFirstImages;
++		let at = 0; // Everything before was looked at.
++		return function (bytes, length) {
++			const u32 = function (offset) {
++				return (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;
++			};
++			while (at + me.HEADER <= length) {
++				// Files in a pack start at multiples of 4 at least: "GST2", version 1.
++				if (bytes[at] !== 0x47 || u32(at) !== 0x32545347 || u32(at + 4) !== 1 || u32(at + 36) !== 2) {
++					at += 4;
++					continue;
++				}
++				let width = bytes[at + 40] | (bytes[at + 41] << 8);
++				let height = bytes[at + 42] | (bytes[at + 43] << 8);
++				const count = u32(at + 44) + 1;
++				let offset = at + me.HEADER;
++				const images = [];
++				let valid = width > 0 && height > 0 && count <= 16;
++				for (let i = 0; valid && i < count; i++) {
++					if (offset + 4 > length) {
++						return; // Not all here yet.
++					}
++					const size = u32(offset);
++					if (size < 12 || offset + 4 + size > bytes.length) {
++						valid = false;
++						break;
++					}
++					if (offset + 4 + size > length) {
++						return;
++					}
++					if (u32(offset + 4) !== 0x46464952) { // "RIFF"
++						valid = false;
++						break;
++					}
++					if (Math.min(width, height) >= me.SMALLEST) {
++						images.push([offset + 4, size, width, height]);
++					}
++					offset += 4 + size;
++					width = Math.max(1, width >> 1);
++					height = Math.max(1, height >> 1);
++				}
++				if (!valid) {
++					at += 4;
++					continue;
++				}
++				for (const image of images) {
++					if (me.memory + image[2] * image[3] * 4 <= me.MEMORY_LIMIT) {
++						me.unpack(bytes.slice(image[0], image[0] + image[1]), image[2], image[3]);
++					}
++				}
++				at = (offset + 3) & ~3;
++			}
++		};
++	},
++
++	// Resolves when the images are there. While the engine starts nothing can
++	// be handed over from the browser, so they have to be there before.
++	ready: function () {
++		const me = WebFirstImages;
++		if (me.pending.length === 0) {
++			return Promise.resolve();
++		}
++		const begin = performance.now();
++		window['__godotFirstImages'] = {
++			'take': function (heap, at, length, width, height, target) {
++				const key = me.key(heap, at, length);
++				const pixels = me.unpacked.get(key);
++				if (!pixels || pixels.length !== width * height * 4) {
++					return 0;
++				}
++				heap.set(pixels, target);
++				me.unpacked.delete(key);
++				me.stats['taken']++;
++				return 1;
++			},
++			// What the first scene did not use.
++			'finish': function () {
++				me.unpacked.clear();
++			},
++			'stats': me.stats,
++		};
++		return Promise.race([
++			Promise.all(me.pending),
++			new Promise(function (resolve) {
++				setTimeout(resolve, me.WAIT_MS);
++			}),
++		]).then(function () {
++			me.stats['waited_ms'] = performance.now() - begin;
++		});
++	},
++};
+diff --git a/platform/web/js/engine/preloader.js b/platform/web/js/engine/preloader.js
+index 5d7bf216..ab9feab4 100644
+--- a/platform/web/js/engine/preloader.js
++++ b/platform/web/js/engine/preloader.js
+@@ -322,6 +322,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
+ 		let validator = '';
+ 		let resumable = false;
+ 		let attempts = 0;
++		let followImages = file.endsWith('.pck') && WebFirstImages.enabled() ? WebFirstImages.follow() : null;
+ 
+ 		function append(chunk) {
+ 			if (length + chunk.length > bytes.length) {
+@@ -332,6 +333,9 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
+ 			bytes.set(chunk, length);
+ 			length += chunk.length;
+ 			status.loaded = length;
++			if (followImages) {
++				followImages(bytes, length);
++			}
+ 			if (timing) {
+ 				timing['decoded_bytes'] = length;
+ 			}
+@@ -388,6 +392,9 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
+ 				decoder.writer.abort().catch(noop);
+ 			}
+ 			decoder = decode ? newDecoder() : null;
++			if (length > 0) {
++				followImages = null; // The rest is up to the engine.
++			}
+ 			length = 0;
+ 			wire = 0;
+ 			status.loaded = 0;
+diff --git a/platform/web/js/libs/library_godot_webgpu.js b/platform/web/js/libs/library_godot_webgpu.js
+index e331822f..3a2e43c7 100644
+--- a/platform/web/js/libs/library_godot_webgpu.js
++++ b/platform/web/js/libs/library_godot_webgpu.js
+@@ -332,6 +332,14 @@ const GodotWebGPU = {
+ 		return !GodotWebGPUStream.waiting && window.location.search.indexOf('nofirstimages') < 0 ? 1 : 0;
+ 	},
+ 
++	// See js/engine/first_images.js.
++	godot_js_first_image_take__deps: ['$GodotRuntime'],
++	godot_js_first_image_take__sig: 'ipiiip',
++	godot_js_first_image_take: function (p_data, p_length, p_width, p_height, p_target) {
++		const images = window['__godotFirstImages'];
++		return images ? images['take'](HEAPU8, p_data, p_length, p_width, p_height, p_target) : 0;
++	},
++
+ 	// WebGL fallback: scene shaders compile in parallel (?noglparallel).
+ 	godot_js_webgl_compile_in_parallel__sig: 'i',
+ 	godot_js_webgl_compile_in_parallel: function () {
+diff --git a/scene/resources/compressed_texture.cpp b/scene/resources/compressed_texture.cpp
+index 14398ff0..af8abf55 100644
+--- a/scene/resources/compressed_texture.cpp
++++ b/scene/resources/compressed_texture.cpp
+@@ -348,6 +348,11 @@ Ref<Image> CompressedTexture2D::load_image_from_file(Ref<FileAccess> f) {
+ 
+ 			// The format will actually be the format of the header,
+ 			// as it may have changed on compression.
++			if (format == Image::FORMAT_RGB8 && img->get_format() == Image::FORMAT_RGBA8) {
++				// Unpacked with a fourth channel already, which the renderer
++				// would add next: do not take it out in between.
++				format = Image::FORMAT_RGBA8;
++			}
+ 			if (format != img->get_format()) {
+ 				// Convert the image to the desired format.
+ 				// Note: We are not decompressing the image here, just changing its format.
