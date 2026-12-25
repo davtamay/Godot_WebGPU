@@ -1,0 +1,266 @@
+# Run-time shader fallback (roadmap item 2)
+
+Status: standalone prototype done and measured on a desktop CPU. No engine code
+has changed. The Galaxy S25 run and the go-ahead for the engine work are open.
+
+## The problem
+
+`ShaderRD` builds a shader version from GLSL templates plus the material's own
+code. The export runs glslang, about 25 SPIR-V passes and Tint on every
+version it can find, and ships the WGSL. A version it did not find
+(`StandardMaterial3D.new()` with a new feature set, a shader written as text at
+run time) reaches `_compile_version_start`, which prints an error and returns.
+The web build has no compiler: `modules/glslang` is only built for Vulkan,
+D3D12 and Metal, and Tint has only ever run as a program on the export machine.
+
+What the player then sees is not always "nothing", as
+`webgpu-game-authors.md` says. By the code, both 3D renderers replace a
+material whose `shader_data->is_valid()` is false with the default material
+(`_geometry_instance_add_surface`), so the object is drawn in plain grey, and
+only its next-pass and overlay materials are left out.
+
+## Proposed design
+
+### Parts
+
+| Part | Where | Native or ours |
+|---|---|---|
+| Module: glslang + SPIR-V passes + Tint, one C function | its own `.wasm`, built separately from the engine | glslang and Tint are third-party; the passes are the baker's own source files |
+| Worker | `shader_worker.js` | Web Worker, `WebAssembly` |
+| Loader glue: starts the worker, caches results | new file under `platform/web/js/libs/` | `fetch`, Cache Storage |
+| Pending state and request queue | `ShaderRD`, small | ours |
+| Building a container from SPIR-V + WGSL | `drivers/webgpu/` | ours |
+
+### What runs, and where
+
+1. The render thread asks for a version. The cache has no file for the group.
+   The version becomes **pending**. No RID, pipeline or uniform set is created.
+2. `ShaderRD` builds the GLSL of the variants the renderer needs first and
+   applies the baker's source changes. The glue hashes stage, GLSL and module
+   version, and looks in Cache Storage. A hit skips to step 5.
+3. On the first real miss of the session the glue fetches the module
+   (streaming compile) and starts the worker. Later misses reuse it. The worker
+   ends after 30 s without work, which returns its memory.
+4. The worker compiles stage by stage and posts back WGSL plus the SPIR-V as
+   glslang wrote it. The glue stores both.
+5. The engine takes finished results from a queue at the start of a frame, on
+   the render thread. It reflects the SPIR-V exactly as the exporter does,
+   builds the same container, creates the shader, and marks the version ready.
+6. The materials that use it are updated and their instances marked dirty, as
+   after `shader_set_code`. From here on the shader is an ordinary one:
+   patches 256 and 269 cover the browser's own pipeline compile.
+
+Strings and byte arrays are copied between the engine heap, the page and the
+worker. The worker owns the module's memory; nothing in the engine points into
+it. A result for a version that was freed or changed meanwhile is dropped, by a
+generation number.
+
+### Pending is its own state
+
+Patch 269 skips the draws of a pipeline that is compiling. It starts from a
+pipeline, and a pending version has none, nor a shader RID. Letting null RIDs
+through instead fails in three places:
+
+- `_create_pipeline` reports an error on a null shader.
+- `PipelineHashMapRD::get_pipeline` stores an empty RID for a pipeline that
+  could not be made and never tries again.
+- `update_parameters` cannot build the material's uniform set.
+
+So a version is one of four things: **ready**, **pending**, **failed** (the
+present error, once), or a **hole** (a variant the exporter left out because
+the platform cannot express it, which must never start a compile). The
+renderers get one new question, `is_pending()`, at the places that now fall
+back to the default material: pending means leave the surface out, but still
+register the instance as a user of the material. That registration is what
+brings the object back when the shader is ready.
+
+Users that cannot leave a draw out need a decision each: canvas items skip the
+item, a sky keeps the previous or the clear colour, particle and fog shaders
+wait to start. What the renderer draws once and keeps (SDFGI, one-shot
+reflection probes) must be drawn again, as in patch 431.
+
+### Only the variants that are needed
+
+A scene material has 28 baked variants on either renderer; a first draw uses
+two (colour, and depth or shadow). Those two are requested first. Others follow
+when the renderer asks for them. When one arrives late, the pipelines stored as
+empty for its version are forgotten, so that they are tried again.
+
+### Matching the baked output
+
+- The module compiles the same files as the exporter: the vendored glslang and
+  `spirv_preprocess.cpp` directly, and the passes and their order lifted out of
+  `rendering_shader_container_webgpu.cpp` by `extract_passes.py`, which stops
+  the build when a boundary moves. The engine patch should move them to a file
+  of their own that both compile.
+- `prepare_stage_sources`, which edits the GLSL before a bake, is editor-only
+  code today. It has to move to `drivers/webgpu/` so that a run-time compile
+  gets the same edits. Without it a scene shader is compiled without
+  `WEBGPU_SCENE_BAKE`.
+- The module's version is a hash of its file. It is part of the cache key, and
+  the exporter refuses a module that does not belong to the engine build.
+
+### Nothing extra without a miss
+
+The export writes the module's files beside the game and their name, size and
+hash into the page's configuration. Nothing fetches them until step 3: no
+preload, no entry in the PWA's list of files to cache. A gate exports the
+fixtures, plays them and fails on any request for the module.
+
+### Misses in development
+
+A debug export writes each miss to the console, with the shader's name, the
+material's path if it has one, and the wait it caused. It also collects the
+material's shader code, and the page can save the list as
+`res://webgpu_shaders.missed`, the way pipelines are recorded today. The next
+export compiles every shader in that file, so a miss found in testing is a
+baked shader in release. This part works without the module and is worth having
+even if the module is dropped.
+
+### Security
+
+The worker compiles shader text the game itself produced. A page with a strict
+content security policy must allow `wasm-unsafe-eval` and its own workers,
+which the engine needs already in the threaded build. If the worker or module
+does not load, versions fail with the present error.
+
+## Alternatives
+
+| Approach | For | Against | Verdict |
+|---|---|---|---|
+| **A. Separate module, loaded on a miss** | Any shader; nothing extra without a miss; works offline once cached | A second toolchain to build and keep in step; new pending state | Proposed |
+| B. glslang and Tint inside the engine | No worker protocol; simplest engine code | Every player pays for it, against a roadmap that wants a smaller download; compiles on engine threads, and on the page's main thread in the single-threaded build | No |
+| C. Ship an ubershader for standard materials | No wait at all; no compiler | Custom shaders not covered; feature sets change bindings and render modes, so it is a family of large shaders; slow on phones | No |
+| D. Compile on a server | Smallest client | Hosting, latency, offline play breaks, shader text leaves the device | No |
+| E. Record misses and bake them | Small; no wait for players; no new runtime | Only finds what testing plays; cannot help shaders made from player data | **Do it as well**, and first |
+| F. naga or another GLSL to WGSL translator | One step, perhaps smaller | Different bindings and code from the baked shaders; Godot's GLSL uses features to be proven one by one | No |
+
+A and E answer different questions. E removes the misses a developer can find.
+A covers the ones nobody can: user-made shaders, and materials that depend on
+data.
+
+## Prototype results
+
+Measured on 2026-12-25. The code is in `misc/webgpu_scripts/shader_module/`.
+
+### Size
+
+Brotli 11. The small build is the proposed one.
+
+| Build | `.wasm` | `.wasm`, Brotli | `.js` and worker, Brotli | Download |
+|---|---|---|---|---|
+| Small, `-Oz` | 3,371,485 | 874,312 | 4,455 | **878,767 bytes (0.88 MB)** |
+| Fast, `-O2` | 5,762,897 | 1,165,032 | 4,757 | 1,169,789 bytes (1.17 MB) |
+
+A build from freshly fetched sources in another folder came to 873,403 bytes
+for the `.wasm` and passed the same checks. The two differ in length because
+144 source paths of the build folder are stored in the file. They have to be
+mapped away (`-ffile-prefix-map`) before the module's hash can serve as its
+version.
+
+### Compile time on a desktop
+
+Headless Chromium on 4 cores of an Intel Xeon server, idle. Median of five cold
+runs; each run gets a module copy with different bytes, because the browser
+otherwise shares compiled code between runs. The download is not included.
+
+| Work | Small build | Fast build |
+|---|---|---|
+| First lit Mobile material: colour and shadow, 4 stages | **794 ms** | 755 ms |
+| The same with its fallback shaders, 8 stages | 1,017 ms | 1,007 ms |
+| First lit Forward+ material: colour and depth, 4 stages | 995 ms | 962 ms |
+| Mobile colour and shadow again, module warm | 200 ms | 216 ms |
+| All 56 Mobile stages of one material, one run | 3,920 ms | 3,387 ms |
+
+Compiling the module (about 13 ms small, 43 ms fast) and starting the worker
+(5 ms) come on top. Most of a first compile is the browser preparing the
+module's own functions, so later materials cost about a quarter. The module's
+heap reaches 46 MB for Mobile and 67 MB for Forward+. The fast build gains 5% on
+a first miss for 290 KB more, which is why the small one is proposed.
+
+### Match with the baked output
+
+`verify.mjs` compiles the GLSL that real bakes of the test fixture used and
+compares the results with what the exporter shipped.
+
+| Check, small build | Mobile | Forward+ |
+|---|---|---|
+| Distinct shader stages | 588 | 720 |
+| SPIR-V identical to the byte | 588 | 720 |
+| Binding layout and constant IDs equal | 588 (5,197 entries) | 720 (7,797 entries) |
+| WGSL identical to the byte | 533 | 686 |
+| WGSL identical except for the order of functions | 55 | 34 |
+| Failed or crashed | 0 | 0 |
+| Fixture picture, pixels that differ | 0 | 0 |
+
+Tint does not write functions in a fixed order, and the native exporter has the
+same variation from run to run. The check was shown to fail on a changed number
+and on a moved binding. The fast build passes on all 1,308 stages too.
+
+The pictures were made by replacing the WGSL in an export with the module's and
+drawing both exports on SwiftShader. The fixture has a lit box, a glass sphere,
+a shadow, a sky and a label; particles were left out because they move. An
+earlier small build made that WGSL; the final build's differs from it only in
+the order of functions.
+
+### Not measured
+
+- **Galaxy S25.** No phone could be reached from the machine that did this.
+- Other GPUs and browsers, in particular Safari.
+- The browser's own compile of the WGSL, which comes after the module's work
+  and is the same for a baked shader.
+
+### Running it on a Galaxy S25
+
+`bench.html` runs both builds and writes a result that can be copied. To make
+the folder it needs, from a checkout with `emcc` active:
+
+```bash
+M=misc/webgpu_scripts/shader_module; W=../shader-module-work
+bash $M/build.sh $W -Oz && bash $M/build.sh $W -O2
+mkdir -p $W/page/Oz $W/page/O2
+cp $W/build-Oz/godot_shader_module.{js,wasm} $W/page/Oz/
+cp $W/build-O2/godot_shader_module.{js,wasm} $W/page/O2/
+cp $M/bench.html $W/page/index.html; cp $M/shader_worker.js $W/page/
+```
+
+`bench_corpus.json` goes beside `index.html`. `make_corpus.py bench` makes it
+from a bake by an editor that has the scratch patch `corpus-dump.patch`; no
+shipped code contains that patch.
+
+1. Connect the phone by USB with USB debugging on.
+2. `python misc/webgpu_scripts/serve.py $W/page`
+3. `adb reverse tcp:8060 tcp:8060`
+4. Open `http://localhost:8060` in Chrome on the phone. Leave the phone cool,
+   above 50% charge, power saving off, and the page in front.
+5. Wait for "Done", press "Copy results", and send the text.
+
+### When to drop it
+
+Wait on a phone = download of 0.88 MB + "Total after the download" on the page.
+At 20 Mbit/s the download is about 0.35 s, at 5 Mbit/s about 1.4 s. Proposed
+limits for the first lit Mobile material, small build:
+
+- up to 3 s after the download: go on;
+- 3 to 6 s: only as an export option that is off by default;
+- more than 6 s, or a crash: drop the module and keep the miss log (E).
+
+Later sessions read the WGSL from the cache and wait for neither.
+
+A side finding: a Forward+ export on a device whose sampled-texture limit is 16
+falls back to Mobile and then misses every scene shader. The module would be
+needed for all of them there. Baking both renderers is the better cure.
+
+## Order of the engine work, if approved
+
+1. Miss log and `webgpu_shaders.missed` (E). Useful alone.
+2. Shared pass and source-preparation files. No behaviour change; the bake
+   census and `verify.mjs` prove it.
+3. Pending state, with a stub that never finishes: the object is absent, the
+   console clean.
+4. Glue, worker, cache and export option.
+5. Gates: zero requests without a miss; a miss becomes visible and matches the
+   baked picture; module missing or crashing gives the present error.
+
+`shader_rd.cpp`, `material_storage.cpp` and the two forward renderers are
+shared files, so 1 and 3 need `[shared]` patches and allowlist entries.

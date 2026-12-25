@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Shader module benchmark</title>
+<meta name="claude:search" content="A benchmark page for a WebAssembly shader compiler. It downloads the module, compiles Godot scene shaders from GLSL to WGSL in a web worker and shows download, start and compile times, with a button that copies the results.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#04140d,#eafff5);--band:#00a86b;--soft:light-dark(#ffd6e0,#4a2430)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
+header{background:var(--band);color:#04140d;padding:28px 20px}
+h1{font-size:34px;line-height:1.05;margin:0 0 8px}h2{font-size:20px;margin:0 0 8px}
+header p{margin:0;max-width:60ch}
+section{padding:20px;max-width:900px}
+#state{background:var(--soft);max-width:none;font-weight:600}
+table{border-collapse:collapse;width:100%}td,th{text-align:right;padding:6px 4px;border-bottom:1px solid color-mix(in srgb,var(--ink) 20%,transparent)}
+td:first-child,th:first-child{text-align:left}
+.wide{overflow-x:auto}.wide td,.wide th{white-space:nowrap}.wide td:first-child{white-space:normal;min-width:11em}
+button{font:inherit;font-weight:700;min-height:44px;padding:0 20px;border:0;background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.5}button:focus-visible{outline:3px solid var(--band);outline-offset:3px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+</style></head><body>
+<header><h1>Shader module benchmark</h1>
+<p>Compiles real Godot scene shaders from GLSL to WGSL on this device. Keep the page visible until it says done, one to three minutes.</p></header>
+<section id="state" role="status">Starting</section>
+<section><h2>First missing material</h2><table id="summary"></table></section>
+<section><h2>Each set of shaders</h2><div class="wide" tabindex="0" role="region" aria-label="Times for each set"><table id="sets"></table></div></section>
+<section><button id="copy" disabled>Copy results</button> <button id="again" disabled>Run again</button><pre id="json"></pre></section>
+<script>
+{
+	const $ = (id) => document.getElementById(id);
+	const say = (text) => { $('state').textContent = text; };
+	const ms = (value) => (value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${value.toFixed(1)} ms`);
+	const row = (cells, tag = 'td') => {
+		const tr = document.createElement('tr');
+		for (const cell of cells) {
+			const td = document.createElement(tag);
+			td.textContent = cell;
+			tr.append(td);
+		}
+		return tr;
+	};
+	const median = (values) => [...values].sort((a, b) => a - b)[values.length >> 1];
+
+	class Compiler {
+		constructor(module, script) {
+			this.waiting = new Map();
+			this.id = 0;
+			this.worker = new Worker('shader_worker.js');
+			this.ready = new Promise((resolve, reject) => {
+				this.worker.onerror = (event) => reject(new Error(event.message || 'the worker did not start'));
+				this.worker.onmessage = ({ data }) => {
+					if (data.type === 'ready') {
+						resolve(data.instantiateMs);
+					} else if (data.type === 'error') {
+						reject(new Error(data.message));
+					} else {
+						this.waiting.get(data.id)(data);
+						this.waiting.delete(data.id);
+					}
+				};
+			});
+			this.worker.postMessage({ type: 'load', script, wasm: module });
+		}
+		compile(stage) {
+			return new Promise((resolve) => {
+				this.waiting.set(++this.id, resolve);
+				this.worker.postMessage({ type: 'compile', id: this.id, stage: stage.stage, glsl: stage.glsl, clientVersion: 100, spirvVersion: stage.spirv_version });
+			});
+		}
+	}
+
+	const sum = (values) => values.reduce((a, b) => a + b, 0);
+
+	// At a first miss the browser has compiled none of the module's functions.
+	// It would share them between workers that run the same bytes, so every cold
+	// run gets a copy that differs in an ignored custom section.
+	const COLD_RUNS = 5;
+
+	function salted(bytes) {
+		const section = new Uint8Array(12);
+		section.set([0, 10, 1, 115]);
+		crypto.getRandomValues(section.subarray(4));
+		const copy = new Uint8Array(bytes.byteLength + section.length);
+		copy.set(new Uint8Array(bytes));
+		copy.set(section, bytes.byteLength);
+		return copy;
+	}
+
+	async function measureSet(set, build, bytes, script) {
+		const entry = { name: set.name, stages: set.stages.length, compile: [], start: [], first: [], failed: 0, heap_mb: 0 };
+		const pass = async (compiler) => {
+			const start = performance.now();
+			const stages = [];
+			for (const stage of set.stages) {
+				const sent = performance.now();
+				const answer = await compiler.compile(stage);
+				stages.push({ wall_ms: performance.now() - sent, ms: answer.ms });
+				entry.failed += answer.status !== 0;
+				entry.heap_mb = Math.max(entry.heap_mb, answer.heap / 1048576);
+			}
+			return { wall_ms: performance.now() - start, stages };
+		};
+		const large = set.stages.length > 20;
+		for (let i = 0; i < (large ? 1 : COLD_RUNS); i++) {
+			say(`${build}: ${set.name}, run ${i + 1}`);
+			const copy = salted(bytes);
+			const compileStart = performance.now();
+			const module = await WebAssembly.compile(copy);
+			entry.compile.push(performance.now() - compileStart);
+			const compiler = new Compiler(module, script);
+			entry.start.push(await compiler.ready);
+			const first = await pass(compiler);
+			entry.first.push(first.wall_ms);
+			entry.stage_ms = first.stages.map((s) => +s.wall_ms.toFixed(1));
+			entry.split_ms = [0, 1, 2].map((step) => sum(first.stages.map((s) => s.ms[step])));
+			if (i === 0 && !large) {
+				await pass(compiler);
+				await pass(compiler);
+				entry.later_ms = (await pass(compiler)).wall_ms;
+			}
+			compiler.worker.terminate();
+		}
+		entry.compile_ms = median(entry.compile);
+		entry.start_ms = median(entry.start);
+		entry.first_ms = median(entry.first);
+		return entry;
+	}
+
+	async function run() {
+		$('copy').disabled = $('again').disabled = true;
+		say('Loading the shaders');
+		const sets = await (await fetch('bench_corpus.json')).json();
+		const result = { date: new Date().toISOString(), agent: navigator.userAgent, cores: navigator.hardwareConcurrency, builds: [] };
+		if (navigator.userAgentData) {
+			result.device = await navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion', 'fullVersionList']);
+		}
+		for (const [folder, label] of [['Oz', 'Small build'], ['O2', 'Fast build']]) {
+			say(`${label}: loading the module`);
+			const start = performance.now();
+			const bytes = await (await fetch(`${folder}/godot_shader_module.wasm`, { cache: 'no-store' })).arrayBuffer();
+			const fetched = performance.now();
+			const build = { folder, label, bytes: bytes.byteLength, fetch_ms: fetched - start, sets: [] };
+			result.builds.push(build);
+			for (const set of sets) {
+				build.sets.push(await measureSet(set, label, bytes, new URL(`${folder}/godot_shader_module.js`, location.href).href));
+				show(result);
+			}
+		}
+		say('Done. Copy the results and paste them into the chat.');
+		window.benchResult = result;
+		$('copy').disabled = $('again').disabled = false;
+	}
+
+	const wait = (build) => build.sets[0].compile_ms + build.sets[0].start_ms + build.sets[0].first_ms;
+
+	function show(result) {
+		const line = (label, value) => row([label, ...result.builds.map(value)]);
+		$('summary').replaceChildren(
+			row(['', ...result.builds.map((b) => b.label)], 'th'),
+			line('File, not compressed', (b) => `${(b.bytes / 1048576).toFixed(2)} MB`),
+			line('Compile the module', (b) => ms(b.sets[0].compile_ms)),
+			line('Start the worker', (b) => ms(b.sets[0].start_ms)),
+			line(`Compile the material's ${result.builds[0].sets[0].stages} shader stages`, (b) => ms(b.sets[0].first_ms)),
+			line('Total after the download', (b) => ms(wait(b))),
+		);
+		$('sets').replaceChildren(row(['Set', 'Stages', 'First', 'Later', 'glslang', 'Tint', 'Failed'], 'th'),
+			...result.builds.flatMap((b) => b.sets.map((s) => row([`${s.name} (${b.label.toLowerCase()})`, s.stages, ms(s.first_ms), s.later_ms ? ms(s.later_ms) : '-', ms(s.split_ms[0]), ms(s.split_ms[2]), s.failed]))));
+		$('json').textContent = JSON.stringify(result, (_, value) => (typeof value === 'number' ? +value.toFixed(1) : value));
+	}
+
+	const go = () => run().catch((error) => { say(`Failed: ${error.message}`); window.benchResult = { error: String(error) }; $('again').disabled = false; });
+	$('again').onclick = go;
+	$('copy').onclick = () => navigator.clipboard.writeText($('json').textContent).then(() => say('Copied.'), () => say('Copying was refused: select the text below instead.'));
+	go();
+}
+</script></body></html>
