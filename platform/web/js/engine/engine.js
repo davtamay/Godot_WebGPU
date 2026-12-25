@@ -410,6 +410,8 @@ const Engine = (function () {
 					// A build without WebGPU needs the whole pack.
 					return me.rtenv && !me.rtenv['streamToFS'] ? preloader.streamed : null;
 				}).then(function () {
+					return WebFirstImages.ready();
+				}).then(function () {
 					if (!me.rtenv) {
 						return Promise.reject(new Error('The engine must be initialized before it can be started'));
 					}
@@ -448,6 +450,9 @@ const Engine = (function () {
 						WebGPUStartup['mark']('main_start');
 						me.rtenv['callMain'](me.config.args);
 						WebGPUStartup['mark']('main_returned');
+						if (window['__godotFirstImages']) {
+							window['__godotFirstImages']['finish']();
+						}
 						const streamed = preloader.streamed;
 						preloader.streamed = null;
 						// The engine loads the scene once its pack is whole.

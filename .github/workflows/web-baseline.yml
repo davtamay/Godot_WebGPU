@@ -316,7 +316,7 @@ jobs:
       - name: Validate content integrity and startup caching
         run: |
           python -m venv "$RUNNER_TEMP/content-python"
-          "$RUNNER_TEMP/content-python/bin/python" -m pip install brotli zstandard
+          "$RUNNER_TEMP/content-python/bin/python" -m pip install brotli pillow zstandard
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-shader-dictionary.py
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-shader-dictionary-lifetime.py
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-partition-content.py
@@ -341,6 +341,7 @@ jobs:
           node "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-background-download.mjs" "$RUNNER_TEMP/content-browser" chromium
           node "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-fullscreen-browser.mjs" "$RUNNER_TEMP/content-browser"
           node "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-streamed-pack.mjs" chromium
+          "$RUNNER_TEMP/content-python/bin/python" "$GITHUB_WORKSPACE/misc/webgpu_scripts/test-first-images.py" "$RUNNER_TEMP/content-browser"
 
   # The checks the upstream-sync workflow runs after a replay, run on every
   # push instead, so a commit that would block the next Monday replay is
