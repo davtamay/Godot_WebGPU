@@ -1164,6 +1164,7 @@ public:
 
 	/* LIGHTMAP INSTANCE */
 
+	bool has_several_lightmap_instances() const { return lightmap_instance_owner.get_rid_count() > 1; }
 	bool owns_lightmap_instance(RID p_rid) { return lightmap_instance_owner.owns(p_rid); }
 
 	virtual RID lightmap_instance_create(RID p_lightmap) override;

@@ -233,6 +233,13 @@ bool sc_skip_directional_split_blend() {
 	return ((sc_packed_1() >> 27) & 1U) != 0;
 }
 
+// With at most one lightmap in the scene its index is always 0. That spares
+// shading languages that cannot index an array of textures with a variable a
+// copy of the sampling code for every texture of the array.
+uint sc_lightmap_index(uint index) {
+	return ((sc_packed_1() >> 28) & 1U) != 0 ? 0 : index;
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;
