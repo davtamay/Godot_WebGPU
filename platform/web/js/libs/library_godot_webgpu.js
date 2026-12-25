@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-/* global WebGPU, GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold, GodotWebGPUStream, _wgpuTextureRelease */ // WebGPU + _wgpuTextureRelease: emdawnwebgpu port; GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold: emitted from the $-objects below at link time.
+/* global WebGPU, GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold, GodotWebGPUStream, GodotWebGPULateShaders, _wgpuTextureRelease */ // WebGPU + _wgpuTextureRelease: emdawnwebgpu port; GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold, GodotWebGPULateShaders: emitted from the $-objects below at link time.
 
 const GodotWebGPU = {
 	/**
@@ -966,6 +966,295 @@ const GodotWebGPU = {
 		if (first) {
 			GodotRuntime.print('WebGPU: this page keeps a list of the shaders the export did not bake. Run __godotWebGPUSaveMissedShaders() in the browser console, put the file in the project folder as webgpu_shaders.missed and export again to bake them.');
 		}
+	},
+
+	/**
+	 * Compiles the shaders the export did not bake, in a worker that runs the
+	 * shader module (misc/webgpu_scripts/shader_module). The page fetches the
+	 * module at the first shader that is not in its own cache, so a game
+	 * without such shaders requests nothing. The engine asks for a stage and
+	 * collects the finished ones once per frame.
+	 *
+	 * Names that the worker or the page configuration also use are quoted,
+	 * because Closure renames the others.
+	 */
+	$GodotWebGPULateShaders__deps: ['$GodotRuntime'],
+	$GodotWebGPULateShaders: {
+		STATUS_NO_ANSWER: 5, // The module's own values end at 4 (crashed).
+		// This many times in a row without a stage to show for it, the module
+		// failed to load or its worker died. After that it is left alone.
+		MAX_FAILURES: 3,
+		STAGE_TIMEOUT_MS: 60000,
+		IDLE_MS: 30000, // Then the worker ends, which frees its memory.
+		MAX_STORED_STAGES: 2000,
+
+		module: null, // Promise of the compiled WebAssembly.Module.
+		failures: 0,
+		worker: null,
+		idle_timer: 0,
+		running: false,
+		queue: [], // One stage at a time is sent, so a crash loses only that one.
+		unfinished: new Map(), // Stages of different shaders are often the same.
+		finished: [],
+
+		config: function () {
+			return Module['webGPUShaderModule'];
+		},
+
+		load_module: async function () {
+			const config = GodotWebGPULateShaders.config();
+			const response = await fetch(config['wasm']);
+			if (!response.ok) {
+				throw new Error(`The shader module could not be fetched (${response.status}).`);
+			}
+			let bytes = await response.arrayBuffer();
+			const start = new Uint8Array(bytes, 0, 2);
+			if (start[0] === 0x1f && start[1] === 0x8b) {
+				// A precompressed copy that the host did not mark as such.
+				const stream = new Response(bytes).body.pipeThrough(new window['DecompressionStream']('gzip'));
+				bytes = await new Response(stream).arrayBuffer();
+			}
+			// Its hash is part of the cache's name, so a file from another
+			// build must not get in.
+			if (await GodotWebGPULateShaders.sha256(bytes) !== config['wasmHash']) {
+				throw new Error('The shader module is not the one this game was exported with.');
+			}
+			return WebAssembly.compile(bytes);
+		},
+
+		get_module: function () {
+			const late = GodotWebGPULateShaders;
+			if (!late.module) {
+				late.module = late.load_module().catch(function (error) {
+					late.module = null;
+					late.failures++;
+					throw error;
+				});
+			}
+			return late.module;
+		},
+
+		sha256: async function (bytes) {
+			const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+			return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+		},
+
+		// One message to the worker and its answer.
+		ask: function (worker, message, timeout_ms) {
+			return new Promise(function (resolve, reject) {
+				const timer = setTimeout(() => reject(new Error('The shader module did not answer.')), timeout_ms);
+				worker.onmessage = function (event) {
+					clearTimeout(timer);
+					if (event.data['type'] === 'error') {
+						reject(new Error(event.data['message']));
+					} else {
+						resolve(event.data);
+					}
+				};
+				worker.onerror = function (event) {
+					clearTimeout(timer);
+					event.preventDefault();
+					reject(new Error(event.message || 'The worker of the shader module did not start.'));
+				};
+				worker.postMessage(message);
+			});
+		},
+
+		stop_worker: function () {
+			if (GodotWebGPULateShaders.worker) {
+				GodotWebGPULateShaders.worker.terminate();
+				GodotWebGPULateShaders.worker = null;
+			}
+		},
+
+		get_worker: async function () {
+			const late = GodotWebGPULateShaders;
+			if (!late.worker) {
+				if (late.failures >= late.MAX_FAILURES) {
+					throw new Error('The shader module does not work here.');
+				}
+				const module = await late.get_module();
+				late.worker = new Worker(late.config()['script']);
+				try {
+					await late.ask(late.worker, { 'type': 'load', 'wasm': module }, late.STAGE_TIMEOUT_MS);
+				} catch (error) {
+					late.stop_worker();
+					late.failures++;
+					throw error;
+				}
+			}
+			return late.worker;
+		},
+
+		run_next: async function () {
+			const late = GodotWebGPULateShaders;
+			if (late.running) {
+				return;
+			}
+			late.running = true;
+			clearTimeout(late.idle_timer);
+			while (late.queue.length > 0) {
+				let worker = null;
+				try {
+					worker = await late.get_worker();
+				} catch (error) {
+					// Whoever waits now gets no answer. The next miss tries again.
+					late.queue.splice(0).forEach((entry) => entry.resolve(late.no_answer(error)));
+					break;
+				}
+				const entry = late.queue.shift();
+				try {
+					entry.resolve(await late.ask(worker, entry.message, late.STAGE_TIMEOUT_MS));
+					late.failures = 0;
+				} catch (error) {
+					late.stop_worker();
+					late.failures++;
+					entry.resolve(late.no_answer(error));
+				}
+			}
+			late.running = false;
+			late.idle_timer = setTimeout(late.stop_worker, late.IDLE_MS);
+		},
+
+		no_answer: function (error) {
+			return { 'status': GodotWebGPULateShaders.STATUS_NO_ANSWER, 'wgsl': '', 'spirv': null, 'log': String(error) };
+		},
+
+		// Cache Storage. Every stage is one entry: the length of the WGSL, the
+		// WGSL and the SPIR-V, compressed. A page that may not store anything
+		// compiles again on the next visit.
+		open_store: async function () {
+			const prefix = `godot-webgpu-shaders ${new URL('.', window.location.href).pathname} `;
+			const name = prefix + GodotWebGPULateShaders.config()['version'];
+			const others = (await caches.keys()).filter((key) => key.startsWith(prefix) && key !== name);
+			await Promise.all(others.map((key) => caches.delete(key)));
+			return caches.open(name);
+		},
+
+		store: null,
+		get_store: function () {
+			const late = GodotWebGPULateShaders;
+			if (!late.store) {
+				late.store = late.open_store().catch(() => null);
+			}
+			return late.store;
+		},
+
+		read_stored: async function (url) {
+			try {
+				const store = await GodotWebGPULateShaders.get_store();
+				const response = store && await store.match(url);
+				if (!response) {
+					return null;
+				}
+				const bytes = await new Response(response.body.pipeThrough(new window['DecompressionStream']('gzip'))).arrayBuffer();
+				const size = new DataView(bytes).getUint32(0, true);
+				return { 'status': 0, 'wgsl': new TextDecoder().decode(new Uint8Array(bytes, 4, size)), 'spirv': new Uint8Array(bytes, 4 + size), 'log': '' };
+			} catch (error) {
+				return null; // Damaged entries are compiled again and replaced.
+			}
+		},
+
+		write_stored: async function (url, result) {
+			try {
+				const store = await GodotWebGPULateShaders.get_store();
+				if (!store) {
+					return;
+				}
+				const wgsl = new TextEncoder().encode(result['wgsl']);
+				const size = new Uint8Array(4);
+				new DataView(size.buffer).setUint32(0, wgsl.length, true);
+				const stream = new Blob([size, wgsl, result['spirv']]).stream().pipeThrough(new window['CompressionStream']('gzip'));
+				await store.put(url, new Response(await new Response(stream).blob()));
+				// A game that makes endless shaders keeps the newest.
+				const stored = await store.keys();
+				await Promise.all(stored.slice(0, Math.max(0, stored.length - GodotWebGPULateShaders.MAX_STORED_STAGES)).map((key) => store.delete(key)));
+			} catch (error) {
+				// Storage is full.
+			}
+		},
+
+		produce: async function (url, message) {
+			const late = GodotWebGPULateShaders;
+			const stored = await late.read_stored(url);
+			if (stored) {
+				return stored;
+			}
+			const result = await new Promise(function (resolve) {
+				late.queue.push({ message: message, resolve: resolve });
+				late.run_next();
+			});
+			if (result['status'] === 0) {
+				late.write_stored(url, result);
+			}
+			return result;
+		},
+
+		compile: async function (id, message) {
+			const late = GodotWebGPULateShaders;
+			let result = null;
+			try {
+				const key = [message['stage'], message['clientVersion'], message['spirvVersion'], message['glsl']].join('\n');
+				const url = new URL(`godot-webgpu-shader/${await late.sha256(new TextEncoder().encode(key))}`, window.location.href).href;
+				if (!late.unfinished.has(url)) {
+					late.unfinished.set(url, late.produce(url, message).finally(() => late.unfinished.delete(url)));
+				}
+				result = await late.unfinished.get(url);
+			} catch (error) {
+				result = late.no_answer(error);
+			}
+			late.finished.push({ id: id, stage: message['stage'], result: result });
+		},
+	},
+
+	godot_js_webgpu_late_shaders_available__deps: ['$GodotWebGPULateShaders'],
+	godot_js_webgpu_late_shaders_available__sig: 'i',
+	godot_js_webgpu_late_shaders_available: function () {
+		return GodotWebGPULateShaders.config() ? 1 : 0;
+	},
+
+	godot_js_webgpu_late_shaders_preload__deps: ['$GodotWebGPULateShaders'],
+	godot_js_webgpu_late_shaders_preload__sig: 'v',
+	godot_js_webgpu_late_shaders_preload: function () {
+		if (GodotWebGPULateShaders.config()['preload']) {
+			GodotWebGPULateShaders.get_module().catch(function () {
+				// The first miss tries again.
+			});
+		}
+	},
+
+	godot_js_webgpu_late_shaders_compile__deps: ['$GodotWebGPULateShaders', '$GodotRuntime'],
+	godot_js_webgpu_late_shaders_compile__sig: 'viiiii',
+	godot_js_webgpu_late_shaders_compile: function (p_id, p_stage, p_glsl, p_client_version, p_spirv_version) {
+		GodotWebGPULateShaders.compile(p_id, {
+			'type': 'compile',
+			'id': p_id,
+			'stage': p_stage,
+			'glsl': GodotRuntime.parseString(p_glsl),
+			'clientVersion': p_client_version,
+			'spirvVersion': p_spirv_version,
+		});
+	},
+
+	godot_js_webgpu_late_shaders_take__deps: ['$GodotWebGPULateShaders', '$GodotRuntime'],
+	godot_js_webgpu_late_shaders_take__sig: 'ii',
+	godot_js_webgpu_late_shaders_take: function (r_stage) {
+		// Fills a GodotWebGPULateStage (runtime_shaders_webgpu.cpp), which
+		// takes over the three buffers.
+		const entry = GodotWebGPULateShaders.finished.shift();
+		if (!entry) {
+			return 0;
+		}
+		const copy = function (bytes) {
+			const pointer = GodotRuntime.malloc(bytes.length);
+			HEAPU8.set(bytes, pointer);
+			return pointer;
+		};
+		const wgsl = new TextEncoder().encode(entry.result['wgsl']);
+		const spirv = entry.result['spirv'] || new Uint8Array(0);
+		const fields = [entry.id, entry.stage, entry.result['status'], copy(wgsl), wgsl.length, copy(spirv), spirv.length, GodotRuntime.allocString(entry.result['log'])];
+		fields.forEach((value, index) => GodotRuntime.setHeapValue(r_stage + index * 4, value, 'i32'));
+		return 1;
 	},
 
 	godot_js_webgpu_use_fastpath__sig: 'i',

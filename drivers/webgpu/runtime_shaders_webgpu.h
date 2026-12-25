@@ -65,8 +65,14 @@ struct Result {
 	Vector<uint8_t> bytecode;
 };
 
+// Reads the page's configuration, on the render thread.
+void initialize();
+
 // Whether the export contains the compiler. Without it a miss is an error.
 bool is_available();
+
+// Fetches the compiler if the export asks for that ahead of the first miss.
+void preload();
 
 // Can be called from any thread. Every request gets exactly one result.
 void request(const Request &p_request);

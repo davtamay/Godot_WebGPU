@@ -198,6 +198,15 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		pipelinePack: '',
 		/**
+		 * The compiler for shaders the export did not bake, if the export has
+		 * one (see ``GodotWebGPULateShaders``). Fetched when it is needed.
+		 *
+		 * @ignore
+		 * @export
+		 * @type {?Object}
+		 */
+		shaderModule: null,
+		/**
 		 * How much of the main pack the engine reads before it loads the scene
 		 * (the export puts it first). The loader starts the engine once that
 		 * much has arrived. 0 waits for the whole pack.
@@ -430,7 +439,17 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 	Config.prototype.getModuleConfig = function (loadPath, response) {
 		let r = response;
 		const gdext = this.gdextensionLibs;
+		const shaders = this.shaderModule;
 		return {
+			// The version in the URL keeps the browser's HTTP cache from
+			// mixing the files of two exports.
+			'webGPUShaderModule': shaders && {
+				'script': `${loadPath}.shaders.js?${shaders['version']}`,
+				'wasm': `${loadPath}.shaders.wasm${this.compression === 'gzip' ? '.gz' : ''}?${shaders['version']}`,
+				'wasmHash': shaders['wasmHash'],
+				'version': shaders['version'],
+				'preload': shaders['preload'],
+			},
 			'print': this.onPrint,
 			'printErr': this.onPrintError,
 			'thisProgram': this.executable,

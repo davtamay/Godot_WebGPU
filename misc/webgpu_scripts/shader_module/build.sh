@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Build the runtime shader module (prototype).
+# Build the module that compiles shaders at run time. The same sources and
+# tools give the same bytes in any folder; its hash is the module's version.
 #
 #   bash misc/webgpu_scripts/shader_module/build.sh <work_dir> [-Oz|-O2|-O3]
 #
 # Needs emcc (the version web-baseline.yml pins), cmake, ninja, python3, curl
-# and brotli. Sources land in <work_dir>/src, the module in <work_dir>/build<opt>.
+# and brotli. To put the result into export templates: package.py.
+# Sources land in <work_dir>/src, the module in <work_dir>/build<opt>.
 set -euo pipefail
 
 WORK=$(mkdir -p "${1:?usage: build.sh <work_dir> [-Oz|-O2|-O3]}" && cd "$1" && pwd)
@@ -35,6 +37,7 @@ BUILD="$WORK/build$OPT"
 emcmake cmake -S "$HERE" -B "$BUILD" -G Ninja "-DOPT=$OPT" "-DDAWN_DIR=$WORK/src/dawn" \
 	"-DSPIRV_TOOLS_DIR=$WORK/src/spirv-tools" "-DSPIRV_HEADERS_DIR=$WORK/src/spirv-headers" "-DABSL_DIR=$WORK/src/abseil"
 ninja -C "$BUILD" godot_shader_module
+python3 "$HERE/package.py" stamp "$BUILD"
 for file in "$BUILD"/godot_shader_module.{wasm,js}; do
 	printf '%-28s %9d bytes  brotli-11 %8d\n' "$(basename "$file")" "$(wc -c < "$file")" "$(brotli -q 11 -w 24 -c "$file" | wc -c)"
 done

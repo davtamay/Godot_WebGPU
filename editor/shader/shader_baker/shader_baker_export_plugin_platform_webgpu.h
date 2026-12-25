@@ -53,6 +53,17 @@ public:
 	// tools are not there, or no shader got smaller.
 	static bool trim_pipeline_pack(const String &p_source, const String &p_target, String &r_report);
 
+	// What a web export does about shaders that were not baked.
+	enum MissedShaders {
+		MISSED_SHADERS_OFF,
+		MISSED_SHADERS_AUTOMATIC,
+		MISSED_SHADERS_PRELOAD,
+	};
+	// Checks the shader module that the web template left at p_base_path and
+	// returns what the page has to know about it. Empty when the export has
+	// none; its files are removed then. r_warning says why, unless it is off.
+	static Dictionary prepare_shader_module(const String &p_base_path, MissedShaders p_mode, String &r_warning);
+
 private:
 	struct TrimJob {
 		String code;

@@ -35,16 +35,17 @@
 // Serializes shaders as WGSL translated from SPIR-V by an external Tint
 // binary at bake time (see docs/webgpu-testing.md). No webgpu.h dependency:
 // this compiles into editor builds on every platform so any editor can bake
-// web exports, mirroring the Metal/D3D12 shader containers. At runtime only
-// the deserialization path is used; translating on the web platform itself
-// is not possible.
+// web exports, mirroring the Metal/D3D12 shader containers. At runtime it is
+// read from a baked cache, or made from what the run-time compiler returned
+// (see runtime_shaders_webgpu.h).
 class RenderingShaderContainerWebGPU : public RenderingShaderContainer {
 	GDSOFTCLASS(RenderingShaderContainerWebGPU, RenderingShaderContainer);
 
 public:
 	static const uint32_t FORMAT_VERSION;
 
-	// Bake-time only; when empty (runtime), only from_bytes() works.
+	// Bake-time only; when empty (runtime), set_code_from_spirv() needs
+	// translated_wgsl.
 	String tint_path;
 	String tint_fallback_path;
 	// Optional second translator that understands subgroup operations (a
@@ -63,6 +64,9 @@ public:
 	};
 	Vector<NativeShader> native_shaders;
 
+	// Run time only: the WGSL of each stage, before _finalize_wgsl().
+	PackedByteArray translated_wgsl[RDC::SHADER_STAGE_MAX];
+
 protected:
 	virtual uint32_t _format() const override;
 	virtual uint32_t _format_version() const override;
@@ -72,6 +76,8 @@ protected:
 	virtual uint32_t _to_bytes_shader_extra_data(uint8_t *p_bytes, uint32_t p_index) const override;
 
 private:
+	bool _set_code_from_wgsl(const ReflectShader &p_shader);
+	bool _store_wgsl(const PackedByteArray &p_wgsl, Shader &r_shader) const;
 	bool _compress_wgsl(const uint8_t *p_code, uint32_t p_size, uint8_t *r_bytes, uint32_t *r_size, uint32_t *r_flags) const;
 	bool _finalize_wgsl(PackedByteArray &r_wgsl) const;
 	bool _bake_native_subgroups(const Vector<uint8_t> &p_spirv, uint32_t p_stage, NativeShader &r_native) const;

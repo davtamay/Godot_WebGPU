@@ -1,5 +1,5 @@
 # The runtime shader fallback's WASM module: glslang + the baker's SPIR-V
-# passes + Tint. Prototype; build.sh fetches the pinned sources and runs this.
+# passes + Tint. build.sh fetches the pinned sources and runs this.
 cmake_minimum_required(VERSION 3.22)
 project(godot_shader_module CXX C)
 
@@ -14,8 +14,14 @@ foreach(dir DAWN_DIR SPIRV_TOOLS_DIR SPIRV_HEADERS_DIR ABSL_DIR)
   endif()
 endforeach()
 
-string(APPEND CMAKE_CXX_FLAGS " ${OPT} -DNDEBUG -fno-rtti -fno-exceptions -w")
-string(APPEND CMAKE_C_FLAGS " ${OPT} -DNDEBUG -w")
+# Asserts store the path of their source file, which would make the module
+# depend on the folder it is built in.
+set(PATH_MAP " \"-ffile-prefix-map=${CMAKE_BINARY_DIR}=build\"")
+foreach(dir DAWN_DIR SPIRV_TOOLS_DIR SPIRV_HEADERS_DIR ABSL_DIR GODOT_DIR)
+  string(APPEND PATH_MAP " \"-ffile-prefix-map=${${dir}}=${dir}\"")
+endforeach()
+string(APPEND CMAKE_CXX_FLAGS " ${OPT} -DNDEBUG -fno-rtti -fno-exceptions -w ${PATH_MAP}")
+string(APPEND CMAKE_C_FLAGS " ${OPT} -DNDEBUG -w ${PATH_MAP}")
 
 set(SPIRV_SKIP_EXECUTABLES ON CACHE BOOL "" FORCE)
 set(SPIRV_SKIP_TESTS ON CACHE BOOL "" FORCE)

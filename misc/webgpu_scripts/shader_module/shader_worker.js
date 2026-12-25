@@ -1,6 +1,7 @@
 // Runs the shader module off the page's main thread.
 //
-// In:  { type: 'load', script, wasm }   script URL and compiled WebAssembly.Module
+// In:  { type: 'load', script, wasm }   compiled WebAssembly.Module, and the URL
+//      of the module's script if it is not part of this file (see package.py)
 //      { type: 'compile', id, stage, glsl, clientVersion, spirvVersion }
 // Out: { type: 'ready', instantiateMs }
 //      { type: 'result', id, status, wgsl, spirv, log, ms: [glslang, passes, tint], heap }
@@ -55,7 +56,9 @@ self.onmessage = (event) => {
 		if (message.type === 'load') {
 			const start = performance.now();
 			wasm = message.wasm;
-			importScripts(message.script);
+			if (message.script) {
+				importScripts(message.script);
+			}
 			await instantiate();
 			self.postMessage({ type: 'ready', instantiateMs: performance.now() - start });
 			return;

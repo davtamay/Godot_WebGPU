@@ -330,9 +330,46 @@ static bool _wgsl_storage_textures_supported(const String &p_text) {
 	return true;
 }
 
+// Takes the WGSL that the run-time compiler made of the same SPIR-V.
+bool RenderingShaderContainerWebGPU::_set_code_from_wgsl(const ReflectShader &p_shader) {
+	const LocalVector<ReflectShaderStage> &spirv_stages = p_shader.shader_stages;
+	shaders.resize(spirv_stages.size());
+	native_shaders.resize(spirv_stages.size());
+	for (uint32_t i = 0; i < spirv_stages.size(); i++) {
+		PackedByteArray wgsl = translated_wgsl[spirv_stages[i].shader_stage];
+		ERR_FAIL_COND_V_MSG(wgsl.is_empty(), false,
+				"WebGPU shaders can only be compiled at export time with the Tint translator configured; the web platform has no compiler for shaders made directly on the RenderingDevice.");
+		shaders.write[i].shader_stage = spirv_stages[i].shader_stage;
+		if (!_finalize_wgsl(wgsl)) {
+			return false;
+		}
+		// The exporter removes the lines that browsers report as "code is
+		// unreachable" (see _drop_unreachable_returns), for which it needs Tint
+		// again. Chromium's own rule silences the report here; a browser
+		// ignores the rules of another one.
+		String text = "diagnostic(off, chromium.unreachable_code);\n";
+		text.append_utf8((const char *)wgsl.ptr(), wgsl.size());
+		if (!_store_wgsl(text.to_utf8_buffer(), shaders.write[i])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool RenderingShaderContainerWebGPU::_store_wgsl(const PackedByteArray &p_wgsl, Shader &r_shader) const {
+	r_shader.code_decompressed_size = p_wgsl.size();
+	r_shader.code_compressed_bytes.resize(p_wgsl.size());
+	uint32_t compressed_size = 0;
+	const bool compressed = _compress_wgsl(p_wgsl.ptr(), p_wgsl.size(), r_shader.code_compressed_bytes.ptrw(), &compressed_size, &r_shader.code_compression_flags);
+	ERR_FAIL_COND_V_MSG(!compressed, false, "Failed to compress WGSL.");
+	r_shader.code_compressed_bytes.resize(compressed_size);
+	return true;
+}
+
 bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p_shader) {
-	ERR_FAIL_COND_V_MSG(tint_path.is_empty(), false,
-			"WebGPU shaders can only be compiled at export time with the Tint translator configured; runtime shader compilation is not supported on the web platform.");
+	if (tint_path.is_empty()) {
+		return _set_code_from_wgsl(p_shader);
+	}
 
 	const LocalVector<ReflectShaderStage> &spirv_stages = p_shader.shader_stages;
 	shaders.resize(spirv_stages.size());
@@ -487,12 +524,9 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 			return false;
 		}
 		_drop_unreachable_returns(wgsl, tint_path, spirv_path);
-		shader.code_decompressed_size = wgsl.size();
-		shader.code_compressed_bytes.resize(wgsl.size());
-		uint32_t compressed_size = 0;
-		const bool compressed = _compress_wgsl(wgsl.ptr(), wgsl.size(), shader.code_compressed_bytes.ptrw(), &compressed_size, &shader.code_compression_flags);
-		ERR_FAIL_COND_V_MSG(!compressed, false, vformat("Failed to compress WGSL for stage #%d.", i));
-		shader.code_compressed_bytes.resize(compressed_size);
+		if (!_store_wgsl(wgsl, shader)) {
+			return false;
+		}
 
 		if (!spirv_native.is_empty()) {
 			if (_bake_native_subgroups(spirv_native, i, native_shaders.ptrw()[i])) {

@@ -306,6 +306,44 @@ bool ShaderBakerExportPluginPlatformWebGPU::trim_pipeline_pack(const String &p_s
 	return out->get_error() == OK;
 }
 
+Dictionary ShaderBakerExportPluginPlatformWebGPU::prepare_shader_module(const String &p_base_path, MissedShaders p_mode, String &r_warning) {
+	// Written into the template by misc/webgpu_scripts/shader_module/package.py.
+	const String manifest_path = p_base_path + ".shaders.json";
+	const String script_path = p_base_path + ".shaders.js";
+	const String wasm_path = p_base_path + ".shaders.wasm";
+
+	Dictionary config;
+	if (p_mode != MISSED_SHADERS_OFF) {
+		const Dictionary manifest = FileAccess::exists(manifest_path) ? Dictionary(JSON::parse_string(FileAccess::get_file_as_string(manifest_path))) : Dictionary();
+		if (manifest.is_empty() || !FileAccess::exists(script_path) || !FileAccess::exists(wasm_path)) {
+			r_warning = TTR("The export template contains no shader module, so shaders that are not baked stay missing (see docs/webgpu-shader-fallback.md).");
+		} else if (String(manifest.get("engine", "")) != String(GODOT_VERSION_HASH)) {
+			// Its shaders could differ from the baked ones.
+			r_warning = TTR("The shader module in the export template belongs to another engine build, so it was not exported. Shaders that are not baked stay missing.");
+		} else {
+			const String wasm_hash = FileAccess::get_sha256(wasm_path);
+			config["wasmHash"] = wasm_hash;
+			config["version"] = (FileAccess::get_sha256(script_path) + wasm_hash).sha256_text().left(16);
+			config["preload"] = p_mode == MISSED_SHADERS_PRELOAD;
+		}
+	}
+
+	Vector<String> unwanted = { manifest_path };
+	if (config.is_empty()) {
+		// Including what an earlier export left there.
+		for (const char *suffix : { "", ".gz", ".br" }) {
+			unwanted.push_back(script_path + suffix);
+			unwanted.push_back(wasm_path + suffix);
+		}
+	}
+	for (const String &path : unwanted) {
+		if (FileAccess::exists(path)) {
+			DirAccess::remove_absolute(path);
+		}
+	}
+	return config;
+}
+
 void ShaderBakerExportPluginPlatformWebGPU::_open_baked_shader_dir(const Vector<String> &p_tools) {
 	baked_shader_dir = String();
 	if (EditorPaths::get_singleton() == nullptr || OS::get_singleton()->has_environment("GODOT_WEBGPU_NO_BAKE_CACHE") || OS::get_singleton()->has_environment("GODOT_WEBGPU_DUMP_SPV")) {

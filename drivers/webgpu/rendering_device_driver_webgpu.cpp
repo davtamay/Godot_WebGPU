@@ -33,6 +33,7 @@
 #include "bake_passes_webgpu.h"
 #include "first_images_webgpu.h"
 #include "missed_shaders_webgpu.h"
+#include "runtime_shaders_webgpu.h"
 
 
 
@@ -423,6 +424,7 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	ERR_FAIL_NULL_V(device, ERR_UNAVAILABLE);
 	queue = wgpuDeviceGetQueue(device);
 	ERR_FAIL_NULL_V(queue, ERR_CANT_CREATE);
+	WebGPURuntimeShaders::initialize();
 	use_render_bundles = godot_js_webgpu_use_bundles() != 0;
 	use_deferred_destroy = godot_js_webgpu_use_deferred_destroy() != 0;
 	if (!use_deferred_destroy) {
@@ -671,6 +673,7 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 	present_count++;
 	if (present_count == 120) {
 		WebGPUFirstImages::finish(); // The first scene has loaded.
+		WebGPURuntimeShaders::preload();
 	}
 	g_present_count = present_count;
 	perf.frames++;

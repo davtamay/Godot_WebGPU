@@ -14,6 +14,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
+// What the engine passes at run time (LANGUAGE_VERSION in runtime_shaders_webgpu.cpp).
+const CLIENT_VERSION = (1 << 22) | (1 << 12);
+
 const [build, corpus, shardText = '0/1', output] = process.argv.slice(2);
 const [shard, shards] = shardText.split('/').map(Number);
 const factory = createRequire(import.meta.url)(path.resolve(build, 'godot_shader_module.js'));
@@ -116,7 +119,7 @@ for (const entry of entries) {
 	let status;
 	try {
 		const source = module.stringToNewUTF8(glsl);
-		status = module._shader_module_compile(entry.stage, source, 100, entry.spirv_version);
+		status = module._shader_module_compile(entry.stage, source, CLIENT_VERSION, entry.spirv_version);
 		module._free(source);
 	} catch (error) {
 		tally.crashed++;

@@ -131,6 +131,8 @@ Error EditorExportPlatformWeb::_extract_template(const String &p_template, const
 
 // Passed to the page with the file sizes (see _order_pack_for_start).
 static constexpr const char *MAIN_PACK_START = "main pack start";
+// Likewise, see ShaderBakerExportPluginPlatformWebGPU::prepare_shader_module.
+static constexpr const char *SHADER_MODULE = "shader module";
 
 static uint64_t _align(uint64_t p_value, uint64_t p_alignment) {
 	return (p_value + p_alignment - 1) / p_alignment * p_alignment;
@@ -370,6 +372,8 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	Dictionary file_sizes = p_file_sizes.duplicate();
 	config["mainPackStart"] = file_sizes.get(MAIN_PACK_START, 0);
 	file_sizes.erase(MAIN_PACK_START);
+	config["shaderModule"] = file_sizes.get(SHADER_MODULE, Variant());
+	file_sizes.erase(SHADER_MODULE);
 	config["fileSizes"] = file_sizes;
 	{
 		// Tells the loader that precompressed copies exist, so it can ask
@@ -669,6 +673,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_desktop"), true)); // S3TC
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_mobile"), false)); // ETC or ETC2, depending on renderer
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false)); // Bake shaders (required by the WebGPU driver).
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "shader_baker/missed_shaders", PROPERTY_HINT_ENUM, "Off,Automatic,Preload"), 0)); // Compile shaders that were not baked while the game runs (WebGPU driver).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webxr/uses_webxr"), false)); // Keep a WebXR-capable driver on browsers where WebGPU cannot render immersive sessions.
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "compression/mode", PROPERTY_HINT_ENUM, "Disabled,Gzip,Brotli"), 0));
@@ -862,6 +867,20 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		file_sizes[base_name + ".wasm"] = (uint64_t)f->get_length();
 	}
 
+	{
+		// The template's compiler for shaders that were not baked.
+		const bool is_webgpu = get_project_setting(p_preset, "rendering/rendering_device/driver.web") == "webgpu";
+		const int mode = is_webgpu ? (int)p_preset->get("shader_baker/missed_shaders") : 0;
+		String warning;
+		const Dictionary shader_module = ShaderBakerExportPluginPlatformWebGPU::prepare_shader_module(base_path, (ShaderBakerExportPluginPlatformWebGPU::MissedShaders)mode, warning);
+		if (!shader_module.is_empty()) {
+			file_sizes[SHADER_MODULE] = shader_module;
+		}
+		if (!warning.is_empty()) {
+			add_message(EXPORT_MESSAGE_WARNING, TTR("WebGPU"), warning);
+		}
+	}
+
 	// A WebGPU export ships the project's pipeline pack (recorded with
 	// ?recordpipelines, see pipeline_pack.js) next to the game, so the
 	// loader can compile it while the rest downloads. A pack from another
@@ -955,6 +974,8 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		compress_paths.push_back(base_path + ".audio.worklet.js");
 		compress_paths.push_back(base_path + ".audio.position.worklet.js");
 		compress_paths.push_back(base_path + ".pipelines.pack");
+		compress_paths.push_back(base_path + ".shaders.js");
+		compress_paths.push_back(base_path + ".shaders.wasm");
 		uint64_t total_raw = 0;
 		uint64_t total_compressed = 0;
 		for (const String &path : compress_paths) {
