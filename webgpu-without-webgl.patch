@@ -1,0 +1,36 @@
+diff --git a/platform/web/display_server_web.cpp b/platform/web/display_server_web.cpp
+index df794ec2..d5325ebe 100644
+--- a/platform/web/display_server_web.cpp
++++ b/platform/web/display_server_web.cpp
+@@ -1250,6 +1250,14 @@ DisplayServerWeb::DisplayServerWeb(const String &p_rendering_driver, DisplayServ
+ 				"Unable to initialize WebGL 2 video driver");
+ 		RasterizerDummy::make_current();
+ 	}
++#elif defined(WEBGPU_ENABLED)
++	if (rendering_device == nullptr) {
++		OS::get_singleton()->alert(
++				"This game needs WebGPU, which this browser or device does not offer.\n\n"
++				"If possible, consider updating your browser version and video card drivers.",
++				"Unable to start WebGPU");
++		RasterizerDummy::make_current();
++	}
+ #else
+ 	RasterizerDummy::make_current();
+ #endif
+diff --git a/platform/web/display_server_web.h b/platform/web/display_server_web.h
+index 634ebf80..76eebef8 100644
+--- a/platform/web/display_server_web.h
++++ b/platform/web/display_server_web.h
+@@ -68,11 +68,11 @@ private:
+ 
+ #ifdef GLES3_ENABLED
+ 	EMSCRIPTEN_WEBGL_CONTEXT_HANDLE webgl_ctx = 0;
++#endif
+ #ifdef WEBGPU_ENABLED
+ 	RenderingContextDriver *rendering_context = nullptr;
+ 	RenderingDevice *rendering_device = nullptr;
+ 	Size2i rd_window_size;
+-#endif
+ #endif
+ 
+ 	HashMap<int64_t, CharString> utterance_ids;
