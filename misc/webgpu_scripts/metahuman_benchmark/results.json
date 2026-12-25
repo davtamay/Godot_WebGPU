@@ -1,0 +1,15 @@
+{
+	"device": "Samsung phone, Qualcomm Adreno 8xx, 120 Hz, Chrome 159 WebView",
+	"note": "One run each, so differences under about 10% mean nothing. first_picture_s counts from opening the page. downloaded_mb is what crossed the network before the first picture.",
+	"runs": [
+		{ "date": "2026-12-25", "engine": "godot", "build": "first export", "first_picture_s": 14.6 },
+		{ "date": "2026-12-25", "engine": "godot", "build": "446 + 450, prepared shaders, trimmed pack", "visit": "files changed", "first_picture_s": 2.7, "downloaded_mb": 17.1, "fps": 120, "slowest_frame_ms": 8, "gpu_ms": 5.4, "render_size": [1482, 582] },
+		{ "date": "2026-12-25", "engine": "godot", "build": "same, engine split without stripping", "visit": "files changed", "first_picture_s": 3.4, "downloaded_mb": 13.4, "fps": 120, "slowest_frame_ms": 8, "gpu_ms": 5.3, "render_size": [1482, 582] },
+		{ "date": "2026-12-25", "engine": "godot", "build": "446 + 450 to 452, stripped and split", "visit": "files changed", "first_picture_s": 1.7, "downloaded_mb": 10.2, "problem": "then started over: the split's recording had missed a function this phone needs" },
+		{ "date": "2026-12-25", "engine": "godot", "build": "same", "visit": "engine kept by the browser, scene downloaded", "first_picture_s": 1.0, "downloaded_mb": 7.6, "fps": 120, "slowest_frame_ms": 8, "gpu_ms": 5.6, "render_size": [1482, 582] },
+		{ "date": "2026-12-25", "engine": "godot", "build": "450 to 453, stripped and split with what recorded functions call", "visit": "files changed", "first_picture_s": 1.6, "downloaded_mb": 10.5, "fps": 105, "slowest_frame_ms": 23, "gpu_ms": 6.4, "render_size": [754, 1341], "problem": "81 fps for a second while zooming in close" },
+		{ "date": "2026-12-25", "engine": "godot", "build": "same", "visit": "all files kept by the page", "first_picture_s": 1.2, "downloaded_mb": 0, "fps": 120, "slowest_frame_ms": 8, "gpu_ms": 6.2, "render_size": [754, 1341] },
+		{ "date": "2026-12-25", "engine": "playcanvas", "visit": "most files kept by the browser", "first_picture_s": 1.8, "downloaded_mb": 1.0, "fps": 120, "slowest_frame_ms": 9, "gpu_ms": 6.1, "render_size": [1483, 582] },
+		{ "date": "2026-12-25", "engine": "playcanvas", "visit": "most files kept by the browser", "first_picture_s": 1.0, "downloaded_mb": 1.0, "fps": 120, "slowest_frame_ms": 8, "gpu_ms": 6.0, "render_size": [755, 1341] }
+	]
+}
