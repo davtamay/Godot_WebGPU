@@ -1368,21 +1368,26 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 #endif // LIGHT_CODE_USED
 }
 
+// Reads one member of the reflection probe `ref_index`.
+#ifndef REFLECTION_PROBE
+#define REFLECTION_PROBE(m_member) reflections.data[ref_index].m_member
+#endif
+
 void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal, half roughness, hvec3 ambient_light,
 #ifdef LIGHT_CLEARCOAT_USED
 		hvec3 cc_ref_vec, half cc_roughness, inout hvec4 cc_reflection_accum,
 #endif
 		inout hvec4 ambient_accum, inout hvec4 reflection_accum) {
-	vec3 box_extents = reflections.data[ref_index].box_extents;
-	vec3 local_pos = (reflections.data[ref_index].local_matrix * vec4(vertex, 1.0)).xyz;
+	vec3 box_extents = REFLECTION_PROBE(box_extents);
+	vec3 local_pos = (REFLECTION_PROBE(local_matrix) * vec4(vertex, 1.0)).xyz;
 
 	if (any(greaterThan(abs(local_pos), box_extents))) { //out of the reflection box
 		return;
 	}
 
 	half blend = half(1.0);
-	if (reflections.data[ref_index].blend_distance != 0.0) {
-		vec3 axis_blend_distance = min(vec3(reflections.data[ref_index].blend_distance), box_extents);
+	if (REFLECTION_PROBE(blend_distance) != 0.0) {
+		vec3 axis_blend_distance = min(vec3(REFLECTION_PROBE(blend_distance)), box_extents);
 		vec3 blend_axes_highp = abs(local_pos) - box_extents + axis_blend_distance;
 		hvec3 blend_axes = hvec3(blend_axes_highp / axis_blend_distance);
 		blend_axes = clamp(half(1.0) - blend_axes, hvec3(0.0), hvec3(1.0));
@@ -1390,11 +1395,11 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 	}
 
 	vec2 border_size = scene_data_block.data.reflection_atlas_border_size;
-	if (reflections.data[ref_index].intensity > 0.0 && reflection_accum.a < half(1.0)) { // compute reflection
+	if (REFLECTION_PROBE(intensity) > 0.0 && reflection_accum.a < half(1.0)) { // compute reflection
 
-		vec3 local_ref_vec = (reflections.data[ref_index].local_matrix * vec4(ref_vec, 0.0)).xyz;
+		vec3 local_ref_vec = (REFLECTION_PROBE(local_matrix) * vec4(ref_vec, 0.0)).xyz;
 
-		if (reflections.data[ref_index].box_project) { //box project
+		if (REFLECTION_PROBE(box_project)) { //box project
 
 			vec3 nrdir = normalize(local_ref_vec);
 			vec3 rbmax = (box_extents - local_pos) / nrdir;
@@ -1404,7 +1409,7 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 
 			float fa = min(min(rbminmax.x, rbminmax.y), rbminmax.z);
 			vec3 posonbox = local_pos + nrdir * fa;
-			local_ref_vec = posonbox - reflections.data[ref_index].box_offset;
+			local_ref_vec = posonbox - REFLECTION_PROBE(box_offset);
 		}
 
 		hvec4 reflection;
@@ -1412,9 +1417,9 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 
 		float roughness_lod = sqrt(roughness) * MAX_ROUGHNESS_LOD;
 		vec2 reflection_uv = vec3_to_oct_with_border(local_ref_vec, border_size);
-		reflection.rgb = hvec3(textureLod(sampler2DArray(reflection_atlas, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(reflection_uv, reflections.data[ref_index].index), roughness_lod).rgb) * REFLECTION_MULTIPLIER;
-		reflection.rgb *= half(reflections.data[ref_index].exposure_normalization);
-		reflection.a = reflection_blend * half(reflections.data[ref_index].intensity);
+		reflection.rgb = hvec3(textureLod(sampler2DArray(reflection_atlas, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(reflection_uv, REFLECTION_PROBE(index)), roughness_lod).rgb) * REFLECTION_MULTIPLIER;
+		reflection.rgb *= half(REFLECTION_PROBE(exposure_normalization));
+		reflection.a = reflection_blend * half(REFLECTION_PROBE(intensity));
 
 		reflection.rgb *= reflection.a;
 
@@ -1422,10 +1427,10 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 	}
 
 #ifdef LIGHT_CLEARCOAT_USED
-	if (reflections.data[ref_index].intensity > 0.0 && cc_reflection_accum.a < half(1.0)) { // compute clearcoat reflection
-		vec3 local_cc_ref_vec = (reflections.data[ref_index].local_matrix * vec4(cc_ref_vec, 0.0)).xyz;
+	if (REFLECTION_PROBE(intensity) > 0.0 && cc_reflection_accum.a < half(1.0)) { // compute clearcoat reflection
+		vec3 local_cc_ref_vec = (REFLECTION_PROBE(local_matrix) * vec4(cc_ref_vec, 0.0)).xyz;
 
-		if (reflections.data[ref_index].box_project) { // Box project.
+		if (REFLECTION_PROBE(box_project)) { // Box project.
 
 			vec3 nrdir = normalize(local_cc_ref_vec);
 			vec3 rbmax = (box_extents - local_pos) / nrdir;
@@ -1435,7 +1440,7 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 
 			float fa = min(min(rbminmax.x, rbminmax.y), rbminmax.z);
 			vec3 posonbox = local_pos + nrdir * fa;
-			local_cc_ref_vec = posonbox - reflections.data[ref_index].box_offset;
+			local_cc_ref_vec = posonbox - REFLECTION_PROBE(box_offset);
 		}
 
 		hvec4 cc_reflection;
@@ -1443,9 +1448,9 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 
 		float cc_roughness_lod = sqrt(cc_roughness) * MAX_ROUGHNESS_LOD;
 		vec2 cc_reflection_uv = vec3_to_oct_with_border(local_cc_ref_vec, border_size);
-		cc_reflection.rgb = hvec3(textureLod(sampler2DArray(reflection_atlas, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(cc_reflection_uv, reflections.data[ref_index].index), cc_roughness_lod).rgb) * REFLECTION_MULTIPLIER;
-		cc_reflection.rgb *= half(reflections.data[ref_index].exposure_normalization);
-		cc_reflection.a = cc_reflection_blend * half(reflections.data[ref_index].intensity);
+		cc_reflection.rgb = hvec3(textureLod(sampler2DArray(reflection_atlas, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(cc_reflection_uv, REFLECTION_PROBE(index)), cc_roughness_lod).rgb) * REFLECTION_MULTIPLIER;
+		cc_reflection.rgb *= half(REFLECTION_PROBE(exposure_normalization));
+		cc_reflection.a = cc_reflection_blend * half(REFLECTION_PROBE(intensity));
 
 		cc_reflection.rgb *= cc_reflection.a;
 
@@ -1457,20 +1462,20 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 		return;
 	}
 
-	switch (reflections.data[ref_index].ambient_mode) {
+	switch (REFLECTION_PROBE(ambient_mode)) {
 		case REFLECTION_AMBIENT_DISABLED: {
 			//do nothing
 		} break;
 		case REFLECTION_AMBIENT_ENVIRONMENT: {
-			vec3 local_amb_vec = (reflections.data[ref_index].local_matrix * vec4(normal, 0.0)).xyz;
+			vec3 local_amb_vec = (REFLECTION_PROBE(local_matrix) * vec4(normal, 0.0)).xyz;
 			hvec4 ambient_out;
 			half ambient_blend = max(half(0.0), blend - ambient_accum.a);
 
 			float roughness_lod = MAX_ROUGHNESS_LOD;
 			vec2 ambient_uv = vec3_to_oct_with_border(local_amb_vec, border_size);
-			ambient_out.rgb = hvec3(textureLod(sampler2DArray(reflection_atlas, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(ambient_uv, reflections.data[ref_index].index), roughness_lod).rgb);
-			ambient_out.rgb *= half(reflections.data[ref_index].exposure_normalization);
-			ambient_out.a = ambient_blend * half(reflections.data[ref_index].intensity);
+			ambient_out.rgb = hvec3(textureLod(sampler2DArray(reflection_atlas, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(ambient_uv, REFLECTION_PROBE(index)), roughness_lod).rgb);
+			ambient_out.rgb *= half(REFLECTION_PROBE(exposure_normalization));
+			ambient_out.a = ambient_blend * half(REFLECTION_PROBE(intensity));
 			ambient_out.rgb *= ambient_out.a;
 			ambient_accum += ambient_out;
 		} break;
@@ -1478,8 +1483,8 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 			hvec4 ambient_out;
 			half ambient_blend = max(half(0.0), blend - ambient_accum.a);
 
-			ambient_out.rgb = hvec3(reflections.data[ref_index].ambient);
-			ambient_out.a = ambient_blend * half(reflections.data[ref_index].intensity);
+			ambient_out.rgb = hvec3(REFLECTION_PROBE(ambient));
+			ambient_out.a = ambient_blend * half(REFLECTION_PROBE(intensity));
 			ambient_out.rgb *= ambient_out.a;
 			ambient_accum += ambient_out;
 		} break;

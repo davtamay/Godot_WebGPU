@@ -221,7 +221,8 @@ private:
 		uint8_t after_pad[sizeof(LightData) - offsetof(LightData, atlas_rect)];
 	};
 	static_assert(sizeof(FewLightData) == 256);
-	RID few_light_buffer; // MAX_FEW_LIGHTS omni lights, then as many spot lights.
+	RID few_light_buffer; // FewLightsData.
+	bool few_light_buffer_empty = false;
 	// Compact scene bindings: the three light arrays also live in one buffer
 	// laid out [omni][spot][area], each region max_lights entries.
 	RID light_buffer;
@@ -382,6 +383,12 @@ private:
 
 	uint32_t max_reflections;
 	uint32_t reflection_count = 0;
+	bool reflection_buffer_empty = false; // The first entry is zero.
+
+	struct FewLightsData {
+		FewLightData lights[MAX_FEW_LIGHTS * 2]; // Omni, then spot.
+		ReflectionData reflection; // The same in std140.
+	};
 	// uint32_t max_reflection_probes_per_instance = 0; // seems unused
 	ReflectionData *reflections = nullptr;
 	ReflectionProbeInstanceSort *reflection_sort = nullptr;
@@ -1005,6 +1012,7 @@ public:
 
 	bool owns_reflection_probe_instance(RID p_rid) { return reflection_probe_instance_owner.owns(p_rid); }
 	bool has_reflection_probe_instances() const { return reflection_probe_instance_owner.get_rid_count() > 0; }
+	bool has_several_reflection_probe_instances() const { return reflection_probe_instance_owner.get_rid_count() > 1; }
 
 	virtual RID reflection_probe_instance_create(RID p_probe) override;
 	virtual void reflection_probe_instance_free(RID p_instance) override;
