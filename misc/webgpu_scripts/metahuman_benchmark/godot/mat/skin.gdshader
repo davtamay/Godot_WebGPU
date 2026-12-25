@@ -1,0 +1,50 @@
+shader_type spatial;
+render_mode cull_back;
+
+// Skin that scatters light while it is being lit, so the frame needs no blur pass
+// and no extra full-size images. Red light travels furthest under skin: where the
+// surface curves within that distance it wraps past the edge of the light. Vertex
+// colour red holds the curvature in 1/m, divided by 200.
+//
+// Phone GPUs pass at most 16 values between shader stages and Godot needs 15 here, so
+// this shader has no varyings: the wrap reaches light() through BACKLIGHT, which a
+// custom light() is free to use.
+uniform sampler2D albedo_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D roughness_map : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float roughness_scale = 0.92;
+uniform float normal_scale = 0.9;
+uniform float specular_level = 0.42;
+// How far each colour travels under the skin, in millimetres.
+uniform vec3 scatter_mm = vec3(7.0, 2.6, 1.3);
+void fragment() {
+	BACKLIGHT = min(COLOR.r * 0.2 * scatter_mm, vec3(0.6));
+	ALBEDO = texture(albedo_map, UV).rgb;
+	ROUGHNESS = texture(roughness_map, UV).r * roughness_scale;
+	SPECULAR = specular_level;
+	NORMAL_MAP = texture(normal_map, UV).rgb;
+	NORMAL_MAP_DEPTH = normal_scale;
+}
+
+void light() {
+	float facing = dot(NORMAL, LIGHT);
+	vec3 spread = 1.0 + BACKLIGHT;
+	vec3 lit = max(facing + BACKLIGHT, vec3(0.0)) / (spread * spread);
+	DIFFUSE_LIGHT += lit * ATTENUATION * LIGHT_COLOR / PI;
+
+	float n_l = max(facing, 0.0);
+	if (n_l > 0.0) {
+		vec3 h = normalize(LIGHT + VIEW);
+		float n_h = clamp(dot(NORMAL, h), 0.0, 1.0);
+		float n_v = max(dot(NORMAL, VIEW), 0.0001);
+		float l_h = clamp(dot(LIGHT, h), 0.0, 1.0);
+		float a = max(ROUGHNESS * ROUGHNESS, 0.002);
+		float a2 = a * a;
+		float d = (n_h * a2 - n_h) * n_h + 1.0;
+		float distribution = a2 / (PI * d * d);
+		float visibility = 0.5 / mix(2.0 * n_l * n_v, n_l + n_v, a);
+		float f0 = 0.16 * specular_level * specular_level;
+		float fresnel = f0 + (1.0 - f0) * pow(1.0 - l_h, 5.0);
+		SPECULAR_LIGHT += distribution * visibility * fresnel * n_l * ATTENUATION * LIGHT_COLOR * SPECULAR_AMOUNT;
+	}
+}

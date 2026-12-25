@@ -1,0 +1,171 @@
+[gd_scene load_steps=21 format=3]
+
+[ext_resource type="Script" path="res://view.gd" id="view"]
+[ext_resource type="PackedScene" path="res://coolguy.glb" id="guy"]
+[ext_resource type="Material" path="res://mat/body_fast.tres" id="body"]
+[ext_resource type="Material" path="res://mat/eye_l.tres" id="eye_l"]
+[ext_resource type="Material" path="res://mat/eye_r.tres" id="eye_r"]
+[ext_resource type="Material" path="res://mat/eyebrows.tres" id="eyebrows"]
+[ext_resource type="Material" path="res://mat/hair.tres" id="hair"]
+[ext_resource type="Material" path="res://mat/lashes.tres" id="lashes"]
+[ext_resource type="Material" path="res://mat/mustache.tres" id="mustache"]
+[ext_resource type="Material" path="res://mat/shirt.tres" id="shirt"]
+[ext_resource type="Material" path="res://mat/shorts.tres" id="shorts"]
+[ext_resource type="Material" path="res://mat/skin_fast.tres" id="skin"]
+[ext_resource type="Material" path="res://mat/teeth.tres" id="teeth"]
+[ext_resource type="Material" path="res://mat/floor.tres" id="floor"]
+
+[sub_resource type="Gradient" id="sky_gradient"]
+offsets = PackedFloat32Array(0, 0.42, 0.5, 0.62, 1)
+colors = PackedColorArray(0.55, 0.6, 0.68, 1, 0.12, 0.14, 0.18, 1, 0.05, 0.055, 0.07, 1, 0.02, 0.022, 0.028, 1, 0.01, 0.01, 0.012, 1)
+
+[sub_resource type="GradientTexture2D" id="sky_texture"]
+gradient = SubResource("sky_gradient")
+width = 64
+height = 256
+fill_to = Vector2(0, 1)
+
+[sub_resource type="PanoramaSkyMaterial" id="sky_material"]
+panorama = SubResource("sky_texture")
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_material")
+radiance_size = 2
+
+[sub_resource type="Environment" id="env"]
+background_mode = 1
+background_color = Color(0.1, 0.115, 0.145, 1)
+sky = SubResource("sky")
+ambient_light_source = 3
+ambient_light_energy = 0.55
+reflected_light_source = 2
+tonemap_mode = 4
+tonemap_exposure = 1.0
+ssao_enabled = false
+ssao_radius = 0.12
+ssao_intensity = 2.0
+glow_enabled = false
+glow_intensity = 0.12
+glow_bloom = 0.02
+fog_enabled = false
+
+[sub_resource type="PlaneMesh" id="floor_mesh"]
+size = Vector2(40, 40)
+
+[node name="Main" type="Node3D"]
+script = ExtResource("view")
+
+[node name="World" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.76, 1.05)
+fov = 28.0
+near = 0.05
+far = 40.0
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+mesh = SubResource("floor_mesh")
+surface_material_override/0 = ExtResource("floor")
+
+[node name="Key" type="SpotLight3D" parent="."]
+transform = Transform3D(0.78488, -0.24658, 0.56847, 0, 0.91742, 0.39793, -0.61964, -0.31233, 0.72006, 1.5, 2.65, 1.9)
+light_color = Color(1, 0.965, 0.93, 1)
+light_energy = 6.0
+light_specular = 1.0
+shadow_enabled = true
+shadow_bias = 0.012
+shadow_normal_bias = 0.35
+spot_range = 7.0
+spot_angle = 26.0
+spot_angle_attenuation = 0.6
+shadow_blur = 0.6
+
+[node name="Fill" type="SpotLight3D" parent="."]
+transform = Transform3D(0.68774, 0.027717, -0.72542, 0, 0.99927, 0.03818, 0.72595, -0.026258, 0.68724, -1.9, 1.7, 1.8)
+light_color = Color(0.86, 0.91, 1, 1)
+light_energy = 0.75
+light_specular = 0.6
+shadow_enabled = false
+shadow_bias = 0.02
+shadow_normal_bias = 0.6
+spot_range = 7.0
+spot_angle = 34.0
+spot_angle_attenuation = 0.6
+
+[node name="RimTeal" type="SpotLight3D" parent="."]
+transform = Transform3D(-0.7282, 0.19685, -0.65649, 0, 0.95787, 0.28721, 0.68536, 0.20915, -0.69752, -1.6, 2.3, -1.7)
+light_color = Color(0.42, 0.93, 1, 1)
+light_energy = 1.25
+light_specular = 0.25
+shadow_enabled = true
+shadow_bias = 0.01
+shadow_normal_bias = 0.3
+spot_range = 7.0
+spot_angle = 30.0
+spot_angle_attenuation = 0.6
+
+[node name="RimWarm" type="SpotLight3D" parent="."]
+transform = Transform3D(-0.68536, -0.1525, 0.71205, 0, 0.97782, 0.20943, -0.7282, 0.14353, -0.67017, 1.7, 2.1, -1.6)
+light_color = Color(1, 0.68, 0.54, 1)
+light_energy = 0.55
+light_specular = 0.25
+shadow_enabled = false
+shadow_bias = 0.02
+shadow_normal_bias = 0.6
+spot_range = 7.0
+spot_angle = 30.0
+spot_angle_attenuation = 0.6
+
+[node name="CoolGuy" parent="." instance=ExtResource("guy")]
+
+[node name="Skin" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("skin")
+
+[node name="Cartilage" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("skin")
+
+[node name="Body" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("body")
+
+[node name="Teeth" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("teeth")
+
+[node name="EyeL" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("eye_l")
+
+[node name="EyeR" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("eye_r")
+
+[node name="Lashes" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("lashes")
+
+[node name="Shirt" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("shirt")
+
+[node name="Shorts" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("shorts")
+
+[node name="Hair" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("hair")
+
+[node name="Eyebrows" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("eyebrows")
+
+[node name="Mustache" parent="CoolGuy/Skeleton3D" index="0"]
+surface_material_override/0 = ExtResource("mustache")
+
+[node name="EyeShell" parent="CoolGuy/Skeleton3D" index="0"]
+visible = false
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="Label" type="Label" parent="UI"]
+offset_left = 14.0
+offset_top = 10.0
+theme_override_colors/font_color = Color(1, 1, 1, 0.7)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.6)
+theme_override_constants/outline_size = 4
+
+
+[editable path="CoolGuy"]

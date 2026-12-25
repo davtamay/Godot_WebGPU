@@ -1,0 +1,14 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://mat/fine_hair.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://tex/mustache.png" id="2"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/strands = ExtResource("2")
+shader_parameter/color = Color(0.24, 0.175, 0.14, 1)
+shader_parameter/variation = 0.2
+shader_parameter/density = 0.6
+shader_parameter/gloss = 0.55
+shader_parameter/backlight = 0.0
+shader_parameter/map_size = 1024.0
