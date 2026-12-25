@@ -14,6 +14,7 @@ const ACK_TIMEOUT_FRAMES := 900
 const MAT_UNSHADED := preload("res://mat_unshaded.tres")
 const MAT_SHADED := preload("res://mat_shaded.tres")
 const MAT_ALPHA := preload("res://mat_alpha.tres")
+const MAT_VARYINGS := preload("res://mat_varyings.tres")
 const SKY_BANDS := preload("res://sky_bands.tres")
 const PROC_SKY := preload("res://procsky.tres")
 const SHAPES_HUD := preload("res://shapes_hud.gd")
@@ -150,6 +151,7 @@ func _cases() -> Array:
 		{"name": "lit_shadow", "build": _lit_shadow, "samples": [[0.5, 0.56], [0.5, 0.87]]},
 		{"name": "ortho_shadow_far", "build": _ortho_shadow_far, "samples": [[0.5, 0.53], [0.5, 0.9]]},
 		{"name": "odd_index_mesh", "build": _odd_mesh, "samples": halves},
+		{"name": "varyings", "build": _varyings, "samples": halves},
 		{"name": "canvas_shapes", "build": _canvas_shapes, "samples": [[0.25, 0.5], [0.75, 0.5]]},
 		{"name": "stress_2000", "build": _stress, "samples": [], "perf": true},
 	]
@@ -223,6 +225,17 @@ func _ortho_shadow_far(r: Node) -> void:
 	sun.directional_shadow_max_distance = 20.0
 	r.add_child(sun)
 	sun.look_at_from_position(Vector3(10, 20, 10), Vector3.ZERO)
+
+func _varyings(r: Node) -> void:
+	_camera(r)
+	_env(r)
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(40, 40)
+	q.subdivide_width = 1
+	mi.mesh = q
+	mi.material_override = MAT_VARYINGS
+	r.add_child(mi)
 
 func _odd_mesh(r: Node) -> void:
 	_camera(r)

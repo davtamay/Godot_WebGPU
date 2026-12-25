@@ -9,7 +9,8 @@
 //
 // Usage (from a directory whose package.json provides playwright):
 //   node device-check.mjs <export_dir> [screenshot.png]
-// Env: BOOT_ARGS (extra Chrome flags), THROTTLE (CPU throttle rate).
+// Env: BOOT_ARGS (extra Chrome flags), THROTTLE (CPU throttle rate),
+// PHONE_LIMITS=0 (keep the desktop limits).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -63,6 +64,13 @@ let failed = 0;
 try {
 	const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 	const page = await context.newPage();
+	if (process.env.PHONE_LIMITS !== '0') {
+		// Desktops accept shaders that phones reject: report a phone's limit,
+		// which the loader then asks of the device, so Chrome enforces it.
+		await page.addInitScript(() => {
+			Object.defineProperty(window.GPUSupportedLimits.prototype, 'maxInterStageShaderVariables', { get: () => 16 });
+		});
+	}
 	if (process.env.THROTTLE) {
 		const cdp = await context.newCDPSession(page);
 		await cdp.send('Emulation.setCPUThrottlingRate', { rate: parseFloat(process.env.THROTTLE) });
