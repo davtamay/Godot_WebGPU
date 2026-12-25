@@ -71,7 +71,8 @@ tests, and there has been no blind comparison since the skin and lighting were r
 
 - **Phones pass at most 16 values between shader stages,** desktops up to 28, and Godot
   needs 15 for a lit, normal-mapped surface. Two extra varyings made the shader invalid,
-  and Godot draws an invalid material as blank white. Test with the limit forced:
+  and Godot draws an invalid material as blank white. The export warns now (456). To test,
+  force the limit:
   `requiredLimits.maxInterStageShaderVariables = 16`, and a phone's user agent.
 - **Screen-space skin scattering leaves the fast path of tile-based GPUs.** Wrapping light
   by the skin's curvature, stored in vertex color, looks close and needs no extra pass:
@@ -106,7 +107,8 @@ Read from its documentation; no code was used.
 ## Next
 
 - Several first and later visits of both engines with the current page.
-- One export option for recording, splitting and keeping files. They are scripts now.
-- Report a shader over the phone's limit when exporting instead of drawing it blank.
+- Fast Start (455) replaces the scripts for splitting. Keeping large files on the phone and
+  plain scenes in the pack are still only in this benchmark's page.
+- Cached shadows for lights and objects that do not move.
 - Eyes, stubble and facial motion; then the character inside a realistic scene.
 - Unreal's own web export of the same character as a third column.

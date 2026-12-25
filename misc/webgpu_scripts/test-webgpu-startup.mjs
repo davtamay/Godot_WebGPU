@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const source = fs.readFileSync(new URL('../../platform/web/js/engine/startup.js', import.meta.url), 'utf8');
+const read = name => fs.readFileSync(new URL('../../platform/web/js/engine/' + name, import.meta.url), 'utf8');
+const source = read('startup.js') + '\n' + read('split_engine.js');
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 async function test({ reusable = false, streaming = true, failure = '', mime = 'application/wasm' } = {}) {
     const device = deferred(), storage = deferred(), fsStarted = deferred();
@@ -19,7 +20,7 @@ async function test({ reusable = false, streaming = true, failure = '', mime = '
         return compiledModule;
     };
     const context = {
-        Response, performance, window: {}, WebAssembly: {
+        Response, URLSearchParams, performance, window: { location: { search: '' } }, WebAssembly: {
             compile,
             instantiate: async compiled => {
                 assert.equal(compiled, compiledModule);

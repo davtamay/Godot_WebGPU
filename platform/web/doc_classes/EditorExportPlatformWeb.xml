@@ -18,6 +18,10 @@
 		<member name="custom_template/release" type="String" setter="" getter="">
 			File path to the custom export template used for release builds. If left empty, the default template is used.
 		</member>
+		<member name="fast_start/enabled" type="bool" setter="" getter="">
+			If [code]true[/code], the game starts with the part of the engine a recorded run of it used, and the rest is downloaded while it starts. The first export also writes an engine that records: open the export with [code]?recordengine[/code] at the end of its address, play the first minute, press the button that saves the recording, and put the file into the project folder. Every export uses all files named [code]web_engine*.recording[/code] there; one from a desktop and one from a phone cover more than either.
+			Needs the WebGPU driver, [member variant/thread_support] and [member variant/extensions_support] off, and the tools [code]wasm-split[/code] and [code]wasm-dis[/code] of the Emscripten SDK next to the editor.
+		</member>
 		<member name="html/canvas_resize_policy" type="int" setter="" getter="">
 			Determines how the canvas should be resized by Godot.
 			- [b]None:[/b] The canvas is not automatically resized.

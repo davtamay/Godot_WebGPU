@@ -198,6 +198,15 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		pipelinePack: '',
 		/**
+		 * The part of the engine the game starts without (see
+		 * ``WebSplitEngine``). Empty when the engine is in one piece.
+		 *
+		 * @ignore
+		 * @export
+		 * @type {string}
+		 */
+		engineRest: '',
+		/**
 		 * How much of the main pack the engine reads before it loads the scene
 		 * (the export puts it first). The loader starts the engine once that
 		 * much has arrived. 0 waits for the whole pack.

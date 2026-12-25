@@ -255,7 +255,7 @@ else
 fi
 
 phase "Startup preparation"
-for test in test-pipeline-preparation test-webgpu-startup test-preloader-stream; do
+for test in test-pipeline-preparation test-webgpu-startup test-split-engine test-preloader-stream; do
 	if "$NODE" "misc/webgpu_scripts/$test.mjs" > "$LOGDIR/$test.log" 2>&1; then
 		pass "$test"
 	else

@@ -44,7 +44,7 @@ const Engine = (function () {
 	Engine.load = function (basePath, size) {
 		if (loadPromise == null) {
 			loadPath = basePath;
-			loadPromise = preloader.loadPromise(`${loadPath}.wasm`, size, true);
+			loadPromise = preloader.loadPromise(`${loadPath}${WebSplitEngine.isRecording() ? '.recorder' : ''}.wasm`, size, true);
 			requestAnimationFrame(preloader.animateProgress);
 		}
 		return loadPromise;
@@ -334,7 +334,7 @@ const Engine = (function () {
 				preloader.setProgressFunc(onProgress);
 				initPromise = this.config.experimentalWebGPU
 					? WebGPUStartup['init'](this.config, loadPath, loadPromise, devicePromise, function (response, error) {
-						return preloader.recoverResponse(response, error, `${loadPath}.wasm`, me.config.fileSizes[`${loadPath}.wasm`]).then(function (bytes) {
+						return preloader.recoverResponse(response, error, `${loadPath}${WebSplitEngine.isRecording() ? '.recorder' : ''}.wasm`, me.config.fileSizes[`${loadPath}.wasm`]).then(function (bytes) {
 							if (!me.config.unloadAfterInit) {
 								// Retain recovered bytes, not the interrupted response,
 								// when the caller explicitly requests reusable loading.
@@ -407,6 +407,9 @@ const Engine = (function () {
 				this.config.update(override);
 				const me = this;
 				return me.init().then(function () {
+					if (WebSplitEngine.first) {
+						WebSplitEngine.prepare(me.config);
+					}
 					// A build without WebGPU needs the whole pack.
 					return me.rtenv && !me.rtenv['streamToFS'] ? preloader.streamed : null;
 				}).then(function () {
@@ -450,6 +453,9 @@ const Engine = (function () {
 						WebGPUStartup['mark']('main_start');
 						me.rtenv['callMain'](me.config.args);
 						WebGPUStartup['mark']('main_returned');
+						if (WebSplitEngine.first) {
+							WebSplitEngine.join(me.config);
+						}
 						if (window['__godotFirstImages']) {
 							window['__godotFirstImages']['finish']();
 						}
@@ -470,6 +476,11 @@ const Engine = (function () {
 							resolve();
 						}).catch(reject);
 					});
+				}).catch(function (error) {
+					if (WebSplitEngine.missed(error)) {
+						return new Promise(function () {}); // The page reloads.
+					}
+					throw error;
 				});
 			},
 
