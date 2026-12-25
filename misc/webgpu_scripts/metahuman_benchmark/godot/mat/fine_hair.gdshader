@@ -17,6 +17,10 @@ void fragment() {
 	vec2 dy = dFdy(UV) * map_size;
 	float mip = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
 	ALPHA = clamp(s.r * density * (1.0 + mip * 0.25), 0.0, 1.0);
+	// Most of a card is empty. Leave before lighting it.
+	if (ALPHA < 0.04) {
+		discard;
+	}
 	float shade = 1.0 - variation * (1.0 - s.g);
 	ALBEDO = color * shade;
 	NORMAL = normalize(NORMAL * (FRONT_FACING ? 1.0 : -1.0));

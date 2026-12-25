@@ -5,9 +5,10 @@ is for, how to run it, results and lessons: `docs/webgpu-metahuman-benchmark.md`
 
 | | |
 |---|---|
-| `godot/` | The scene, materials and the script that measures |
+| `godot/` | The scene, materials and the scripts that measure. `speed_test.gd` runs from the page's button and compares the picture with one part changed at a time; `mat/test/` has the looks it compares with |
 | `playcanvas/` | The same scene for PlayCanvas |
 | `page.template.html`, `pack-page.py` | The web page around a split engine |
+| `stubble.py` | Paints a day's beard into the skin textures |
 | `curvature.py` | Adds the vertex color `skin.gdshader` needs |
 | `results.json` | Every published number, with what was in the browser's cache |
 
