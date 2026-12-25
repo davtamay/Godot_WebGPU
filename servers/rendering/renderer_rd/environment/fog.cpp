@@ -1093,6 +1093,20 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 
 	params.directional_light_count = p_directional_light_count;
 
+	// Fog volumes write to maps that the density pass reads and empties again.
+	// Without any volume this frame they are still empty from the last time.
+	params.features = p_fog_volumes.size() > 0 ? VolumetricFogShader::FOG_FEATURE_VOLUMES : 0;
+	if (p_settings.cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_OMNI_LIGHT) > 0) {
+		params.features |= VolumetricFogShader::FOG_FEATURE_OMNI_LIGHTS;
+	}
+	if (p_settings.cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_SPOT_LIGHT) > 0) {
+		params.features |= VolumetricFogShader::FOG_FEATURE_SPOT_LIGHTS;
+	}
+	if (p_settings.cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_AREA_LIGHT) > 0) {
+		params.features |= VolumetricFogShader::FOG_FEATURE_AREA_LIGHTS;
+	}
+	params.pad = 0.0;
+
 	Color emission = RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_emission(p_settings.env).srgb_to_linear();
 	params.base_emission[0] = emission.r * RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_emission_energy(p_settings.env);
 	params.base_emission[1] = emission.g * RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_emission_energy(p_settings.env);

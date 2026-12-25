@@ -24,6 +24,11 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 #define DENSITY_SCALE 1024.0
 
+#define FOG_FEATURE_VOLUMES uint(1 << 0)
+#define FOG_FEATURE_OMNI_LIGHTS uint(1 << 1)
+#define FOG_FEATURE_SPOT_LIGHTS uint(1 << 2)
+#define FOG_FEATURE_AREA_LIGHTS uint(1 << 3)
+
 layout(set = 0, binding = 1) uniform texture2D shadow_atlas;
 layout(set = 0, binding = 2) uniform texture2D directional_shadow_atlas;
 
@@ -180,7 +185,8 @@ layout(set = 0, binding = 15, std140) uniform Params {
 	float temporal_blend;
 
 	vec2 sky_border_size;
-	vec2 pad;
+	uint features;
+	float pad;
 
 	mat3x4 cam_rotation;
 	mat4 to_prev_view;
@@ -366,28 +372,29 @@ void main() {
 	vec3 total_light = vec3(0.0);
 
 	float total_density = params.base_density;
+	// What fog volumes have written for this cell.
+	const bool has_volumes = bool(params.features & FOG_FEATURE_VOLUMES);
+	uint local_density = 0;
+	uint scattering_u = 0;
+	uint emission_u = 0;
+	if (has_volumes) {
 #ifdef NO_IMAGE_ATOMICS
-	uint local_density = density_only_map[lpos];
+		local_density = density_only_map[lpos];
+		scattering_u = light_only_map[lpos];
+		emission_u = emissive_only_map[lpos];
 #else
-	uint local_density = imageLoad(density_only_map, pos).x;
+		local_density = imageLoad(density_only_map, pos).x;
+		scattering_u = imageLoad(light_only_map, pos).x;
+		emission_u = imageLoad(emissive_only_map, pos).x;
 #endif
+	}
 
 	total_density += float(int(local_density)) / DENSITY_SCALE;
 	total_density = max(0.0, total_density);
 
-#ifdef NO_IMAGE_ATOMICS
-	uint scattering_u = light_only_map[lpos];
-#else
-	uint scattering_u = imageLoad(light_only_map, pos).x;
-#endif
 	vec3 scattering = vec3(scattering_u >> 21, (scattering_u << 11) >> 21, scattering_u % 1024) / vec3(2047.0, 2047.0, 1023.0);
 	scattering += params.base_scattering * params.base_density;
 
-#ifdef NO_IMAGE_ATOMICS
-	uint emission_u = emissive_only_map[lpos];
-#else
-	uint emission_u = imageLoad(emissive_only_map, pos).x;
-#endif
 	vec3 emission = vec3(emission_u >> 21, (emission_u << 11) >> 21, emission_u % 1024) / vec3(511.0, 511.0, 255.0);
 	emission += params.base_emission * params.base_density;
 
@@ -461,7 +468,7 @@ void main() {
 
 		//compute lights from cluster
 
-		{ //omni lights
+		if (bool(params.features & FOG_FEATURE_OMNI_LIGHTS)) { //omni lights
 
 			uint cluster_omni_offset = cluster_offset;
 
@@ -528,7 +535,7 @@ void main() {
 			}
 		}
 
-		{ //spot lights
+		if (bool(params.features & FOG_FEATURE_SPOT_LIGHTS)) { //spot lights
 
 			uint cluster_spot_offset = cluster_offset + params.cluster_type_size;
 
@@ -593,7 +600,7 @@ void main() {
 			}
 		}
 
-		{ //area lights
+		if (bool(params.features & FOG_FEATURE_AREA_LIGHTS)) { //area lights
 
 			uint cluster_area_offset = cluster_offset + params.cluster_type_size * 2;
 
@@ -811,15 +818,17 @@ void main() {
 	final_density = clamp(final_density, vec4(0.0), vec4(65504.0));
 
 	imageStore(density_map, pos, final_density);
+	if (has_volumes) {
 #ifdef NO_IMAGE_ATOMICS
-	density_only_map[lpos] = 0;
-	light_only_map[lpos] = 0;
-	emissive_only_map[lpos] = 0;
+		density_only_map[lpos] = 0;
+		light_only_map[lpos] = 0;
+		emissive_only_map[lpos] = 0;
 #else
-	imageStore(density_only_map, pos, uvec4(0));
-	imageStore(light_only_map, pos, uvec4(0));
-	imageStore(emissive_only_map, pos, uvec4(0));
+		imageStore(density_only_map, pos, uvec4(0));
+		imageStore(light_only_map, pos, uvec4(0));
+		imageStore(emissive_only_map, pos, uvec4(0));
 #endif
+	}
 #endif
 
 #ifdef MODE_FOG
