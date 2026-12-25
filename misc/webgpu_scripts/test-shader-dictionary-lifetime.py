@@ -89,6 +89,7 @@ struct RenderingDeviceDriverWebGPU {
     void _clear_shader_dictionaries();~RenderingDeviceDriverWebGPU();
     void _free_regional_depth_clear_warm(){}
     void _free_index_arena(){}
+    void _free_sampler_bias_buffers(){}
 };
 Vector<uint8_t> payload(uint8_t id,size_t size=1048576){
     Vector<uint8_t> code(35,0);code[0]=id;code[32]='a';code[33]='b';code[34]='c';

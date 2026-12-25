@@ -48,7 +48,7 @@ bool RenderingShaderContainerWebGPU::_compress_wgsl(const uint8_t *p_code, uint3
 	return true;
 }
 
-const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 2;
+const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 3;
 
 // SPIR-V constants used by the pre-transform.
 enum {
@@ -1574,6 +1574,9 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 		spirv = spirv_preprocess::unwrap_multisampled_sampled_images(spirv);
 		spirv = spirv_preprocess::retype_sampled_image_results(spirv);
 		spirv = spirv_preprocess::sample_read_only_storage_images(spirv);
+		// WebGPU samplers have no mip bias, which TAA, FSR 2, FXAA and the
+		// texture_mipmap_bias setting rely on: add it to the lookups.
+		spirv = spirv_preprocess::apply_sampler_lod_bias(spirv, SAMPLER_BIAS_GROUP, SAMPLER_BIAS_BINDING, SAMPLER_BIAS_COUNT);
 		// The clustered renderer uses subgroup ops (as a wave-coherence
 		// optimization) and the HelperInvocation builtin unconditionally;
 		// Tint's reader supports neither. Lower both to exact degraded

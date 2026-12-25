@@ -126,4 +126,14 @@ Vector<uint8_t> unwrap_multisampled_sampled_images(const Vector<uint8_t> &p_byte
 // textures in only a few formats).
 Vector<uint8_t> sample_read_only_storage_images(const Vector<uint8_t> &p_bytes);
 
+// Apply the mip bias of the standalone samplers of set p_set in fragment
+// stages, since WebGPU samplers have none. The biases come from a uniform
+// buffer of p_max_binding floats at (p_set, p_buffer_binding), indexed by the
+// sampler's own binding, which the driver fills from the samplers it binds.
+// Like a sampler bias in Vulkan it reaches implicit, explicit and gradient
+// lookups. Left alone: samplers at or above p_max_binding, the engine's
+// samplers without mipmaps, comparison lookups and handles that arrive as
+// function parameters.
+Vector<uint8_t> apply_sampler_lod_bias(const Vector<uint8_t> &p_bytes, uint32_t p_set, uint32_t p_buffer_binding, uint32_t p_max_binding);
+
 } // namespace spirv_preprocess
