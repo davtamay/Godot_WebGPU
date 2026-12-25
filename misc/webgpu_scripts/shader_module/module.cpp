@@ -1,11 +1,12 @@
 // The runtime shader fallback's compiler: one GLSL stage in, WGSL out.
 //
 // Same steps as an export: glslang with the options of modules/glslang, the
-// baker's SPIR-V passes (extract_passes.py), Tint with the options the baker
-// passes on its command line. The untouched SPIR-V is returned as well,
+// baker's SPIR-V passes (the same source file), Tint with the options the
+// baker passes on its command line. The untouched SPIR-V is returned as well,
 // because the engine reflects the shader's bindings from it.
 
 #include "core/templates/vector.h"
+#include "drivers/webgpu/bake_passes_webgpu.h"
 #include "drivers/webgpu/spirv_preprocess.h"
 
 #include <glslang/Public/ResourceLimits.h>
@@ -21,8 +22,6 @@
 #include <cstdio>
 #include <string>
 #include <vector>
-
-bool run_bake_passes(Vector<uint8_t> &r_spirv);
 
 // The engine's error macros, without the engine.
 static std::string pass_errors;
@@ -134,7 +133,7 @@ EMSCRIPTEN_KEEPALIVE int shader_module_compile(int p_stage, const char *p_source
 	Vector<uint8_t> spirv;
 	spirv.resize(output.spirv.size() * 4);
 	memcpy(spirv.ptrw(), output.spirv.data(), spirv.size());
-	const bool transformed = run_bake_passes(spirv);
+	const bool transformed = WebGPUBakePasses::run(spirv);
 	const double passes_end = emscripten_get_now();
 	output.passes_ms = passes_end - glslang_end;
 	if (!transformed) {

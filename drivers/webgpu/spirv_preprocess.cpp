@@ -3421,7 +3421,7 @@ Vector<uint8_t> strip_nonreadable_buffer_decorations(const Vector<uint8_t> &p_by
 static constexpr uint16_t UMS_OP_IMAGE = 100;
 static constexpr uint32_t UMS_DECO_BINDING = 33;
 static constexpr uint32_t UMS_DECO_DESCRIPTOR_SET = 34;
-// RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING: bindings from here up
+// WebGPUBakePasses::PUSH_CONSTANT_BINDING: bindings from here up
 // (push constants, fanned-out arrays) are not part of the per-set numbering.
 static constexpr uint32_t UMS_FIRST_RESERVED_BINDING = 510;
 

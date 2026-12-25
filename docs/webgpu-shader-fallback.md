@@ -89,15 +89,13 @@ empty for its version are forgotten, so that they are tried again.
 
 ### Matching the baked output
 
-- The module compiles the same files as the exporter: the vendored glslang and
-  `spirv_preprocess.cpp` directly, and the passes and their order lifted out of
-  `rendering_shader_container_webgpu.cpp` by `extract_passes.py`, which stops
-  the build when a boundary moves. The engine patch should move them to a file
-  of their own that both compile.
-- `prepare_stage_sources`, which edits the GLSL before a bake, is editor-only
-  code today. It has to move to `drivers/webgpu/` so that a run-time compile
-  gets the same edits. Without it a scene shader is compiled without
-  `WEBGPU_SCENE_BAKE`.
+- The module compiles the same files as the exporter: the vendored glslang,
+  `spirv_preprocess.cpp`, and `bake_passes_webgpu.cpp`, which holds the SPIR-V
+  passes and their order. A pass added for the bake is in the module too.
+- `shader_sources_webgpu.cpp` holds the changes made to the GLSL before a
+  compile and the rule for variants the web can never select. The exporter and
+  the engine at run time both use it. Without it a scene shader would be
+  compiled without `WEBGPU_SCENE_BAKE`.
 - The module's version is a hash of its file. It is part of the cache key, and
   the exporter refuses a module that does not belong to the engine build.
 
@@ -299,7 +297,7 @@ needed for all of them there. Baking both renderers is the better cure.
 
 1. Miss log and `webgpu_shaders.missed` (E). **Done.**
 2. Shared pass and source-preparation files. No behaviour change; the bake
-   census and `verify.mjs` prove it.
+   census and `verify.mjs` prove it. **Done.**
 3. Pending state, with a stub that never finishes: the object is absent, the
    console clean.
 4. Glue, worker, cache and export option.

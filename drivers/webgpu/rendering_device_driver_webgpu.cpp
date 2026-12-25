@@ -30,6 +30,7 @@
 
 #include "rendering_device_driver_webgpu.h"
 
+#include "bake_passes_webgpu.h"
 #include "first_images_webgpu.h"
 #include "missed_shaders_webgpu.h"
 
@@ -5029,14 +5030,14 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 				// ARRAY_BINDING_BASE). The module may not reference them (the
 				// shader transform removes unused declarations); WebGPU allows
 				// layouts to declare bindings the shader does not use.
-				if ((uint32_t)uniform.length > RenderingShaderContainerWebGPU::ARRAY_BINDING_STRIDE) {
+				if ((uint32_t)uniform.length > WebGPUBakePasses::ARRAY_BINDING_STRIDE) {
 					shader_free(ShaderID(shader));
-					ERR_FAIL_V_MSG(ShaderID(), vformat("Arrayed uniform at set %d binding %d has %d elements; the WebGPU driver supports at most %d.", (int)set_index, uniform.binding, uniform.length, RenderingShaderContainerWebGPU::ARRAY_BINDING_STRIDE));
+					ERR_FAIL_V_MSG(ShaderID(), vformat("Arrayed uniform at set %d binding %d has %d elements; the WebGPU driver supports at most %d.", (int)set_index, uniform.binding, uniform.length, WebGPUBakePasses::ARRAY_BINDING_STRIDE));
 				}
 				bool wgsl_flattened = false;
 				{
 					const uint64_t plain_key = ((uint64_t)set_index << 32) | remapped_binding;
-					const uint64_t fanned_key = ((uint64_t)set_index << 32) | (RenderingShaderContainerWebGPU::ARRAY_BINDING_BASE + uniform.binding * RenderingShaderContainerWebGPU::ARRAY_BINDING_STRIDE);
+					const uint64_t fanned_key = ((uint64_t)set_index << 32) | (WebGPUBakePasses::ARRAY_BINDING_BASE + uniform.binding * WebGPUBakePasses::ARRAY_BINDING_STRIDE);
 					bool plain_declared = false;
 					bool fanned_declared = false;
 					for (uint32_t stage = 0; stage < SHADER_STAGE_MAX; stage++) {
@@ -5085,7 +5086,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 				}
 				for (uint32_t element = 0; element < (uint32_t)uniform.length; element++) {
 					WGPUBindGroupLayoutEntry element_entry = entry;
-					element_entry.binding = RenderingShaderContainerWebGPU::ARRAY_BINDING_BASE + uniform.binding * RenderingShaderContainerWebGPU::ARRAY_BINDING_STRIDE + element;
+					element_entry.binding = WebGPUBakePasses::ARRAY_BINDING_BASE + uniform.binding * WebGPUBakePasses::ARRAY_BINDING_STRIDE + element;
 					element_entry.visibility = binding_visibility((uint32_t)set_index, element_entry.binding);
 					if (uniform.type == UNIFORM_TYPE_SAMPLER) {
 						element_entry.sampler.type = comparison_sampler_bindings.has(((uint64_t)set_index << 32) | element_entry.binding) ? WGPUSamplerBindingType_Comparison : (shader->nonfiltering_samplers.has(((uint64_t)set_index << 32) | element_entry.binding) ? WGPUSamplerBindingType_NonFiltering : WGPUSamplerBindingType_Filtering);
@@ -5222,11 +5223,11 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 			entries.push_back(entry);
 		}
 
-		if (shader->push_constant_size > 0 && (uint32_t)set_index == RenderingShaderContainerWebGPU::PUSH_CONSTANT_GROUP) {
+		if (shader->push_constant_size > 0 && (uint32_t)set_index == WebGPUBakePasses::PUSH_CONSTANT_GROUP) {
 			set0_only_push_constant = entries.is_empty();
 			WGPUBindGroupLayoutEntry pc_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-			pc_entry.binding = RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING;
-			pc_entry.visibility = binding_visibility(RenderingShaderContainerWebGPU::PUSH_CONSTANT_GROUP, RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING);
+			pc_entry.binding = WebGPUBakePasses::PUSH_CONSTANT_BINDING;
+			pc_entry.visibility = binding_visibility(WebGPUBakePasses::PUSH_CONSTANT_GROUP, WebGPUBakePasses::PUSH_CONSTANT_BINDING);
 			pc_entry.buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
 			pc_entry.buffer.hasDynamicOffset = true;
 			entries.push_back(pc_entry);
@@ -5259,8 +5260,8 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 	if (shader->push_constant_size > 0 && shader->bind_group_layouts.is_empty()) {
 		set0_only_push_constant = true;
 		WGPUBindGroupLayoutEntry pc_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-		pc_entry.binding = RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING;
-		pc_entry.visibility = binding_visibility(RenderingShaderContainerWebGPU::PUSH_CONSTANT_GROUP, RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING);
+		pc_entry.binding = WebGPUBakePasses::PUSH_CONSTANT_BINDING;
+		pc_entry.visibility = binding_visibility(WebGPUBakePasses::PUSH_CONSTANT_GROUP, WebGPUBakePasses::PUSH_CONSTANT_BINDING);
 		pc_entry.buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
 		pc_entry.buffer.hasDynamicOffset = true;
 		{
@@ -5280,11 +5281,11 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 		ERR_FAIL_NULL_V(layout, ShaderID());
 		shader->bind_group_layouts.push_back(layout);
 		shader->layout_bindings.resize(shader->layout_bindings.size() + 1);
-		shader->layout_bindings[shader->layout_bindings.size() - 1].insert(uint32_t(RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING));
+		shader->layout_bindings[shader->layout_bindings.size() - 1].insert(WebGPUBakePasses::PUSH_CONSTANT_BINDING);
 	}
 
 	for (uint32_t i = 0; i < shader->layout_bindings.size() && i < 32; i++) {
-		if (shader->layout_bindings[i].has(uint32_t(RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING))) {
+		if (shader->layout_bindings[i].has(WebGPUBakePasses::PUSH_CONSTANT_BINDING)) {
 			shader->push_constant_set_mask |= 1u << i;
 		}
 	}
@@ -5828,7 +5829,7 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 	for (uint32_t i = 0; i < p_uniforms.size(); i++) {
 		const BoundUniform &uniform = p_uniforms[i];
 		const uint32_t remapped_binding = uniform.binding + combined_before;
-		if (p_set_index < shader->layout_bindings.size() && !shader->layout_bindings[p_set_index].has(remapped_binding) && !(uniform.ids.size() > 1 && shader->layout_bindings[p_set_index].has(RenderingShaderContainerWebGPU::ARRAY_BINDING_BASE + uniform.binding * RenderingShaderContainerWebGPU::ARRAY_BINDING_STRIDE))) {
+		if (p_set_index < shader->layout_bindings.size() && !shader->layout_bindings[p_set_index].has(remapped_binding) && !(uniform.ids.size() > 1 && shader->layout_bindings[p_set_index].has(WebGPUBakePasses::ARRAY_BINDING_BASE + uniform.binding * WebGPUBakePasses::ARRAY_BINDING_STRIDE))) {
 			// The engine binds uniforms this shader variant's layout never
 			// reflected (dead-stripped by variant defines); a bind group may
 			// only contain the layout's entries.
@@ -5862,12 +5863,12 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 				if (uniform.ids.size() > 1) {
 					// Arrayed handles: one entry per element in the reserved
 					// range, mirroring the bind group layout fan-out.
-					if (uniform.ids.size() > RenderingShaderContainerWebGPU::ARRAY_BINDING_STRIDE) {
+					if (uniform.ids.size() > WebGPUBakePasses::ARRAY_BINDING_STRIDE) {
 						ERR_FAIL_V(nullptr);
 					}
 					for (uint32_t element = 0; element < uniform.ids.size(); element++) {
 						WGPUBindGroupEntry element_entry = WGPU_BIND_GROUP_ENTRY_INIT;
-						element_entry.binding = RenderingShaderContainerWebGPU::ARRAY_BINDING_BASE + uniform.binding * RenderingShaderContainerWebGPU::ARRAY_BINDING_STRIDE + element;
+						element_entry.binding = WebGPUBakePasses::ARRAY_BINDING_BASE + uniform.binding * WebGPUBakePasses::ARRAY_BINDING_STRIDE + element;
 						if (p_set_index < shader->layout_bindings.size() && !shader->layout_bindings[p_set_index].has(element_entry.binding)) {
 							// This variant declares a shorter array than the engine
 							// supplies (a shader whose array length follows a device
@@ -5989,9 +5990,9 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 		entries.push_back(entry);
 	}
 
-	if (shader->push_constant_size > 0 && p_set_index == RenderingShaderContainerWebGPU::PUSH_CONSTANT_GROUP) {
+	if (shader->push_constant_size > 0 && p_set_index == WebGPUBakePasses::PUSH_CONSTANT_GROUP) {
 		WGPUBindGroupEntry pc_entry = WGPU_BIND_GROUP_ENTRY_INIT;
-		pc_entry.binding = RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING;
+		pc_entry.binding = WebGPUBakePasses::PUSH_CONSTANT_BINDING;
 		pc_entry.buffer = push_constant_buffer;
 		pc_entry.size = PUSH_CONSTANT_SLOT_SIZE;
 		entries.push_back(pc_entry);
@@ -8390,7 +8391,7 @@ bool RenderingDeviceDriverWebGPU::_push_constant_ring_allocate(uint32_t p_capaci
 
 WGPUBindGroup RenderingDeviceDriverWebGPU::_shader_build_push_constant_bind_group(const ShaderInfo *p_shader) {
 	WGPUBindGroupEntry pc_group_entry = WGPU_BIND_GROUP_ENTRY_INIT;
-	pc_group_entry.binding = RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING;
+	pc_group_entry.binding = WebGPUBakePasses::PUSH_CONSTANT_BINDING;
 	pc_group_entry.buffer = push_constant_buffer;
 	pc_group_entry.size = PUSH_CONSTANT_SLOT_SIZE;
 	WGPUBindGroupDescriptor pc_group_desc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
