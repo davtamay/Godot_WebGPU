@@ -776,7 +776,7 @@ void main() {
 						}
 
 						occ_pos *= sdfgi.occlusion_renormalize;
-						float occlusion = dot(textureLod(sampler3D(sdfgi_occlusion_texture, linear_sampler), occ_pos, 0.0), occ_mask);
+						float occlusion = dot(textureLod(sampler3D(sdfgi_occlusion_texture, linear_sampler_with_mipmaps), occ_pos, 0.0), occ_mask);
 
 						weight *= max(occlusion, 0.01);
 					}
