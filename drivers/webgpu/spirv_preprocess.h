@@ -136,4 +136,11 @@ Vector<uint8_t> sample_read_only_storage_images(const Vector<uint8_t> &p_bytes);
 // function parameters.
 Vector<uint8_t> apply_sampler_lod_bias(const Vector<uint8_t> &p_bytes, uint32_t p_set, uint32_t p_buffer_binding, uint32_t p_max_binding);
 
+// Number the values a vertex stage hands to its fragment stage without gaps.
+// The engine's shaders reserve a fixed location for everything any variant may
+// pass, but WebGPU limits the highest location, and phones allow only 16:
+// a material could add a single varying of its own. Both stages change
+// together or, when a type cannot be measured, not at all.
+void pack_stage_interface(Vector<uint8_t> &r_vertex, Vector<uint8_t> &r_fragment);
+
 } // namespace spirv_preprocess

@@ -1482,36 +1482,6 @@ static bool _unwrap_reader_atomic_taint(String &r_text) {
 // Dawn only rejects it at pipeline creation (which poisons the frame), so
 // gate the generated WGSL here at bake time, where a failure is a benign
 // runtime cache miss instead.
-// How many values a stage passes to or takes from the other one, as WebGPU counts
-// them for maxInterStageShaderVariables.
-static int _wgsl_inter_stage_values(const String &p_text) {
-	const auto count_locations = [](const String &p_part) {
-		int count = 0;
-		for (int at = p_part.find("@location("); at >= 0; at = p_part.find("@location(", at + 1)) {
-			count = MAX(count, int(p_part.substr(at + 10, 4).to_int()) + 1); // Holes count, too.
-		}
-		return count;
-	};
-	const int vertex = p_text.find("@vertex");
-	if (vertex >= 0) {
-		const int arrow = p_text.find("->", vertex);
-		const int body = p_text.find_char('{', arrow);
-		const String result = p_text.substr(arrow + 2, body - arrow - 2).strip_edges();
-		const int members = arrow < 0 ? -1 : p_text.find("struct " + result + " {");
-		return members < 0 ? 0 : count_locations(p_text.substr(members, p_text.find_char('}', members) - members));
-	}
-	const int fragment = p_text.find("@fragment");
-	if (fragment < 0) {
-		return 0;
-	}
-	const String inputs = p_text.substr(fragment, p_text.find("->", fragment) - fragment);
-	int count = count_locations(inputs);
-	for (const char *builtin : { "@builtin(front_facing)", "@builtin(sample_index)", "@builtin(sample_mask)" }) {
-		count += inputs.contains(builtin) ? 1 : 0;
-	}
-	return count;
-}
-
 static bool _wgsl_storage_textures_supported(const String &p_text) {
 	static const char *supported_formats[] = { "rgba8unorm", "rgba8snorm", "rgba8uint", "rgba8sint", "rgba16uint", "rgba16sint", "rgba16float", "r32uint", "r32sint", "r32float", "rg32uint", "rg32sint", "rg32float", "rgba32uint", "rgba32sint", "rgba32float", "rgb10a2unorm" };
 	int pos = 0;
@@ -1565,6 +1535,41 @@ static bool _wgsl_storage_textures_supported(const String &p_text) {
 	return true;
 }
 
+int RenderingShaderContainerWebGPU::count_inter_stage_values(const char *p_wgsl) {
+	const auto count_locations = [](const char *p_from, const char *p_to) {
+		int count = 0;
+		for (const char *at = strstr(p_from, "@location("); at != nullptr && at < p_to; at = strstr(at + 1, "@location(")) {
+			count = MAX(count, atoi(at + 10) + 1); // Holes count, too.
+		}
+		return count;
+	};
+	const char *vertex = strstr(p_wgsl, "@vertex");
+	if (vertex != nullptr) {
+		const char *arrow = strstr(vertex, "->");
+		const char *body = arrow != nullptr ? strchr(arrow, '{') : nullptr;
+		if (body == nullptr) {
+			return 0;
+		}
+		const CharString result = ("struct " + String::utf8(arrow + 2, body - arrow - 2).strip_edges() + " {").utf8();
+		const char *members = strstr(p_wgsl, result.get_data());
+		const char *end = members != nullptr ? strchr(members, '}') : nullptr;
+		return end != nullptr ? count_locations(members, end) : 0;
+	}
+	const char *fragment = strstr(p_wgsl, "@fragment");
+	const char *body = fragment != nullptr ? strchr(fragment, '{') : nullptr;
+	if (body == nullptr) {
+		return 0;
+	}
+	const char *arrow = strstr(fragment, "->");
+	const char *end = arrow != nullptr && arrow < body ? arrow : body;
+	int count = count_locations(fragment, end);
+	for (const char *builtin : { "@builtin(front_facing)", "@builtin(sample_index)", "@builtin(sample_mask)" }) {
+		const char *at = strstr(fragment, builtin);
+		count += at != nullptr && at < end ? 1 : 0;
+	}
+	return count;
+}
+
 bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p_shader) {
 	ERR_FAIL_COND_V_MSG(tint_path.is_empty(), false,
 			"WebGPU shaders can only be compiled at export time with the Tint translator configured; runtime shader compilation is not supported on the web platform.");
@@ -1572,8 +1577,22 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 	const LocalVector<ReflectShaderStage> &spirv_stages = p_shader.shader_stages;
 	shaders.resize(spirv_stages.size());
 	native_shaders.resize(spirv_stages.size());
+	LocalVector<Vector<uint8_t>> modules;
+	int vertex_stage = -1;
+	int fragment_stage = -1;
 	for (uint32_t i = 0; i < spirv_stages.size(); i++) {
-		Vector<uint8_t> spirv = spirv_stages[i].spirv_data();
+		modules.push_back(spirv_stages[i].spirv_data());
+		if (spirv_stages[i].shader_stage == RDC::SHADER_STAGE_VERTEX) {
+			vertex_stage = i;
+		} else if (spirv_stages[i].shader_stage == RDC::SHADER_STAGE_FRAGMENT) {
+			fragment_stage = i;
+		}
+	}
+	if (vertex_stage >= 0 && fragment_stage >= 0) {
+		spirv_preprocess::pack_stage_interface(modules[vertex_stage], modules[fragment_stage]);
+	}
+	for (uint32_t i = 0; i < spirv_stages.size(); i++) {
+		Vector<uint8_t> spirv = modules[i];
 		ERR_FAIL_COND_V_MSG(!_transform_spirv(spirv), false, "Malformed SPIR-V module.");
 		// Tint rejects arrays of handle types. Fan them out into one binding
 		// per element at the layout the driver builds for arrayed uniforms
@@ -1786,9 +1805,9 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 			// Phones allow 16, desktops up to 28. A pipeline over the limit is
 			// invalid, and the material is then drawn blank white.
 			constexpr int PHONE_LIMIT = 16;
-			String text;
-			text.append_utf8((const char *)wgsl.ptr(), wgsl.size());
-			const int values = _wgsl_inter_stage_values(text);
+			PackedByteArray text = wgsl;
+			text.push_back(0);
+			const int values = count_inter_stage_values((const char *)text.ptr());
 			if (values > PHONE_LIMIT) {
 				static Mutex reported_mutex;
 				static HashSet<String> reported;
@@ -1796,7 +1815,7 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 				MutexLock lock(reported_mutex);
 				if (!reported.has(name)) {
 					reported.insert(name);
-					WARN_PRINT(vformat("Phones cannot draw a material of shader '%s': it passes %d values from vertex() to fragment(), and they allow %d, of which the engine itself uses most. Compute them in fragment() or pack several into one varying.", name, values, PHONE_LIMIT));
+					WARN_PRINT(vformat("Phones cannot draw a material of shader '%s': it passes %d values from vertex() to fragment(), and they allow %d, which include the normal, UV and color the engine passes itself. Compute them in fragment() or pack several into one varying.", name, values, PHONE_LIMIT));
 				}
 			}
 		}

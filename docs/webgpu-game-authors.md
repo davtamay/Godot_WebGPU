@@ -163,11 +163,11 @@ pipeline list.
 ## Phones reject shaders that desktops accept
 
 A phone passes at most 16 values between the vertex and fragment stage, a desktop up to
-28, and a lit, normal-mapped material already uses 15. A shader with more varyings is
-invalid there and the material is drawn blank white, with an error only in the console.
-The export warns: "Phones cannot draw a material of shader ...".
-Compute in `fragment()`, or hand values to a custom `light()` through a built-in it does
-not otherwise use, such as `BACKLIGHT`.
+28. Of these a lit material uses about 5 itself (position, instance, normal, UV, UV2) and
+a normal-mapped one with vertex colors 8, which leaves a custom shader 8 or more varyings.
+A material beyond the limit is not drawn there, with one error in the console. The export
+warns: "Phones cannot draw a material of shader ...". Compute in `fragment()`, or pack
+several numbers into one `vec4`.
 
 ## Hair, fur and leaves in two passes
 
