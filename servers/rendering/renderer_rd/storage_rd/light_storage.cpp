@@ -225,6 +225,7 @@ void LightStorage::light_set_param(RID p_light, RSE::LightParam p_param, float p
 	if (light->param[p_param] == p_value) {
 		return;
 	}
+	positional_shadow_types_dirty |= p_param == RSE::LIGHT_PARAM_ATTENUATION;
 
 	switch (p_param) {
 		case RSE::LIGHT_PARAM_RANGE:
@@ -298,6 +299,7 @@ void LightStorage::light_set_cull_mask(RID p_light, uint32_t p_mask) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
 
+	positional_shadow_types_dirty |= light->cull_mask != p_mask;
 	light->cull_mask = p_mask;
 
 	light->version++;
@@ -345,6 +347,7 @@ void LightStorage::light_set_bake_mode(RID p_light, RSE::LightBakeMode p_bake_mo
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
 
+	positional_shadow_types_dirty |= light->bake_mode != p_bake_mode;
 	light->bake_mode = p_bake_mode;
 
 	light->version++;
@@ -621,11 +624,15 @@ void LightStorage::_update_positional_shadow_types() {
 	scene_has_area_shadows = false;
 	few_omni_lights.in_scene = 0;
 	few_spot_lights.in_scene = 0;
+	scene_has_only_plain_lights = true;
 	for (const RID &rid : light_instance_owner.get_owned_list()) {
 		const LightInstance *light_instance = light_instance_owner.get_or_null(rid);
 		const Light *light = light_owner.get_or_null(light_instance->light);
 		few_omni_lights.in_scene += light_instance->light_type == RSE::LIGHT_OMNI;
 		few_spot_lights.in_scene += light_instance->light_type == RSE::LIGHT_SPOT;
+		if (light != nullptr && (light_instance->light_type == RSE::LIGHT_OMNI || light_instance->light_type == RSE::LIGHT_SPOT)) {
+			scene_has_only_plain_lights &= light->param[RSE::LIGHT_PARAM_ATTENUATION] == 1.0f && light->cull_mask == 0xFFFFFFFF && light->bake_mode != RSE::LIGHT_BAKE_STATIC;
+		}
 		if (light == nullptr || !light->shadow) {
 			continue;
 		}
@@ -654,6 +661,18 @@ uint32_t LightStorage::_few_lights_option(FewLightCount &r_count) {
 		r_count.last_needed_msec = now;
 	}
 	return r_count.compiled > MAX_FEW_LIGHTS ? 0 : r_count.compiled + 1;
+}
+
+bool LightStorage::has_only_plain_positional_lights() {
+	_update_positional_shadow_types();
+	const uint64_t now = OS::get_singleton()->get_ticks_msec();
+	if (!scene_has_only_plain_lights) {
+		plain_lights_compiled = false;
+		plain_lights_last_refused_msec = now;
+	} else if (now - plain_lights_last_refused_msec > FEW_LIGHTS_FALL_MSEC) {
+		plain_lights_compiled = true;
+	}
+	return plain_lights_compiled;
 }
 
 void LightStorage::light_instance_set_transform(RID p_light_instance, const Transform3D &p_transform) {

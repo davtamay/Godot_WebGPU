@@ -2868,12 +2868,49 @@ void fragment_shader(in SceneData scene_data) {
 // which visit the lights from the last to the first too.
 #define FEW_LIGHT(m_index, m_lights, m_process) \
 	if (few_light_count > m_index && bool(mask & (1u << m_index)) && \
-			bool(m_lights[m_index].mask & instances.data[instance_index].layer_mask) && \
-			!(m_lights[m_index].bake_mode == LIGHT_BAKE_STATIC && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP))) { \
+			(sc_plain_positional_lights() || (bool(m_lights[m_index].mask & instances.data[instance_index].layer_mask) && \
+													 !(m_lights[m_index].bake_mode == LIGHT_BAKE_STATIC && bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP))))) { \
 		m_process(m_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, energy_compensation, \
 				FEW_LIGHT_BACKLIGHT FEW_LIGHT_TRANSMITTANCE FEW_LIGHT_RIM FEW_LIGHT_CLEARCOAT FEW_LIGHT_ANISOTROPY \
 				diffuse_light, direct_specular_light); \
 	}
+
+// The lights of a cluster, visited in the same order as in the loops below.
+// Counts down from the last light and skips those whose bit is not set: a
+// phone GPU runs that much faster than picking the bits out one by one.
+#define LIGHT_LOOP(m_count, m_offset, m_lights, m_data_index, m_process) \
+	const uint light_count = m_count; \
+	const uint layer_mask = instances.data[instance_index].layer_mask; \
+	const bool lightmapped = bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP); \
+	uint item_min; \
+	uint item_max; \
+	uint item_from; \
+	uint item_to; \
+	cluster_get_item_range(m_offset + implementation_data.max_cluster_element_count_div_32 + cluster_z, item_min, item_max, item_from, item_to); \
+	for (uint i = 0; i < ((light_count + 31) >> 5); i++) { \
+		if (i < item_from || i >= item_to) { \
+			continue; \
+		} \
+		const uint mask = cluster_buffer.data[m_offset + i] & cluster_get_range_clip_mask(i, item_min, item_max); \
+		if (mask == 0) { \
+			continue; \
+		} \
+		for (int bit = findMSB(mask); bit >= 0; bit--) { \
+			if ((mask & (1u << uint(bit))) == 0) { \
+				continue; \
+			} \
+			const uint light_index = i * 32 + uint(bit); \
+			if (!sc_plain_positional_lights() && \
+					(!bool(m_lights.data[m_data_index(light_index)].mask & layer_mask) || \
+							(lightmapped && m_lights.data[m_data_index(light_index)].bake_mode == LIGHT_BAKE_STATIC))) { \
+				continue; \
+			} \
+			m_process(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, energy_compensation, \
+					FEW_LIGHT_BACKLIGHT FEW_LIGHT_TRANSMITTANCE FEW_LIGHT_RIM FEW_LIGHT_CLEARCOAT FEW_LIGHT_ANISOTROPY \
+					diffuse_light, direct_specular_light); \
+		} \
+	}
+#define OMNI_LIGHT_INDEX(m_index) m_index
 #endif // FEW_LIGHTS
 
 #ifdef FEW_LIGHTS
@@ -2884,8 +2921,11 @@ void fragment_shader(in SceneData scene_data) {
 		FEW_LIGHT(2, few_lights.omni, light_process_omni)
 		FEW_LIGHT(1, few_lights.omni, light_process_omni)
 		FEW_LIGHT(0, few_lights.omni, light_process_omni)
-	} else
-#endif // FEW_LIGHTS
+	} else {
+		const uint cluster_omni_offset = cluster_offset;
+		LIGHT_LOOP(implementation_data.light_counts & 0xFFFF, cluster_omni_offset, omni_lights, OMNI_LIGHT_INDEX, light_process_omni)
+	}
+#else
 	{ //omni lights
 
 		uint cluster_omni_offset = cluster_offset;
@@ -2946,6 +2986,7 @@ void fragment_shader(in SceneData scene_data) {
 			}
 		}
 	}
+#endif // FEW_LIGHTS
 
 #ifdef FEW_LIGHTS
 	if (sc_few_spot_lights() != 0) {
@@ -2955,8 +2996,11 @@ void fragment_shader(in SceneData scene_data) {
 		FEW_LIGHT(2, few_lights.spot, light_process_spot)
 		FEW_LIGHT(1, few_lights.spot, light_process_spot)
 		FEW_LIGHT(0, few_lights.spot, light_process_spot)
-	} else
-#endif // FEW_LIGHTS
+	} else {
+		const uint cluster_spot_offset = cluster_offset + implementation_data.cluster_type_size;
+		LIGHT_LOOP(implementation_data.light_counts >> 16, cluster_spot_offset, spot_lights, SPOT_LIGHT_INDEX, light_process_spot)
+	}
+#else
 	{ //spot lights
 
 		uint cluster_spot_offset = cluster_offset + implementation_data.cluster_type_size;
@@ -3017,6 +3061,7 @@ void fragment_shader(in SceneData scene_data) {
 			}
 		}
 	}
+#endif // FEW_LIGHTS
 
 	if (sc_cluster_has_area_light()) { // area lights
 

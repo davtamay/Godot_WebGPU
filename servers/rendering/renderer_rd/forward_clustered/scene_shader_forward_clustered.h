@@ -157,6 +157,7 @@ public:
 				uint32_t single_lightmap : 1;
 				uint32_t single_reflection_probe : 1;
 				uint32_t single_directional_split : 1;
+				uint32_t plain_positional_lights : 1;
 			};
 		};
 
