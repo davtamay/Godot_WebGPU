@@ -1,8 +1,9 @@
 # Run-time shader fallback (roadmap item 2)
 
-Status: standalone prototype done and measured on a desktop CPU and a Galaxy S25
-Ultra, where it passes the limit set for it. The list of misses in development
-builds is in the engine. The module is not yet.
+Status: in the engine, on Mobile and Forward+, behind the export setting
+`shader_baker/missed_shaders`, which is **Off** by default. The gates pass on a
+software renderer. Automatic becomes the default after a test of a real game on
+a phone.
 
 ## The problem
 
@@ -20,7 +21,7 @@ material whose `shader_data->is_valid()` is false with the default material
 (`_geometry_instance_add_surface`), so the object is drawn in plain grey, and
 only its next-pass and overlay materials are left out.
 
-## Proposed design
+## Design
 
 ### Parts
 
@@ -28,9 +29,10 @@ only its next-pass and overlay materials are left out.
 |---|---|---|
 | Module: glslang + SPIR-V passes + Tint, one C function | its own `.wasm`, built separately from the engine | glslang and Tint are third-party; the passes are the baker's own source files |
 | Worker | `shader_worker.js` | Web Worker, `WebAssembly` |
-| Loader glue: starts the worker, caches results | new file under `platform/web/js/libs/` | `fetch`, Cache Storage |
-| Pending state and request queue | `ShaderRD`, small | ours |
-| Building a container from SPIR-V + WGSL | `drivers/webgpu/` | ours |
+| Loader glue: starts the worker, caches results | `GodotWebGPULateShaders` in `library_godot_webgpu.js` | `fetch`, Web Crypto, Cache Storage |
+| Pending state | `drivers/webgpu/late_variants_webgpu.cpp`, members of `ShaderRD` with small hooks in `shader_rd.cpp` | ours |
+| Request queue; a container from SPIR-V + WGSL | `drivers/webgpu/runtime_shaders_webgpu.cpp` | ours |
+| Module in the export | `package.py` puts it into the web template, `prepare_shader_module` checks it | ours |
 
 ### What runs, and where
 
@@ -39,9 +41,11 @@ only its next-pass and overlay materials are left out.
 2. `ShaderRD` builds the GLSL of the variants the renderer needs first and
    applies the baker's source changes. The glue hashes stage, GLSL and module
    version, and looks in Cache Storage. A hit skips to step 5.
-3. On the first real miss of the session the glue fetches the module
-   (streaming compile) and starts the worker. Later misses reuse it. The worker
-   ends after 30 s without work, which returns its memory.
+3. On the first real miss of the session the glue fetches the module, compares
+   its SHA-256 with the one the export wrote into the page, compiles it and
+   starts the worker. Later misses reuse it. The worker ends after 30 s without
+   work, which returns its memory; the compiled module stays, so the next worker
+   starts at once.
 4. The worker compiles stage by stage and posts back WGSL plus the SPIR-V as
    glslang wrote it. The glue stores both.
 5. The engine takes finished results from a queue at the start of a frame, on
@@ -53,8 +57,13 @@ only its next-pass and overlay materials are left out.
 
 Strings and byte arrays are copied between the engine heap, the page and the
 worker. The worker owns the module's memory; nothing in the engine points into
-it. A result for a version that was freed or changed meanwhile is dropped, by a
-generation number.
+it. Every request has a number that is never used again, and a version forgets
+its numbers when it is freed or its code changes. A result nobody waits for is
+dropped.
+
+The glue sends the worker one stage at a time and keeps the rest. A crash
+therefore loses one stage and not the queue. Three failures in a row, of the
+download or the worker, end the attempts for this visit.
 
 ### Pending is its own state
 
@@ -75,17 +84,23 @@ back to the default material: pending means leave the surface out, but still
 register the instance as a user of the material. That registration is what
 brings the object back when the shader is ready.
 
-Users that cannot leave a draw out need a decision each: canvas items skip the
-item, a sky keeps the previous or the clear colour, particle and fog shaders
-wait to start. What the renderer draws once and keeps (SDFGI, one-shot
+Users that cannot leave a draw out need a decision each: canvas items are
+skipped, a sky is drawn by the engine's default one (black), fog volumes are
+skipped and particles wait to start. A screen texture's blit shader is left out. What the renderer draws once and keeps (SDFGI, one-shot
 reflection probes) must be drawn again, as in patch 431.
 
 ### Only the variants that are needed
 
 A scene material has 28 baked variants on either renderer; a first draw uses
 two (colour, and depth or shadow). Those two are requested first. Others follow
-when the renderer asks for them. When one arrives late, the pipelines stored as
-empty for its version are forgotten, so that they are tried again.
+when the renderer asks for them, and the draw is left out until they arrive. No
+pipeline is asked for before its variant is there, so the pipeline cache never
+stores an empty one. Skies, fog, particles and blits create all their pipelines
+at once, so they wait for all their variants.
+
+A variant that WebGPU cannot express is a hole here too: when the passes or Tint
+refuse it, the version becomes ready without it, as after a bake. An error in the
+GLSL, a crash or no answer fails the version.
 
 ### Matching the baked output
 
@@ -96,15 +111,26 @@ empty for its version are forgotten, so that they are tried again.
   compile and the rule for variants the web can never select. The exporter and
   the engine at run time both use it. Without it a scene shader would be
   compiled without `WEBGPU_SCENE_BAKE`.
-- The module's version is a hash of its file. It is part of the cache key, and
-  the exporter refuses a module that does not belong to the engine build.
+- The engine asks for the same Vulkan and SPIR-V versions the exporter's editor
+  uses (`LANGUAGE_VERSION` and `SPIRV_VERSION` in `runtime_shaders_webgpu.cpp`,
+  the first also in `verify.mjs`). With an older SPIR-V, Tint refuses most scene
+  shaders.
+- The module's version is a hash of its files. It names the browser's cache of
+  compiled shaders, so a new module starts with an empty one. The build has no
+  paths in it: two folders give the same bytes.
+- The exporter refuses a module that does not belong to the engine build.
+  `package.py` writes the commit into the template and refuses a module whose own
+  sources have changed since it was built.
+- One difference stays: the exporter removes a few unreachable `return` lines,
+  which needs Tint twice more. At run time a diagnostic rule silences the
+  browser's warning about them instead.
 
 ### Nothing extra without a miss
 
-The export writes the module's files beside the game and their name, size and
-hash into the page's configuration. Nothing fetches them until step 3: no
-preload, no entry in the PWA's list of files to cache. A gate exports the
-fixtures, plays them and fails on any request for the module.
+The export writes the module's files beside the game (`<name>.shaders.wasm` and
+`.shaders.js`) and their hashes into the page's configuration. Nothing fetches
+them until step 3: no preload, no entry in the PWA's list of files to cache. A
+gate fails on any request for the module from an export without a miss.
 
 ### Misses in development (done)
 
@@ -128,13 +154,14 @@ report can also give the wait a miss caused.
 
 ### The export setting
 
-One setting with three values: **Automatic** (the module is fetched on the first
+`shader_baker/missed_shaders` has three values: **Automatic** (the module is fetched on the first
 miss), **Preload** (fetched in the background after the game has started, for
 games built on player content) and **Off** (left out; a miss gives the present
-error). It starts as Off. Automatic becomes the default once the S25 needs no
-more than 3 s after the download, a gate proves that an export without misses
-requests nothing extra, and a module that fails to load leaves the game running
-with the present error.
+error). It starts as Off. The S25 needs less than the 3 s allowed after the
+download, and the gates prove that an export without misses requests nothing
+extra and that a module that fails leaves the game running with the present
+error. What is missing for Automatic as the default is a real game, played on a
+phone (see "Trying a game on a phone").
 
 ### Security
 
@@ -142,6 +169,25 @@ The worker compiles shader text the game itself produced. A page with a strict
 content security policy must allow `wasm-unsafe-eval` and its own workers,
 which the engine needs already in the threaded build. If the worker or module
 does not load, versions fail with the present error.
+
+### Trying a game on a phone
+
+1. Build the module and put it into the template of the same engine commit:
+
+   ```bash
+   bash misc/webgpu_scripts/shader_module/build.sh ../shader-module-work -Oz
+   python3 misc/webgpu_scripts/shader_module/package.py add ../shader-module-work/build-Oz bin/godot.web.*.zip
+   ```
+
+2. In the export preset, choose the template under Custom Template and set
+   Shader Baker > Missed Shaders to Automatic.
+3. Remove `webgpu_shaders.missed` from the project for the test, or its shaders
+   are baked and nothing is missed.
+4. Export, open the game over HTTPS or `localhost`, and look for materials that
+   scripts make. They appear after a moment. A second visit shows them sooner.
+
+A template without the module, or of another commit, gives an export warning and
+today's behaviour.
 
 ## Alternatives
 
@@ -171,11 +217,10 @@ Brotli 11. The small build is the proposed one.
 | Small, `-Oz` | 3,371,485 | 874,312 | 4,455 | **878,767 bytes (0.88 MB)** |
 | Fast, `-O2` | 5,762,897 | 1,165,032 | 4,757 | 1,169,789 bytes (1.17 MB) |
 
-A build from freshly fetched sources in another folder came to 873,403 bytes
-for the `.wasm` and passed the same checks. The two differ in length because
-144 source paths of the build folder are stored in the file. They have to be
-mapped away (`-ffile-prefix-map`) before the module's hash can serve as its
-version.
+These sizes are from the prototype, whose files held 144 source paths of the
+build folder. With the paths mapped away (`-ffile-prefix-map`) the small build is
+3,365,660 bytes, 873,344 with Brotli, and two
+builds in different folders are identical to the byte.
 
 ### Compile time on a desktop
 
@@ -298,11 +343,21 @@ needed for all of them there. Baking both renderers is the better cure.
 1. Miss log and `webgpu_shaders.missed` (E). **Done.**
 2. Shared pass and source-preparation files. No behaviour change; the bake
    census and `verify.mjs` prove it. **Done.**
-3. Pending state, with a stub that never finishes: the object is absent, the
-   console clean.
-4. Glue, worker, cache and export option.
-5. Gates: zero requests without a miss; a miss becomes visible and matches the
-   baked picture; module missing or crashing gives the present error.
+3. Pending state: the object is absent, the console clean, and no empty pipeline
+   is stored. **Done.** The gate holds the module back and compares with a scene
+   without those objects.
+4. Glue, worker, cache and export option. **Done.**
+5. Gates (`shader-fallback-smoke.mjs`): zero requests without a miss; a miss
+   becomes visible and matches the baked picture; module missing or crashing gives
+   the present error. **Done**, for Mobile and Forward+.
+6. A real game on a phone, then Automatic as the default. **Open.**
 
-`shader_rd.cpp`, `material_storage.cpp` and the two forward renderers are
-shared files, so 3 needs `[shared]` patches and allowlist entries.
+### Not covered
+
+- The gates draw on a software renderer (SwiftShader). Times there say nothing
+  about a phone.
+- What a renderer draws once and keeps (SDFGI, a one-shot reflection probe) is
+  marked for drawing again when a shader arrives, but no gate looks at it.
+- XR, and threaded templates, which the gate can run with `THREADS=1`.
+- Shaders that a project makes on the RenderingDevice itself still need the
+  exporter.

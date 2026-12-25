@@ -72,6 +72,30 @@ made at run time, plays it, saves the list, exports again and checks the colour
 of every material. It needs single-threaded templates (`THREADS=1` for threaded ones),
 Tint and a display with Vulkan; SwiftShader draws the pictures.
 
+## Shaders compiled at run time
+
+    python3 misc/webgpu_scripts/shader_module/package.py add <module_build_dir> <template.zip>...
+    node misc/webgpu_scripts/shader-fallback-smoke.mjs <editor> <debug_template.zip> <release_template.zip>
+
+The first puts the shader module (`shader_module/build.sh`) into templates of the
+commit that is checked out. The second exports `shader_fallback_fixture`, which
+has one material of every kind made at run time, on Mobile and on Forward+. It
+compares the picture of an export that compiles them with one that baked them,
+pixel by pixel, and does so again on a second visit and with the release
+template. It holds the module back to see the objects absent and the console
+clean, fails on any request for the module without a miss, and breaks the module
+in five ways, each of which has to look like an export without it. It takes about
+15 minutes on 4 cores and needs what `missed-shaders-smoke.mjs` needs.
+`RENDERERS=mobile` runs half of it.
+
+The plays use `?nowarm`, because SwiftShader compiles the pipelines in the
+background for more than a minute behind the loading screen; the release play does
+not.
+
+After a change to the bake's passes, glslang or Tint, `shader_module/verify.mjs`
+compares the module with a real bake stage by stage (see
+[webgpu-shader-fallback.md](webgpu-shader-fallback.md)).
+
 ## Baked shader cache
 
 The editor keeps the WebGPU shaders it bakes (`webgpu_baked_shaders` in its

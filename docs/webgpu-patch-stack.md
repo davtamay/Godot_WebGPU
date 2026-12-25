@@ -713,7 +713,9 @@ default behavior. No laboratory stutter resolution is claimed by these patches.
   `servers/rendering/renderer_rd/shader_rd.h` and
   `servers/rendering/renderer_rd/storage_rd/material_storage.cpp` (added with
   the list of missed shaders: a debug build remembers the code of a shader that
-  was not baked),
+  was not baked; both, and the files that draw with a material's shader, also
+  hold the hooks of the run-time shader fallback, whose code is in
+  `drivers/webgpu/late_variants_webgpu.cpp`),
   `misc/dist/html/service-worker.js` (added in patch 265: PWA exports cache
   the files the loader actually fetches and start offline),
   `drivers/gles3/shader_gles3.cpp/.h` and

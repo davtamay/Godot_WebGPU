@@ -26,7 +26,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 |---|---|---|---|---|
 | 0 | Scoreboard and Safari test | Small | - | Not started |
 | 1 | One-command shipping | Medium | - | Parts exist |
-| 2 | Run-time shader fallback | Medium to large | - | Miss list done; module passed on the S25, engine work next |
+| 2 | Run-time shader fallback | Medium to large | - | In the engine, off by default; needs a real game on a phone |
 | 3 | Persistent instance data | Medium to large | 0 | Not started |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
@@ -113,7 +113,12 @@ in about 200 ms, without the download. Its SPIR-V and binding layout equal the
 baked ones for all 1,308 stages tested, its WGSL differs only in the order of
 functions, and the fixture's picture has no differing pixel on either renderer.
 A Galaxy S25 Ultra needs 0.75 s after the download, against a limit of 3 s. The
-module is not in the engine yet. Design, alternatives, phone steps and proposed limits:
+module is now in the engine: the export setting `shader_baker/missed_shaders`
+(Off, Automatic, Preload) starts as Off. On both renderers a scene of materials
+made at run time gives the same picture as a baked export, pixel for pixel. An
+export without a miss requests nothing, and a missing or crashing module gives the
+earlier error. **Next:** play a real game on a phone, then make Automatic the
+default. Design, alternatives, phone steps and limits:
 [webgpu-shader-fallback.md](webgpu-shader-fallback.md).
 
 The development part is done: a debug export lists every material shader it

@@ -67,7 +67,25 @@ with another one, the game fell back to it on that device, and the list cannot
 help there.
 
 This finds what testing plays. Shaders that depend on a player's data are still
-missing from an export.
+missing from an export; for those, see the next section.
+
+### Compile what only the player's game knows
+
+Shader Baker > Missed Shaders in the web export preset (off by default):
+
+| Value | What happens with a material that was not baked |
+|---|---|
+| Off | An error in the console; the object is drawn in grey or not at all |
+| Automatic | The game compiles its shader. The object is invisible until then |
+| Preload | The same, and the compiler (0.9 MB) is downloaded once the game runs instead of at the first such material |
+
+- A Galaxy S25 Ultra needed 0.75 s for a first lit material after the download,
+  and about 0.2 s for later ones. The next visit takes them from the browser.
+- A game without such materials downloads nothing extra, whatever the setting.
+- It covers materials: 3D, 2D, sky, fog and particles. Shaders that a script
+  creates on the RenderingDevice must still be baked.
+- The export template has to contain the compiler; the export warns if not.
+- Bake what you can. A baked shader has no wait.
 
 ## Things that now work, and what changed
 
