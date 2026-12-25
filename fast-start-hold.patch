@@ -1,0 +1,110 @@
+diff --git a/platform/web/js/engine/engine.js b/platform/web/js/engine/engine.js
+index 034457d4..2cf14f58 100644
+--- a/platform/web/js/engine/engine.js
++++ b/platform/web/js/engine/engine.js
+@@ -451,22 +451,30 @@ const Engine = (function () {
+ 						preloader.preloadedFiles.length = 0; // Clear memory
+ 						WebGPUStartup['mark']('copy_to_fs_end');
+ 						WebGPUStartup['mark']('main_start');
++						const rest = WebSplitEngine.first && !WebSplitEngine.hasJoined ? WebSplitEngine.join(me.config) : null;
++						if (rest && me.rtenv['holdGame']) {
++							me.rtenv['holdGame']();
++						}
+ 						me.rtenv['callMain'](me.config.args);
+ 						WebGPUStartup['mark']('main_returned');
+-						if (WebSplitEngine.first) {
+-							WebSplitEngine.join(me.config);
+-						}
+-						if (window['__godotFirstImages']) {
+-							window['__godotFirstImages']['finish']();
+-						}
+ 						const streamed = preloader.streamed;
+ 						preloader.streamed = null;
+-						// The engine loads the scene once its pack is whole.
+-						(streamed || Promise.resolve()).then(function () {
+-							if (streamed && me.rtenv && me.rtenv['streamedToFS']) {
++						// The engine loads the project once its pack and the engine are whole.
++						Promise.all([streamed, rest]).then(function () {
++							if (streamed) {
+ 								WebGPUStartup['mark']('main_pack_complete');
++							}
++							if ((streamed || rest) && me.rtenv && me.rtenv['streamedToFS']) {
+ 								me.rtenv['streamedToFS']();
+ 							}
++							// It does so in its next frame, which comes before this one.
++							return rest ? new Promise(function (loaded) {
++								requestAnimationFrame(loaded);
++							}) : null;
++						}).then(function () {
++							if (window['__godotFirstImages']) {
++								window['__godotFirstImages']['finish']();
++							}
+ 							if (me.rtenv) {
+ 								removeFullscreenListeners = me.config.installFullscreenOnInteraction();
+ 							}
+@@ -510,6 +518,9 @@ const Engine = (function () {
+ 				const me = this;
+ 				const share = this.config.experimentalWebGPU && navigator['gpu'] ? WEBGPU_DOWNLOAD_SHARE : 1;
+ 				return GodotBackgroundDownload.prepare(this.config, share).then(function () {
++					if (me.config.engineRest && !WebSplitEngine.isRecording()) {
++						WebSplitEngine.prepare(me.config).catch(function () {}); // join() tries again.
++					}
+ 					return Promise.all([
+ 						me.init(exe),
+ 						me.preloadMainPack(pack),
+diff --git a/platform/web/js/engine/split_engine.js b/platform/web/js/engine/split_engine.js
+index 2e098115..f07ba889 100644
+--- a/platform/web/js/engine/split_engine.js
++++ b/platform/web/js/engine/split_engine.js
+@@ -3,10 +3,11 @@
+  * export option).
+  *
+  * The export cuts the finished engine in two by which functions a recorded run
+- * used. The first part starts the game; the rest is fetched and compiled by a
+- * worker meanwhile and joins when start-up is done. Nothing is left out. Should
+- * the game need something from the rest before it joined, the call traps, and
+- * the page starts over once with the whole engine.
++ * used. The first part starts the engine; a worker fetches and compiles the rest
++ * meanwhile, and the engine loads the project once it has joined. Nothing is left
++ * out, and changing the game does not outdate its recording. Should starting need
++ * something from the rest (another kind of device), the call traps, and the page
++ * starts over once with the whole engine.
+  *
+  * Recording: export with the option on, open the export with ?recordengine, go
+  * through what a player does first, press the button, and put the file it
+@@ -144,7 +145,7 @@ const WebSplitEngine = { // eslint-disable-line no-unused-vars
+ 		} catch (e) {
+ 			return false; // It would start over forever.
+ 		}
+-		console.warn(`The game needed a part of the engine that its recording misses, and starts over with all of it. Record it again with ?recordengine on this device. ${error['stack']}`); // eslint-disable-line no-console
++		console.warn(`The game needed a part of the engine that its recording misses, and starts over with all of it. To record it again, on this device too, move the web_engine*.recording files out of the project, export, and open the export with ?recordengine. ${error['stack']}`); // eslint-disable-line no-console
+ 		window.location.reload();
+ 		return true;
+ 	},
+diff --git a/platform/web/js/libs/library_godot_webgpu.js b/platform/web/js/libs/library_godot_webgpu.js
+index 3a2e43c7..088340b6 100644
+--- a/platform/web/js/libs/library_godot_webgpu.js
++++ b/platform/web/js/libs/library_godot_webgpu.js
+@@ -277,6 +277,7 @@ const GodotWebGPU = {
+ 	$GodotWebGPUStream__postset: [
+ 		'Module["streamToFS"] = GodotWebGPUStream.open;',
+ 		'Module["streamedToFS"] = GodotWebGPUStream.complete;',
++		'Module["holdGame"] = GodotWebGPUStream.hold;',
+ 	].join(''),
+ 	$GodotWebGPUStream: {
+ 		// What waits for all of it; null when nothing is streaming.
+@@ -298,7 +299,13 @@ const GodotWebGPU = {
+ 					return ops.read(stream, buffer, offset, length, position);
+ 				},
+ 			});
+-			GodotWebGPUStream.waiting = [];
++			GodotWebGPUStream.hold();
++		},
++
++		// The engine starts but does not load the project until complete(): also
++		// for the rest of the engine itself (see split_engine.js).
++		hold: function () {
++			GodotWebGPUStream.waiting = GodotWebGPUStream.waiting || [];
+ 		},
+ 
+ 		complete: function () {
