@@ -1860,7 +1860,7 @@ void fragment_shader(in SceneData scene_data) {
 
 	} else if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) { // has actual lightmap
 		bool uses_sh = bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_SH_LIGHTMAP);
-		uint ofs = instances.data[instance_index].gi_offset & 0xFFFF;
+		uint ofs = sc_lightmap_index(instances.data[instance_index].gi_offset & 0xFFFF);
 		uint slice = instances.data[instance_index].gi_offset >> 16;
 		vec3 uvw;
 		uvw.xy = uv2 * instances.data[instance_index].lightmap_uv_scale.zw + instances.data[instance_index].lightmap_uv_scale.xy;
@@ -2412,7 +2412,7 @@ void fragment_shader(in SceneData scene_data) {
 		uint shadowmask_mode = LIGHTMAP_SHADOWMASK_MODE_NONE;
 
 		if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) {
-			const uint ofs = instances.data[instance_index].gi_offset & 0xFFFF;
+			const uint ofs = sc_lightmap_index(instances.data[instance_index].gi_offset & 0xFFFF);
 			shadowmask_mode = lightmaps.data[ofs].flags;
 
 			if (shadowmask_mode != LIGHTMAP_SHADOWMASK_MODE_NONE) {
