@@ -322,6 +322,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 		let validator = '';
 		let resumable = false;
 		let attempts = 0;
+		let followImages = file.endsWith('.pck') && WebFirstImages.enabled() ? WebFirstImages.follow() : null;
 
 		function append(chunk) {
 			if (length + chunk.length > bytes.length) {
@@ -332,6 +333,9 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			bytes.set(chunk, length);
 			length += chunk.length;
 			status.loaded = length;
+			if (followImages) {
+				followImages(bytes, length);
+			}
 			if (timing) {
 				timing['decoded_bytes'] = length;
 			}
@@ -388,6 +392,9 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 				decoder.writer.abort().catch(noop);
 			}
 			decoder = decode ? newDecoder() : null;
+			if (length > 0) {
+				followImages = null; // The rest is up to the engine.
+			}
 			length = 0;
 			wire = 0;
 			status.loaded = 0;

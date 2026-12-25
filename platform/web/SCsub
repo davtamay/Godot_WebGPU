@@ -130,6 +130,7 @@ sys_env.Depends(build[0], sys_env["JS_EXTERNS"])
 
 engine = [
     "js/engine/features.js",
+    "js/engine/first_images.js",
     "js/engine/preloader.js",
     "js/engine/pipeline_pack.js",
     "js/engine/startup.js",

@@ -348,6 +348,11 @@ Ref<Image> CompressedTexture2D::load_image_from_file(Ref<FileAccess> f) {
 
 			// The format will actually be the format of the header,
 			// as it may have changed on compression.
+			if (format == Image::FORMAT_RGB8 && img->get_format() == Image::FORMAT_RGBA8) {
+				// Unpacked with a fourth channel already, which the renderer
+				// would add next: do not take it out in between.
+				format = Image::FORMAT_RGBA8;
+			}
 			if (format != img->get_format()) {
 				// Convert the image to the desired format.
 				// Note: We are not decompressing the image here, just changing its format.

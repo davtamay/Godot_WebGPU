@@ -12,7 +12,7 @@ import { gzipSync } from 'node:zlib';
 
 const { chromium } = createRequire(path.join(process.cwd(), 'package.json'))('playwright');
 const read = name => fs.readFileSync(new URL('../../platform/web/js/engine/' + name, import.meta.url), 'utf8');
-const script = `${read('startup.js')}\n${read('preloader.js')}\nwindow.Preloader = Preloader;`;
+const script = `${read('startup.js')}\n${read('first_images.js')}\n${read('preloader.js')}\nwindow.Preloader = Preloader;`;
 const SIZE = 3000000, START = 400000, body = randomBytes(SIZE), packed = gzipSync(body);
 let mode = '', requests = [];
 

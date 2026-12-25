@@ -332,6 +332,14 @@ const GodotWebGPU = {
 		return !GodotWebGPUStream.waiting && window.location.search.indexOf('nofirstimages') < 0 ? 1 : 0;
 	},
 
+	// See js/engine/first_images.js.
+	godot_js_first_image_take__deps: ['$GodotRuntime'],
+	godot_js_first_image_take__sig: 'ipiiip',
+	godot_js_first_image_take: function (p_data, p_length, p_width, p_height, p_target) {
+		const images = window['__godotFirstImages'];
+		return images ? images['take'](HEAPU8, p_data, p_length, p_width, p_height, p_target) : 0;
+	},
+
 	// WebGL fallback: scene shaders compile in parallel (?noglparallel).
 	godot_js_webgl_compile_in_parallel__sig: 'i',
 	godot_js_webgl_compile_in_parallel: function () {
