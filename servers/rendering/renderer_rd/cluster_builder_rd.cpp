@@ -102,9 +102,14 @@ ClusterBuilderSharedDataRD::ClusterBuilderSharedDataRD() {
 	{
 		Vector<String> versions;
 		versions.push_back("");
+		versions.push_back("\n#define DIRECT\n");
+		// Where the elements cannot be rendered without an attachment (WebGPU),
+		// each cluster finds by itself what touches it. On tile-based GPUs, the
+		// layers of atomic writes cost more than shading some scenes does.
+		cluster_store.use_direct = cluster_render.use_attachment;
 		cluster_store.cluster_store_shader.initialize(versions);
 		cluster_store.shader_version = cluster_store.cluster_store_shader.version_create();
-		cluster_store.shader = cluster_store.cluster_store_shader.version_get_shader(cluster_store.shader_version, 0);
+		cluster_store.shader = cluster_store.cluster_store_shader.version_get_shader(cluster_store.shader_version, cluster_store.use_direct ? ClusterStore::SHADER_DIRECT : ClusterStore::SHADER_NORMAL);
 		cluster_store.shader_pipeline = RD::get_singleton()->compute_pipeline_create(cluster_store.shader);
 	}
 	{
@@ -265,7 +270,9 @@ void ClusterBuilderRD::_clear() {
 	}
 
 	RD::get_singleton()->free_rid(cluster_buffer);
-	RD::get_singleton()->free_rid(cluster_render_buffer);
+	if (cluster_render_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(cluster_render_buffer);
+	}
 	RD::get_singleton()->free_rid(element_buffer);
 	cluster_buffer = RID();
 	cluster_render_buffer = RID();
@@ -277,8 +284,10 @@ void ClusterBuilderRD::_clear() {
 	render_element_max = 0;
 	render_element_count = 0;
 
-	RD::get_singleton()->free_rid(framebuffer);
-	framebuffer = RID();
+	if (framebuffer.is_valid()) {
+		RD::get_singleton()->free_rid(framebuffer);
+		framebuffer = RID();
+	}
 	if (framebuffer_attachment.is_valid()) {
 		RD::get_singleton()->free_rid(framebuffer_attachment);
 		framebuffer_attachment = RID();
@@ -314,7 +323,10 @@ void ClusterBuilderRD::setup(Size2i p_screen_size, uint32_t p_max_elements, RID 
 
 	cluster_render_buffer_size = cluster_screen_size.x * cluster_screen_size.y * (element_tag_bits_size + element_tag_depth_bits_size) * 4; // Tag bits (element was used) and tag depth (depth range in which it was used).
 
-	cluster_render_buffer = RD::get_singleton()->storage_buffer_create(cluster_render_buffer_size);
+	const bool direct = shared->cluster_store.use_direct;
+	if (!direct) {
+		cluster_render_buffer = RD::get_singleton()->storage_buffer_create(cluster_render_buffer_size);
+	}
 	cluster_buffer = RD::get_singleton()->storage_buffer_create(cluster_buffer_size);
 
 	render_elements = static_cast<RenderElementData *>(memalloc(sizeof(RenderElementData) * render_element_max));
@@ -323,7 +335,9 @@ void ClusterBuilderRD::setup(Size2i p_screen_size, uint32_t p_max_elements, RID 
 	element_buffer = RD::get_singleton()->storage_buffer_create(sizeof(RenderElementData) * render_element_max);
 
 	uint32_t div_value = 1 << divisor;
-	if (shared->cluster_render.use_attachment) {
+	if (direct) {
+		// Nothing is rendered.
+	} else if (shared->cluster_render.use_attachment) {
 		// The driver cannot run attachment-less render passes; give the
 		// SHADER_USE_ATTACHMENT variant a matching dummy color target.
 		Size2i fb_size = p_screen_size / div_value;
@@ -343,7 +357,7 @@ void ClusterBuilderRD::setup(Size2i p_screen_size, uint32_t p_max_elements, RID 
 		framebuffer = RD::get_singleton()->framebuffer_create_empty(p_screen_size / div_value);
 	}
 
-	{
+	if (!direct) {
 		Vector<RD::Uniform> uniforms;
 		{
 			RD::Uniform u;
@@ -372,7 +386,7 @@ void ClusterBuilderRD::setup(Size2i p_screen_size, uint32_t p_max_elements, RID 
 
 	{
 		Vector<RD::Uniform> uniforms;
-		{
+		if (!direct) {
 			RD::Uniform u;
 			u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
 			u.binding = 1;
@@ -459,6 +473,36 @@ void ClusterBuilderRD::begin(const Transform3D &p_view_transform, const Projecti
 	}
 }
 
+void ClusterBuilderRD::_store_direct() {
+	RD::get_singleton()->buffer_update(element_buffer, 0, sizeof(RenderElementData) * render_element_count, render_elements);
+
+	RENDER_TIMESTAMP("Pack 3D Cluster Elements");
+
+	ClusterBuilderSharedDataRD::ClusterStore::DirectPushConstant push_constant = {};
+	push_constant.cluster_screen_size[0] = cluster_screen_size.x;
+	push_constant.cluster_screen_size[1] = cluster_screen_size.y;
+	push_constant.max_cluster_element_count_div_32 = max_elements_by_type / 32;
+	push_constant.render_element_count = render_element_count;
+	push_constant.orthogonal = camera_orthogonal;
+	push_constant.inv_z_far = 1.0 / z_far;
+	for (int i = 0; i < 2; i++) {
+		// The screen goes from -1 to 1. The third column only counts with
+		// perspective, the fourth only without.
+		const float inv_scale = 1.0 / adjusted_projection.columns[i][i];
+		const float shift = camera_orthogonal ? -adjusted_projection.columns[3][i] : adjusted_projection.columns[2][i];
+		push_constant.rect_offset[i] = (-1.0 + shift) * inv_scale;
+		push_constant.rect_margin[i] = 2.0 / screen_size[i] * inv_scale;
+		push_constant.rect_size[i] = push_constant.rect_margin[i] * cluster_size;
+	}
+
+	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, shared->cluster_store.shader_pipeline);
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, cluster_store_uniform_set, 0);
+	RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ClusterBuilderSharedDataRD::ClusterStore::DirectPushConstant));
+	RD::get_singleton()->compute_list_dispatch_threads(compute_list, cluster_screen_size.x, cluster_screen_size.y, 1);
+	RD::get_singleton()->compute_list_end();
+}
+
 void ClusterBuilderRD::bake_cluster() {
 	RENDER_TIMESTAMP("> Bake 3D Cluster");
 
@@ -467,7 +511,9 @@ void ClusterBuilderRD::bake_cluster() {
 	// Clear cluster buffer.
 	RD::get_singleton()->buffer_clear(cluster_buffer, 0, cluster_buffer_size);
 
-	if (render_element_count > 0) {
+	if (render_element_count > 0 && shared->cluster_store.use_direct) {
+		_store_direct();
+	} else if (render_element_count > 0) {
 		// Clear render buffer.
 		RD::get_singleton()->buffer_clear(cluster_render_buffer, 0, cluster_render_buffer_size);
 
@@ -555,8 +601,8 @@ void ClusterBuilderRD::bake_cluster() {
 
 			push_constant.render_element_count_div_32 = Math::division_round_up(render_element_count, 32U);
 			push_constant.max_cluster_element_count_div_32 = max_elements_by_type / 32;
-			push_constant.pad1 = 0;
-			push_constant.pad2 = 0;
+			push_constant.render_element_count = render_element_count;
+			push_constant.orthogonal = camera_orthogonal;
 
 			RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ClusterBuilderSharedDataRD::ClusterStore::PushConstant));
 
