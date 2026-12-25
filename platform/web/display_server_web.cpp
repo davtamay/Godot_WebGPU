@@ -1250,6 +1250,14 @@ DisplayServerWeb::DisplayServerWeb(const String &p_rendering_driver, DisplayServ
 				"Unable to initialize WebGL 2 video driver");
 		RasterizerDummy::make_current();
 	}
+#elif defined(WEBGPU_ENABLED)
+	if (rendering_device == nullptr) {
+		OS::get_singleton()->alert(
+				"This game needs WebGPU, which this browser or device does not offer.\n\n"
+				"If possible, consider updating your browser version and video card drivers.",
+				"Unable to start WebGPU");
+		RasterizerDummy::make_current();
+	}
 #else
 	RasterizerDummy::make_current();
 #endif
