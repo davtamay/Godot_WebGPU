@@ -47,7 +47,7 @@ def main() -> None:
     editor, template, out = (Path(argument).resolve() for argument in sys.argv[1:])
     with tempfile.TemporaryDirectory() as work:
         project, export = Path(work, "project"), Path(work, "export")
-        shutil.copytree(HERE, project, ignore=shutil.ignore_patterns("page", "pack.py", ".godot"))
+        shutil.copytree(HERE, project, ignore=shutil.ignore_patterns("page", "pack.py", "play.mjs", ".godot"))
         export.mkdir()
         (project / "export_presets.cfg").write_text(PRESET.format(template=template.as_posix()))
         command = [editor, "--path", project, "--rendering-method", "mobile", "--audio-driver", "Dummy"]

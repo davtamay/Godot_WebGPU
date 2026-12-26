@@ -113,8 +113,9 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 		};
 	}
 	let reading = false;
-	function readPixels(steps) {
+	function readPixels(current) {
 		reading = true;
+		const steps = [...current]; // More can come before the answer does.
 		const time = performance.now();
 		const buffer = device.createBuffer({ size: 256 * steps.length, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
 		const encoder = device.createCommandEncoder();
