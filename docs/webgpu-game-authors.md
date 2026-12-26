@@ -4,6 +4,10 @@ What a game needs to know to ship on this renderer. Most of it came from
 building Dino Pals, a mobile game made on this stack to find exactly these
 problems.
 
+On Windows, the
+[ready-made editor](https://github.com/davtamay/Godot_WebGPU/releases/download/webgpu-windows/godot-webgpu-windows.zip)
+has all an export needs. Unpack it and start `godot-webgpu.exe`.
+
 ## Project settings
 
 Set both lines, or a web export silently boots the OpenGL renderer:
@@ -19,6 +23,11 @@ Export single-threaded (`variant/thread_support=false`) so the game runs on
 any static host, without cross-origin isolation headers. Turn on
 `shader_baker/enabled` in the Web preset; the `godot_webgpu` addon's export
 toggle does both.
+
+The editor itself must run the Mobile or Forward+ renderer while it exports. On
+Compatibility, which it also falls back to when Vulkan does not work, and with
+`--headless`, it cannot bake: the export warns that "Shaders were not baked",
+and the game will not display correctly.
 
 ## Materials are baked at export
 
@@ -129,6 +138,13 @@ scene came after 2 to 3 seconds instead of 15 on a Galaxy S25. Pack and list bel
 to the engine build that recorded them. Record on the kind of device the game
 is for: phones and desktops use different pipelines, and one missing from the
 pack is compiled in full when the game needs it.
+
+Record again after shaders, materials, lights or graphics settings change. An old
+recording does not fail: it compiles pipelines nobody asks for while the real ones
+wait behind them. On a phone that cost the MetaHuman benchmark over two seconds; the
+console says so when a quarter of the pack goes unused. Never ship a page that opens
+itself with `?recordpipelines`: recording keeps the engine on its full shaders, up to
+seven times the size of the trimmed ones.
 
 Recordings add up: one started with `?recordpipelines` adds to the list the
 export shipped with (when that list came from the same engine build), and
@@ -258,7 +274,11 @@ Shadows that still come and go while a face moves, at any resolution, have other
   2048 texels for the light with the high quality made the hops under the chin less than
   half of what 1024 with the medium one gave, with an edge of about 9 mm.
 - The bias eats the shadow. `shadow_normal_bias` grows with the size of a texel. Too much
-  leaves ragged holes where a chin nears the neck: try 0.1 to 0.2 first.
+  leaves ragged holes where a chin nears the neck. Too little draws stripes where the
+  light grazes the skin, since a wide filter compares with the slope beside the point: at
+  0.12 the MetaHuman grew gills below the ear when he turned away. No value cures both.
+  Fade the light out where it grazes, in the material's `light()`, and take a middle one
+  (0.3 there): both flaws sit where that light should hardly reach.
 - The depth is too coarse. A spotlight's map starts 2.5 cm from the lamp, so 16 bits leave
   steps of 4 mm at 2.6 m. Turn `atlas_16_bits` off and halve the `shadow_bias`.
 - The animation jerks. A clip with 15 poses a second, blended in straight lines, changes the
@@ -272,6 +292,16 @@ Shadows that still come and go while a face moves, at any resolution, have other
   how open the skin is into a vertex color and dim all direct light by it
   (`misc/webgpu_scripts/metahuman_benchmark/hollows.py`, about 3 seconds). It costs one
   multiplication per light and gives ears, nostrils and lips the depth they lacked.
+
+Skin that looks like ridges or scales along the edge of the light has other causes again:
+
+- The normal map. Where light only skims the skin every pore turns into a ridge. Real skin
+  scatters that away: use the smooth normal for the diffuse light there and the full map
+  only where light falls straight on it, and for the highlight (`skin.gdshader` of the
+  MetaHuman benchmark). A varying that is set in `fragment()` and read in `light()` carries
+  the smooth normal and takes none of the values a phone can pass between the stages.
+- Detail painted at one size on a map that is stretched in places, such as on a neck. Size
+  and point it by the surface instead (`stubble.py`).
 
 A light from behind that only draws a rim can have its shadow baked into a vertex color
 (`misc/webgpu_scripts/metahuman_benchmark/rim_shadow.py`).

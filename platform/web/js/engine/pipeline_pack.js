@@ -317,10 +317,27 @@ const WebGPUPipelinePack = (function () {
 			window['__godotWebGPUStartup']['pipeline_preparation'] = stats;
 		}
 		let pending = 0;
+		let checked = false;
+		// A pack recorded before a shader, material or light setting changed
+		// compiles pipelines nobody asks for, while the real ones wait behind
+		// them. Nothing looks wrong, the start is only seconds longer.
+		const checkUse = function () {
+			const unused = timings.filter(function (row) {
+				return row['requests'] === 0;
+			}).length;
+			stats['unused'] = unused;
+			if (unused < timings.length && unused * 4 >= timings.length) {
+				console.warn(`WebGPU: the game did not ask for ${unused} of the ${timings.length} pipelines in its pipeline pack, which slows down its start. If shaders, materials or graphics settings changed since, record the pack again (?recordpipelines=fresh).`); // eslint-disable-line no-console
+			}
+		};
 		const report = function () {
 			window['__godotWebGPUPackPending'] = pending;
 			if (pending === 0) {
 				stats['finished_ms'] = performance.now();
+				if (!checked && typeof setTimeout === 'function') {
+					checked = true;
+					setTimeout(checkUse, 10000);
+				}
 			}
 		};
 		const finishTiming = function (row, error) {
@@ -509,6 +526,9 @@ const WebGPUPipelinePack = (function () {
 			// recording, which must keep what the engine asks for.
 			const search = window.location.search;
 			const trim = search.indexOf('notrim') < 0 && search.indexOf('recordpipelines') < 0 ? extra : null;
+			if (extra && !trim) {
+				console.log('WebGPU: this visit compiles the full shaders, not the trimmed ones, and starts slower (?recordpipelines or ?notrim).'); // eslint-disable-line no-console
+			}
 			if (trim) {
 				const full = new Set();
 				pack['pipelines'].forEach(function (entry, index) {

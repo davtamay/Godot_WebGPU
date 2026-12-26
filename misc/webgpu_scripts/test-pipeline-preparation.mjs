@@ -135,4 +135,15 @@ lostDownload.lose({reason:'destroyed'});await Promise.resolve();
 deliver(new Response(JSON.stringify(header)+'\n'+JSON.stringify(body)));await downloading;
 assert.equal(lostDownload.moduleCalls.length,0,'A late download does not prepare work on a lost device');
 assert.equal(lostDownload.window.__godotWebGPUPackPending,0);
+// A pack the game no longer asks for only makes its start slower, so the console says so.
+for(const [asked,warned] of [[1,true],[2,false],[0,false]]){
+    const u=fixture(drawBody);const later=[],said=[];
+    u.context.setTimeout=work=>later.push(work);u.context.console.warn=text=>said.push(text);
+    await u.context.Pack.compile(u.device,'pack');
+    const wanted=[draw(u,'full vertex',5,true),draw(u,'shared vertex',6,false)].slice(0,asked).map(d=>u.device.createRenderPipelineAsync(d));
+    u.release();await Promise.all(wanted);await new Promise(r=>setTimeout(r));
+    assert.equal(later.length,1);later[0]();
+    assert.equal(u.window.__godotWebGPUPackStats.unused,2-asked);
+    assert.equal(said.length===1&&/did not ask for 1 of the 2/.test(said[0]),warned);
+}
 console.log('PASS: pipeline and validated-module reuse, descriptor isolation, pending/error validation fallback, device loss, late download, auto-layout isolation and unavailable packs');
