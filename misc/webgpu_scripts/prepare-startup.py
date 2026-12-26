@@ -105,7 +105,7 @@ def merge_recordings(recordings, engine):
                 continue
             fields = line.split()
             key = fields[0]
-            if len(fields) not in (1, 3) or not re.fullmatch(r'[0-9a-fA-F]{1,16}', key):
+            if len(fields) not in (1, 3) or not re.fullmatch(r'(?:standby:)?[0-9a-fA-F]{1,16}', key):
                 raise ValueError('Invalid native pipeline key')
             if len(fields) == 3 and (not re.fullmatch(r'[0-9a-fA-F]{1,16}', fields[1]) or
                                      not re.fullmatch(r'(?:[0-9a-fA-F]{8})+', fields[2])):

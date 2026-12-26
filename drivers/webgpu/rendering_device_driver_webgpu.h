@@ -663,6 +663,7 @@ private:
 		std::atomic<uint64_t> surface_key = 0;
 		uint64_t targets = 0; // Hash of the attachment formats, with family.
 		bool fallback_released = false; // Was in fallbacks_held; not to be held again.
+		bool fallback_standby = false; // Held because of the recorded list.
 	};
 
 	struct SwapChainInfo {
@@ -1078,6 +1079,18 @@ public:
 	HashSet<uint64_t> pipeline_recorded_keys;
 	HashMap<uint64_t, RecordedPipeline> pipeline_recorded_descriptions;
 	bool pipeline_recorded_keys_dirty = false;
+	// Fallback scene pipelines of the materials the recording drew, with
+	// pipelines of their own that are in the list too. From the list: held
+	// back like those in fallbacks_held. The renderer makes fallbacks for
+	// every way a material could be drawn (with and without a lightmap, out
+	// of view at first), and most games need few of them. A material the
+	// recording did not draw keeps its early fallbacks.
+	HashSet<uint64_t> fallback_standby_keys;
+	bool fallback_standby_reported = false;
+	HashSet<uint64_t> recorded_standby_keys;
+	HashSet<uint32_t> recorded_materials;
+	HashMap<uint32_t, LocalVector<uint64_t>> recorded_fallbacks; // By material, until it is drawn.
+	void _record_material(PipelineInfo *p_pipeline);
 
 	// Render-bundle caching (see command_end_render_pass).
 	void _record_render_command(CommandBufferInfo *p_cb_info, const RenderCommandRecord &p_record);
