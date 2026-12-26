@@ -227,9 +227,9 @@ jobs:
             for build in release debug; do
               THREADS=$threads BUILD=$build bash misc/webgpu_scripts/shader_fallback_phone/build.sh "$EDITOR" installed "exports/$build-$threads" 2>&1 | tee "export-$build-$threads.log"
               [ "${PIPESTATUS[0]}" = 0 ]
-              # On another renderer, the editor exports without baking and does not say so.
+              # On another renderer, the editor exports without baking.
               grep -E "^Vulkan .*Using Device" "export-$build-$threads.log" || { echo "::error::the editor did not use Vulkan"; exit 1; }
-              if grep -E "shader module|Tint translator|excluded" "export-$build-$threads.log"; then exit 1; fi
+              if grep -E "shader module|Tint translator|excluded|not baked" "export-$build-$threads.log"; then exit 1; fi
             done
           done
 
