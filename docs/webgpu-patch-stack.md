@@ -701,6 +701,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 473 | `[shared]` WebGPU exports write compressed resources in blocks of 4 MB instead of 4 KB, at the highest level, and compress plain ones if the export is not compressed as a whole. Baked light of the chapel: 25.0 to 18.4 MB, scenes 39.4 to 18.5 MB, pack 122 to 95 MB. Nothing is lost and any version reads them |
 | 474 | The exporter trims recorded shaders with many lights again. Tint crashed reading back what `spirv-opt -O` made of their loops, and each kept all its code without a word. A second attempt keeps shared values inside each block; the export names what stays untrimmed. Chapel: 86 instead of 60 of 87 shaders, 8272 to 2001 KB; first visit on the PC, phone path, no download time: 10.5 to 2.4 s |
 | 475 | `[shared]` Spotlight shadows at the high soft quality use a smooth 7x7 tent filter: eight comparisons away from shadow edges, sixteen on them, instead of sixteen or more points of a rotated disk everywhere. Edges hop less than half as far on moving things. Only in Forward+ shaders baked for WebGPU, up to a `shadow_blur` of 1. Needs a new export |
+| 476 | The plan of the larger work items: goals, order, and when to drop one. [webgpu-roadmap.md](webgpu-roadmap.md) keeps their state |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
