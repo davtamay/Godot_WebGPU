@@ -30,7 +30,7 @@
 		}
 		sent = true;
 		const { errors, notes, info, result } = board;
-		const answer = await fetch('/result', { method: 'POST', body: JSON.stringify({ id: query.get('id'), errors: errors.slice(0, 5), notes: notes.slice(0, 5), info, result }) });
+		const answer = await fetch('/result', { method: 'POST', body: JSON.stringify({ id: query.get('id'), errors: [...new Set(errors)].slice(0, 5), notes: [...new Set(notes)].slice(0, 5), info, result }) });
 		location.replace((await answer.json()).next);
 	}
 	// The scenes and pages add to errors, and the first ends the case.

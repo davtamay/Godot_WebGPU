@@ -9,6 +9,14 @@ jobs:
   try:
     runs-on: windows-2025
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        flags:
+          - "--enable-unsafe-webgpu --ignore-gpu-blocklist"
+          - "--enable-unsafe-webgpu --enable-unsafe-swiftshader --use-angle=swiftshader --use-webgpu-adapter=swiftshader --disable-dawn-features=tiered_adapter_limits"
+          - "--headless=new --enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --disable-dawn-features=tiered_adapter_limits"
+          - "--headless=new --enable-unsafe-webgpu --ignore-gpu-blocklist"
     defaults:
       run:
         shell: bash
@@ -27,4 +35,18 @@ jobs:
       - name: Time, without a GPU
         shell: pwsh
         run: |
-          node misc/webgpu_scripts/scoreboard/time.mjs --editor "$env:RUNNER_TEMP\un packed\godot-webgpu\godot-webgpu.exe" --dry --only 500 --rounds 2 --frames 20 --output "$env:RUNNER_TEMP\out put" "--browser-args=--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --disable-dawn-features=tiered_adapter_limits"
+          node misc/webgpu_scripts/scoreboard/time.mjs --editor "$env:RUNNER_TEMP\un packed\godot-webgpu\godot-webgpu.exe" --dry --only 500 --rounds 2 --frames 20 --output "$env:RUNNER_TEMP\out put" "--browser-args=${{ matrix.flags }} --enable-logging=stderr"
+      - name: Without the command's own flags
+        if: always()
+        shell: pwsh
+        run: |
+          $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          Set-Content page.html '<script>(async()=>{let r;try{const a=await navigator.gpu.requestAdapter();const d=await a.requestDevice();d.lost.then(l=>console.log("LOST "+l.message));const b=d.createBuffer({size:102400,usage:8,mappedAtCreation:true});b.unmap();await d.queue.onSubmittedWorkDone();r=a.info.vendor+" "+a.info.architecture+" "+a.info.description+" OK"}catch(e){r="ERR "+e}document.title=r;document.body.textContent=r})()</script><body>'
+          $server = Start-Process python -ArgumentList "-m","http.server","8123" -PassThru
+          foreach ($own in "", "--force_high_performance_gpu", "--disable-frame-rate-limit --disable-gpu-vsync") {
+            $a = "--headless=new --user-data-dir=$env:RUNNER_TEMP\p$(Get-Random) --no-first-run ${{ matrix.flags }} $own --virtual-time-budget=8000 --dump-dom http://localhost:8123/page.html"
+            $p = Start-Process $chrome -ArgumentList $a -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru
+            $p.WaitForExit(40000) | Out-Null
+            "RESULT own='$own' : $((Get-Content o.txt -Raw) -replace '(?s)<script.*?</script>','' -replace '\s+',' ')"
+          }
+          Stop-Process $server.Id
