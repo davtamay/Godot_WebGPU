@@ -139,6 +139,13 @@ to the engine build that recorded them. Record on the kind of device the game
 is for: phones and desktops use different pipelines, and one missing from the
 pack is compiled in full when the game needs it.
 
+Record again after shaders, materials, lights or graphics settings change. An old
+recording does not fail: it compiles pipelines nobody asks for while the real ones
+wait behind them. On a phone that cost the MetaHuman benchmark over two seconds; the
+console says so when a quarter of the pack goes unused. Never ship a page that opens
+itself with `?recordpipelines`: recording keeps the engine on its full shaders, up to
+seven times the size of the trimmed ones.
+
 Recordings add up: one started with `?recordpipelines` adds to the list the
 export shipped with (when that list came from the same engine build), and
 the browser keeps what earlier recordings on the same origin found.
