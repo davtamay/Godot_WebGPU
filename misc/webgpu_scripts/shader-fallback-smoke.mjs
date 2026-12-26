@@ -179,8 +179,9 @@ class Player {
 			// report of a failed request is left out: a missing file is a test.
 			problems: () => log.filter((line) => /^(error|warning)|ERROR|WARNING/.test(line) && !/Failed to load resource/.test(line)),
 			missed: () => log.filter((line) => line.includes(MISSED)).map((line) => line.replace(/^\w+: /, '')),
-			// Until the picture stands still and `done` agrees.
-			settle: async (done = () => true, seconds = 120) => {
+			// Until the picture stands still and `done` agrees. The limit is
+			// generous: Forward+ on a busy machine draws about one frame a second.
+			settle: async (done = () => true, seconds = 300) => {
 				let same = 0;
 				for (const limit = Date.now() + seconds * 1000; Date.now() < limit;) {
 					await page.waitForTimeout(700);
@@ -258,7 +259,7 @@ async function testRenderer(renderer) {
 		let release = null;
 		const held = new Promise((resolve) => { release = resolve; });
 		const automatic = await player.open('automatic', automaticDirectory, { serve: () => held });
-		is('pending: the objects are absent', await automatic.settle(equals(absent.picture), 60), automatic.picture && await player.difference(automatic.picture, absent.picture));
+		is('pending: the objects are absent', await automatic.settle(equals(absent.picture)), automatic.picture && await player.difference(automatic.picture, absent.picture));
 		if (automatic.picture) {
 			fs.writeFileSync(path.join(output, `${renderer}-pending.png`), automatic.picture);
 		}
@@ -293,7 +294,7 @@ async function testRenderer(renderer) {
 		};
 		for (const [name, serve] of Object.entries(failures)) {
 			const run = await player.open(name.replace(' ', '-'), automaticDirectory, { serve });
-			const settled = await run.settle(async (shot) => run.missed().length >= off.missed().length && equals(off.picture)(shot), 60);
+			const settled = await run.settle(async (shot) => run.missed().length >= off.missed().length && equals(off.picture)(shot));
 			is(`${name}: the picture is the one of "off"`, settled, run.picture && await player.difference(run.picture, off.picture));
 			is(`${name}: the errors are the ones of "off"`, run.missed().toSorted().join('\n') === off.missed().toSorted().join('\n'), run.missed());
 			// Where an error was found can differ, but not what it is.
@@ -317,7 +318,7 @@ async function testRenderer(renderer) {
 
 		// Without the shortcut of the other plays.
 		const shipped = await player.open('release', releaseDirectory, { query: '' });
-		is('release: the picture is the baked one', await shipped.settle(equals(baked.picture), 240), shipped.picture && await player.difference(shipped.picture, baked.picture));
+		is('release: the picture is the baked one', await shipped.settle(equals(baked.picture)), shipped.picture && await player.difference(shipped.picture, baked.picture));
 		is('release: the console is clean', unusual(shipped).length === 0, unusual(shipped));
 		await shipped.close();
 	} finally {
