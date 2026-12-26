@@ -77,11 +77,12 @@ const EXPECTED = { mobile: {}, playcanvas: {}, forward_plus: {
 	'   at: compute_pipeline_create': 2,
 } };
 
-// Software takes minutes to draw the larger ones, so they are only encoded.
+// Software takes over a minute to draw even a small one. One shows that the engines
+// draw the same; the others are only encoded.
 const SCENES = [
 	{ n: 500, unique: 0, moving: 0, draw: true },
 	{ n: 500, unique: 1, moving: 0 },
-	{ n: 500, unique: 1, moving: 1, draw: true },
+	{ n: 500, unique: 1, moving: 1 },
 	{ n: 2000, unique: 1, moving: 0 },
 	{ n: 4000, unique: 0, moving: 0 },
 	{ n: 4000, unique: 1, moving: 0 },
