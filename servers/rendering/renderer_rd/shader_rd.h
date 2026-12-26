@@ -94,8 +94,9 @@ private:
 #ifdef WEBGPU_ENABLED
 		// The material storage's shader this belongs to, if it is a project's.
 		RID material_shader;
-		// A group is not baked and the page was asked for it.
-		bool pending = false;
+		// LateVariant by variant, for a version the export lacks a group of.
+		// Empty otherwise.
+		LocalVector<uint8_t> late_variants;
 #endif
 
 		bool valid;
@@ -103,6 +104,22 @@ private:
 		bool initialize_needed;
 		bool embedded;
 	};
+
+#ifdef WEBGPU_ENABLED
+	// A variant that is not baked, but can come from the page while the game
+	// runs (see WebGPUShaderFallback).
+	enum LateVariant : uint8_t {
+		LATE_VARIANT_NONE, // It is there, or it is not for this platform.
+		LATE_VARIANT_MISSING,
+		LATE_VARIANT_WAITING,
+		LATE_VARIANT_FAILED,
+	};
+	int late_base_variant = -1;
+
+	bool _start_late_variants(Version *p_version, int p_group);
+	void _request_late_variant(Version *p_version, int p_variant);
+	LateVariant _get_late_state(const Version *p_version) const;
+#endif
 
 	struct CompileData {
 		Version *version;
@@ -239,12 +256,32 @@ public:
 			return RID();
 		}
 
+#ifdef WEBGPU_ENABLED
+		if (!version->late_variants.is_empty() && version->late_variants[p_variant] != LATE_VARIANT_NONE) {
+			return RID();
+		}
+#endif
+
 		return version->variants[p_variant];
 	}
 
 	bool version_is_valid(RID p_version);
 	// Not valid yet, but it may become so (see WebGPUShaderFallback).
 	bool version_is_pending(RID p_version);
+
+#ifdef WEBGPU_ENABLED
+	// With a base variant, a version is valid as soon as that one is there. The
+	// others are only requested when something is drawn with them, so every
+	// user has to leave out what it cannot draw yet. Without, a version that
+	// lacks a group needs all of its variants.
+	void set_late_base_variant(int p_variant);
+	// Whether the version is valid without this variant.
+	bool version_is_variant_late(RID p_version, int p_variant);
+	// Requests a late variant. Returns whether it can still come.
+	bool version_request_variant(RID p_version, int p_variant);
+	// Takes over the variants that were answered.
+	void version_update_late_variants(RID p_version);
+#endif
 
 	bool version_free(RID p_version);
 

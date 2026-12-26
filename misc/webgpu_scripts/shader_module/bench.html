@@ -41,31 +41,21 @@ label{display:block;font-weight:600}textarea{width:100%;font:13px/1.4 monospace;
 	};
 	const median = (values) => [...values].sort((a, b) => a - b)[values.length >> 1];
 
+	// The worker as the engine uses it, one message at a time.
 	class Compiler {
 		constructor(module, script) {
-			this.waiting = new Map();
-			this.id = 0;
-			this.worker = new Worker('shader_worker.js');
-			this.ready = new Promise((resolve, reject) => {
-				this.worker.onerror = (event) => reject(new Error(event.message || 'the worker did not start'));
-				this.worker.onmessage = ({ data }) => {
-					if (data.type === 'ready') {
-						resolve(data.instantiateMs);
-					} else if (data.type === 'error') {
-						reject(new Error(data.message));
-					} else {
-						this.waiting.get(data.id)(data);
-						this.waiting.delete(data.id);
-					}
-				};
-			});
-			this.worker.postMessage({ type: 'load', script, wasm: module });
+			this.worker = new Worker(script);
+			this.ready = this.ask({ type: 'load', wasm: module }).then((reply) => reply.instantiateMs);
 		}
-		compile(stage) {
-			return new Promise((resolve) => {
-				this.waiting.set(++this.id, resolve);
-				this.worker.postMessage({ type: 'compile', id: this.id, stage: stage.stage, glsl: stage.glsl, clientVersion: 100, spirvVersion: stage.spirv_version });
+		ask(message) {
+			return new Promise((resolve, reject) => {
+				this.worker.onerror = (event) => reject(new Error(event.message || 'the worker did not start'));
+				this.worker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data));
+				this.worker.postMessage(message);
 			});
+		}
+		compile(stages) {
+			return this.ask({ type: 'compile', stages });
 		}
 	}
 
@@ -87,20 +77,20 @@ label{display:block;font-weight:600}textarea{width:100%;font:13px/1.4 monospace;
 	}
 
 	async function measureSet(set, build, bytes, script) {
-		const entry = { name: set.name, stages: set.stages.length, compile: [], start: [], first: [], failed: 0, heap_mb: 0 };
+		const entry = { name: set.name, variants: set.variants.length, compile: [], start: [], first: [], failed: 0, heap_mb: 0 };
 		const pass = async (compiler) => {
 			const start = performance.now();
-			const stages = [];
-			for (const stage of set.stages) {
+			const variants = [];
+			for (const stages of set.variants) {
 				const sent = performance.now();
-				const answer = await compiler.compile(stage);
-				stages.push({ wall_ms: performance.now() - sent, ms: answer.ms });
-				entry.failed += answer.status !== 0;
-				entry.heap_mb = Math.max(entry.heap_mb, answer.heap / 1048576);
+				const answer = await compiler.compile(stages);
+				variants.push({ wall_ms: performance.now() - sent, ms: answer.ms ?? [0, 0, 0] });
+				entry.failed += !!answer.failed;
+				entry.heap_mb = Math.max(entry.heap_mb, (answer.heap ?? 0) / 1048576);
 			}
-			return { wall_ms: performance.now() - start, stages };
+			return { wall_ms: performance.now() - start, variants };
 		};
-		const large = set.stages.length > 20;
+		const large = set.variants.length > 10;
 		for (let i = 0; i < (large ? 1 : COLD_RUNS); i++) {
 			say(`${build}: ${set.name}, run ${i + 1}`);
 			const copy = salted(bytes);
@@ -111,8 +101,8 @@ label{display:block;font-weight:600}textarea{width:100%;font:13px/1.4 monospace;
 			entry.start.push(await compiler.ready);
 			const first = await pass(compiler);
 			entry.first.push(first.wall_ms);
-			entry.stage_ms = first.stages.map((s) => +s.wall_ms.toFixed(1));
-			entry.split_ms = [0, 1, 2].map((step) => sum(first.stages.map((s) => s.ms[step])));
+			entry.variant_ms = first.variants.map((s) => +s.wall_ms.toFixed(1));
+			entry.split_ms = [0, 1, 2].map((step) => sum(first.variants.map((s) => s.ms[step])));
 			if (i === 0 && !large) {
 				await pass(compiler);
 				await pass(compiler);
@@ -137,12 +127,12 @@ label{display:block;font-weight:600}textarea{width:100%;font:13px/1.4 monospace;
 		for (const [folder, label] of [['Oz', 'Small build'], ['O2', 'Fast build']]) {
 			say(`${label}: loading the module`);
 			const start = performance.now();
-			const bytes = await (await fetch(`${folder}/godot_shader_module.wasm`, { cache: 'no-store' })).arrayBuffer();
+			const bytes = await (await fetch(`${folder}/godot.shader_module.wasm`, { cache: 'no-store' })).arrayBuffer();
 			const fetched = performance.now();
 			const build = { folder, label, bytes: bytes.byteLength, fetch_ms: fetched - start, sets: [] };
 			result.builds.push(build);
 			for (const set of sets) {
-				build.sets.push(await measureSet(set, label, bytes, new URL(`${folder}/godot_shader_module.js`, location.href).href));
+				build.sets.push(await measureSet(set, label, bytes, new URL(`${folder}/godot.shader_module.js`, location.href).href));
 				show(result);
 			}
 		}
@@ -160,11 +150,11 @@ label{display:block;font-weight:600}textarea{width:100%;font:13px/1.4 monospace;
 			line('File, not compressed', (b) => `${(b.bytes / 1048576).toFixed(2)} MB`),
 			line('Compile the module', (b) => ms(b.sets[0].compile_ms)),
 			line('Start the worker', (b) => ms(b.sets[0].start_ms)),
-			line(`Compile the material's ${result.builds[0].sets[0].stages} shader stages`, (b) => ms(b.sets[0].first_ms)),
+			line(`Compile the material's ${result.builds[0].sets[0].variants} shader variants`, (b) => ms(b.sets[0].first_ms)),
 			line('Total after the download', (b) => ms(wait(b))),
 		);
-		$('sets').replaceChildren(row(['Set', 'Stages', 'First', 'Later', 'glslang', 'Tint', 'Failed'], 'th'),
-			...result.builds.flatMap((b) => b.sets.map((s) => row([`${s.name} (${b.label.toLowerCase()})`, s.stages, ms(s.first_ms), s.later_ms ? ms(s.later_ms) : '-', ms(s.split_ms[0]), ms(s.split_ms[2]), s.failed]))));
+		$('sets').replaceChildren(row(['Set', 'Variants', 'First', 'Later', 'glslang', 'Tint', 'Failed'], 'th'),
+			...result.builds.flatMap((b) => b.sets.map((s) => row([`${s.name} (${b.label.toLowerCase()})`, s.variants, ms(s.first_ms), s.later_ms ? ms(s.later_ms) : '-', ms(s.split_ms[0]), ms(s.split_ms[2]), s.failed]))));
 		$('json').value = JSON.stringify(result, (_, value) => (typeof value === 'number' ? +value.toFixed(1) : value));
 	}
 

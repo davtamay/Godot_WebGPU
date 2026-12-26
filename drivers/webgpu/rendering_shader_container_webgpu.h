@@ -64,6 +64,10 @@ public:
 	// stages using subgroup ops also get a native translation.
 	String tint_subgroups_path;
 
+	// WGSL of each stage in place of translating its SPIR-V here: at run time
+	// that comes from the shader module (see WebGPUShaderFallback).
+	Vector<PackedByteArray> translated_wgsl;
+
 	// Native-subgroup WGSL per stage (WGSL `enable subgroups`); size 0 when
 	// the stage has no subgroup ops, no second translator was configured, or
 	// that translation failed. The driver selects it only on devices with
@@ -89,6 +93,7 @@ protected:
 
 private:
 	bool _compress_wgsl(const uint8_t *p_code, uint32_t p_size, uint8_t *r_bytes, uint32_t *r_size, uint32_t *r_flags) const;
+	bool _set_translated_wgsl(const LocalVector<ReflectShaderStage> &p_stages);
 	bool _finalize_wgsl(PackedByteArray &r_wgsl) const;
 	bool _bake_native_subgroups(const Vector<uint8_t> &p_spirv, uint32_t p_stage, NativeShader &r_native) const;
 };

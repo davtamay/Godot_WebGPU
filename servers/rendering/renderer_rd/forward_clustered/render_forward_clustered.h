@@ -574,8 +574,8 @@ private:
 		bool uses_lightmap_specular = false;
 		uint32_t color_pass_inclusion_mask = 0;
 #ifdef WEBGPU_ENABLED
-		// The browser was still compiling the shaders of its color pass the
-		// last time it was drawn.
+		// The shaders of its color pass were not there, or the browser was
+		// still compiling them, the last time it was drawn.
 		bool color_pending = false;
 #endif
 

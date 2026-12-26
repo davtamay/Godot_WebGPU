@@ -78,8 +78,14 @@ The same for shaders the page supplies while the game runs
     node misc/webgpu_scripts/shader-fallback-smoke.mjs <mobile|forward_plus> <editor> <debug_template.zip> [output_dir] [release_template.zip]
 
 The page of the test has the shaders from an export that bakes them all, and
-hands them out late, never, or not at all. Forward+ takes about ten minutes on
-SwiftShader.
+hands them out late, never, or not at all. Then the shader module compiles them,
+which needs a build of it that belongs to the editor (`GODOT_SHADER_MODULE_PATH`):
+
+    bash misc/webgpu_scripts/shader_module/build.sh ../shader-module-work -Oz
+
+It takes about half an hour on four cores the first time. After a change to it,
+`verify.mjs` beside it compares its output with a bake, for every variant. The test takes about
+six minutes with Mobile on SwiftShader, and longer with Forward+.
 
 ## Baked shader cache
 

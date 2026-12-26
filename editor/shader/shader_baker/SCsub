@@ -1,7 +1,23 @@
 #!/usr/bin/env python
 from misc.utility.scons_hints import *
 
+import methods
+from drivers.webgpu import shader_module_version
+
 Import("env")
+
+
+# The exporter only takes the shader module that was built from the same sources.
+def make_shader_module_version(target, source, env):
+    with methods.generated_wrapper(str(target[0])) as file:
+        file.write(f'#define WEBGPU_SHADER_MODULE_VERSION "{shader_module_version.shader_module_version()}"\n')
+
+
+env.CommandNoCache(
+    "shader_module_version_webgpu.gen.h",
+    ["#drivers/webgpu/shader_module_version.py"] + ["#" + name for name in shader_module_version.FILES],
+    env.Run(make_shader_module_version),
+)
 
 if env["vulkan"]:
     env.add_source_files(env.editor_sources, "shader_baker_export_plugin_platform_vulkan.cpp")

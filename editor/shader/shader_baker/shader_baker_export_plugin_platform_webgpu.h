@@ -53,6 +53,11 @@ public:
 	// tools are not there, or no shader got smaller.
 	static bool trim_pipeline_pack(const String &p_source, const String &p_target, String &r_report);
 
+	// The .js file of the shader module that compiles missing shaders in the
+	// browser (its .wasm lies beside it), or an empty string and why there is
+	// none that fits this editor.
+	static String find_shader_module(String &r_version, String &r_error);
+
 private:
 	struct TrimJob {
 		String code;

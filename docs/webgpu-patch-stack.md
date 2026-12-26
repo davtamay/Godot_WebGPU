@@ -707,6 +707,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 479 | Times of the module of 477 on a Galaxy S25 Ultra: 0.75 s from start to first shader, against a limit of 3 s |
 | 480 | `[shared]` The SPIR-V passes that decide bindings move into files that the exporter and the module both compile, so that the two cannot differ. Baked shaders are the same as before |
 | 481 | `[shared]` A material whose shader the export lacks has a pending state: nothing is created for it, its draws are left out, and it is set up again once the first variant arrives. Requests name the variant by its place in the bake. Without a page that answers, the present error stays |
+| 482 | `[shared]` The page answers those requests: it looks in Cache Storage, else starts a worker with the module of 477, and keeps the result for the next visit. **Shader Baker > Missing Shaders** puts the module in an export (off at first). A game with no missing shader downloads nothing more. Also asks for a redraw while pipelines compile in low-processor mode, where the picture stayed black |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

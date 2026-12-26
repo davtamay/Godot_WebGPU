@@ -38,12 +38,16 @@
 #include "core/templates/vector.h"
 
 // Material shaders the export did not bake, supplied by the page while the game
-// runs. The page answers with the file the export would have shipped, and the
-// material's shader is then set up again, which finds it. So nothing here
-// refers to a shader version, which can change or be freed while it waits.
+// runs. What is asked for and answered is one variant of a shader, under the
+// name of its baked cache file and its index in it: a scene shader has dozens,
+// and a game draws with two or three. The page answers with the shader itself, from an
+// earlier visit, or with what its shader module made of the GLSL.
 //
-// Off, at no cost, unless the page provides __godotWebGPUShaderFallback(path),
-// which returns a promise of the file's bytes, or of null when there is none.
+// Nothing here refers to a shader version, which can change or be freed while
+// it waits, only to the material storage's shader.
+//
+// Off, at no cost, unless the export contains the shader module, or the page
+// provides __godotWebGPUShaderFallback() itself (see library_godot_webgpu.js).
 namespace WebGPUShaderFallback {
 
 // Called once by the driver, before the first shader is set up.
@@ -64,21 +68,29 @@ public:
 // The shader of the innermost scope, or a null RID.
 RID get_current_shader();
 
-// Asks for a baked cache file on behalf of a shader. Returns false when there
-// is nothing to wait for: the page has already answered. Any thread.
-bool request(const String &p_file, RID p_shader);
+enum State {
+	STATE_UNKNOWN, // Not asked for yet.
+	STATE_WAITING,
+	STATE_READY,
+	STATE_FAILED,
+};
 
-// A file the page supplied, or an empty vector. Kept for the session, as a
-// material made in code is often freed and made again. Any thread.
-Vector<uint8_t> get_file(const String &p_file);
+// What is known about a variant. While it waits, p_shader waits for it. When
+// it is ready, r_binary is what an export would have baked. Any thread.
+State find(const String &p_variant, RID p_shader, Vector<uint8_t> &r_binary);
+
+// Asks for a variant that is unknown, which p_shader waits for from now on.
+// p_stage_sources: the GLSL by stage, as ShaderRD builds it. Any thread.
+void request(const String &p_variant, RID p_shader, const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers);
 
 // The shader no longer waits for what it asked for: its code is being set.
 void forget(RID p_shader);
+bool is_waiting(RID p_shader);
 
 // Render thread, once or more per frame. Exchanges requests and answers with
-// the page. r_waiting: shaders that began to wait since the last call.
-// r_answered: shaders with nothing left to wait for, to be set up again.
-// Returns whether any shader still waits.
+// the page. r_waiting: shaders that asked for something since the last call.
+// r_answered: shaders that something they asked for is known of now. Returns
+// whether any shader still waits.
 bool update(LocalVector<RID> &r_waiting, LocalVector<RID> &r_answered);
 
 } // namespace WebGPUShaderFallback

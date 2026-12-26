@@ -343,6 +343,7 @@ public:
 		virtual Pair<ShaderRD *, RID> get_native_shader_and_version() const;
 		RD::PolygonCullMode get_cull_mode_from_cull_variant(CullVariant p_cull_variant);
 		void _clear_vertex_input_mask_cache();
+		static int get_variant_index(ShaderVersion p_shader_version, bool p_ubershader);
 		RID get_shader_variant(ShaderVersion p_shader_version, bool p_ubershader) const;
 		uint64_t get_vertex_input_mask(ShaderVersion p_shader_version, bool p_ubershader);
 		bool is_valid() const;

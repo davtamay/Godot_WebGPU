@@ -239,6 +239,9 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
 	texture_uniforms = gen_code.texture_uniforms;
 
 	pipeline_hash_map.clear_pipelines();
+#ifdef WEBGPU_ENABLED
+	color_state = COLOR_UNKNOWN;
+#endif
 
 	// If any form of Alpha Antialiasing is enabled, set the blend mode to alpha to coverage.
 	if (alpha_antialiasing_mode != ALPHA_ANTIALIASING_OFF) {
@@ -512,11 +515,8 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
 	specialization_constants.push_back(sc);
 
 	RID shader_rid = get_shader_variant(p_pipeline_key.version, p_pipeline_key.color_pass_flags, p_pipeline_key.ubershader);
-	if (is_pending()) {
-		// A group of variants was just enabled and this shader's is missing: it
-		// has placeholders. Its instances leave it out from the next frame on,
-		// and the empty pipeline stored for this key is cleared with the rest.
-		return;
+	if (shader_rid.is_null() && (is_pending() || is_variant_late(get_variant_index(p_pipeline_key.version, p_pipeline_key.color_pass_flags, p_pipeline_key.ubershader)))) {
+		return; // Whoever draws with it leaves it out until it is there.
 	}
 	ERR_FAIL_COND(shader_rid.is_null());
 
@@ -555,6 +555,10 @@ RID SceneShaderForwardClustered::ShaderData::_get_shader_variant(uint16_t p_shad
 	}
 }
 
+int SceneShaderForwardClustered::ShaderData::get_variant_index(PipelineVersion p_pipeline_version, uint32_t p_color_pass_flags, bool p_ubershader) const {
+	return _get_shader_version(p_pipeline_version, p_color_pass_flags, p_ubershader) + SceneShaderForwardClustered::singleton->compact_variant_offset;
+}
+
 void SceneShaderForwardClustered::ShaderData::_clear_vertex_input_mask_cache() {
 	for (uint32_t i = 0; i < VERTEX_INPUT_MASKS_SIZE; i++) {
 		vertex_input_masks[i].store(0);
@@ -571,7 +575,7 @@ uint64_t SceneShaderForwardClustered::ShaderData::get_vertex_input_mask(Pipeline
 	uint64_t input_mask = vertex_input_masks[shader_version].load(std::memory_order_relaxed);
 	if (input_mask == 0) {
 		RID shader_rid = _get_shader_variant(shader_version);
-		if (shader_rid.is_null() && is_pending()) {
+		if (shader_rid.is_null() && (is_pending() || is_variant_late(get_variant_index(p_pipeline_version, p_color_pass_flags, p_ubershader)))) {
 			return 0;
 		}
 		ERR_FAIL_COND_V(shader_rid.is_null(), 0);
@@ -748,6 +752,9 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 		Vector<uint64_t> dynamic_buffers;
 		dynamic_buffers.push_back(ShaderRD::DynamicBuffer::encode(RenderForwardClustered::RENDER_PASS_UNIFORM_SET, 2));
 		shader.initialize(shader_versions, p_defines, Vector<RD::PipelineImmutableSampler>(), dynamic_buffers);
+#ifdef WEBGPU_ENABLED
+		shader.set_late_base_variant(compact_variant_offset); // See update_parameters().
+#endif
 
 		if (RendererCompositorRD::get_singleton()->is_xr_enabled()) {
 			shader.enable_group(SHADER_GROUP_MULTIVIEW + compact_group_offset);
