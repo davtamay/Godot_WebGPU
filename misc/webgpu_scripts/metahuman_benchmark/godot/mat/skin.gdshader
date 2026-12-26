@@ -24,6 +24,9 @@ uniform vec3 scatter_mm = vec3(7.0, 2.6, 1.3);
 // they would turn into ridges, so there the scattered light evens them out.
 uniform vec3 pore_contrast = vec3(0.55, 0.7, 0.8);
 
+uniform float graze_start = -0.05;
+uniform float graze_end = 0.35;
+
 // Set in fragment(), so it costs no value between the stages.
 varying vec3 smooth_normal;
 
@@ -46,6 +49,11 @@ void light() {
 	vec3 lit = max(mix(vec3(skims), vec3(facing), pores) + wrap, vec3(0.0)) / (spread * spread);
 	// The light behind him is the only one this blue.
 	float reaching = ATTENUATION * (LIGHT_COLOR.r < 0.5 * LIGHT_COLOR.b ? BACKLIGHT.g : 1.0) * mix(0.12, 1.0, BACKLIGHT.b);
+	// Where the light in front barely grazes the skin its shadow map cannot tell skin from
+	// what stands before it, and draws stripes. Let that light run out there instead.
+	if (LIGHT_COLOR.r >= LIGHT_COLOR.b && LIGHT_COLOR.b > 0.8 * LIGHT_COLOR.r) {
+		reaching *= smoothstep(graze_start, graze_end, skims);
+	}
 	DIFFUSE_LIGHT += lit * reaching * LIGHT_COLOR / PI;
 
 	float n_l = max(facing, 0.0);
