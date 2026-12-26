@@ -11,9 +11,15 @@ const PARTICLES := "shader_type particles;\nvoid start() { TRANSFORM = EMISSION_
 const SKY := "shader_type sky;\nvoid sky() { COLOR = vec3(0.0, 0.0, 0.1); }\n"
 const FOG := "shader_type fog;\nvoid fog() { DENSITY = 4.0; ALBEDO = vec3(0.0); EMISSION = vec3(0.5, 0.0, 0.5); }\n"
 
+## The sky before the one whose shader is missing.
+@export var baked_sky: ShaderMaterial
+
 func _ready() -> void:
 	if JavaScriptBridge.eval("location.search.includes('shadow')", true):
 		await _show_shadow()
+		return
+	if JavaScriptBridge.eval("location.search.includes('swap')", true):
+		await _show_swap()
 		return
 
 	var forward_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
@@ -176,3 +182,37 @@ func _show_shadow() -> void:
 	await get_tree().process_frame
 	OS.low_processor_usage_mode = true
 	print("FIXTURE READY")
+
+
+# A game that goes on: a sky and a square are there, and while the page holds
+# back the pipelines that compile in the background, the sky changes to one whose
+# shader is missing, and a multimesh appears that shares the square's material.
+func _show_swap() -> void:
+	_place(Camera3D.new())
+	$Overlay.hide()
+
+	var sky := Sky.new()
+	sky.sky_material = baked_sky
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	var world := WorldEnvironment.new()
+	world.environment = Environment.new()
+	world.environment.background_mode = Environment.BG_SKY
+	world.environment.sky = sky
+	add_child(world)
+	print("FIXTURE READY")
+
+	while not JavaScriptBridge.eval("Boolean(window.swapNow)", true):
+		await get_tree().process_frame
+
+	# Its node is where the first cell is, and its only instance at the last.
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = $NextPass.mesh
+	multimesh.instance_count = 1
+	multimesh.set_instance_transform(0, Transform3D(Basis(), Vector3(4.8, 0, 0)))
+	var instances := MultiMeshInstance3D.new()
+	instances.multimesh = multimesh
+	instances.position = Vector3(-2.4, 0.9, 0)
+	add_child(instances)
+	sky.sky_material = _shader_material(SKY)
+	print("SWAPPED")
