@@ -274,7 +274,11 @@ Shadows that still come and go while a face moves, at any resolution, have other
   2048 texels for the light with the high quality made the hops under the chin less than
   half of what 1024 with the medium one gave, with an edge of about 9 mm.
 - The bias eats the shadow. `shadow_normal_bias` grows with the size of a texel. Too much
-  leaves ragged holes where a chin nears the neck: try 0.1 to 0.2 first.
+  leaves ragged holes where a chin nears the neck. Too little draws stripes where the
+  light grazes the skin, since a wide filter compares with the slope beside the point: at
+  0.12 the MetaHuman grew gills below the ear when he turned away. No value cures both.
+  Fade the light out where it grazes, in the material's `light()`, and take a middle one
+  (0.3 there): both flaws sit where that light should hardly reach.
 - The depth is too coarse. A spotlight's map starts 2.5 cm from the lamp, so 16 bits leave
   steps of 4 mm at 2.6 m. Turn `atlas_16_bits` off and halve the `shadow_bias`.
 - The animation jerks. A clip with 15 poses a second, blended in straight lines, changes the
