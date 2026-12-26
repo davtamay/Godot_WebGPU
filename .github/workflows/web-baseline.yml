@@ -354,6 +354,7 @@ jobs:
       - name: Count the work of a frame
         run: |
           node misc/webgpu_scripts/scoreboard/test-compare-work.mjs
+          node misc/webgpu_scripts/scoreboard/test-compare-time.mjs
           cd platform/web
           npm i --no-save playwright
           npx playwright install --with-deps chromium
