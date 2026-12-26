@@ -32,6 +32,7 @@
 
 #include "first_images_webgpu.h"
 #include "missed_shaders_webgpu.h"
+#include "recorded_shaders_webgpu.h"
 #include "shader_fallback_webgpu.h"
 
 
@@ -7949,6 +7950,7 @@ static const char *PIPELINE_KEYS_ENGINE = "# engine ";
 static const char *PIPELINE_KEYS_STANDBY = "standby:";
 
 void RenderingDeviceDriverWebGPU::_load_pipeline_keys() {
+	WebGPURecordedShaders::clear();
 	// The startup probe initializes a driver before the engine has set up
 	// file access or the project path.
 	if (ProjectSettings::get_singleton() == nullptr || FileAccess::get_create_func(FileAccess::ACCESS_RESOURCES) == nullptr || !FileAccess::exists(PIPELINE_KEYS_PATH)) {
@@ -8005,6 +8007,7 @@ void RenderingDeviceDriverWebGPU::_load_pipeline_keys() {
 			if (valid) {
 				if (!pipeline_recorded_by_shader.has(recorded.shader_source_hash)) {
 					pipeline_recorded_by_shader.insert(recorded.shader_source_hash, LocalVector<RecordedPipeline>());
+					WebGPURecordedShaders::add(recorded.shader_source_hash);
 				}
 				pipeline_recorded_by_shader[recorded.shader_source_hash].push_back(recorded);
 				if (seed_recording) {
