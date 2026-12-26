@@ -213,7 +213,9 @@ jobs:
           "$CONDA/Scripts/conda.exe" create -y -q -p "$RUNNER_TEMP/vulkan" --override-channels -c conda-forge mesa-lavapipe=26.3 libvulkan-loader=1.4
           ICD=$(find "$(cygpath "$RUNNER_TEMP")/vulkan" -name 'lvp_icd*.json' | head -1)
           test -n "$ICD"
-          echo "VK_DRIVER_FILES=$(cygpath -w "$ICD")" >> "$GITHUB_ENV"
+          # Steps run as administrator, for whom the Vulkan loader ignores
+          # VK_DRIVER_FILES. It always reads the registry.
+          powershell -NoProfile -Command "New-Item -Force HKLM:\\SOFTWARE\\Khronos\\Vulkan\\Drivers | New-ItemProperty -Force -PropertyType DWord -Value 0 -Name '$(cygpath -w "$ICD")'"
           echo "VULKAN_BIN=$(cygpath "$RUNNER_TEMP")/vulkan/Library/bin" >> "$GITHUB_ENV"
 
       - name: Unpack it and export a game
@@ -226,7 +228,9 @@ jobs:
             for build in release debug; do
               THREADS=$threads BUILD=$build bash misc/webgpu_scripts/shader_fallback_phone/build.sh "$EDITOR" installed "exports/$build-$threads" 2>&1 | tee "export-$build-$threads.log"
               [ "${PIPESTATUS[0]}" = 0 ]
-              ! grep -E "shader module|Tint translator|excluded" "export-$build-$threads.log"
+              # On another renderer, the editor exports without baking and does not say so.
+              grep -E "^Vulkan .*Using Device" "export-$build-$threads.log" || { echo "::error::the editor did not use Vulkan"; exit 1; }
+              if grep -E "shader module|Tint translator|excluded" "export-$build-$threads.log"; then exit 1; fi
             done
           done
 
