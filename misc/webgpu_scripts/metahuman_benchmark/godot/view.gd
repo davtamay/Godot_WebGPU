@@ -47,12 +47,25 @@ func _ready() -> void:
 	label.add_theme_font_size_override("font_size", roundi(13.0 * maxf(1.0, DisplayServer.screen_get_scale())))
 	var player: AnimationPlayer = $CoolGuy/AnimationPlayer
 	var clip := player.get_animation_list()[0]
-	player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	var idle := player.get_animation(clip)
+	idle.loop_mode = Animation.LOOP_LINEAR
+	_smooth_body(idle)
 	player.play(clip)
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--shot="):
 			_take_shots(argument.trim_prefix("--shot="))
 	_place_camera()
+
+
+## The clip holds 15 poses a second. Straight lines between them make the head jerk, so what
+## carries it moves in curves. The face stays as it is: where a clip skips poses, as for
+## eyelids between two blinks, a curve swings far past them.
+func _smooth_body(idle: Animation) -> void:
+	for track in idle.get_track_count():
+		var bone := idle.track_get_path(track).get_concatenated_subnames()
+		for part in ["pelvis", "spine_", "neck_", "head", "clavicle_"]:
+			if bone.begins_with(part):
+				idle.track_set_interpolation_type(track, Animation.INTERPOLATION_CUBIC)
 
 
 func _process(delta: float) -> void:
