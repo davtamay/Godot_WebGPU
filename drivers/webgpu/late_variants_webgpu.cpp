@@ -55,8 +55,13 @@ struct HeldResult {
 };
 } // namespace
 
-// How long a finished shader waits for background compiles to end.
-static constexpr uint64_t MAX_HOLD_USEC = 10000000;
+// How long a finished shader waits for background compiles to end before no
+// more of them are started for its sake.
+static constexpr uint64_t PATIENCE_USEC = 2000000;
+
+// How long it waits at most. Only for a compile that never ends: going ahead
+// next to one can lose the device, and a slow device needs many seconds.
+static constexpr uint64_t MAX_HOLD_USEC = 60000000;
 
 // How long a frame works on shaders that are compiled at run time. One step
 // takes a few milliseconds, and several shaders are often ready at once.
@@ -235,9 +240,10 @@ HashMap<ShaderRD::ShaderVersionPair, bool> ShaderRD::take_late_variants() {
 	// can lose the device on some phones (see RenderingDeviceDriverWebGPU::
 	// _request_background_compile), and here it is this code that picks the
 	// moment. So these wait until no background compile runs, and no shader that
-	// would start one is handed out in the same frame. Only the render thread
-	// comes here.
+	// would start one is handed out in the same frame, nor while one of them has
+	// waited for long. Only the render thread comes here.
 	static LocalVector<HeldResult> held;
+	static bool sync_waits_long = false; // As of the last frame.
 
 	// Every frame does at least one step of each kind, so nothing waits forever
 	// on a slow device. What is left over is for the next frames; there is one
@@ -261,6 +267,8 @@ HashMap<ShaderRD::ShaderVersionPair, bool> ShaderRD::take_late_variants() {
 
 	bool compiling = RenderingDeviceDriverWebGPU::has_background_compiles();
 	bool hands_out_sync = false;
+	const bool drains = sync_waits_long;
+	sync_waits_long = false;
 	HashMap<ShaderVersionPair, bool> changed;
 	for (uint32_t i = 0; i < held.size();) {
 		LateRequest request;
@@ -275,7 +283,9 @@ HashMap<ShaderRD::ShaderVersionPair, bool> ShaderRD::take_late_variants() {
 		}
 		Version *version = request.shader->version_owner.get_or_null(request.version);
 		const bool is_sync = !RenderingDeviceDriverWebGPU::compiles_in_background(request.shader->name);
-		if ((is_sync ? compiling : hands_out_sync) && now - held[i].since_usec < MAX_HOLD_USEC) {
+		const uint64_t waited_usec = now - held[i].since_usec;
+		if ((is_sync ? compiling : (hands_out_sync || drains)) && waited_usec < MAX_HOLD_USEC) {
+			sync_waits_long = sync_waits_long || (is_sync && waited_usec >= PATIENCE_USEC);
 			i++;
 			continue;
 		}

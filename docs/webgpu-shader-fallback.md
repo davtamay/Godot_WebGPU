@@ -101,8 +101,11 @@ at once, so they wait for all their variants.
 The pipelines of a sky, fog, particle or canvas item shader compile
 synchronously when they are first bound. Next to a background compile that can
 lose the device on some phones (Adreno 830), so `take_late_variants` holds such a
-result back until no background compile runs, for at most 10 s, and hands out no
-scene shader in the same frame. Scene shaders compile in the background and are
+result back until no background compile runs, and hands out no scene shader in the
+same frame. After 2 s it hands out no scene shader at all, so the background
+compiles run dry; that way the wait ends without breaking the rule. (It used to
+go ahead after 10 s, which a slow machine reached. The limit is now 60 s, for a
+compile that never ends.) Scene shaders compile in the background and are
 otherwise taken at once. The driver tells which kind a shader is
 (`compiles_in_background`), so there is one list. Canvas items were missing from
 the first version of this rule; the gate found it by the engine's own warning
