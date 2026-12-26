@@ -79,9 +79,16 @@ The same for shaders the page supplies while the game runs
 
 The page of the test has the shaders from an export that bakes them all, and
 hands them out late, never, or not at all. Then the shader module compiles them,
-which needs a build of it that belongs to the editor (`GODOT_SHADER_MODULE_PATH`):
+which needs the one that belongs to the editor (`GODOT_SHADER_MODULE_PATH`).
+The "WebGPU stack - shader module" workflow releases one for each state of
+`webgpu-stack` that changes it, and leaves one with the run on other branches:
+
+    gh release download shader-module-$(python3 drivers/webgpu/shader_module_version.py)
+
+Or build it, and test it without an editor:
 
     bash misc/webgpu_scripts/shader_module/build.sh ../shader-module-work -Oz
+    node misc/webgpu_scripts/shader_module/test-module.mjs ../shader-module-work/build-Oz
 
 It takes about half an hour on four cores the first time. After a change to it,
 `verify.mjs` beside it compares its output with a bake, for every variant. The test takes about

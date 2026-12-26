@@ -36,6 +36,7 @@ script_export_mode=2
 custom_template/release="{template.as_posix()}"
 variant/thread_support={"true" if args.threads == "yes" else "false"}
 shader_baker/enabled=true
+shader_baker/missing_shaders=0
 webgpu/enabled=true
 webgpu/bake_fp16_variants=true
 html/export_icon=false
