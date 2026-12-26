@@ -231,13 +231,13 @@ String ShaderBakerExportPluginPlatformWebGPU::find_shader_module(String &r_versi
 	}
 	Ref<FileAccess> f = FileAccess::open(path, FileAccess::READ);
 	if (f.is_null() || !FileAccess::exists(path.get_basename() + ".wasm")) {
-		r_error = vformat(TTR("There is no shader module at \"%s\". Build it with misc/webgpu_scripts/shader_module/build.sh and put godot.shader_module.js and .wasm next to the editor, or set GODOT_SHADER_MODULE_PATH."), path);
+		r_error = vformat(TTR("There is no shader module at \"%s\". Put godot.shader_module.js and godot.shader_module.wasm from the release \"shader-module-%s\" next to the editor, or set GODOT_SHADER_MODULE_PATH (see docs/webgpu-shader-fallback.md)."), path, WEBGPU_SHADER_MODULE_VERSION);
 		return String();
 	}
 	r_version = WEBGPU_SHADER_MODULE_VERSION;
 	if (f->get_line() != "/* godot-shader-module " + r_version + " */") {
 		// Its shaders could have other bindings than the engine expects.
-		r_error = vformat(TTR("The shader module at \"%s\" was built from other sources than this editor. Build it again."), path);
+		r_error = vformat(TTR("The shader module at \"%s\" does not belong to this editor, which needs the one from the release \"shader-module-%s\"."), path, r_version);
 		return String();
 	}
 	return path;

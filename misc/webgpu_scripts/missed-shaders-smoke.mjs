@@ -137,6 +137,7 @@ variant/thread_support=${threads}
 vram_texture_compression/for_desktop=false
 vram_texture_compression/for_mobile=false
 shader_baker/enabled=true
+shader_baker/missing_shaders=0
 html/canvas_resize_policy=2
 `);
 

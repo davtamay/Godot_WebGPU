@@ -271,7 +271,7 @@ variant/thread_support=${process.env.THREADS === '1'}
 vram_texture_compression/for_desktop=false
 vram_texture_compression/for_mobile=false
 shader_baker/enabled=true
-shader_baker/missing_shaders=${compileMissing ? 1 : 0}
+${compileMissing ? '; Compiling the missing shaders is the default.' : 'shader_baker/missing_shaders=0'}
 html/canvas_resize_policy=2
 `);
 
