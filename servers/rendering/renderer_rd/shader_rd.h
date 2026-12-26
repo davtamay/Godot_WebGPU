@@ -97,6 +97,10 @@ private:
 		// LateVariant by variant, for a version the export lacks a group of.
 		// Empty otherwise.
 		LocalVector<uint8_t> late_variants;
+		// By variant: loaded, and created when something asks for it.
+		LocalVector<uint8_t> waiting_variants;
+		// By variant: a placeholder of a disabled group that is in use already.
+		LocalVector<uint8_t> used_placeholders;
 #endif
 
 		bool valid;
@@ -115,6 +119,9 @@ private:
 		LATE_VARIANT_FAILED,
 	};
 	int late_base_variant = -1;
+	// Of the shaders with a version for every material.
+	bool variants_can_wait = false;
+	void _create_waiting_variant(Version *p_version, int p_variant);
 
 	bool _start_late_variants(Version *p_version, int p_group);
 	void _request_late_variant(Version *p_version, int p_variant);
@@ -292,6 +299,11 @@ public:
 #ifdef WEBGPU_ENABLED
 		if (!version->late_variants.is_empty() && version->late_variants[p_variant] != LATE_VARIANT_NONE) {
 			return RID();
+		}
+		if (version->waiting_variants[p_variant]) {
+			_create_waiting_variant(version, p_variant);
+		} else if (!group_enabled[group]) {
+			version->used_placeholders[p_variant] = true;
 		}
 #endif
 

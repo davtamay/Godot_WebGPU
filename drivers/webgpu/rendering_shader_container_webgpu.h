@@ -84,9 +84,15 @@ public:
 	// when it was made. Not valid for shaders that came another way.
 	Vector<WebGPUShaderInterface> interfaces;
 
+	// Of a shader in to_bytes() form, without reading the rest of it; 0 if it
+	// is unknown (see WebGPUShaderInterface::source_hash).
+	static uint64_t read_source_hash(const PackedByteArray &p_bytes);
+
 protected:
 	virtual uint32_t _format() const override;
 	virtual uint32_t _format_version() const override;
+	virtual uint32_t _from_bytes_header_extra_data(const uint8_t *p_bytes) override;
+	virtual uint32_t _to_bytes_header_extra_data(uint8_t *p_bytes) const override;
 	virtual bool _set_code_from_spirv(const ReflectShader &p_shader) override;
 	virtual uint32_t _from_bytes_shader_extra_data_start(const uint8_t *p_bytes) override;
 	virtual uint32_t _from_bytes_shader_extra_data(const uint8_t *p_bytes, uint32_t p_index) override;

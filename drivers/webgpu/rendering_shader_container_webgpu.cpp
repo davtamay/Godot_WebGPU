@@ -50,7 +50,7 @@ bool RenderingShaderContainerWebGPU::_compress_wgsl(const uint8_t *p_code, uint3
 	return true;
 }
 
-const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 4;
+const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 5;
 
 // Runs the Tint binary. Shaders bake on many worker threads at once, and a
 // process occasionally fails to spawn under that load ("Could not create
@@ -637,6 +637,26 @@ bool RenderingShaderContainerWebGPU::_bake_native_subgroups(const Vector<uint8_t
 	}
 	r_native.code_compressed_bytes.resize(compressed_size);
 	return true;
+}
+
+uint32_t RenderingShaderContainerWebGPU::_from_bytes_header_extra_data(const uint8_t *p_bytes) {
+	return sizeof(uint64_t);
+}
+
+uint32_t RenderingShaderContainerWebGPU::_to_bytes_header_extra_data(uint8_t *p_bytes) const {
+	if (p_bytes != nullptr) {
+		encode_uint64(interfaces.is_empty() ? 0 : interfaces[interfaces.size() - 1].source_hash, p_bytes);
+	}
+	return sizeof(uint64_t);
+}
+
+uint64_t RenderingShaderContainerWebGPU::read_source_hash(const PackedByteArray &p_bytes) {
+	if (p_bytes.size() < int64_t(sizeof(ContainerHeader) + sizeof(uint64_t))) {
+		return 0;
+	}
+	ContainerHeader header;
+	memcpy(&header, p_bytes.ptr(), sizeof(ContainerHeader));
+	return header.format_version == FORMAT_VERSION ? decode_uint64(p_bytes.ptr() + sizeof(ContainerHeader)) : 0;
 }
 
 uint32_t RenderingShaderContainerWebGPU::_from_bytes_shader_extra_data_start(const uint8_t *p_bytes) {

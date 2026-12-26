@@ -42,6 +42,8 @@
 
 #ifdef WEBGPU_ENABLED
 #include "core/io/file_access_memory.h"
+#include "drivers/webgpu/recorded_shaders_webgpu.h"
+#include "drivers/webgpu/rendering_shader_container_webgpu.h"
 #include "drivers/webgpu/shader_cache_pack_webgpu.h"
 #include "drivers/webgpu/shader_fallback_webgpu.h"
 #include "drivers/webgpu/shader_source_webgpu.h"
@@ -242,6 +244,7 @@ void ShaderRD::setup(const char *p_vertex_code, const char *p_fragment_code, con
 	name = p_name;
 	pipeline_type = p_compute_code ? RD::PIPELINE_TYPE_COMPUTE : RD::PIPELINE_TYPE_RASTERIZATION;
 #ifdef WEBGPU_ENABLED
+	variants_can_wait = name.begins_with("SceneForward");
 	const char *const stages[STAGE_TYPE_MAX] = { p_vertex_code, p_fragment_code, p_compute_code };
 	if (_defer_embedded_code(stages)) {
 		return;
@@ -375,6 +378,10 @@ void ShaderRD::_initialize_version(Version *p_version) {
 	p_version->dirty = false;
 #ifdef WEBGPU_ENABLED
 	p_version->late_variants.clear();
+	p_version->waiting_variants.clear();
+	p_version->waiting_variants.resize_initialized(variant_defines.size());
+	p_version->used_placeholders.clear();
+	p_version->used_placeholders.resize_initialized(variant_defines.size());
 #endif
 
 	p_version->variants.resize_initialized(variant_defines.size());
@@ -754,6 +761,10 @@ void ShaderRD::_load_variant_from_cache(uint32_t p_variant, CompileData p_data) 
 		p_data.version->variants.write[variant] = RID();
 		return;
 	}
+	if (variants_can_wait && !p_data.version->used_placeholders[variant] && WebGPURecordedShaders::can_wait(RenderingShaderContainerWebGPU::read_source_hash(p_data.version->variant_data[variant]))) {
+		p_data.version->waiting_variants[variant] = true; // See _create_waiting_variant.
+		return;
+	}
 #endif
 
 	RID shader = RD::get_singleton()->shader_create_from_bytecode_with_samplers(p_data.version->variant_data[variant], p_data.version->variants[variant], immutable_samplers);
@@ -1110,15 +1121,30 @@ void ShaderRD::_compile_version_end(Version *p_version, int p_group) {
 
 #ifdef WEBGPU_ENABLED
 	if (p_version->group_loaded_from_cache[p_group]) {
-		// The shaders exist and are never saved again.
+		// The shaders exist and are never saved again. Those that wait to be
+		// used are created from their data.
 		for (const int &variant_id : group_to_variant_map[p_group]) {
-			p_version->variant_data.write[variant_id].clear();
+			if (!p_version->waiting_variants[variant_id]) {
+				p_version->variant_data.write[variant_id].clear();
+			}
 		}
 	}
 #endif
 
 	p_version->valid = true;
 }
+
+#ifdef WEBGPU_ENABLED
+// A material has a variant for every pass and setting the renderer has, and a
+// scene draws with few of them. Those its recording lacks are created here,
+// when something asks for one.
+void ShaderRD::_create_waiting_variant(Version *p_version, int p_variant) {
+	const Vector<uint8_t> data = p_version->variant_data[p_variant];
+	p_version->variant_data.write[p_variant].clear();
+	p_version->waiting_variants[p_variant] = false;
+	p_version->variants.write[p_variant] = RD::get_singleton()->shader_create_from_bytecode_with_samplers(data, p_version->variants[p_variant], immutable_samplers);
+}
+#endif
 
 void ShaderRD::_compile_ensure_finished(Version *p_version) {
 	// Wait for compilation of existing groups if necessary.
