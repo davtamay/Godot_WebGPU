@@ -89,7 +89,7 @@ material:
 | A 3D surface | Not drawn. The instance still counts as a user of the material, which is what brings it back |
 | A next pass or overlay | Only that pass is missing |
 | A canvas item | Not drawn |
-| A sky | The default sky (black) |
+| A sky | The sky before it, and its light. The first sky of a scene: the default sky (black) |
 | Particles | The system starts when the shader is there |
 | A fog volume | Left out |
 | A drawable texture's blit | The blit does not happen, with a warning: it cannot be repeated later |
@@ -103,6 +103,14 @@ also starts no background compile in the next frames (`announce_sync_compile`).
 After 2 s it hands out no scene shader at all, so the
 background compiles run dry. The limit is 60 s, for a compile that never ends.
 The driver tells which kind a shader is (`compiles_in_background`).
+
+A sky that waits keeps the look and the light of the one before it
+(`SkyRD::_keeps_last_sky`). The old material cannot draw it, because usually
+nothing refers to it any more, or because it is the same one with new code. So a
+small shader of the engine draws the background from the radiance, the map of the
+sky that lights the scene, and the map itself is not redrawn. It is
+`radiance_size` texels wide (256 by default), so small details are blurred for
+that moment.
 
 Several shaders are often ready at once. A frame works on them for about 2 ms,
 and at least one step: sending a request, taking an answer, handing one out.

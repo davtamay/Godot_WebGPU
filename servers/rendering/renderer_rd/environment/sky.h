@@ -239,6 +239,13 @@ public:
 		RID default_multiview_shader_rd; // This is lazily initialized, use "get_default_shader_rd" instead.
 
 		RID get_default_shader_rd(bool p_is_multiview = false);
+
+#if defined(WEBGPU_ENABLED) || defined(TOOLS_ENABLED)
+		// Shows a sky again from its radiance. Only the web platform uses it (see
+		// _keeps_last_sky), but it has to be in the editor for the exporter to bake.
+		RID last_sky_shader;
+		RID last_sky_material;
+#endif
 	} sky_shader;
 
 	struct SkyMaterialData : public RendererRD::MaterialStorage::MaterialData {
@@ -252,9 +259,12 @@ public:
 		virtual ~SkyMaterialData();
 	};
 
+	struct Sky;
+
 private:
 	SkyMaterialData *_get_sky_material_data(RID p_env);
 	SkyMaterialData *_get_flat_color_sky_material_data(RID p_env);
+	bool _keeps_last_sky(const Sky *p_sky) const;
 
 public:
 	struct Sky {
@@ -284,6 +294,7 @@ public:
 		Sky *dirty_list = nullptr;
 		float baked_exposure = 1.0;
 		float baked_brightness = 1.0; // Brightness of the environment the radiance was drawn for.
+		bool radiance_has_material = false; // Whether the radiance shows a material, and not the default sky.
 
 		// State to track when radiance octmap needs updating.
 		SkyMaterialData *prev_material_data = nullptr;
