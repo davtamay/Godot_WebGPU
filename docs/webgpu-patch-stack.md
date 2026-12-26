@@ -708,6 +708,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 480 | `[shared]` The SPIR-V passes that decide bindings move into files that the exporter and the module both compile, so that the two cannot differ. Baked shaders are the same as before |
 | 481 | `[shared]` A material whose shader the export lacks has a pending state: nothing is created for it, its draws are left out, and it is set up again once the first variant arrives. Requests name the variant by its place in the bake. Without a page that answers, the present error stays |
 | 482 | `[shared]` The page answers those requests: it looks in Cache Storage, else starts a worker with the module of 477, and keeps the result for the next visit. **Shader Baker > Missing Shaders** puts the module in an export (off at first). A game with no missing shader downloads nothing more. Also asks for a redraw while pipelines compile in low-processor mode, where the picture stayed black |
+| 483 | `shader_fallback_phone`: 300 moving lit objects, and three materials the export lacks. S25, first visit: visible after 1.85, 0.75 and 0.68 s, worst frame 67 ms, median 8.3 ms throughout. Second visit: 0.59, 0.39 and 0.38 s |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
