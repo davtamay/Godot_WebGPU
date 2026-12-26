@@ -50,7 +50,7 @@ bool RenderingShaderContainerWebGPU::_compress_wgsl(const uint8_t *p_code, uint3
 	return true;
 }
 
-const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 3;
+const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 4;
 
 // Runs the Tint binary. Shaders bake on many worker threads at once, and a
 // process occasionally fails to spawn under that load ("Could not create
@@ -331,45 +331,11 @@ static bool _wgsl_storage_textures_supported(const String &p_text) {
 	return true;
 }
 
-int RenderingShaderContainerWebGPU::count_inter_stage_values(const char *p_wgsl) {
-	const auto count_locations = [](const char *p_from, const char *p_to) {
-		int count = 0;
-		for (const char *at = strstr(p_from, "@location("); at != nullptr && at < p_to; at = strstr(at + 1, "@location(")) {
-			count = MAX(count, atoi(at + 10) + 1); // Holes count, too.
-		}
-		return count;
-	};
-	const char *vertex = strstr(p_wgsl, "@vertex");
-	if (vertex != nullptr) {
-		const char *arrow = strstr(vertex, "->");
-		const char *body = arrow != nullptr ? strchr(arrow, '{') : nullptr;
-		if (body == nullptr) {
-			return 0;
-		}
-		const CharString result = ("struct " + String::utf8(arrow + 2, body - arrow - 2).strip_edges() + " {").utf8();
-		const char *members = strstr(p_wgsl, result.get_data());
-		const char *end = members != nullptr ? strchr(members, '}') : nullptr;
-		return end != nullptr ? count_locations(members, end) : 0;
-	}
-	const char *fragment = strstr(p_wgsl, "@fragment");
-	const char *body = fragment != nullptr ? strchr(fragment, '{') : nullptr;
-	if (body == nullptr) {
-		return 0;
-	}
-	const char *arrow = strstr(fragment, "->");
-	const char *end = arrow != nullptr && arrow < body ? arrow : body;
-	int count = count_locations(fragment, end);
-	for (const char *builtin : { "@builtin(front_facing)", "@builtin(sample_index)", "@builtin(sample_mask)" }) {
-		const char *at = strstr(fragment, builtin);
-		count += at != nullptr && at < end ? 1 : 0;
-	}
-	return count;
-}
-
 bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p_shader) {
 	const LocalVector<ReflectShaderStage> &spirv_stages = p_shader.shader_stages;
 	shaders.resize(spirv_stages.size());
 	native_shaders.resize(spirv_stages.size());
+	interfaces.resize(spirv_stages.size());
 	if (!translated_wgsl.is_empty()) {
 		return _set_translated_wgsl(spirv_stages);
 	}
@@ -537,13 +503,12 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 			return false;
 		}
 		_drop_unreachable_returns(wgsl, tint_path, spirv_path);
+		interfaces.write[i] = WebGPUShaderInterface::read(wgsl.ptr(), wgsl.size(), spirv_stages[i].shader_stage, i > 0 ? interfaces[i - 1].source_hash : 0);
 		{
 			// Phones allow 16, desktops up to 28. A pipeline over the limit is
 			// invalid, and the material is then drawn blank white.
 			constexpr int PHONE_LIMIT = 16;
-			PackedByteArray text = wgsl;
-			text.push_back(0);
-			const int values = count_inter_stage_values((const char *)text.ptr());
+			const int values = interfaces[i].inter_stage_values;
 			if (values > PHONE_LIMIT) {
 				static Mutex reported_mutex;
 				static HashSet<String> reported;
@@ -583,6 +548,7 @@ bool RenderingShaderContainerWebGPU::_set_translated_wgsl(const LocalVector<Refl
 		shader.code_decompressed_size = wgsl.size();
 		shader.code_compression_flags = 0;
 		shader.code_compressed_bytes = wgsl;
+		interfaces.write[i] = WebGPUShaderInterface::read(wgsl.ptr(), wgsl.size(), p_stages[i].shader_stage, i > 0 ? interfaces[i - 1].source_hash : 0);
 	}
 	return true;
 }
@@ -676,6 +642,8 @@ bool RenderingShaderContainerWebGPU::_bake_native_subgroups(const Vector<uint8_t
 uint32_t RenderingShaderContainerWebGPU::_from_bytes_shader_extra_data_start(const uint8_t *p_bytes) {
 	native_shaders.clear();
 	native_shaders.resize(shaders.size());
+	interfaces.clear();
+	interfaces.resize(shaders.size());
 	return 0;
 }
 
@@ -688,7 +656,7 @@ uint32_t RenderingShaderContainerWebGPU::_from_bytes_shader_extra_data(const uin
 	if (compressed_size > 0) {
 		memcpy(native.code_compressed_bytes.ptrw(), p_bytes + 12, compressed_size);
 	}
-	return 12 + compressed_size;
+	return 12 + compressed_size + interfaces.write[p_index].load(p_bytes + 12 + compressed_size);
 }
 
 uint32_t RenderingShaderContainerWebGPU::_to_bytes_shader_extra_data(uint8_t *p_bytes, uint32_t p_index) const {
@@ -701,8 +669,10 @@ uint32_t RenderingShaderContainerWebGPU::_to_bytes_shader_extra_data(uint8_t *p_
 		if (compressed_size > 0) {
 			memcpy(p_bytes + 12, native_shaders[p_index].code_compressed_bytes.ptr(), compressed_size);
 		}
+		p_bytes += 12 + compressed_size;
 	}
-	return 12 + compressed_size;
+	const WebGPUShaderInterface none;
+	return 12 + compressed_size + ((int64_t)p_index < interfaces.size() ? interfaces[p_index] : none).write(p_bytes);
 }
 
 void RenderingShaderContainerFormatWebGPU::set_tint_path(const String &p_tint_path) {

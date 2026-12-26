@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "shader_interface_webgpu.h"
 #include "shader_passes_webgpu.h"
 
 #include "servers/rendering/rendering_shader_container.h"
@@ -79,9 +80,9 @@ public:
 	};
 	Vector<NativeShader> native_shaders;
 
-	// How many values a stage's WGSL passes to or takes from the other stage,
-	// as WebGPU counts them for maxInterStageShaderVariables.
-	static int count_inter_stage_values(const char *p_wgsl);
+	// What the driver needs to know about each stage's WGSL in `shaders`, read
+	// when it was made. Not valid for shaders that came another way.
+	Vector<WebGPUShaderInterface> interfaces;
 
 protected:
 	virtual uint32_t _format() const override;
