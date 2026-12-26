@@ -30,6 +30,17 @@ uniform float graze_end = 0.35;
 // Set in fragment(), so it costs no value between the stages.
 varying vec3 smooth_normal;
 
+// The jaw nearly touches the neck, and where the light only skims them their skin is closer
+// to itself than one step of the shadow map: it would shadow itself in thin strips. In the
+// shadow map both lie this far under the skin. Vertex colour alpha is 0 there.
+uniform float shadow_inset = 0.006;
+
+void vertex() {
+	if (IN_SHADOW_PASS) {
+		VERTEX -= NORMAL * (1.0 - COLOR.a) * shadow_inset;
+	}
+}
+
 void fragment() {
 	smooth_normal = normalize(NORMAL);
 	BACKLIGHT = COLOR.rgb;
