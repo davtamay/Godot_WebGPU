@@ -22,3 +22,7 @@ renderer/rendering_method.web="mobile"
 rendering_device/driver.web="webgpu"
 anti_aliasing/quality/msaa_3d=1
 textures/vram_compression/import_etc2_astc=true
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/twice/plugin.cfg")
