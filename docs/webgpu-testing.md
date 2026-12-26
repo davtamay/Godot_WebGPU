@@ -87,6 +87,11 @@ It takes about half an hour on four cores the first time. After a change to it,
 `verify.mjs` beside it compares its output with a bake, for every variant. The test takes about
 six minutes with Mobile on SwiftShader, and longer with Forward+.
 
+How long that takes in a running game on a phone, and what it does to its frame
+rate:
+
+    bash misc/webgpu_scripts/shader_fallback_phone/build.sh <editor> <release_template.zip> <output_dir>
+
 ## Baked shader cache
 
 The editor keeps the WebGPU shaders it bakes (`webgpu_baked_shaders` in its

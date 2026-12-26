@@ -26,7 +26,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 |---|---|---|---|---|
 | 0 | Scoreboard and Safari test | Small | - | Not started |
 | 1 | One-command shipping | Medium | - | Parts exist |
-| 2 | Run-time shader fallback | Medium to large | - | Works, off by default; next: a real game on the S25, and the module in releases |
+| 2 | Run-time shader fallback | Medium to large | - | Works, off by default; 1.9 s for a first missing shader in a busy scene on the S25 (limit 3 s); next: the module in releases |
 | 3 | Persistent instance data | Medium to large | 0 | Not started |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |

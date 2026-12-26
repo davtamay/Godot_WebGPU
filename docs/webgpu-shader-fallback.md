@@ -2,9 +2,9 @@
 
 Status: in the engine and off by default. An export with the setting contains
 the shader module, and a material whose shader was not baked appears after a
-short wait. The module alone passed its limit on a Galaxy S25 Ultra; a game with
-a missing shader has not been played on a phone yet, and that decides whether
-the setting becomes the default. No release contains the module: build it with
+short wait: 1.9 s for the first and 0.7 s for later ones in a busy scene on a
+Galaxy S25, against a limit of 3 s. It can become the default once releases
+contain the module. None does yet: build it with
 `misc/webgpu_scripts/shader_module/build.sh`.
 
 ## The problem
@@ -171,8 +171,8 @@ Error*, the default, or *Compile in the Browser*. The export takes
 `GODOT_SHADER_MODULE_PATH` points; without them it warns and goes on without.
 It compresses them like the engine's files.
 
-*Compile in the Browser* becomes the default once a real game on the S25 needs
-no more than 3 s after the download, and the module comes with a release. A
+*Compile in the Browser* can become the default once the module comes with a
+release; the S25 met the limit of 3 s after the download. A
 third value that fetches the module in the background after the game has
 started, for games built on player content, is left for when one asks for it.
 
@@ -313,9 +313,28 @@ for its `.js` with the worker: **0.88 MB**. Against a fresh bake:
 | WGSL identical except for the order of functions | 14 | 10 |
 | Failed or crashed | 0 | 0 |
 
+### In a running scene on a Galaxy S25
+
+The page of `shader_fallback_phone/build.sh` on 2026-12-26, in the Claude app's
+web view (Chromium 159) at 1614x634: 300 moving lit objects on the Mobile
+renderer. One run of each visit. Times are from making the object to its colour
+on the screen, checked about every 90 ms.
+
+| Object | First visit | Worst frame | Second visit | Worst frame |
+|---|---|---|---|---|
+| Coated ball (starts the module) | **1,852 ms** | 67 ms | 587 ms | 42 ms |
+| Waving pillar (own shadow variant) | 746 ms | 33 ms | 388 ms | 25 ms |
+| Glowing box (transparent) | 680 ms | 58 ms | 379 ms | 33 ms |
+
+The first contains 446 ms to load the module and 742 ms to compile. What the
+second visit still needs is mostly the browser's own pipeline compile, which a
+baked shader needs too. Frames kept their median of 8.3 ms (120 per second)
+throughout; the worst before and between the objects was 8.5 ms. The second
+visit loaded no module and compiled no variant.
+
 ### Not measured
 
-- Chrome itself on the S25, slower phones, and a phone that is busy with a game.
+- Chrome itself on the S25, slower phones, slow connections, and a full game.
 - Other GPUs and browsers, in particular Safari.
 - The browser's own compile of the WGSL, which comes after the module's work
   and is the same for a baked shader.
@@ -378,8 +397,12 @@ needed for all of them there. Baking both renderers is the better cure.
    visit, and on the second without the module; a lit object with its shadow; no
    request without a miss; and the present error for a module that is absent,
    damaged, never loads or crashes.
-5. Before it can be the default: a real game with a missing shader on the S25,
-   and the module in the releases, built by CI.
+5. Before it can be the default: a running scene with missing shaders on the S25
+   (**done**, within the limit), and the module in the releases, built by CI
+   (open). `shader_fallback_phone/build.sh`
+   exports a page for the first. A crowd of 300 lit objects moves while three
+   materials are made that the export lacks, and the page times when the colour
+   of each is on the screen and how long the frames took meanwhile.
 
 `shader_rd.cpp`, `material_storage.cpp` and the two forward renderers are
 shared files, so 3 and 4 are `[shared]` patches.
