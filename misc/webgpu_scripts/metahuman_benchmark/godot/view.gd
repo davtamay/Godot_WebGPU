@@ -15,7 +15,8 @@ const LOAD_REPORT := """(() => {
 	const t = window.coolguyTimes || (window.coolguyTimes = {});
 	t.seen = t.seen || performance.now();
 	const s = (ms) => (ms / 1000).toFixed(1);
-	return `Loaded in ${s(t.seen)} s: download ${s(t.downloaded || 0)}, start ${s((t.started || 0) - (t.downloaded || 0))}, first picture ${s(t.seen - (t.started || 0))}`;
+	const shown = Math.max(t.seen, t.shown || 0);
+	return `Loaded in ${s(shown)} s: download ${s(t.downloaded || 0)}, start ${s((t.started || 0) - (t.downloaded || 0))}, last shaders ${s(shown - (t.started || 0))}`;
 })()"""
 
 @onready var camera: Camera3D = $Camera
