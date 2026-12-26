@@ -24,8 +24,8 @@ numbers date from 2026-11-23. Item 0 replaces them.
 
 | # | Item | Size | Depends on | Status |
 |---|---|---|---|---|
-| 0 | Scoreboard and Safari test | Small | - | Partly done: one character on one phone (454, 460, 465). Object counts, CPU time, memory, automation and Safari are open |
-| 1 | One-command shipping | Medium | - | Partly done: Fast Start (455, 459) splits the engine from the export. Still several steps |
+| 0 | Scoreboard and Safari test | Small | - | Partly done: CI counts the work of 500 to 4,000 objects (494). The command that times them is on `claude/webgpu-scoreboard` and waits for a first run on a PC and the S25. Safari is open |
+| 1 | One-command shipping | Medium | - | Partly done: Fast Start (455, 459) splits the engine from the export, and a Windows package (489) exports as it is. Still several steps |
 | 2 | Run-time shader fallback | Medium to large | - | Landed (476 to 485), on by default; 1.9 s for a first missing shader in a busy scene on the S25 (limit 3 s). Phone faults found by a second version are being checked |
 | 3 | Persistent instance data | Medium to large | 0 | Not started |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
@@ -35,12 +35,12 @@ numbers date from 2026-11-23. Item 0 replaces them.
 
 ## Who is working on what
 
-Snapshot of 2026-12-26, 15:30 UTC. One owner per item. Update it when work
+Snapshot of 2026-12-26, 19:30 UTC. One owner per item. Update it when work
 starts, lands or stops.
 
 | Work | Owner (session) | State |
 |---|---|---|
-| Item 0, the open part | Godot WebGPU fork vs PlayCanvas | Next; design first |
+| Item 0, the open part | Godot WebGPU fork vs PlayCanvas | Counting landed (494), timing on `claude/webgpu-scoreboard` |
 | Item 2, the landed code | ShaderRD lazy WebGPU shader fallback design | Landed |
 | Item 2, phone faults | Run-time shader fallback testing on phone | Checking the landed version |
 | MetaHuman benchmark, shadows, Fast Start (items 0 and 1) | Godot WebGPU professional comparison | Active |
@@ -92,8 +92,14 @@ against PlayCanvas at 1.12. The coverage section records 1.37 against 1.12.
 character in both engines on one phone, and has rules for a fair comparison.
 First picture on a return visit: 1.0 and 1.2 s here, 1.0 and 1.8 s in
 PlayCanvas. Both hold 120 fps at about 6 ms of GPU time. These are single runs,
-so they show no winner. Still open: 500, 2,000 and 4,000 objects, CPU time,
-memory, one command that flags regressions, and Safari.
+so they show no winner.
+
+The [scoreboard](webgpu-scoreboard.md) counts the work of 500 to 4,000 objects in CI
+and fails when it grows (494). With 4,000 objects that stand still, this engine
+uploads 2.5 to 3.3 MB a frame and PlayCanvas 0.12 MB, which supports item 3.
+Forward+ draws them in 68 calls if they share materials; Mobile, which does not
+merge them on a phone, makes 16,094. Whether that costs time is the first
+question for the timing command. Still open: that run, and Safari.
 
 ## 1. One-command shipping
 
