@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://view.gd" id="view"]
 [ext_resource type="Script" path="res://speed_test.gd" id="speed"]
+[ext_resource type="Script" path="res://shadow_test.gd" id="shadow"]
 [ext_resource type="PackedScene" path="res://coolguy.glb" id="guy"]
 [ext_resource type="Material" path="res://mat/body_fast.tres" id="body"]
 [ext_resource type="Material" path="res://mat/eye_l.tres" id="eye_l"]
@@ -99,7 +100,7 @@ transform = Transform3D(-0.7282, 0.19685, -0.65649, 0, 0.95787, 0.28721, 0.68536
 light_color = Color(0.42, 0.93, 1, 1)
 light_energy = 1.25
 light_specular = 0.25
-shadow_enabled = true
+shadow_enabled = false
 shadow_bias = 0.01
 shadow_normal_bias = 0.3
 spot_range = 7.0
@@ -170,5 +171,8 @@ theme_override_constants/outline_size = 4
 
 [node name="SpeedTest" type="Node" parent="."]
 script = ExtResource("speed")
+
+[node name="ShadowTest" type="Node" parent="."]
+script = ExtResource("shadow")
 
 [editable path="CoolGuy"]

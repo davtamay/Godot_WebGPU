@@ -14,6 +14,6 @@ void fragment() {
 	ALBEDO = color * (1.0 - variation * (1.0 - s.g));
 	NORMAL = normalize(NORMAL * (FRONT_FACING ? 1.0 : -1.0));
 	ROUGHNESS = gloss;
-	SPECULAR = 0.18;
+	SPECULAR = 0.18 * smoothstep(0.1, 0.45, dot(NORMAL, VIEW));
 	ANISOTROPY = 0.7;
 }

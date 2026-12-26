@@ -1,6 +1,6 @@
 [gd_resource type="ShaderMaterial" load_steps=3 format=3]
 
-[ext_resource type="Shader" path="res://mat/test/fine_hair_old.gdshader" id="1"]
+[ext_resource type="Shader" path="res://mat/test/fine_hair_pixel.gdshader" id="1"]
 [ext_resource type="Texture2D" path="res://tex/lashes.png" id="2"]
 
 [resource]
