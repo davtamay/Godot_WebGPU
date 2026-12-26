@@ -206,6 +206,16 @@ the head moves, which looks like flickering. More filtering does not help.
 For one or a few close-up lights set `atlas_quadrant_0_subdiv` to "1 Shadow" (half the
 atlas width for the most important light) and, if that is not enough, `atlas_size` to 4096,
 for phones too (`.web_android`, `.web_ios`). Keep the spot's angle as narrow as it can be.
+Shadows that still come and go while a face moves, at any resolution, have other causes:
+
+- The light only skims the skin. Where it is nearly parallel to a cheek, a turn of one
+  degree moves the shadow by centimetres. Turn the light 10 to 15 degrees towards the front.
+- The edge is too narrow. Take the medium `soft_shadow_filter_quality` with the light's
+  `shadow_blur` at 2: nine comparisons in a smooth filter, no noise.
+- The animation jerks. A clip with 15 poses a second, blended in straight lines, changes the
+  speed of the head at every pose. Set its tracks to cubic interpolation. On the MetaHuman
+  that made the largest jump in speed four times smaller.
+
 A light from behind that only draws a rim can have its shadow baked into a vertex color
 (`misc/webgpu_scripts/metahuman_benchmark/rim_shadow.py`).
 
