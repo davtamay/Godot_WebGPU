@@ -14,19 +14,21 @@ const FULL := "shader_type spatial;\nrender_mode unshaded;\nvarying vec4 a;\nvar
 const WAVES := "shader_type spatial;\nvoid vertex() { VERTEX += NORMAL * sin(VERTEX.y * 40.0) * 0.02; }\nvoid fragment() { ALBEDO = vec3(0.1, 0.8, 0.9); METALLIC = 0.2; RIM = 0.5; }\n"
 const PARTICLES := "shader_type particles;\nvoid start() { TRANSFORM[3].xyz = vec3(0.0); }\nvoid process() { VELOCITY = vec3(0.0); }\n"
 const NEW_SKY := "shader_type sky;\nvoid sky() { COLOR = mix(vec3(0.9, 0.4, 0.5), vec3(0.45, 0.2, 0.5), clamp(EYEDIR.y * 2.0, 0.0, 1.0)); }\n"
-const DISTANCE := 5.0
+const DISTANCE := 8.0
+const WIDTH_DEGREES := 36.0
 const STEP_SECONDS := 2.5
 
 var camera: Camera3D
 var stage: Node3D
 var environment: Environment
-var half_width := DISTANCE * tan(deg_to_rad(30))
+var half_width := DISTANCE * tan(deg_to_rad(WIDTH_DEGREES / 2.0))
 
 
 func _ready() -> void:
 	camera = Camera3D.new()
 	camera.keep_aspect = Camera3D.KEEP_WIDTH
-	camera.fov = 60
+	camera.fov = WIDTH_DEGREES
+	camera.rotation_degrees.x = -12 # The scene shows above the results.
 	camera.position.y = 1.5
 	add_child(camera)
 
@@ -67,8 +69,10 @@ func _run() -> void:
 	var size := get_viewport().get_visible_rect().size
 	var top := half_width * size.y / size.x - 1.3
 	var board := QuadMesh.new()
-	board.size = Vector2(half_width * 2.0, 2.7)
-	_add(camera, board, Vector3(0, top - 0.6, -DISTANCE - 0.8), backdrop)
+	# Farther away than the objects, so larger to cover the same part of the screen.
+	var farther := (DISTANCE + 0.8) / DISTANCE
+	board.size = Vector2(half_width * 2.0, 2.6) * farther
+	_add(camera, board, Vector3(0, (top - 0.6) * farther, -DISTANCE * farther), backdrop)
 
 	var red := StandardMaterial3D.new()
 	red.albedo_color = Color(0.9, 0.2, 0.2)
@@ -96,6 +100,7 @@ func _run() -> void:
 	var particles := GPUParticles3D.new()
 	particles.amount = 1
 	particles.lifetime = 600.0
+	particles.local_coords = true
 	particles.explosiveness = 1.0
 	particles.process_material = _material(PARTICLES)
 	particles.draw_pass_1 = _sphere()
@@ -116,7 +121,7 @@ func _run() -> void:
 	_tell("baseline", {})
 	await get_tree().create_timer(5.0).timeout
 	for i in steps.size():
-		var at := Vector3((i % 4 - 1.5) * 1.35, top - 1.2 * (i / 4), -DISTANCE)
+		var at := Vector3((i % 4 - 1.5) * 1.25, top - 1.2 * (i / 4), -DISTANCE)
 		_tell("step", {"index": i, "at": _on_screen(at)})
 		if steps[i][1] is Material:
 			_add(camera, _sphere(), at, steps[i][1])
@@ -124,7 +129,7 @@ func _run() -> void:
 			steps[i][1].position = at
 			camera.add_child(steps[i][1])
 		await get_tree().create_timer(STEP_SECONDS).timeout
-	_tell("step", {"index": steps.size(), "at": _on_screen(Vector3(0, top - 2.4, -DISTANCE)), "sky": true})
+	_tell("step", {"index": steps.size(), "at": _on_screen(Vector3(0, top - 2.2, -DISTANCE)), "sky": true})
 	var new_sky := _material(NEW_SKY)
 	environment.sky.sky_material = new_sky
 	_tell("last", {})

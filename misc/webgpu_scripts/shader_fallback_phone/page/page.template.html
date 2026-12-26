@@ -147,7 +147,9 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 				return;
 			}
 			step.blackMs = step.black ? Math.round(time - step.black) : 0;
-		} else if (dark) {
+		} else if (dark || !step.board) {
+			// Only what replaces the black board is the object.
+			step.board = step.board || dark;
 			return;
 		}
 		step.appeared = time;
