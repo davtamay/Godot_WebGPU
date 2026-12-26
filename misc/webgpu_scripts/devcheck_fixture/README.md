@@ -26,6 +26,7 @@ any console error or warning the page logs.
 Cases: unshaded, MSAA 2x and 4x, alpha blending, a sky shader with and
 without 3D scaling, the procedural sky (plain and with MSAA 4x + 0.8 scale),
 geometry near the far plane, a shadowed floor, an orthographic shadow past
-its range, a 16-bit index buffer with an odd index count, canvas shapes
+its range, a 16-bit index buffer with an odd index count, a material with eight
+varyings of its own, canvas shapes
 redrawn every frame, a 2,000-box timing case (reported, not graded), and the
 mesh readback check. Tolerance is 24 per channel.

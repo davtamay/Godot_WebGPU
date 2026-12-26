@@ -217,6 +217,9 @@ private:
 		// Color targets without a matching fragment output must have an empty
 		// write mask (Vulkan tolerates the mismatch, WebGPU validates it).
 		uint32_t fragment_output_mask = 0;
+		// Passes more from vertex to fragment than this device allows; never
+		// drawn, because one invalid pipeline loses the whole frame.
+		bool over_inter_stage_limit = false;
 		// Sampler bindings the WGSL declares as sampler_comparison; binding a
 		// comparison sampler anywhere else needs a plain substitute.
 		HashSet<uint64_t> comparison_declared_bindings;

@@ -1243,6 +1243,10 @@ static bool _transform_spirv(Vector<uint8_t> &r_spirv) {
 	return true;
 }
 
+void WebGPUShaderPasses::link(Vector<uint8_t> &r_vertex, Vector<uint8_t> &r_fragment) {
+	spirv_preprocess::pack_stage_interface(r_vertex, r_fragment);
+}
+
 bool WebGPUShaderPasses::run(Vector<uint8_t> &r_spirv, Vector<uint8_t> *r_native) {
 	if (!_transform_spirv(r_spirv)) {
 		return false;

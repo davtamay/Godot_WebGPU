@@ -71,6 +71,10 @@ static constexpr uint32_t ARRAY_BINDING_STRIDE = 32;
 // binding number at or above this stay on the truncation fallback.
 static constexpr uint32_t MAX_FANNED_BINDING = 1000;
 
+// Comes before run(), for the two stages of a raster shader: what they do to
+// one of them depends on the other.
+void link(Vector<uint8_t> &r_vertex, Vector<uint8_t> &r_fragment);
+
 // Returns false for a malformed module. With r_native, a stage that uses
 // subgroup operations is also returned with those kept, for a translator that
 // reads them; for any other stage it is left as it is.

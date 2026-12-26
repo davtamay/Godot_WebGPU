@@ -4329,7 +4329,12 @@ uint64_t RenderingDeviceDriverWebGPU::limit_get(Limit p_limit) {
 		case LIMIT_MAX_COMPUTE_WORKGROUP_SIZE_Z:
 			return device_limits.maxComputeWorkgroupSizeZ;
 		case LIMIT_MAX_SHADER_VARYINGS:
-			return device_limits.maxInterStageShaderVariables;
+			// The renderers reserve the locations below their first material
+			// varying (15 in 3D) for everything any variant may pass, two of
+			// them always used. The bake numbers only those a shader passes
+			// (spirv_preprocess::pack_stage_interface), so the other 13 do not
+			// count against a material; shader_create checks the real number.
+			return device_limits.maxInterStageShaderVariables + 13;
 		case LIMIT_MAX_PUSH_CONSTANT_SIZE:
 			// Push constants will be emulated with a uniform buffer.
 			return 128;
@@ -4580,6 +4585,10 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 			ERR_FAIL_V_MSG(ShaderID(), vformat("Failed to decompress WGSL for stage #%d.", i));
 		}
 		wgsl.ptrw()[code_decompressed_size] = 0;
+		if (stage.shader_stage == SHADER_STAGE_VERTEX || stage.shader_stage == SHADER_STAGE_FRAGMENT) {
+			const int values = RenderingShaderContainerWebGPU::count_inter_stage_values((const char *)wgsl.ptr());
+			shader->over_inter_stage_limit = shader->over_inter_stage_limit || values > (int)device_limits.maxInterStageShaderVariables;
+		}
 		{
 			// Attribute order varies (@group @binding or @binding @group);
 			// pair each @binding with the nearest @group either side.
@@ -4720,9 +4729,17 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 			// Find textureSample*/textureGather calls that statically pair a
 			// depth texture with a plain sampler; those sampler slots become
 			// NonFiltering and get a substitute nearest sampler at bind time.
+			// The texture can also be a parameter of the function around the
+			// call: its declared type tells then.
 			const char *scan_text = (const char *)wgsl.ptr();
+			const char *function = nullptr;
+			const char *next_function = strstr(scan_text, "\nfn ");
 			const char *call = strstr(scan_text, "textureSample");
 			while (call != nullptr) {
+				while (next_function != nullptr && next_function < call) {
+					function = next_function;
+					next_function = strstr(next_function + 4, "\nfn ");
+				}
 				const char *p = call + 13;
 				const bool is_compare = strncmp(p, "Compare", 7) == 0;
 				while (*p != 0 && *p != '(') {
@@ -4750,6 +4767,13 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 				String a2 = String::utf8(a2_start, p - a2_start).strip_edges();
 				if (texture_names.has(a1) && plain_sampler_names.has(a2)) {
 					static_texture_sampler_pairs.push_back(Pair<uint64_t, uint64_t>(texture_names[a1], plain_sampler_names[a2]));
+				} else if (function != nullptr && plain_sampler_names.has(a2)) {
+					const char *body = strchr(function, '{');
+					const CharString parameter = (a1 + " : texture_depth").utf8();
+					const char *declared = body != nullptr ? memmem_compat(function, body - function, parameter.get_data(), parameter.length()) : nullptr;
+					if (declared != nullptr && (declared[-1] == '(' || declared[-1] == ' ')) {
+						shader->nonfiltering_samplers.insert(plain_sampler_names[a2]);
+					}
 				}
 				call = strstr(p, "textureSample");
 			}
@@ -6360,6 +6384,7 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 	}
 	cb_info->render_skip_draws = false;
 	if (!_ensure_render_pipeline(pipeline)) {
+		cb_info->render_skip_draws = true; // Not with whatever is still bound.
 		return;
 	}
 	if ((!fallback_queue.is_empty() || !fallbacks_held.is_empty()) && pipeline->shader->draws_skippable_while_compiling && !_is_scene_fallback(pipeline->shader) && _pipeline_family(pipeline)) {
@@ -7068,6 +7093,11 @@ RenderingDeviceDriver::PipelineID RenderingDeviceDriverWebGPU::render_pipeline_c
 	pipeline->render_constants.resize(p_specialization_constants.size());
 	for (uint32_t i = 0; i < p_specialization_constants.size(); i++) {
 		pipeline->render_constants[i] = p_specialization_constants[i];
+	}
+	if (pipeline->shader->over_inter_stage_limit) {
+		pipeline->render_failed = true;
+		ERR_PRINT_ONCE(vformat("A material of shader '%s' passes more values from vertex() to fragment() than this device allows (%d) and is not drawn.", String::utf8(pipeline->shader->name.get_data()), device_limits.maxInterStageShaderVariables));
+		return PipelineID(pipeline);
 	}
 	bool compiling = false;
 	if (_share_identical_pipeline(pipeline, compiling) || compiling) {

@@ -38,8 +38,8 @@
 // binary at bake time (see docs/webgpu-testing.md). No webgpu.h dependency:
 // this compiles into editor builds on every platform so any editor can bake
 // web exports, mirroring the Metal/D3D12 shader containers. At runtime only
-// the deserialization path is used; translating on the web platform itself
-// is not possible.
+// the deserialization path is used, except for shaders the export lacks, whose
+// WGSL the page's shader module supplies.
 class RenderingShaderContainerWebGPU : public RenderingShaderContainer {
 	GDSOFTCLASS(RenderingShaderContainerWebGPU, RenderingShaderContainer);
 
@@ -74,6 +74,10 @@ public:
 		uint32_t code_compression_flags = 0;
 	};
 	Vector<NativeShader> native_shaders;
+
+	// How many values a stage's WGSL passes to or takes from the other stage,
+	// as WebGPU counts them for maxInterStageShaderVariables.
+	static int count_inter_stage_values(const char *p_wgsl);
 
 protected:
 	virtual uint32_t _format() const override;

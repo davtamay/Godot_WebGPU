@@ -48,6 +48,7 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/os/shared_object.h"
+#include "core/string/string_builder.h"
 #include "core/string/translation.h"
 #include "core/version.h"
 #include "editor/editor_node.h"
@@ -633,6 +634,43 @@ Ref<EditorExportPreset> EditorExportPlatform::create_preset() {
 	}
 
 	return preset;
+}
+
+static void _hash_shader_files(EditorFileSystemDirectory *p_dir, StringBuilder &r_hashes) {
+	for (int i = 0; i < p_dir->get_subdir_count(); i++) {
+		_hash_shader_files(p_dir->get_subdir(i), r_hashes);
+	}
+	for (int i = 0; i < p_dir->get_file_count(); i++) {
+		const StringName type = p_dir->get_file_type(i);
+		if (type == SNAME("ShaderInclude") || ClassDB::is_parent_class(type, SNAME("Shader"))) {
+			const String path = p_dir->get_file_path(i);
+			r_hashes.append(path);
+			r_hashes.append(FileAccess::get_md5(path));
+		}
+	}
+}
+
+// The file cache of customized resources knows only each file itself. A material
+// whose shader changed did not change, so the shader baker never saw it again
+// and the new shader was missing from the export.
+static void _forget_exports_of_changed_shaders(const String &p_export_base_path) {
+	StringBuilder hashes;
+	_hash_shader_files(EditorFileSystem::get_singleton()->get_filesystem(), hashes);
+	const String shaders = hashes.as_string().md5_text();
+	const String shaders_path = p_export_base_path.path_join("shaders");
+	if (FileAccess::exists(shaders_path) && FileAccess::get_file_as_string(shaders_path) == shaders) {
+		return;
+	}
+	Ref<DirAccess> dir = DirAccess::open(p_export_base_path);
+	if (dir.is_valid()) {
+		dir->erase_contents_recursive();
+	} else {
+		DirAccess::make_dir_recursive_absolute(p_export_base_path);
+	}
+	Ref<FileAccess> f = FileAccess::open(shaders_path, FileAccess::WRITE);
+	if (f.is_valid()) {
+		f->store_string(shaders);
+	}
 }
 
 void EditorExportPlatform::_export_find_resources(EditorFileSystemDirectory *p_dir, HashSet<String> &p_paths) {
@@ -1439,6 +1477,10 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 
 	HashMap<String, FileExportCache> export_cache;
 	String export_base_path = ProjectSettings::get_singleton()->get_project_data_path().path_join("exported/") + itos(custom_resources_hash);
+
+	if (!customize_resources_plugins.is_empty()) {
+		_forget_exports_of_changed_shaders(export_base_path);
+	}
 
 	bool convert_text_to_binary = get_project_setting(p_preset, "editor/export/convert_text_resources_to_binary");
 

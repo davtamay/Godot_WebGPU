@@ -33,6 +33,7 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/pair.h"
 #include "core/templates/vector.h"
 
 #include <cfloat>
@@ -4109,6 +4110,95 @@ Vector<uint8_t> apply_sampler_lod_bias(const Vector<uint8_t> &p_bytes, uint32_t 
 	}
 	memcpy(out.ptrw() + 3 * 4, &bound, 4);
 	return out;
+}
+
+// ---- pack_stage_interface ----
+
+static constexpr uint16_t PSI_TYPE_MATRIX = 24;
+static constexpr uint32_t PSI_STORAGE_INPUT = 1;
+static constexpr uint32_t PSI_STORAGE_OUTPUT = 3;
+static constexpr uint32_t PSI_DECORATION_LOCATION = 30;
+static constexpr uint32_t PSI_MAX_LOCATIONS = 64;
+
+struct StageInterface {
+	Vector<uint32_t> words;
+	LocalVector<Pair<uint32_t, uint32_t>> locations; // Word that holds the location, locations taken.
+};
+
+// False when the interface has a shape this pass does not measure.
+static bool _psi_read(const Vector<uint8_t> &p_bytes, uint32_t p_storage, StageInterface &r_interface) {
+	if (p_bytes.size() < 20) {
+		return false;
+	}
+	r_interface.words = _spirv_words(p_bytes);
+	const Vector<uint32_t> &words = r_interface.words;
+	const uint32_t count = words.size();
+	HashMap<uint32_t, uint32_t> location_words; // variable -> word that holds its location
+	HashMap<uint32_t, uint32_t> constants;
+	HashMap<uint32_t, uint32_t> taken; // type -> locations it takes
+	HashMap<uint32_t, uint32_t> pointee;
+	for (uint32_t pos = 5; pos < count;) {
+		const uint32_t wc = words[pos] >> 16;
+		const uint16_t op = (uint16_t)(words[pos] & 0xFFFF);
+		if (wc == 0 || pos + wc > count) {
+			return false;
+		}
+		if (op == OP_DECORATE && wc == 4 && words[pos + 2] == PSI_DECORATION_LOCATION) {
+			location_words[words[pos + 1]] = pos + 3;
+		} else if (op == OP_CONSTANT && wc == 4) {
+			constants[words[pos + 2]] = words[pos + 3];
+		} else if ((op == OP_TYPE_INT || op == OP_TYPE_FLOAT) && wc >= 3 && words[pos + 2] <= 32) {
+			taken[words[pos + 1]] = 1;
+		} else if (op == OP_TYPE_VECTOR && taken.has(words[pos + 2])) {
+			taken[words[pos + 1]] = 1;
+		} else if (op == PSI_TYPE_MATRIX && taken.has(words[pos + 2])) {
+			taken[words[pos + 1]] = words[pos + 3];
+		} else if (op == OP_TYPE_ARRAY && taken.has(words[pos + 2]) && constants.has(words[pos + 3])) {
+			taken[words[pos + 1]] = taken[words[pos + 2]] * constants[words[pos + 3]];
+		} else if (op == OP_TYPE_POINTER && wc == 4) {
+			pointee[words[pos + 1]] = words[pos + 3];
+		} else if (op == OP_VARIABLE && wc >= 4 && words[pos + 3] == p_storage && location_words.has(words[pos + 2])) {
+			const uint32_t *type = pointee.getptr(words[pos + 1]);
+			const uint32_t *size = type ? taken.getptr(*type) : nullptr;
+			const uint32_t word = location_words[words[pos + 2]];
+			if (size == nullptr || words[word] >= PSI_MAX_LOCATIONS || *size > PSI_MAX_LOCATIONS - words[word]) {
+				return false;
+			}
+			r_interface.locations.push_back(Pair<uint32_t, uint32_t>(word, *size));
+		}
+		pos += wc;
+	}
+	return true;
+}
+
+void pack_stage_interface(Vector<uint8_t> &r_vertex, Vector<uint8_t> &r_fragment) {
+	StageInterface stages[2];
+	if (!_psi_read(r_vertex, PSI_STORAGE_OUTPUT, stages[0]) || !_psi_read(r_fragment, PSI_STORAGE_INPUT, stages[1])) {
+		return;
+	}
+	bool used[PSI_MAX_LOCATIONS] = {};
+	for (const StageInterface &stage : stages) {
+		for (const Pair<uint32_t, uint32_t> &location : stage.locations) {
+			for (uint32_t i = 0; i < location.second; i++) {
+				used[stage.words[location.first] + i] = true;
+			}
+		}
+	}
+	// The order stays, so a value that takes several locations keeps them in a row.
+	uint32_t packed[PSI_MAX_LOCATIONS] = {};
+	uint32_t next = 0;
+	for (uint32_t i = 0; i < PSI_MAX_LOCATIONS; i++) {
+		packed[i] = next;
+		next += used[i] ? 1 : 0;
+	}
+	for (StageInterface &stage : stages) {
+		uint32_t *words = stage.words.ptrw();
+		for (const Pair<uint32_t, uint32_t> &location : stage.locations) {
+			words[location.first] = packed[words[location.first]];
+		}
+	}
+	r_vertex = _spirv_bytes(stages[0].words);
+	r_fragment = _spirv_bytes(stages[1].words);
 }
 
 } // namespace spirv_preprocess
