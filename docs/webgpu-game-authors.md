@@ -100,6 +100,16 @@ that recorded it; a list from another build is missing every pipeline whose
 shader changed. When start-up ends, the console says how many scene pipelines
 the list was missing.
 
+Record every way the game draws its materials. The renderer prepares spare
+shaders for each material, for example one for the material without its
+lightmap. For materials the recording drew, the list marks the spares as
+`standby:` and the engine leaves them out, because each one compiled during
+play costs a phone a few frames. If the game then does something the
+recording did not show (it switches a `LightmapGI` off, or a moving object
+uses a material only seen on baked walls), that object is invisible until its
+shaders are ready, two seconds or more, and the console asks for a new
+recording. Deleting the `standby:` lines from the file brings the spares back.
+
 ### Graphics settings changed while shaders compile
 
 On some Android phones (seen on a Galaxy S25 Ultra, Adreno 830, Chrome 158)
