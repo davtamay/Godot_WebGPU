@@ -16,6 +16,7 @@ on:
   push:
     branches:
       - webgpu-stack
+      - claude/lucid-feynman-9u7t6f # While it is tried out.
     paths:
       - "**"
       - "!docs/**"
