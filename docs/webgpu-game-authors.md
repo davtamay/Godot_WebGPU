@@ -273,6 +273,16 @@ Shadows that still come and go while a face moves, at any resolution, have other
   (`misc/webgpu_scripts/metahuman_benchmark/hollows.py`, about 3 seconds). It costs one
   multiplication per light and gives ears, nostrils and lips the depth they lacked.
 
+Skin that looks like ridges or scales along the edge of the light has other causes again:
+
+- The normal map. Where light only skims the skin every pore turns into a ridge. Real skin
+  scatters that away: use the smooth normal for the diffuse light there and the full map
+  only where light falls straight on it, and for the highlight (`skin.gdshader` of the
+  MetaHuman benchmark). A varying that is set in `fragment()` and read in `light()` carries
+  the smooth normal and takes none of the values a phone can pass between the stages.
+- Detail painted at one size on a map that is stretched in places, such as on a neck. Size
+  and point it by the surface instead (`stubble.py`).
+
 A light from behind that only draws a rim can have its shadow baked into a vertex color
 (`misc/webgpu_scripts/metahuman_benchmark/rim_shadow.py`).
 

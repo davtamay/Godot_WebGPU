@@ -10,7 +10,7 @@ render_mode cull_back;
 // the shadow maps say, so what they still flip there hardly shows.
 //
 // Phone GPUs pass at most 16 values between shader stages and Godot needs 15 here, so
-// this shader has no varyings: both reach light() through BACKLIGHT, which a
+// this shader passes none of its own: both reach light() through BACKLIGHT, which a
 // custom light() is free to use.
 uniform sampler2D albedo_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D roughness_map : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -20,7 +20,15 @@ uniform float normal_scale = 0.9;
 uniform float specular_level = 0.42;
 // How far each colour travels under the skin, in millimetres.
 uniform vec3 scatter_mm = vec3(7.0, 2.6, 1.3);
+// How much of the pores each colour shows in full light. Where light only skims the skin
+// they would turn into ridges, so there the scattered light evens them out.
+uniform vec3 pore_contrast = vec3(0.55, 0.7, 0.8);
+
+// Set in fragment(), so it costs no value between the stages.
+varying vec3 smooth_normal;
+
 void fragment() {
+	smooth_normal = normalize(NORMAL);
 	BACKLIGHT = COLOR.rgb;
 	ALBEDO = texture(albedo_map, UV).rgb;
 	ROUGHNESS = texture(roughness_map, UV).r * roughness_scale;
@@ -33,7 +41,9 @@ void light() {
 	float facing = dot(NORMAL, LIGHT);
 	vec3 wrap = min(BACKLIGHT.r * 0.2 * scatter_mm, vec3(0.6));
 	vec3 spread = 1.0 + wrap;
-	vec3 lit = max(facing + wrap, vec3(0.0)) / (spread * spread);
+	float skims = dot(smooth_normal, LIGHT);
+	vec3 pores = pore_contrast * mix(0.12, 1.0, smoothstep(0.05, 0.6, skims));
+	vec3 lit = max(mix(vec3(skims), vec3(facing), pores) + wrap, vec3(0.0)) / (spread * spread);
 	// The light behind him is the only one this blue.
 	float reaching = ATTENUATION * (LIGHT_COLOR.r < 0.5 * LIGHT_COLOR.b ? BACKLIGHT.g : 1.0) * mix(0.12, 1.0, BACKLIGHT.b);
 	DIFFUSE_LIGHT += lit * reaching * LIGHT_COLOR / PI;
