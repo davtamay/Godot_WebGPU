@@ -33,6 +33,11 @@
 #include "core/io/compression.h"
 #include "core/io/file_access.h"
 
+#if defined(WEBGPU_ENABLED) && defined(THREADS_ENABLED)
+#define COMPRESSED_READ_AHEAD_ENABLED
+#include "core/templates/local_vector.h"
+#endif
+
 class FileAccessCompressed : public FileAccess {
 	GDSOFTCLASS(FileAccessCompressed, FileAccess);
 	Compression::Mode cmode = Compression::MODE_ZSTD;
@@ -51,7 +56,7 @@ class FileAccessCompressed : public FileAccess {
 	};
 
 	mutable Vector<uint8_t> comp_buffer;
-	uint8_t *read_ptr = nullptr;
+	mutable uint8_t *read_ptr = nullptr;
 	mutable uint32_t read_block = 0;
 	uint32_t read_block_count = 0;
 	mutable uint32_t read_block_size = 0;
@@ -62,6 +67,29 @@ class FileAccessCompressed : public FileAccess {
 	String magic = "GCMP";
 	mutable Vector<uint8_t> buffer;
 	Ref<FileAccess> f;
+
+#ifdef COMPRESSED_READ_AHEAD_ENABLED
+	// Worker threads decompress the next blocks while this one is being read:
+	// a page loads its scenes on the thread that also shows its frames.
+	static constexpr uint32_t READ_AHEAD_BLOCKS = 4;
+	// Who reads less than this only wants the start of the file.
+	static constexpr uint64_t READ_AHEAD_AFTER = 256 * 1024;
+	struct AheadBlock {
+		uint32_t block = 0;
+		uint32_t max_size = 0;
+		Compression::Mode mode = Compression::MODE_ZSTD;
+		int64_t task = -1;
+		int64_t size = -1;
+		Vector<uint8_t> compressed;
+		Vector<uint8_t> plain;
+	};
+	mutable LocalVector<AheadBlock *> ahead_blocks;
+	mutable uint32_t ahead_next = 1;
+	static void _decompress_ahead(void *p_block);
+	void _read_ahead() const;
+	bool _take_ahead_block(int64_t &r_size) const;
+	void _free_ahead_block(uint32_t p_index) const;
+#endif
 
 	void _close();
 

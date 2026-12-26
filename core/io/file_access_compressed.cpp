@@ -32,6 +32,65 @@
 
 #include "core/math/math_funcs_binary.h"
 
+#ifdef COMPRESSED_READ_AHEAD_ENABLED
+#include "core/object/worker_thread_pool.h"
+
+void FileAccessCompressed::_decompress_ahead(void *p_block) {
+	AheadBlock *block = (AheadBlock *)p_block;
+	block->size = Compression::decompress(block->plain.ptrw(), block->max_size, block->compressed.ptr(), block->compressed.size(), block->mode);
+}
+
+void FileAccessCompressed::_read_ahead() const {
+	ahead_next = MAX(ahead_next, read_block + 1);
+	const uint32_t end = MIN(read_block + 1 + READ_AHEAD_BLOCKS, read_block_count);
+	if (ahead_next >= end) {
+		return;
+	}
+	// A pool thread waiting for another task could wait forever.
+	WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
+	if (pool == nullptr || pool->get_thread_index() != -1) {
+		return;
+	}
+	for (; ahead_next < end; ahead_next++) {
+		AheadBlock *block = memnew(AheadBlock);
+		block->block = ahead_next;
+		block->max_size = block_size;
+		block->mode = cmode;
+		block->compressed.resize(read_blocks[ahead_next].csize);
+		block->plain.resize(block_size);
+		f->seek(read_blocks[ahead_next].offset);
+		f->get_buffer(block->compressed.ptrw(), block->compressed.size());
+		block->task = pool->add_native_task(&FileAccessCompressed::_decompress_ahead, block, true, SNAME("DecompressAhead"));
+		ahead_blocks.push_back(block);
+	}
+}
+
+void FileAccessCompressed::_free_ahead_block(uint32_t p_index) const {
+	AheadBlock *block = ahead_blocks[p_index];
+	WorkerThreadPool::get_singleton()->wait_for_task_completion(block->task);
+	ahead_blocks.remove_at(p_index);
+	memdelete(block);
+}
+
+// Makes the block now being read current if it was read ahead.
+bool FileAccessCompressed::_take_ahead_block(int64_t &r_size) const {
+	while (!ahead_blocks.is_empty() && ahead_blocks[0]->block < read_block) {
+		_free_ahead_block(0); // Skipped by a seek.
+	}
+	if (ahead_blocks.is_empty() || ahead_blocks[0]->block != read_block) {
+		return false;
+	}
+	AheadBlock *block = ahead_blocks[0];
+	WorkerThreadPool::get_singleton()->wait_for_task_completion(block->task);
+	r_size = block->size;
+	SWAP(buffer, block->plain);
+	read_ptr = buffer.ptrw();
+	ahead_blocks.remove_at(0);
+	memdelete(block);
+	return true;
+}
+#endif
+
 void FileAccessCompressed::configure(const String &p_magic, Compression::Mode p_mode, uint32_t p_block_size) {
 	magic = p_magic.ascii().get_data();
 	magic = (magic + "    ").substr(0, 4);
@@ -159,6 +218,12 @@ void FileAccessCompressed::_close() {
 		f->seek_end();
 		f->store_buffer((const uint8_t *)mgc.get_data(), mgc.length()); //magic at the end too
 	} else {
+#ifdef COMPRESSED_READ_AHEAD_ENABLED
+		while (!ahead_blocks.is_empty()) {
+			_free_ahead_block(ahead_blocks.size() - 1);
+		}
+		ahead_next = 1;
+#endif
 		comp_buffer.clear();
 		read_blocks.clear();
 	}
@@ -204,9 +269,15 @@ void FileAccessCompressed::seek(uint64_t p_position) {
 			uint32_t block_idx = p_position / block_size;
 			if (block_idx != read_block) {
 				read_block = block_idx;
-				f->seek(read_blocks[read_block].offset);
-				f->get_buffer(comp_buffer.ptrw(), read_blocks[read_block].csize);
-				const int64_t ret = Compression::decompress(buffer.ptrw(), read_blocks.size() == 1 ? read_total : block_size, comp_buffer.ptr(), read_blocks[read_block].csize, cmode);
+				int64_t ret = -1;
+#ifdef COMPRESSED_READ_AHEAD_ENABLED
+				if (!_take_ahead_block(ret))
+#endif
+				{
+					f->seek(read_blocks[read_block].offset);
+					f->get_buffer(comp_buffer.ptrw(), read_blocks[read_block].csize);
+					ret = Compression::decompress(buffer.ptrw(), read_blocks.size() == 1 ? read_total : block_size, comp_buffer.ptr(), read_blocks[read_block].csize, cmode);
+				}
 				ERR_FAIL_COND_MSG(ret == -1, "Compressed file is corrupt.");
 				read_block_size = read_block == read_block_count - 1 ? read_total % block_size : block_size;
 			}
@@ -274,6 +345,12 @@ uint64_t FileAccessCompressed::get_buffer(uint8_t *p_dst, uint64_t p_length) con
 		dst_idx += copied_bytes_count;
 		read_pos += copied_bytes_count;
 
+#ifdef COMPRESSED_READ_AHEAD_ENABLED
+		if (read_pos >= READ_AHEAD_AFTER || read_block > 0) {
+			_read_ahead();
+		}
+#endif
+
 		if (dst_idx == p_length) {
 			// We're done! We read back all that was requested.
 			return p_length;
@@ -291,8 +368,17 @@ uint64_t FileAccessCompressed::get_buffer(uint8_t *p_dst, uint64_t p_length) con
 		}
 
 		// Read the next block of compressed data.
-		f->get_buffer(comp_buffer.ptrw(), read_blocks[read_block].csize);
-		const int64_t ret = Compression::decompress(buffer.ptrw(), read_blocks.size() == 1 ? read_total : block_size, comp_buffer.ptr(), read_blocks[read_block].csize, cmode);
+		int64_t ret = -1;
+#ifdef COMPRESSED_READ_AHEAD_ENABLED
+		if (!_take_ahead_block(ret))
+#endif
+		{
+#ifdef COMPRESSED_READ_AHEAD_ENABLED
+			f->seek(read_blocks[read_block].offset); // Reading ahead moved it.
+#endif
+			f->get_buffer(comp_buffer.ptrw(), read_blocks[read_block].csize);
+			ret = Compression::decompress(buffer.ptrw(), read_blocks.size() == 1 ? read_total : block_size, comp_buffer.ptr(), read_blocks[read_block].csize, cmode);
+		}
 		ERR_FAIL_COND_V_MSG(ret == -1, -1, "Compressed file is corrupt.");
 		read_block_size = read_block == read_block_count - 1 ? read_total % block_size : block_size;
 		read_pos = 0;

@@ -724,6 +724,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 496 | `[shared]` The exporter stores what the driver needs to know about each stage's WGSL (bindings, how textures are used, overrides, hash) with the shader, so the game no longer reads the text of every variant at start-up. Every layout and pipeline of the chapel stays identical. Workstation: scene set-up 694 to 619 ms |
 | 497 | Shaders share bind group and pipeline layouts: the chapel's 2865 bind group layouts have 271 kinds, and each was created again for every variant. Shared only between shaders that also use the bindings alike, because uniform sets keep a bind group per layout. Workstation with the CPU slowed 4x: page blocked 4484 to 4277 ms, scene shown after 5.81 to 5.41 s. Patches 495 to 497 together on a Galaxy S25, four loads in each of two runs, medians: waiting for shaders 830 to 170 ms, page blocked 1.69 to 1.29 s |
 | 498 | `[shared]` The editor crashed at the end of a web export whose pack has a file twice (since 472; Glowline with the `godot_webgpu` add-on's pipeline list). The first entry is kept, which is the one the game reads. The phone check that the Windows package exports before each release packs a file twice |
+| 499 | `[shared]` Threads decompress the next blocks of a large resource while the page reads the current one. A page loads scenes on the thread that shows its frames, and unpacking one of 26 MB took 0.13 to 0.38 s of a Galaxy S25's start-up. Only WebGPU builds with threads. Workstation: scene set-up 616 to 571 ms, with the CPU slowed 4x 2727 to 2452 ms. S25, loads with and without it taking turns: unpacking and waiting 0.18 to 0.34 of the work that does not change, against 0.35 to 0.78 |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
@@ -767,7 +768,9 @@ default behavior. No laboratory stutter resolution is claimed by these patches.
   the files the loader actually fetches and start offline),
   `drivers/gles3/shader_gles3.cpp/.h` and
   `drivers/gles3/rasterizer_scene_gles3.cpp` (added in patch 434: the WebGL
-  fallback compiles its scene shaders in parallel).
+  fallback compiles its scene shaders in parallel),
+  `core/io/file_access_compressed.cpp/.h` (added in patch 499: threads
+  decompress a large resource ahead of its reader, in WebGPU builds only).
 - **Never touched:** `servers/rendering/rendering_device.cpp`,
   `rendering_device_graph.*`, `shader_compiler*`, `modules/glslang`,
   existing drivers beyond the files listed above, renderer_rd scene/effects code outside the designated
