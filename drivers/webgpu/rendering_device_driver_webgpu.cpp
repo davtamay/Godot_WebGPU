@@ -4463,6 +4463,22 @@ bool RenderingDeviceDriverWebGPU::_decompress_wgsl(const uint8_t *p_code, uint32
 	}
 	ERR_FAIL_COND_V_MSG(p_flags != 0x101 || p_size <= 32, false, "GODOT_WEBGPU_SHADER_DICTIONARY_V1: unsupported payload.");
 	const String digest = String::hex_encode_buffer(p_code, 32);
+	const auto decompress = [&](const ZSTD_DDict *p_dictionary) {
+		ZSTD_DCtx *context = ZSTD_createDCtx();
+		ERR_FAIL_NULL_V(context, false);
+		const size_t size = ZSTD_decompress_usingDDict(context, r_code, p_decoded_size, p_code + 32, p_size - 32, p_dictionary);
+		ZSTD_freeDCtx(context);
+		return !ZSTD_isError(size) && size == p_decoded_size;
+	};
+	// Several threads load shaders. The lock is held while decoding, since
+	// loading a dictionary may free others.
+	{
+		RWLockRead lock(shader_dictionary_lock);
+		if (shader_dictionaries.has(digest)) {
+			return decompress(shader_dictionaries[digest]);
+		}
+	}
+	RWLockWrite lock(shader_dictionary_lock);
 	if (!shader_dictionaries.has(digest)) {
 		Ref<FileAccess> file = FileAccess::open("res://.godot/webgpu/dictionaries/" + digest + ".zdict", FileAccess::READ);
 		ERR_FAIL_COND_V_MSG(file.is_null() || file->get_length() == 0 || file->get_length() > 1048576, false, "GODOT_WEBGPU_SHADER_DICTIONARY_V2: missing or oversized WebGPU shader dictionary.");
@@ -4481,12 +4497,7 @@ bool RenderingDeviceDriverWebGPU::_decompress_wgsl(const uint8_t *p_code, uint32
 		shader_dictionaries.insert(digest, dictionary);
 		shader_dictionary_bytes += allocation;
 	}
-	const ZSTD_DDict *dictionary = shader_dictionaries[digest];
-	ZSTD_DCtx *context = ZSTD_createDCtx();
-	ERR_FAIL_NULL_V(context, false);
-	const size_t size = ZSTD_decompress_usingDDict(context, r_code, p_decoded_size, p_code + 32, p_size - 32, dictionary);
-	ZSTD_freeDCtx(context);
-	return !ZSTD_isError(size) && size == p_decoded_size;
+	return decompress(shader_dictionaries[digest]);
 }
 
 void RenderingDeviceDriverWebGPU::_clear_shader_dictionaries() {
@@ -4505,7 +4516,9 @@ RenderingDeviceDriverWebGPU::~RenderingDeviceDriverWebGPU() {
 }
 
 RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_container(const Ref<RenderingShaderContainer> &p_shader_container, const Vector<ImmutableSampler> &p_immutable_samplers) {
-	WEBGPU_MAIN_THREAD_GUARD(shader_create_from_container(p_shader_container, p_immutable_samplers));
+	// Runs on the thread that loads the shader, several at once: reading the
+	// WGSL takes far longer than creating the objects, which only the main
+	// thread can do (see _shader_create_objects).
 	const ShaderReflection reflection = p_shader_container->get_shader_reflection();
 
 	ShaderInfo *shader = memnew(ShaderInfo);
@@ -4522,6 +4535,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 	shader->push_constant_size = reflection.push_constant_size;
 	shader->fragment_output_mask = reflection.fragment_output_mask;
 	bool set0_only_push_constant = false;
+	uint32_t native_modules = 0;
 	for (const ShaderSpecializationConstant &constant : reflection.specialization_constants) {
 		shader->specialization_constant_ids.push_back(constant.constant_id);
 	}
@@ -4577,7 +4591,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 			code_compressed_size = native.code_compressed_bytes.size();
 			code_decompressed_size = native.code_decompressed_size;
 			code_compression_flags = native.code_compression_flags;
-			perf.native_subgroup_modules++;
+			native_modules++;
 		}
 		Vector<uint8_t> wgsl;
 		wgsl.resize(code_decompressed_size + 1);
@@ -5049,8 +5063,10 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 	// rendering_shader_container_webgpu.h: combined image samplers shift later
 	// bindings up and add a sampler right after their texture, and push
 	// constants live in a reserved uniform buffer binding.
+	LocalVector<LocalVector<WGPUBindGroupLayoutEntry>> layouts;
+	layouts.resize(reflection.uniform_sets.size());
 	for (int64_t set_index = 0; set_index < reflection.uniform_sets.size(); set_index++) {
-		LocalVector<WGPUBindGroupLayoutEntry> entries;
+		LocalVector<WGPUBindGroupLayoutEntry> &entries = layouts[set_index];
 		uint32_t combined_before = 0;
 		for (const ShaderUniform &uniform : reflection.uniform_sets[set_index]) {
 			const uint32_t remapped_binding = uniform.binding + combined_before;
@@ -5283,6 +5299,33 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 				ERR_FAIL_V_MSG(ShaderID(), over);
 			}
 		}
+	}
+
+	// A push-constant-only shader with no set 0 still needs the reserved binding.
+	if (shader->push_constant_size > 0 && layouts.is_empty()) {
+		set0_only_push_constant = true;
+		WGPUBindGroupLayoutEntry pc_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+		pc_entry.binding = RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING;
+		pc_entry.visibility = binding_visibility(RenderingShaderContainerWebGPU::PUSH_CONSTANT_GROUP, RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING);
+		pc_entry.buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+		pc_entry.buffer.hasDynamicOffset = true;
+		layouts.resize(1);
+		layouts[0].push_back(pc_entry);
+		const String over = check_budget(layouts[0], 0);
+		if (!over.is_empty()) {
+			shader_free(ShaderID(shader));
+			ERR_FAIL_V_MSG(ShaderID(), over);
+		}
+	}
+
+	return _shader_create_objects(shader, layouts, set0_only_push_constant, native_modules);
+}
+
+RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::_shader_create_objects(ShaderInfo *shader, const LocalVector<LocalVector<WGPUBindGroupLayoutEntry>> &p_layouts, bool p_set0_only_push_constant, uint32_t p_native_modules) {
+	WEBGPU_MAIN_THREAD_GUARD(_shader_create_objects(shader, p_layouts, p_set0_only_push_constant, p_native_modules));
+	perf.native_subgroup_modules += p_native_modules;
+	for (uint32_t set_index = 0; set_index < p_layouts.size(); set_index++) {
+		const LocalVector<WGPUBindGroupLayoutEntry> &entries = p_layouts[set_index];
 		WGPUBindGroupLayoutDescriptor layout_desc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
 		layout_desc.label = { shader->name.get_data(), WGPU_STRLEN };
 		layout_desc.entryCount = entries.size();
@@ -5299,34 +5342,6 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 		}
 	}
 
-	// A push-constant-only shader with no set 0 still needs the reserved binding.
-	if (shader->push_constant_size > 0 && shader->bind_group_layouts.is_empty()) {
-		set0_only_push_constant = true;
-		WGPUBindGroupLayoutEntry pc_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-		pc_entry.binding = RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING;
-		pc_entry.visibility = binding_visibility(RenderingShaderContainerWebGPU::PUSH_CONSTANT_GROUP, RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING);
-		pc_entry.buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
-		pc_entry.buffer.hasDynamicOffset = true;
-		{
-			LocalVector<WGPUBindGroupLayoutEntry> pc_entries;
-			pc_entries.push_back(pc_entry);
-			const String over = check_budget(pc_entries, 0);
-			if (!over.is_empty()) {
-				shader_free(ShaderID(shader));
-				ERR_FAIL_V_MSG(ShaderID(), over);
-			}
-		}
-		WGPUBindGroupLayoutDescriptor layout_desc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-		layout_desc.label = { shader->name.get_data(), WGPU_STRLEN };
-		layout_desc.entryCount = 1;
-		layout_desc.entries = &pc_entry;
-		WGPUBindGroupLayout layout = wgpuDeviceCreateBindGroupLayout(device, &layout_desc);
-		ERR_FAIL_NULL_V(layout, ShaderID());
-		shader->bind_group_layouts.push_back(layout);
-		shader->layout_bindings.resize(shader->layout_bindings.size() + 1);
-		shader->layout_bindings[shader->layout_bindings.size() - 1].insert(uint32_t(RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING));
-	}
-
 	for (uint32_t i = 0; i < shader->layout_bindings.size() && i < 32; i++) {
 		if (shader->layout_bindings[i].has(uint32_t(RenderingShaderContainerWebGPU::PUSH_CONSTANT_BINDING))) {
 			shader->push_constant_set_mask |= 1u << i;
@@ -5335,7 +5350,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 
 	// Set 0 with nothing but the reserved binding never gets a
 	// uniform_set_create call; give the shader a ready-made bind group.
-	if (set0_only_push_constant) {
+	if (p_set0_only_push_constant) {
 		shader->push_constant_bind_group = _shader_build_push_constant_bind_group(shader);
 		shader->push_constant_bind_group_epoch = push_constant_epoch;
 		if (shader->push_constant_bind_group == nullptr) {

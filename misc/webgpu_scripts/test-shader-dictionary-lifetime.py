@@ -83,7 +83,11 @@ void ZSTD_freeDCtx(ZSTD_DCtx *p){assert(contexts);contexts--;delete p;}
 size_t ZSTD_decompress(void *out,size_t cap,const void *in,size_t n){if(n>cap||fail_decode)return size_t(-1);memcpy(out,in,n);return n;}
 size_t ZSTD_decompress_usingDDict(ZSTD_DCtx *,void *out,size_t cap,const void *in,size_t n,const ZSTD_DDict *d){assert(live.count(const_cast<ZSTD_DDict *>(d)));return ZSTD_decompress(out,cap,in,n);}
 bool ZSTD_isError(size_t n){return n==size_t(-1);}
+struct RWLock { int readers=0;bool writer=false; };
+struct RWLockRead { RWLock &l;RWLockRead(RWLock &p):l(p){assert(!l.writer);l.readers++;}~RWLockRead(){l.readers--;} };
+struct RWLockWrite { RWLock &l;RWLockWrite(RWLock &p):l(p){assert(!l.writer&&!l.readers);l.writer=true;}~RWLockWrite(){l.writer=false;} };
 struct RenderingDeviceDriverWebGPU {
+    RWLock shader_dictionary_lock;
     HashMap<String,ZSTD_DDict *> shader_dictionaries;uint64_t shader_dictionary_bytes=0;
     bool _decompress_wgsl(const uint8_t *,uint32_t,uint32_t,uint8_t *,uint32_t);
     void _clear_shader_dictionaries();~RenderingDeviceDriverWebGPU();

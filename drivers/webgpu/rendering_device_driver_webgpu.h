@@ -33,6 +33,7 @@
 #include "rendering_context_driver_webgpu.h"
 #include "rendering_shader_container_webgpu.h"
 
+#include "core/os/rw_lock.h"
 #include "core/templates/local_vector.h"
 #include "servers/rendering/rendering_device_driver.h"
 
@@ -1256,8 +1257,10 @@ public:
 	// Export-trained dictionaries are content addressed; bound retention across
 	// streamed releases. Clearing this cache never invalidates shader modules.
 	HashMap<String, ZSTD_DDict_s *> shader_dictionaries;
+	RWLock shader_dictionary_lock;
 	uint64_t shader_dictionary_bytes = 0;
 	void _clear_shader_dictionaries();
+	ShaderID _shader_create_objects(ShaderInfo *shader, const LocalVector<LocalVector<WGPUBindGroupLayoutEntry>> &p_layouts, bool p_set0_only_push_constant, uint32_t p_native_modules);
 	bool _decompress_wgsl(const uint8_t *p_code, uint32_t p_size, uint32_t p_flags, uint8_t *r_code, uint32_t p_decoded_size);
 
 	_FORCE_INLINE_ void _counted_write_buffer(WGPUBuffer p_buffer, uint64_t p_offset, const void *p_data, uint64_t p_size) {
