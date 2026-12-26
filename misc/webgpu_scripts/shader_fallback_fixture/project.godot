@@ -25,3 +25,4 @@ renderer/rendering_method="mobile"
 renderer/rendering_method.web="mobile"
 rendering_device/driver.web="webgpu"
 environment/defaults/default_clear_color=Color(0, 0, 0, 1)
+textures/default_filters/texture_mipmap_bias=-1.0

@@ -277,6 +277,7 @@ const GodotWebGPU = {
 	$GodotWebGPUStream__postset: [
 		'Module["streamToFS"] = GodotWebGPUStream.open;',
 		'Module["streamedToFS"] = GodotWebGPUStream.complete;',
+		'Module["holdGame"] = GodotWebGPUStream.hold;',
 	].join(''),
 	$GodotWebGPUStream: {
 		// What waits for all of it; null when nothing is streaming.
@@ -298,7 +299,13 @@ const GodotWebGPU = {
 					return ops.read(stream, buffer, offset, length, position);
 				},
 			});
-			GodotWebGPUStream.waiting = [];
+			GodotWebGPUStream.hold();
+		},
+
+		// The engine starts but does not load the project until complete(): also
+		// for the rest of the engine itself (see split_engine.js).
+		hold: function () {
+			GodotWebGPUStream.waiting = GodotWebGPUStream.waiting || [];
 		},
 
 		complete: function () {
@@ -330,6 +337,14 @@ const GodotWebGPU = {
 	godot_js_webgpu_use_first_images: function () {
 		// Not while their files are still arriving: it is asked again then.
 		return !GodotWebGPUStream.waiting && window.location.search.indexOf('nofirstimages') < 0 ? 1 : 0;
+	},
+
+	// See js/engine/first_images.js.
+	godot_js_first_image_take__deps: ['$GodotRuntime'],
+	godot_js_first_image_take__sig: 'ipiiip',
+	godot_js_first_image_take: function (p_data, p_length, p_width, p_height, p_target) {
+		const images = window['__godotFirstImages'];
+		return images ? images['take'](HEAPU8, p_data, p_length, p_width, p_height, p_target) : 0;
 	},
 
 	// WebGL fallback: scene shaders compile in parallel (?noglparallel).

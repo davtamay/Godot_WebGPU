@@ -48,6 +48,14 @@ namespace WebGPUBakePasses {
 //   bindings, and each synthesized sampler lands right after its texture.
 static constexpr uint32_t PUSH_CONSTANT_GROUP = 0;
 static constexpr uint32_t PUSH_CONSTANT_BINDING = 510;
+// WebGPU samplers have no mip bias. Fragment stages that sample through a
+// standalone sampler of this set (the scene renderers' material, decal and
+// projector samplers, the only ones the engine biases) read it from a
+// uniform buffer at this binding: one float per sampler binding below
+// SAMPLER_BIAS_COUNT. The driver fills it from the samplers it binds.
+static constexpr uint32_t SAMPLER_BIAS_GROUP = 1;
+static constexpr uint32_t SAMPLER_BIAS_BINDING = 511;
+static constexpr uint32_t SAMPLER_BIAS_COUNT = 64;
 // Arrays of textures/samplers cannot be expressed in WGSL; each element
 // becomes its own binding in a reserved high range (Godot's binding
 // numbering is dense, so consecutive slots after the array's binding

@@ -36,6 +36,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/marshalls.h"
+#include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "core/templates/safe_refcount.h"
 #include "core/templates/hash_set.h"
@@ -49,7 +50,7 @@ bool RenderingShaderContainerWebGPU::_compress_wgsl(const uint8_t *p_code, uint3
 	return true;
 }
 
-const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 2;
+const uint32_t RenderingShaderContainerWebGPU::FORMAT_VERSION = 3;
 
 // Runs the Tint binary. Shaders bake on many worker threads at once, and a
 // process occasionally fails to spawn under that load ("Could not create
@@ -330,11 +331,103 @@ static bool _wgsl_storage_textures_supported(const String &p_text) {
 	return true;
 }
 
+// Where a vertex stage's WGSL declares what it returns, or a fragment stage's
+// what it takes. False for a stage that passes nothing between the two.
+static bool _find_stage_interface(const char *p_wgsl, const char *&r_begin, const char *&r_end) {
+	const char *vertex = strstr(p_wgsl, "@vertex");
+	if (vertex != nullptr) {
+		const char *arrow = strstr(vertex, "->");
+		const char *body = arrow != nullptr ? strchr(arrow, '{') : nullptr;
+		if (body == nullptr) {
+			return false;
+		}
+		const CharString result = ("struct " + String::utf8(arrow + 2, body - arrow - 2).strip_edges() + " {").utf8();
+		r_begin = strstr(p_wgsl, result.get_data());
+		r_end = r_begin != nullptr ? strchr(r_begin, '}') : nullptr;
+		return r_end != nullptr;
+	}
+	r_begin = strstr(p_wgsl, "@fragment");
+	const char *body = r_begin != nullptr ? strchr(r_begin, '{') : nullptr;
+	if (body == nullptr) {
+		return false;
+	}
+	const char *arrow = strstr(r_begin, "->");
+	r_end = arrow != nullptr && arrow < body ? arrow : body;
+	return true;
+}
+
+int RenderingShaderContainerWebGPU::count_inter_stage_values(const char *p_wgsl) {
+	const char *begin = nullptr;
+	const char *end = nullptr;
+	if (!_find_stage_interface(p_wgsl, begin, end)) {
+		return 0;
+	}
+	int count = 0;
+	for (const char *at = strstr(begin, "@location("); at != nullptr && at < end; at = strstr(at + 1, "@location(")) {
+		count = MAX(count, atoi(at + 10) + 1); // Holes count, too.
+	}
+	if (*begin == '@') { // The fragment stage.
+		for (const char *builtin : { "@builtin(front_facing)", "@builtin(sample_index)", "@builtin(sample_mask)" }) {
+			const char *at = strstr(begin, builtin);
+			count += at != nullptr && at < end ? 1 : 0;
+		}
+	}
+	return count;
+}
+
+// What spirv_preprocess::pack_stage_interface() does to SPIR-V, for the WGSL of
+// a stage that was translated without knowing the other one.
+static void _renumber_stage_interface(PackedByteArray &r_wgsl, const Vector<uint32_t> &p_packed) {
+	PackedByteArray text = r_wgsl;
+	text.push_back(0);
+	const char *from = (const char *)text.ptr();
+	const char *begin = nullptr;
+	const char *end = nullptr;
+	if (!_find_stage_interface(from, begin, end)) {
+		return;
+	}
+	PackedByteArray renumbered;
+	const auto append = [&renumbered](const char *p_from, const char *p_to) {
+		const int64_t size = renumbered.size();
+		renumbered.resize(size + (p_to - p_from));
+		memcpy(renumbered.ptrw() + size, p_from, p_to - p_from);
+	};
+	for (const char *at = strstr(begin, "@location("); at != nullptr && at < end; at = strstr(at, "@location(")) {
+		at += 10;
+		const int location = atoi(at);
+		ERR_FAIL_INDEX(location, p_packed.size());
+		append(from, at);
+		const CharString number = itos(p_packed[location]).utf8();
+		append(number.get_data(), number.get_data() + number.length());
+		while (is_digit(*at)) {
+			at++;
+		}
+		from = at;
+	}
+	append(from, (const char *)text.ptr() + r_wgsl.size());
+	r_wgsl = renumbered;
+}
+
 // Takes the WGSL that the run-time compiler made of the same SPIR-V.
 bool RenderingShaderContainerWebGPU::_set_code_from_wgsl(const ReflectShader &p_shader) {
 	const LocalVector<ReflectShaderStage> &spirv_stages = p_shader.shader_stages;
 	shaders.resize(spirv_stages.size());
 	native_shaders.resize(spirv_stages.size());
+	// The compiler sees one stage at a time, so that it can share and store
+	// them one by one. What needs both stages is done here.
+	const ReflectShaderStage *vertex = nullptr;
+	const ReflectShaderStage *fragment = nullptr;
+	for (const ReflectShaderStage &stage : spirv_stages) {
+		if (stage.shader_stage == RDC::SHADER_STAGE_VERTEX) {
+			vertex = &stage;
+		} else if (stage.shader_stage == RDC::SHADER_STAGE_FRAGMENT) {
+			fragment = &stage;
+		}
+	}
+	Vector<uint32_t> packed_locations;
+	if (vertex != nullptr && fragment != nullptr) {
+		packed_locations = spirv_preprocess::get_packed_stage_locations(vertex->spirv_data(), fragment->spirv_data());
+	}
 	for (uint32_t i = 0; i < spirv_stages.size(); i++) {
 		PackedByteArray wgsl = translated_wgsl[spirv_stages[i].shader_stage];
 		ERR_FAIL_COND_V_MSG(wgsl.is_empty(), false,
@@ -342,6 +435,9 @@ bool RenderingShaderContainerWebGPU::_set_code_from_wgsl(const ReflectShader &p_
 		shaders.write[i].shader_stage = spirv_stages[i].shader_stage;
 		if (!_finalize_wgsl(wgsl)) {
 			return false;
+		}
+		if (!packed_locations.is_empty()) {
+			_renumber_stage_interface(wgsl, packed_locations);
 		}
 		// The exporter removes the lines that browsers report as "code is
 		// unreachable" (see _drop_unreachable_returns), for which it needs Tint
@@ -374,8 +470,22 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 	const LocalVector<ReflectShaderStage> &spirv_stages = p_shader.shader_stages;
 	shaders.resize(spirv_stages.size());
 	native_shaders.resize(spirv_stages.size());
+	LocalVector<Vector<uint8_t>> modules;
+	int vertex_stage = -1;
+	int fragment_stage = -1;
 	for (uint32_t i = 0; i < spirv_stages.size(); i++) {
-		Vector<uint8_t> spirv = spirv_stages[i].spirv_data();
+		modules.push_back(spirv_stages[i].spirv_data());
+		if (spirv_stages[i].shader_stage == RDC::SHADER_STAGE_VERTEX) {
+			vertex_stage = i;
+		} else if (spirv_stages[i].shader_stage == RDC::SHADER_STAGE_FRAGMENT) {
+			fragment_stage = i;
+		}
+	}
+	if (vertex_stage >= 0 && fragment_stage >= 0) {
+		spirv_preprocess::pack_stage_interface(modules[vertex_stage], modules[fragment_stage]);
+	}
+	for (uint32_t i = 0; i < spirv_stages.size(); i++) {
+		Vector<uint8_t> spirv = modules[i];
 		// Stages that use subgroup ops can additionally be translated
 		// natively (WGSL `enable subgroups`) when a translator that reads
 		// them is configured.
@@ -524,6 +634,24 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 			return false;
 		}
 		_drop_unreachable_returns(wgsl, tint_path, spirv_path);
+		{
+			// Phones allow 16, desktops up to 28. A pipeline over the limit is
+			// invalid, and the material is then drawn blank white.
+			constexpr int PHONE_LIMIT = 16;
+			PackedByteArray text = wgsl;
+			text.push_back(0);
+			const int values = count_inter_stage_values((const char *)text.ptr());
+			if (values > PHONE_LIMIT) {
+				static Mutex reported_mutex;
+				static HashSet<String> reported;
+				const String name = String::utf8(shader_name.get_data()).get_slicec(':', 0);
+				MutexLock lock(reported_mutex);
+				if (!reported.has(name)) {
+					reported.insert(name);
+					WARN_PRINT(vformat("Phones cannot draw a material of shader '%s': it passes %d values from vertex() to fragment(), and they allow %d, which include the normal, UV and color the engine passes itself. Compute them in fragment() or pack several into one varying.", name, values, PHONE_LIMIT));
+				}
+			}
+		}
 		if (!_store_wgsl(wgsl, shader)) {
 			return false;
 		}

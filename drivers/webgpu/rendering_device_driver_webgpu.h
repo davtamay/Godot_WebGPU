@@ -217,6 +217,9 @@ private:
 		// Color targets without a matching fragment output must have an empty
 		// write mask (Vulkan tolerates the mismatch, WebGPU validates it).
 		uint32_t fragment_output_mask = 0;
+		// Passes more from vertex to fragment than this device allows; never
+		// drawn, because one invalid pipeline loses the whole frame.
+		bool over_inter_stage_limit = false;
 		// Sampler bindings the WGSL declares as sampler_comparison; binding a
 		// comparison sampler anywhere else needs a plain substitute.
 		HashSet<uint64_t> comparison_declared_bindings;
@@ -756,6 +759,17 @@ private:
 	WGPUSampler nonfiltering_substitute_sampler = nullptr;
 	HashSet<uint64_t> comparison_samplers;
 	WGPUSampler _get_nonfiltering_sampler();
+	// Mip biases of the samplers that have one, and the uniform buffers that
+	// carry them to the shaders (SAMPLER_BIAS_BINDING). Contents never change
+	// and few combinations exist, so uniform sets share the buffers.
+	HashMap<uint64_t, float> sampler_lod_biases;
+	struct SamplerBiasBuffer {
+		float biases[WebGPUBakePasses::SAMPLER_BIAS_COUNT] = {};
+		WGPUBuffer buffer = nullptr;
+	};
+	LocalVector<SamplerBiasBuffer> sampler_bias_buffers;
+	void _free_sampler_bias_buffers();
+	WGPUBuffer _get_sampler_bias_buffer(VectorView<BoundUniform> p_uniforms);
 	WGPUTexture placeholder_float_texture = nullptr;
 	WGPUTextureView placeholder_float_view = nullptr;
 	WGPUTextureView _get_placeholder_float_view();

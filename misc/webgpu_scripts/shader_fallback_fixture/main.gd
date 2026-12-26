@@ -10,6 +10,9 @@ extends Node3D
 var absent := false
 
 const LIT := "shader_type spatial;\nuniform float strength = 0.5;\nvoid vertex() { VERTEX *= 0.9 + 0.1 * strength; }\nvoid fragment() { ALBEDO = vec3(%s) * (0.5 + 0.5 * step(0.5, fract(UV.x * 4.0))); ROUGHNESS = strength; }\n"
+# As many values of its own as a phone lets a shader pass to fragment(), and a
+# texture whose mip levels differ in color: a wrong value or level shows.
+const FULL := "shader_type spatial;\nrender_mode unshaded;\nuniform sampler2D levels : filter_linear_mipmap;\nvarying vec4 a;\nvarying vec3 b;\nvarying mat3 c;\nvarying float d[2];\nvarying flat int e;\nvoid vertex() { a = vec4(1.0, 2.0, 3.0, VERTEX.x); b = vec3(4.0); c = mat3(vec3(7.0), vec3(8.0), vec3(9.0)); d[0] = 10.0; d[1] = 11.0; e = 12; }\nvoid fragment() { float wrong = distance(a.xyz, vec3(1.0, 2.0, 3.0)) + distance(b, vec3(4.0)) + distance(c[0], vec3(7.0)) + distance(c[1], vec3(8.0)) + distance(c[2], vec3(9.0)) + abs(d[0] - 10.0) + abs(d[1] - 11.0) + abs(float(e) - 12.0); ALBEDO = wrong > 0.01 ? vec3(0.0, 1.0, 0.0) : texture(levels, UV).rgb; }\n"
 const CANVAS := "shader_type canvas_item;\nvoid fragment() { COLOR = vec4(UV, 0.0, 1.0); }\n"
 const SKY := "shader_type sky;\nvoid sky() { COLOR = mix(vec3(0.1, 0.2, 0.3), vec3(0.2, 0.4, 0.8), EYEDIR.y * 0.5 + 0.5); }\n"
 const FOG := "shader_type fog;\nvoid fog() { DENSITY = 0.4; ALBEDO = vec3(1.0, 0.4, 0.8); EMISSION = vec3(0.1, 0.0, 0.05); }\n"
@@ -80,6 +83,10 @@ func _ready() -> void:
 	var covered := _add(SphereMesh.new(), Vector3(2.8, 0, 0), baked)
 	covered.material_overlay = null if absent else tint
 
+	var full := _material(FULL)
+	full.set_shader_parameter("levels", _levels())
+	_add(BoxMesh.new(), Vector3(2.8, 1.5, 0), full)
+
 	var fog := FogVolume.new()
 	fog.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
 	fog.size = Vector3(1.2, 1.2, 1.2)
@@ -116,6 +123,19 @@ func _ready() -> void:
 	short_lived.queue_free()
 	changed.shader.code = LIT % "0.9, 0.6, 0.1"
 	print("FIXTURE READY")
+
+
+# A texture with one color per mip level.
+func _levels() -> ImageTexture:
+	var data := PackedByteArray()
+	var size := 256
+	var level := 0
+	while size > 0:
+		for i in size * size:
+			data.append_array([255 if level & 1 else 60, 255 if level & 2 else 60, 255 if level & 4 else 60, 255])
+		size /= 2
+		level += 1
+	return ImageTexture.create_from_image(Image.create_from_data(256, 256, true, Image.FORMAT_RGBA8, data))
 
 
 func _shader(code: String) -> Shader:

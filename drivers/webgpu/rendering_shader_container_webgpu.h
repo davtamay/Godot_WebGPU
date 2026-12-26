@@ -67,6 +67,10 @@ public:
 	// Run time only: the WGSL of each stage, before _finalize_wgsl().
 	PackedByteArray translated_wgsl[RDC::SHADER_STAGE_MAX];
 
+	// How many values a stage's WGSL passes to or takes from the other stage,
+	// as WebGPU counts them for maxInterStageShaderVariables.
+	static int count_inter_stage_values(const char *p_wgsl);
+
 protected:
 	virtual uint32_t _format() const override;
 	virtual uint32_t _format_version() const override;

@@ -209,3 +209,49 @@ pipeline list.
 - The device check (`testbed/devcheck`, outside this repository) runs a set
   of rendering cases on any phone and reports pixel mismatches against
   desktop reference colours.
+
+## Phones reject shaders that desktops accept
+
+A phone passes at most 16 values between the vertex and fragment stage, a desktop up to
+28. Of these a lit material uses about 5 itself (position, instance, normal, UV, UV2) and
+a normal-mapped one with vertex colors 8, which leaves a custom shader 8 or more varyings.
+A material beyond the limit is not drawn there, with one error in the console. The export
+warns: "Phones cannot draw a material of shader ...". Compute in `fragment()`, or pack
+several numbers into one `vec4`.
+
+## Hair, fur and leaves in two passes
+
+`ALPHA_ANTIALIASING_EDGE` (Alpha Antialiasing in a StandardMaterial3D) moves an alpha
+scissor material to the transparent pass. Nothing sorts or hides its layers by depth there,
+so every card of a hairstyle is lit, and gaps appear where cards draw in the wrong order.
+Draw it in two passes instead:
+
+1. The solid middle: `ALPHA_SCISSOR_THRESHOLD` around 0.6 and no alpha antialiasing. The
+   depth prepass sorts it and each pixel is lit once.
+2. Its `next_pass`: the same, blended, with `depth_draw_never` and `shadows_disabled`, and
+   `discard` before lighting where the first pass drew or nothing is left to draw.
+
+A blended material of mostly empty cards (brows, lashes) should `discard` below an alpha of
+0.04 as well: an invisible pixel costs as much light as a visible one. Both shaders are in
+`misc/webgpu_scripts/metahuman_benchmark/godot/mat`.
+
+## Touch and mouse together
+
+Godot also sends made-up mouse events for touches. A script that handles both kinds must
+skip events whose `device` is `InputEvent.DEVICE_ID_EMULATION`, or every drag counts twice.
+
+## Faster loading
+
+- Turn on **Fast Start** in the Web preset. Copy `wasm-split` and `wasm-dis` (Emscripten's
+  `upstream/bin`) next to the editor and export. Open the export with `?recordengine`, play
+  the first minute, press the button, put the file into the project folder and export
+  again. The engine then starts with about half of itself while the rest arrives, and loads
+  your project once it is whole. Record on a desktop and on a phone; every
+  `web_engine*.recording` counts. Changing the game needs no new recording. Record again
+  after an engine update (the export says so), or when the console says that a device
+  started over: move the old recordings out of the project first, or the export has no
+  recorder.
+- Build an engine for your game: `misc/webgpu_scripts/build-web-profiled.sh`.
+- Without threads, opaque WebP images are unpacked by the browser while the game downloads.
+- Browsers may not keep very large files. See `webgpu-metahuman-benchmark.md` for a page
+  that keeps them itself and for splitting the engine.

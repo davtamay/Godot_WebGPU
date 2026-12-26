@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const read = name => fs.readFileSync(new URL('../../platform/web/js/engine/' + name, import.meta.url), 'utf8');
-const source = read('startup.js') + '\n' + read('preloader.js') + '\nthis.Startup=WebGPUStartup; this.Preload=Preloader;';
+const source = read('startup.js') + '\n' + read('first_images.js') + '\n' + read('preloader.js') + '\nthis.Startup=WebGPUStartup; this.Preload=Preloader;';
 async function test({ gpu = true, raw = true, failure = false } = {}) {
     let controller;
     const response = new Response(new ReadableStream({ start(c) { controller = c; } }), { headers: { 'Content-Type': 'application/wasm' } });

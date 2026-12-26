@@ -3,10 +3,10 @@ index 0995739..e157a4e 100644
 --- a/drivers/webgpu/rendering_shader_container_webgpu.cpp
 +++ b/drivers/webgpu/rendering_shader_container_webgpu.cpp
 @@ -339,6 +339,7 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
- 	native_shaders.resize(spirv_stages.size());
+ 	}
  	for (uint32_t i = 0; i < spirv_stages.size(); i++) {
- 		Vector<uint8_t> spirv = spirv_stages[i].spirv_data();
-+		const String corpus_key = String::hex_encode_buffer(spirv.ptr(), 0) + itos(hash_murmur3_buffer(spirv.ptr(), spirv.size())) + "_" + itos(spirv.size());
+ 		Vector<uint8_t> spirv = modules[i];
++		const String corpus_key = itos(hash_murmur3_buffer(spirv.ptr(), spirv.size())) + "_" + itos(spirv.size());
  		// Stages that use subgroup ops can additionally be translated
  		// natively (WGSL `enable subgroups`) when a translator that reads
  		// them is configured.

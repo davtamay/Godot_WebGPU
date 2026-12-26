@@ -1,0 +1,16 @@
+[gd_resource type="ShaderMaterial" load_steps=5 format=3]
+
+[ext_resource type="Shader" path="res://mat/skin.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://tex/body_color.png" id="2"]
+[ext_resource type="Texture2D" path="res://tex/body_rough.png" id="3"]
+[ext_resource type="Texture2D" path="res://tex/body_normal.png" id="4"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/albedo_map = ExtResource("2")
+shader_parameter/roughness_map = ExtResource("3")
+shader_parameter/normal_map = ExtResource("4")
+shader_parameter/roughness_scale = 0.95
+shader_parameter/normal_scale = 0.75
+shader_parameter/specular_level = 0.45
+shader_parameter/scatter_mm = Vector3(5, 1.9, 1)

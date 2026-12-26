@@ -126,4 +126,26 @@ Vector<uint8_t> unwrap_multisampled_sampled_images(const Vector<uint8_t> &p_byte
 // textures in only a few formats).
 Vector<uint8_t> sample_read_only_storage_images(const Vector<uint8_t> &p_bytes);
 
+// Apply the mip bias of the standalone samplers of set p_set in fragment
+// stages, since WebGPU samplers have none. The biases come from a uniform
+// buffer of p_max_binding floats at (p_set, p_buffer_binding), indexed by the
+// sampler's own binding, which the driver fills from the samplers it binds.
+// Like a sampler bias in Vulkan it reaches implicit, explicit and gradient
+// lookups. Left alone: samplers at or above p_max_binding, the engine's
+// samplers without mipmaps, comparison lookups and handles that arrive as
+// function parameters.
+Vector<uint8_t> apply_sampler_lod_bias(const Vector<uint8_t> &p_bytes, uint32_t p_set, uint32_t p_buffer_binding, uint32_t p_max_binding);
+
+// Number the values a vertex stage hands to its fragment stage without gaps.
+// The engine's shaders reserve a fixed location for everything any variant may
+// pass, but WebGPU limits the highest location, and phones allow only 16:
+// a material could add a single varying of its own. Both stages change
+// together or, when a type cannot be measured, not at all.
+void pack_stage_interface(Vector<uint8_t> &r_vertex, Vector<uint8_t> &r_fragment);
+
+// The numbers pack_stage_interface() would give, by the number each location
+// has now; empty where it would change nothing. For stages that were
+// translated apart, whose WGSL is numbered afterwards.
+Vector<uint32_t> get_packed_stage_locations(const Vector<uint8_t> &p_vertex, const Vector<uint8_t> &p_fragment);
+
 } // namespace spirv_preprocess

@@ -7,7 +7,10 @@
 // has to reproduce the SPIR-V byte for byte. Tint does not fix the order of
 // the functions it writes (two exports differ the same way), so the WGSL has
 // to be equal after canonical(), which follows the declarations from the entry
-// point and renames identifiers by first use. Exits 1 otherwise.
+// point and renames identifiers by first use. The exporter also numbers what a
+// vertex stage passes to its fragment stage without gaps, for which it needs both;
+// at run time the engine does that afterwards. So those numbers are compared by
+// their order. Exits 1 otherwise.
 
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -89,6 +92,16 @@ function canonical(wgsl) {
 	return `${out.join(' ')}\n${rest.join('\n')}`;
 }
 
+// The locations between the two stages, replaced by their rank.
+function rankLocations(wgsl) {
+	const result = wgsl.match(/@vertex[^{]*->\s*(\w+)\s*\{/);
+	const part = wgsl.includes('@vertex') ? result && new RegExp(`struct ${result[1]} \\{[^}]*\\}`) : /@fragment[^{]*?(?=->|\{)/;
+	return part ? wgsl.replace(part, (declared) => {
+		const numbers = [...declared.matchAll(/@location\((\d+)/g)].map((match) => Number(match[1])).sort((a, b) => a - b);
+		return declared.replace(/@location\((\d+)/g, (_, number) => `@location(${numbers.indexOf(Number(number))}`);
+	}) : wgsl;
+}
+
 // Everything the engine binds by number: resources with their address space and
 // type (structs spelled out), and the ids of pipeline constants.
 function layout(wgsl) {
@@ -140,14 +153,15 @@ for (const entry of entries) {
 		writeFileSync(path.join(output, path.basename(entry.wgsl)), wgsl);
 	}
 	const sameSpirv = createHash('sha256').update(spirv).digest('hex') === entry.spirv_sha256;
-	const sameWgsl = createHash('sha256').update(wgsl).digest('hex') === entry.wgsl_sha256;
+	const text = rankLocations(wgsl.toString());
+	const reference = rankLocations(readFileSync(path.resolve(corpus, entry.wgsl), 'utf8'));
+	const sameWgsl = text === reference;
 	tally.spirv_equal += sameSpirv;
-	const reference = readFileSync(path.resolve(corpus, entry.wgsl), 'utf8');
-	const rows = layout(wgsl.toString());
+	const rows = layout(text);
 	const sameLayout = rows.join('\n') === layout(reference).join('\n');
 	tally.bindings += rows.length;
 	tally.layout_equal += sameLayout;
-	const reordered = !sameWgsl && canonical(wgsl.toString()) === canonical(reference);
+	const reordered = !sameWgsl && canonical(text) === canonical(reference);
 	tally.wgsl_equal += sameWgsl;
 	tally.wgsl_reordered += reordered;
 	if (!sameSpirv || !sameLayout || (!sameWgsl && !reordered)) {

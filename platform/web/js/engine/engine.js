@@ -44,7 +44,7 @@ const Engine = (function () {
 	Engine.load = function (basePath, size) {
 		if (loadPromise == null) {
 			loadPath = basePath;
-			loadPromise = preloader.loadPromise(`${loadPath}.wasm`, size, true);
+			loadPromise = preloader.loadPromise(`${loadPath}${WebSplitEngine.isRecording() ? '.recorder' : ''}.wasm`, size, true);
 			requestAnimationFrame(preloader.animateProgress);
 		}
 		return loadPromise;
@@ -334,7 +334,7 @@ const Engine = (function () {
 				preloader.setProgressFunc(onProgress);
 				initPromise = this.config.experimentalWebGPU
 					? WebGPUStartup['init'](this.config, loadPath, loadPromise, devicePromise, function (response, error) {
-						return preloader.recoverResponse(response, error, `${loadPath}.wasm`, me.config.fileSizes[`${loadPath}.wasm`]).then(function (bytes) {
+						return preloader.recoverResponse(response, error, `${loadPath}${WebSplitEngine.isRecording() ? '.recorder' : ''}.wasm`, me.config.fileSizes[`${loadPath}.wasm`]).then(function (bytes) {
 							if (!me.config.unloadAfterInit) {
 								// Retain recovered bytes, not the interrupted response,
 								// when the caller explicitly requests reusable loading.
@@ -407,8 +407,13 @@ const Engine = (function () {
 				this.config.update(override);
 				const me = this;
 				return me.init().then(function () {
+					if (WebSplitEngine.first) {
+						WebSplitEngine.prepare(me.config);
+					}
 					// A build without WebGPU needs the whole pack.
 					return me.rtenv && !me.rtenv['streamToFS'] ? preloader.streamed : null;
+				}).then(function () {
+					return WebFirstImages.ready();
 				}).then(function () {
 					if (!me.rtenv) {
 						return Promise.reject(new Error('The engine must be initialized before it can be started'));
@@ -446,15 +451,29 @@ const Engine = (function () {
 						preloader.preloadedFiles.length = 0; // Clear memory
 						WebGPUStartup['mark']('copy_to_fs_end');
 						WebGPUStartup['mark']('main_start');
+						const rest = WebSplitEngine.first && !WebSplitEngine.hasJoined ? WebSplitEngine.join(me.config) : null;
+						if (rest && me.rtenv['holdGame']) {
+							me.rtenv['holdGame']();
+						}
 						me.rtenv['callMain'](me.config.args);
 						WebGPUStartup['mark']('main_returned');
 						const streamed = preloader.streamed;
 						preloader.streamed = null;
-						// The engine loads the scene once its pack is whole.
-						(streamed || Promise.resolve()).then(function () {
-							if (streamed && me.rtenv && me.rtenv['streamedToFS']) {
+						// The engine loads the project once its pack and the engine are whole.
+						Promise.all([streamed, rest]).then(function () {
+							if (streamed) {
 								WebGPUStartup['mark']('main_pack_complete');
+							}
+							if ((streamed || rest) && me.rtenv && me.rtenv['streamedToFS']) {
 								me.rtenv['streamedToFS']();
+							}
+							// It does so in its next frame, which comes before this one.
+							return rest ? new Promise(function (loaded) {
+								requestAnimationFrame(loaded);
+							}) : null;
+						}).then(function () {
+							if (window['__godotFirstImages']) {
+								window['__godotFirstImages']['finish']();
 							}
 							if (me.rtenv) {
 								removeFullscreenListeners = me.config.installFullscreenOnInteraction();
@@ -465,6 +484,11 @@ const Engine = (function () {
 							resolve();
 						}).catch(reject);
 					});
+				}).catch(function (error) {
+					if (WebSplitEngine.missed(error)) {
+						return new Promise(function () {}); // The page reloads.
+					}
+					throw error;
 				});
 			},
 
@@ -494,6 +518,9 @@ const Engine = (function () {
 				const me = this;
 				const share = this.config.experimentalWebGPU && navigator['gpu'] ? WEBGPU_DOWNLOAD_SHARE : 1;
 				return GodotBackgroundDownload.prepare(this.config, share).then(function () {
+					if (me.config.engineRest && !WebSplitEngine.isRecording()) {
+						WebSplitEngine.prepare(me.config).catch(function () {}); // join() tries again.
+					}
 					return Promise.all([
 						me.init(exe),
 						me.preloadMainPack(pack),

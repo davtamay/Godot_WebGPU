@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CoolGuy, a MetaHuman in WebGPU</title>
+<meta name="claude:search" content="A real-time 3D character viewer: a man with a platinum faux-hawk, moustache and a black shirt with teal trim, made with MetaHuman and drawn by the Godot engine through WebGPU. Turn him with a finger, pinch to zoom, and read the frame rate and GPU time. Also known as a phone rendering benchmark or tech demo.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+html, body { margin: 0; height: 100%; background: #07080a; overflow: hidden; touch-action: none; color: #e9edf2; font: 16px/1.45 system-ui, sans-serif; }
+canvas { display: block; outline: none; }
+#status { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #07080a; padding: 24px; text-align: center; }
+#status h1 { font-size: 34px; line-height: 1.05; margin: 0; }
+#status-progress-label { margin: 0; max-width: 34ch; white-space: pre-line; color: #b9c2cd; }
+progress { width: min(280px, 70vw); height: 8px; accent-color: #35d6d0; }
+#test { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 12px 22px; min-width: 190px; border: 1px solid #ffffff40; border-radius: 999px; background: #10151bcc; color: #e9edf2; font: inherit; }
+#test:disabled { opacity: 0.75; }
+</style>
+</head>
+<body>
+<canvas id="canvas">Your browser does not support the canvas tag.</canvas>
+<button id="test" type="button" hidden>Speed test</button>
+<div id="status" role="status">
+	<h1>CoolGuy</h1>
+	<progress id="status-progress" max="1" value="0"></progress>
+	<span id="status-progress-label">Downloading</span>
+</div>
+<script>
+// The engine offers its speed test here and says how far it is.
+{
+	const button = document.getElementById('test');
+	window.coolguyTest = (text) => {
+		button.hidden = false;
+		button.textContent = text;
+		button.disabled = text !== 'Speed test';
+	};
+	button.addEventListener('click', () => {
+		button.disabled = true;
+		window.coolguyTestWanted = true;
+	});
+}
+// The engine asks for index.wasm and index.pck. Both are stored with Brotli, so unpack them
+// on the way in and count what arrives for the bar.
+{
+	const packed = { 'index.wasm': ['engine.bin', 'application/wasm'], 'index.pck': ['scene', 'application/octet-stream'], 'pipelines.pack': ['pipelines.bin', 'application/octet-stream'] };
+	// Name, size and fingerprint of what is stored; a changed file has a new fingerprint.
+	const files = FILES_JSON;
+	let total = files['engine.bin'][0] + files['scene.bin'][0] + files['pipelines.bin'][0];
+	const realFetch = window.fetch.bind(window);
+	// The engine comes in two parts, cut by which functions a recorded run used. engine.bin
+	// starts the scene; rest.bin holds everything else and joins as soon as that is done.
+	// Should the scene need the rest sooner, the page starts over and waits for both.
+	const WHOLE = 'coolguy-whole-engine';
+	const whole = (() => {
+		try {
+			return sessionStorage.getItem(WHOLE) === '1' || location.search.includes('whole');
+		} catch (error) {
+			return location.search.includes('whole');
+		}
+	})();
+	let first = null;
+	let joined = null;
+	const bar = document.getElementById('status-progress');
+	const note = document.getElementById('status-progress-label');
+	const times = window.coolguyTimes = {};
+	let received = 0;
+	// This device keeps the files it downloaded, so the next visit starts from them. The
+	// browser's own cache leaves out files this large.
+	const shelf = (async () => await caches.open('coolguy-files'))().catch(() => null);
+	const place = (file) => new URL(`kept/${file}-${files[file][1]}`, location.href).href;
+	const fresh = {};
+	const open = async (file) => {
+		const kept = await shelf.then((s) => s && s.match(place(file))).catch(() => null);
+		if (kept) {
+			run.kept.push(file);
+			return kept;
+		}
+		const response = await realFetch(file);
+		if (!response.ok) {
+			throw new Error(`Could not download ${file} (${response.status}).`);
+		}
+		const chunks = [];
+		return new Response(response.body.pipeThrough(new TransformStream({
+			transform(chunk, out) {
+				chunks.push(chunk);
+				out.enqueue(chunk);
+			},
+			flush() {
+				fresh[file] = chunks;
+			},
+		})));
+	};
+	const keepFiles = async () => {
+		const s = await shelf;
+		if (!s) {
+			return;
+		}
+		const wanted = Object.keys(files).map(place);
+		for (const old of await s.keys()) {
+			if (!wanted.includes(old.url)) {
+				await s.delete(old);
+			}
+		}
+		for (const file of Object.keys(fresh)) {
+			const chunks = fresh[file];
+			delete fresh[file];
+			await s.put(place(file), new Response(new Blob(chunks)));
+			run.stored.push(file);
+		}
+	};
+	const store = (async () => {
+		if (!window.claude) {
+			return null;
+		}
+		const [db, assets] = await Promise.all([window.claude.use('db'), window.claude.use('assets')]);
+		return db ? { db, assets } : null;
+	})().catch(() => null);
+	// Keep what this device measured beside the page: the timings, and once the scene
+	// is up, the list of shaders it used, so a later version can prepare them early.
+	const run = { started: new Date().toISOString(), engine: 'godot', browser: navigator.userAgent, screen: `${innerWidth} x ${innerHeight} at ${devicePixelRatio}` };
+	const name = `runs/godot-${Date.now()}`;
+	let queue = Promise.resolve();
+	// The engine reports a rejected shader only in the console, and then draws a blank
+	// material. Keep those messages with the numbers so a device can tell on itself.
+	run.errors = [];
+	run.kept = [];
+	run.stored = [];
+	for (const level of ['error', 'warn']) {
+		const print = console[level].bind(console);
+		console[level] = (...parts) => {
+			if (run.errors.length < 30) {
+				run.errors.push(parts.join(' ').slice(0, 300));
+			}
+			print(...parts);
+		};
+	}
+	run.whole = whole;
+	// The second part is fetched and compiled by a worker: the page's own thread is busy
+	// starting the engine, and the part should be ready the moment that is done.
+	const REST_WORKER = `onmessage = async ({ data: { url, place } }) => {
+		try {
+			const shelf = await caches.open('coolguy-files').catch(() => null);
+			let response = shelf && await shelf.match(place);
+			const kept = !!response;
+			if (!kept) {
+				response = await fetch(url);
+				if (!response.ok) {
+					throw new Error('HTTP ' + response.status);
+				}
+			}
+			const copy = kept ? null : response.clone();
+			const code = await WebAssembly.compileStreaming(new Response(response.body.pipeThrough(new DecompressionStream('gzip')), { headers: { 'Content-Type': 'application/wasm' } }));
+			postMessage({ code, kept });
+			if (copy && shelf) {
+				await shelf.put(place, new Response(await copy.blob())).catch(() => {});
+			}
+			close();
+		} catch (error) {
+			postMessage({ error: String(error) });
+		}
+	};`;
+	const compileRest = async () => {
+		const response = await open('rest.bin');
+		return WebAssembly.compileStreaming(new Response(response.body.pipeThrough(new DecompressionStream('gzip')), { headers: { 'Content-Type': 'application/wasm' } }));
+	};
+	let restCode = null;
+	const prepareRest = () => {
+		restCode = restCode || new Promise((resolve, reject) => {
+			times.rest_start = performance.now();
+			const source = URL.createObjectURL(new Blob([REST_WORKER], { type: 'text/javascript' }));
+			const worker = new Worker(source);
+			worker.onmessage = ({ data }) => {
+				if (data.error) {
+					reject(new Error(data.error));
+				} else {
+					(data.kept ? run.kept : run.stored).push('rest.bin');
+					resolve(data.code);
+				}
+			};
+			worker.onerror = () => reject(new Error('no worker'));
+			worker.postMessage({ url: new URL('rest.bin', location.href).href, place: place('rest.bin') });
+		}).catch((error) => {
+			run.rest = `without a worker: ${error.message}`;
+			return compileRest();
+		});
+		restCode.catch(() => {});
+		return restCode;
+	};
+	const joinRest = () => {
+		joined = joined || (async () => {
+			await WebAssembly.instantiate(await prepareRest(), { primary: first.exports });
+			times.rest_joined = performance.now();
+			setTimeout(() => keepFiles().catch((error) => {
+				run.shelf = String(error);
+			}), 500);
+		})();
+		return joined;
+	};
+	for (const name of ['instantiate', 'instantiateStreaming']) {
+		const real = WebAssembly[name].bind(WebAssembly);
+		WebAssembly[name] = async (...parts) => {
+			const result = await real(...parts);
+			const instance = result.instance || result;
+			if (!first && Object.keys(instance.exports).some((key) => key.startsWith('%'))) {
+				first = instance;
+				if (whole) {
+					await joinRest();
+				}
+			}
+			return result;
+		};
+	}
+	// A call into the part that has not joined yet stops the engine with a RuntimeError.
+	window.coolguyMissed = (error) => {
+		if (whole || times.rest_joined || !(error instanceof WebAssembly.RuntimeError)) {
+			return false;
+		}
+		try {
+			sessionStorage.setItem(WHOLE, '1');
+		} catch (problem) {
+			return false;
+		}
+		window.coolguySave({ missed: String(error.stack || error).slice(0, 1500) });
+		Promise.race([queue, new Promise((done) => setTimeout(done, 1500))]).then(() => location.reload());
+		return true;
+	};
+	window.addEventListener('error', (event) => window.coolguyMissed(event.error));
+	window.addEventListener('unhandledrejection', (event) => window.coolguyMissed(event.reason));
+	window.coolguyJoinRest = () => joinRest().catch((error) => {
+		// Offline for a moment: try again rather than leave the engine incomplete.
+		run.errors.push(`rest: ${error.message}`);
+		joined = null;
+		restCode = null;
+		setTimeout(window.coolguyJoinRest, 3000);
+	});
+	window.coolguySave = (data) => {
+		Object.assign(run, data, { network: performance.getEntriesByType('resource').map((e) => [e.name.split('/').pop().split('?')[0], e.transferSize, Math.round(e.startTime), Math.round(e.responseEnd)]).map(String), times: { ...times }, startup: JSON.parse(JSON.stringify(window.__godotWebGPUStartup || {})), images: { ...(window.__godotFirstImages || {}).stats }, prepared: JSON.parse(JSON.stringify(window.__godotWebGPUPackStats || {})) });
+		queue = queue.then(async () => {
+			const place = await store;
+			if (!place) {
+				return;
+			}
+			if (!run.features) {
+				const adapter = await navigator.gpu.requestAdapter();
+				Object.assign(run, { features: [...adapter.features].sort(), gpu: `${adapter.info.vendor} ${adapter.info.architecture}`, canvas: navigator.gpu.getPreferredCanvasFormat() });
+			}
+			if (place.assets && !run.recording && window.__godotWebGPUGetPipelineRecording) {
+				const text = JSON.stringify(window.__godotWebGPUGetPipelineRecording());
+				run.recording = (await place.assets.upload(new Blob([text], { type: 'application/json' }))).id;
+			}
+			await place.db.doc(name).set(JSON.parse(JSON.stringify(run)));
+		}).catch((error) => {
+			run.problem = String(error && error.message || error);
+			return store.then((place) => place && place.db.doc(name).set(JSON.parse(JSON.stringify(run)))).catch(() => {});
+		});
+	};
+	if (RECORD) {
+		try {
+			history.replaceState(null, '', `${location.pathname}?recordpipelines=prepare`);
+		} catch (error) {
+			run.problem = `not recording: ${error.message}`;
+		}
+	}
+	// Downloads start here, before the engine's script is even there. scene.bin leaves out the
+	// shaders for devices without these features; scene_all.bin has both.
+	const LIKE_RECORDED = ['float32-filterable', 'shader-f16', 'texture-component-swizzle', 'texture-formats-tier1', 'texture-formats-tier2'];
+	const adapter = Promise.resolve(navigator.gpu && navigator.gpu.requestAdapter()).catch(() => null);
+	const sceneFile = adapter.then((a) => (a && LIKE_RECORDED.every((name) => a.features.has(name)) ? 'scene.bin' : 'scene_all.bin'));
+	window.coolguySceneSize = sceneFile.then((file) => {
+		run.scene = file;
+		total += files[file][0] - files['scene.bin'][0];
+		return files[file][2];
+	});
+	const started = { 'engine.bin': open('engine.bin'), 'scene': sceneFile.then(open), 'pipelines.bin': open('pipelines.bin') };
+	for (const early of Object.values(started)) {
+		early.catch(() => {});
+	}
+	const unpacker = Promise.all([import('./unbrotli.js'), realFetch('unbrotli.bin').then((r) => r.arrayBuffer())]).then(async ([brotli, code]) => {
+		await brotli.default({ module_or_path: code });
+		return brotli;
+	});
+	const unbrotli = (brotli) => {
+		const stream = new brotli.BrotliDecStream();
+		return new TransformStream({
+			transform(chunk, out) {
+				let at = 0;
+				let code;
+				do {
+					const result = stream.dec(chunk.subarray(at), 1 << 20);
+					out.enqueue(result.buf);
+					at += result.input_offset;
+					code = result.code;
+				} while (code === brotli.BrotliStreamResultCode.NeedsMoreOutput);
+			},
+		});
+	};
+	window.fetch = async (input, init) => {
+		const name = new URL(typeof input === 'string' ? input : input.url, location.href).pathname.split('/').pop();
+		if (!packed[name]) {
+			return realFetch(input, init);
+		}
+		const [file, type] = packed[name];
+		const brotli = file !== 'pipelines.bin' ? await unpacker : null;
+		// The first request takes the download already under way; a retry opens its own.
+		const early = started[file];
+		delete started[file];
+		const response = await (early || (file === 'scene' ? sceneFile.then(open) : open(file)));
+		const count = new TransformStream({
+			transform(chunk, out) {
+				received += chunk.byteLength;
+				// The download fills 60%. The engine copies this screen when it starts
+				// and moves the same bar through the rest, so it fills only once.
+				bar.value = 0.6 * Math.min(1, received / total);
+				if (received >= total) {
+					note.textContent = 'Preparing graphics';
+					times.downloaded = performance.now();
+					prepareRest();
+				}
+				out.enqueue(chunk);
+			},
+		});
+		const body = response.body.pipeThrough(count).pipeThrough(brotli ? unbrotli(brotli) : new DecompressionStream('gzip'));
+		return new Response(body, { status: 200, headers: { 'Content-Type': type } });
+	};
+}
+</script>
+<script src="engine.js"></script>
+<script>
+{
+	const config = GODOT_CONFIG_JSON;
+	const wait = document.getElementById('status');
+	const note = document.getElementById('status-progress-label');
+	const fail = (text) => {
+		document.getElementById('status-progress').hidden = true;
+		wait.style.display = '';
+		note.textContent = text;
+	};
+	const start = async () => {
+		if (!navigator.gpu) {
+			fail('This browser offers no WebGPU here.\nTry a current Chrome on Android, or Safari on iOS 26.');
+			return;
+		}
+		if (!await navigator.gpu.requestAdapter()) {
+			fail('WebGPU is present, but the browser gave no graphics device.');
+			return;
+		}
+		config.fileSizes['index.pck'] = await window.coolguySceneSize;
+		await new Engine(config).startGame({});
+		window.coolguyTimes.started = performance.now();
+		wait.remove();
+		window.coolguyJoinRest();
+	};
+	start().catch((error) => window.coolguyMissed(error) || fail(`He could not start.\n${error && error.message ? error.message : error}`));
+}
+</script>
+</body>
+</html>

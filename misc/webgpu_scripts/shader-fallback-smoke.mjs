@@ -163,6 +163,11 @@ class Player {
 		const { port } = server.address();
 		const context = profile?.context ?? await this.browser.newContext({ viewport: { width: 640, height: 360 }, acceptDownloads: true });
 		const page = await context.newPage();
+		// Desktops accept shaders that phones reject: report a phone's limit,
+		// which the loader then asks of the device, so the browser enforces it.
+		await page.addInitScript(() => {
+			Object.defineProperty(window.GPUSupportedLimits.prototype, 'maxInterStageShaderVariables', { get: () => 16 });
+		});
 		const log = [];
 		page.on('console', (message) => log.push(`${message.type()}: ${message.text()}`));
 		page.on('pageerror', (error) => log.push(`error: page error ${error}`));

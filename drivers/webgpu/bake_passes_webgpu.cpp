@@ -1279,6 +1279,9 @@ bool run(Vector<uint8_t> &r_spirv, Vector<uint8_t> *r_native_subgroups) {
 	r_spirv = spirv_preprocess::unwrap_multisampled_sampled_images(r_spirv);
 	r_spirv = spirv_preprocess::retype_sampled_image_results(r_spirv);
 	r_spirv = spirv_preprocess::sample_read_only_storage_images(r_spirv);
+	// WebGPU samplers have no mip bias, which TAA, FSR 2, FXAA and the
+	// texture_mipmap_bias setting rely on: add it to the lookups.
+	r_spirv = spirv_preprocess::apply_sampler_lod_bias(r_spirv, SAMPLER_BIAS_GROUP, SAMPLER_BIAS_BINDING, SAMPLER_BIAS_COUNT);
 	// The native-subgroup variant keeps what the next pass lowers.
 	if (r_native_subgroups != nullptr && spirv_preprocess::uses_subgroup_ops(r_spirv)) {
 		Vector<uint8_t> native = r_spirv;
