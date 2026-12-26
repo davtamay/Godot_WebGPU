@@ -7,6 +7,8 @@ const FOCUS_FAR := Vector3(0.0, 1.22, 0.0)
 const AUTO_SPEED := 0.12
 ## Phones draw the 3D view at this share of their very dense screens.
 const PHONE_SCALE := 0.7
+## And no less than this when a close view is too much for them.
+const LEAST_SCALE := 0.55
 
 ## Counts from opening the page to the first drawn frame.
 const LOAD_REPORT := """(() => {
@@ -32,7 +34,9 @@ var seen := false
 var reports := 0
 ## While the speed test runs the camera stands still.
 var held := false
-## One row a second: frames, slowest ms, GPU ms, distance, fingers down, width, height.
+var best_rate := 0.0
+var slow_seconds := 0
+## One row a second: frames, slowest ms, GPU ms, distance, fingers down, width, height, scale.
 var session: Array[Array] = []
 
 
@@ -67,6 +71,7 @@ func _process(delta: float) -> void:
 		_report()
 		reports += 1
 		_log_second()
+		_keep_pace()
 		frames = 0
 		elapsed = 0.0
 		slowest = 0.0
@@ -84,12 +89,29 @@ func _report() -> void:
 		label.text += "\n" + str(JavaScriptBridge.eval(LOAD_REPORT, true))
 
 
+## Fewer pixels while the phone cannot keep up, all of them again once he is further away.
+## Each step costs a hitch, so it takes few and never goes back and forth.
+func _keep_pace() -> void:
+	var view := get_viewport()
+	if held or reports < 4 or not (OS.has_feature("web_android") or OS.has_feature("web_ios")):
+		slow_seconds = 0
+		return
+	var rate := frames / elapsed
+	best_rate = maxf(best_rate, rate)
+	slow_seconds = slow_seconds + 1 if rate < best_rate * 0.92 else 0
+	if slow_seconds >= 2 and view.scaling_3d_scale > LEAST_SCALE + 0.01:
+		view.scaling_3d_scale -= 0.075
+		slow_seconds = 0
+	elif distance > 1.0 and slow_seconds == 0 and view.scaling_3d_scale < PHONE_SCALE - 0.01:
+		view.scaling_3d_scale = PHONE_SCALE
+
+
 func _log_second() -> void:
 	var view := get_viewport()
 	var size := view.get_visible_rect().size
 	session.push_back([roundi(frames / elapsed), roundi(slowest * 1000.0),
 		snappedf(RenderingServer.viewport_get_measured_render_time_gpu(view.get_viewport_rid()), 0.1),
-		snappedf(distance, 0.01), fingers.size(), int(size.x), int(size.y)])
+		snappedf(distance, 0.01), fingers.size(), int(size.x), int(size.y), snappedf(view.scaling_3d_scale, 0.001)])
 	if reports in [8, 20, 40, 60, 90, 120, 180]:
 		save_data({"idle": label.text, "session": session.map(func(row: Array) -> String: return ",".join(row.map(str)))})
 

@@ -185,6 +185,23 @@ A blended material of mostly empty cards (brows, lashes) should `discard` below 
 0.04 as well: an invisible pixel costs as much light as a visible one. Both shaders are in
 `misc/webgpu_scripts/metahuman_benchmark/godot/mat`.
 
+## A sharp shadow for the one light that matters
+
+A spot or omni light gets a tile of the positional shadow atlas, not all of it. With the
+default settings the largest tile is a quarter of its width: 512 texels of a 2048 atlas,
+which is what phones get when asked for 2048. One spotlight on a whole person then spends
+6 mm per texel, and the shadow of a nose is smaller than that: it comes and goes in blobs as
+the head moves, which looks like flickering. More filtering does not help.
+
+For one or a few close-up lights set `atlas_quadrant_0_subdiv` to "1 Shadow" (half the
+atlas width for the most important light) and, if that is not enough, `atlas_size` to 4096,
+for phones too (`.web_android`, `.web_ios`). Keep the spot's angle as narrow as it can be.
+A light from behind that only draws a rim can have its shadow baked into a vertex color
+(`misc/webgpu_scripts/metahuman_benchmark/rim_shadow.py`).
+
+Hair edges and other fine blended strands can use `vertex_lighting`: up close, together with
+a cheaper shadow filter, it took the MetaHuman from 60-115 to 120 fps on a phone.
+
 ## Touch and mouse together
 
 Godot also sends made-up mouse events for touches. A script that handles both kinds must
