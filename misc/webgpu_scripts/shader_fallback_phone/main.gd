@@ -13,7 +13,8 @@ const LIT := "shader_type spatial;\nuniform float strength = 0.5;\nvoid vertex()
 const FULL := "shader_type spatial;\nrender_mode unshaded;\nvarying vec4 a;\nvarying vec3 b;\nvarying mat3 c;\nvarying float d[2];\nvarying flat int e;\nvoid vertex() { a = vec4(1.0, 2.0, 3.0, VERTEX.x); b = vec3(4.0); c = mat3(vec3(7.0), vec3(8.0), vec3(9.0)); d[0] = 10.0; d[1] = 11.0; e = 12; }\nvoid fragment() { float wrong = distance(a.xyz, vec3(1.0, 2.0, 3.0)) + distance(b, vec3(4.0)) + distance(c[0], vec3(7.0)) + distance(c[1], vec3(8.0)) + distance(c[2], vec3(9.0)) + abs(d[0] - 10.0) + abs(d[1] - 11.0) + abs(float(e) - 12.0); ALBEDO = wrong > 0.01 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 1.0); }\n"
 const WAVES := "shader_type spatial;\nvoid vertex() { VERTEX += NORMAL * sin(VERTEX.y * 40.0) * 0.02; }\nvoid fragment() { ALBEDO = vec3(0.1, 0.8, 0.9); METALLIC = 0.2; RIM = 0.5; }\n"
 const PARTICLES := "shader_type particles;\nvoid start() { TRANSFORM[3].xyz = vec3(0.0); }\nvoid process() { VELOCITY = vec3(0.0); }\n"
-const NEW_SKY := "shader_type sky;\nvoid sky() { COLOR = mix(vec3(0.15, 0.6, 0.5), vec3(0.05, 0.2, 0.4), clamp(EYEDIR.y * 2.0, 0.0, 1.0)); }\n"
+# One color, because the part that shows depends on the shape of the screen.
+const NEW_SKY := "shader_type sky;\nvoid sky() { COLOR = vec3(0.12, 0.5, 0.4); }\n"
 const DISTANCE := 8.0
 const WIDTH_DEGREES := 36.0
 const STEP_SECONDS := 2.5
@@ -86,7 +87,7 @@ func _run() -> void:
 		["Particle shader", _material.bind(PARTICLES)],
 	]
 	var places := range(steps.size()).map(func(i): return Vector3((i % 4 - 1.5) * 1.25, top - 1.2 * (i / 4), -DISTANCE))
-	places.append(Vector3(0, top - 2.2, -DISTANCE)) # Below the board: the sky.
+	places.append(Vector3(0, top + 1.0, -DISTANCE)) # Above the board only the sky can show.
 	_tell("plan", {"steps": steps.map(func(step): return step[0]) + ["Sky shader"], "places": places.map(_on_screen), "renderer": RenderingServer.get_current_rendering_method()})
 	# The page has to know what each place looks like without its object.
 	while not JavaScriptBridge.eval("!window.phoneTest || window.phoneTest.ready()"):
@@ -103,6 +104,9 @@ func _run() -> void:
 		else:
 			_add_particle(at, material)
 		await get_tree().create_timer(STEP_SECONDS).timeout
+	# Without a sky its light is gone too, which changes the color of the others.
+	while not JavaScriptBridge.eval("!window.phoneTest || window.phoneTest.settled()"):
+		await get_tree().process_frame
 	_tell("step", {"index": steps.size(), "sky": true})
 	environment.sky.sky_material = _material(NEW_SKY)
 	_tell("last", {})

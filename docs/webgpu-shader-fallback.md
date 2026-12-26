@@ -211,6 +211,21 @@ start-up scene cannot show:
 - A late particle shader compiled synchronously next to background compiles (see
   "Only the variants that are needed").
 
+**First phone result, 2026-12-26** (Galaxy S25 Ultra, Adreno 8xx, Mobile, first
+visit): no errors and no lost device. The seven 3D materials had the right colors
+0.3 to 2.6 s after they were added, and the particles showed after 1.1 s. The
+verdict was "failed" for the particle's and the sky's color, both faults of the
+page: it looked at a place where, on that screen's shape, boxes stood before the
+sky, and it still read the particle's color when the sky's light had gone. Both
+are fixed, and `play.mjs` now plays two screen shapes. The sky's time from that
+run means nothing. Frames took 8.3 ms, but 19 were longer than 50 ms and the
+longest 111 ms while shaders arrived, against 11 ms before. Open:
+
+- What those frames spend their time on. Not profiled.
+- A sky that waits for its shader takes its light with it, so the whole scene
+  gets darker until it arrives.
+- The second visit.
+
 ### Trying a game on a phone
 
 1. Build the module and put it into the template of the same engine commit:
@@ -392,7 +407,7 @@ needed for all of them there. Baking both renderers is the better cure.
    becomes visible and matches the baked picture; module missing or crashing gives
    the present error. **Done**, for Mobile and Forward+.
 6. The phone test on a phone, a real game on a phone, then Automatic as the
-   default. **Open.** The phone test passes on SwiftShader.
+   default. **Open.** The phone test passes on SwiftShader; see "The phone test" for the phone.
 
 ### Not covered
 

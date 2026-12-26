@@ -101,7 +101,8 @@ gate, because it builds no debug template and no shader module.
 In the scene above everything is there from the start. This one adds nine
 materials, a particle system and a sky among them, to a game that already runs,
 and fails if one shows the wrong color, shows and vanishes, or leaves anything in
-the console. It takes about three minutes with the export, and needs a
+the console. It plays two screen shapes, takes about eight minutes
+(`HEIGHTS=458` plays one, in half the time), and needs a
 single-threaded release template. The same folder is the test for a phone (see
 [webgpu-shader-fallback.md](webgpu-shader-fallback.md)). Expected colors are in
 `page/colors.json`.

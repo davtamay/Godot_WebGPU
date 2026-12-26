@@ -184,6 +184,8 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 	window.phoneTest = {
 		run,
 		ready: () => run.places.length > 0 && run.places.every((place) => place.before),
+		// Whether the last look at every object so far has been taken.
+		settled: () => run.steps.every((step) => performance.now() - (step.appeared || step.started) > (step.appeared ? SETTLE_MS : GIVE_UP_MS)),
 		tell(message) {
 			if (message.event === 'plan') {
 				run.plan = message;

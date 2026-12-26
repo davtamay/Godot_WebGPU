@@ -29,27 +29,32 @@ const server = http.createServer((request, response) => {
 	fs.createReadStream(file).pipe(response);
 });
 await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+// Small, because SwiftShader draws slowly. A phone in the browser and in the
+// Claude app, whose bars leave less height: what a place shows depends on it.
+const HEIGHTS = process.env.HEIGHTS?.split(',').map(Number) ?? [458, 366];
 fs.mkdirSync(output, { recursive: true });
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--use-vulkan=swiftshader', '--enable-features=Vulkan'] });
 let failed = 0;
 try {
-	// Small, because SwiftShader draws slowly.
-	const page = await browser.newPage({ viewport: { width: 206, height: 458 } });
-	// The limit of a phone for values passed between shader stages.
-	await page.addInitScript(() => {
-		Object.defineProperty(window.GPUSupportedLimits.prototype, 'maxInterStageShaderVariables', { get: () => 16 });
-	});
-	for (const visit of [1, 2]) {
-		await page.goto(`http://127.0.0.1:${server.address().port}/index.html?nowarm`);
-		const ended = await page.waitForFunction(() => window.phoneTest?.report, null, { timeout: 180000, polling: 500 }).then(() => true, () => false);
-		await page.screenshot({ path: path.join(output, `phone-visit-${visit}.png`) });
-		const report = await page.evaluate((done) => (done ? window.phoneTest.report : `no report: ${document.querySelector('main').innerText}`), ended);
-		const passed = report.startsWith('Shader fallback phone test: PASSED')
-			// Otherwise the visit did not test what it is for.
-			&& report.includes(visit === 1 ? 'compiler downloaded' : 'shaders came from the browser');
-		failed += !passed;
-		console.log(`${passed ? 'PASS' : 'FAIL'}  visit ${visit}\n${report}\n`);
+	for (const height of HEIGHTS) {
+		const page = await browser.newPage({ viewport: { width: 206, height } });
+		// The limit of a phone for values passed between shader stages.
+		await page.addInitScript(() => {
+			Object.defineProperty(window.GPUSupportedLimits.prototype, 'maxInterStageShaderVariables', { get: () => 16 });
+		});
+		for (const visit of [1, 2]) {
+			await page.goto(`http://127.0.0.1:${server.address().port}/index.html?nowarm`);
+			const ended = await page.waitForFunction(() => window.phoneTest?.report, null, { timeout: 180000, polling: 500 }).then(() => true, () => false);
+			await page.screenshot({ path: path.join(output, `phone-${height}-visit-${visit}.png`) });
+			const report = await page.evaluate((done) => (done ? window.phoneTest.report : `no report: ${document.querySelector('main').innerText}`), ended);
+			const passed = report.startsWith('Shader fallback phone test: PASSED')
+				// Otherwise the visit did not test what it is for.
+				&& report.includes(visit === 1 ? 'compiler downloaded' : 'shaders came from the browser');
+			failed += !passed;
+			console.log(`${passed ? 'PASS' : 'FAIL'}  206x${height}, visit ${visit}\n${report}\n`);
+		}
+		await page.context().close();
 	}
 } finally {
 	await browser.close();
