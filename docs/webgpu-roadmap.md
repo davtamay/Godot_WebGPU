@@ -16,7 +16,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 | More than about 2,000 objects | Ahead on CPU time |
 | 500 unique objects | Behind: 2.83 against 2.11 ms |
 | Engine download, Brotli | Behind: about 7.6 MB in full, 2.84 MB before the first picture when stripped and split, against 0.6 to 0.8 MB |
-| Materials made at run time | Behind until item 2 lands |
+| Materials made at run time | Drawn after a short wait since item 2 (476 to 485); PlayCanvas also compiles at run time |
 | Gaussian splats | Behind: none here |
 | Safari | Unknown: never run here |
 
@@ -26,7 +26,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 |---|---|---|---|---|
 | 0 | Scoreboard and Safari test | Small | - | Partly done: one character on one phone (454, 460, 465). Object counts, CPU time, memory, automation and Safari are open |
 | 1 | One-command shipping | Medium | - | Partly done: Fast Start (455, 459) splits the engine from the export. Still several steps |
-| 2 | Run-time shader fallback | Medium to large | - | Works, not on `webgpu-stack` yet. Built twice; see "Who is working on what" |
+| 2 | Run-time shader fallback | Medium to large | - | Landed (476 to 485), on by default; 1.9 s for a first missing shader in a busy scene on the S25 (limit 3 s). Phone faults found by a second version are being checked |
 | 3 | Persistent instance data | Medium to large | 0 | Not started |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
@@ -35,34 +35,33 @@ numbers date from 2026-11-23. Item 0 replaces them.
 
 ## Who is working on what
 
-Snapshot of 2026-12-26, 11:30 UTC, from the branches and the sessions' own
-reports. Update it when a session starts, lands or stops.
+Snapshot of 2026-12-26, 15:30 UTC. One owner per item. Update it when work
+starts, lands or stops.
 
-| Session | Branch | Work | State |
-|---|---|---|---|
-| ShaderRD lazy WebGPU shader fallback design | `claude/lucid-feynman-9u7t6f` | Item 2, version A | Retesting before it lands as ten patches |
-| Run-time shader fallback testing on phone | `claude/elegant-gauss-9j6b71` | Item 2, version B | Active: stutter and dark sky found on a phone |
-| Shader fallback phone test failure | `claude/laughing-pasteur-yjh1f3` | Item 2, start of version B | Superseded by `elegant-gauss` |
-| Runtime shader fallback phone testing | none | Item 2 | Handed off, idle |
-| Godot WebGPU professional comparison | `webgpu-stack` | MetaHuman benchmark, shadows, light loop, Fast Start (items 0 and 1) | Active |
+| Work | Owner (session) | State |
+|---|---|---|
+| Item 0, the open part | Godot WebGPU fork vs PlayCanvas | Next; design first |
+| Item 2, the landed code | ShaderRD lazy WebGPU shader fallback design | Landed |
+| Item 2, phone faults | Run-time shader fallback testing on phone | Checking the landed version |
+| MetaHuman benchmark, shadows, Fast Start (items 0 and 1) | Godot WebGPU professional comparison | Active |
+| This document | Godot WebGPU fork vs PlayCanvas | Kept current |
 
-**Item 2 exists twice.** Both versions grew from the same prototype and then
-wrote the engine part separately, so they cannot simply be merged. Version A is
-the one to land: it is on by default, has CI that builds and releases the module,
-and measured 1.9 s for a first missing shader on a Galaxy S25. Take these from
-version B as separate patches, if version A shows the same fault:
+Item 2 was built twice. The version from `claude/lucid-feynman-9u7t6f` landed.
+The one on `claude/elegant-gauss-9j6b71` stays as a reference and does not land.
+Its phone tests found these faults; port a fix only if the landed version shows
+the fault:
 
-- A pipeline made for plain meshes could stand in for a particle system or
-  multimesh while its own compiled, which drew it in the wrong place
-  (`fd93644921`). `webgpu-stack` lacks this fix, and it does not depend on a
-  missed shader.
-- Late sky, fog and particle shaders wait until no background compile runs, to
-  avoid losing the device on some phones (same commit).
-- Frames of up to 111 ms while shaders arrive, and a scene that goes dark while a
-  sky waits. Fixes were in progress and unpushed at the time of this snapshot.
+- A pipeline made for plain meshes stands in for particles or a multimesh while
+  their own compiles (`fd93644921`).
+- Sky, fog, particle and 2D shaders compile synchronously next to background
+  compiles, which can lose the device on Adreno 830 (`fd93644921`, `aa7707b3`,
+  `8e533151`).
+- Long frames while shaders arrive, and a black sky while its shader waits
+  (`4203a422`).
 
-**Patch numbers.** Two sessions prepare patches for `webgpu-stack` at once. Land
-one at a time: fetch, renumber from the newest patch, retest, then push.
+**Before starting work,** check this table and the running sessions, and continue
+in the session that owns the item. **Before pushing to `webgpu-stack`,** fetch,
+renumber from the newest patch and retest, because two sessions push there.
 
 Work on one item per session and branch. Prototype and measure before
 integrating.
