@@ -24,6 +24,11 @@ any static host, without cross-origin isolation headers. Turn on
 `shader_baker/enabled` in the Web preset; the `godot_webgpu` addon's export
 toggle does both.
 
+The editor itself must run the Mobile or Forward+ renderer while it exports. On
+Compatibility, which it also falls back to when Vulkan does not work, and with
+`--headless`, it cannot bake: the export warns that "Shaders were not baked",
+and the game will not display correctly.
+
 ## Materials are baked at export
 
 Browsers cannot compile Godot's shaders at runtime, so every shader the game

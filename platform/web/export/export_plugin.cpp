@@ -75,6 +75,8 @@ enum WebCompressionMode {
 #include "editor/themes/editor_scale.h"
 #include "scene/resources/compressed_texture.h"
 #include "scene/resources/image_texture.h"
+#include "servers/display/display_server.h"
+#include "servers/rendering/rendering_device.h"
 
 #include "modules/modules_enabled.gen.h" // For mono.
 #include "modules/svg/image_loader_svg.h"
@@ -1334,6 +1336,16 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 				return error;
 			}
 			file_sizes[base_name + ".pipelines.pack"] = (uint64_t)FileAccess::get_size(pack_path);
+		}
+	}
+
+	// The shader baker does nothing without a RenderingDevice, for example after the editor fell back to OpenGL.
+	if (p_preset->get("shader_baker/enabled") && RenderingDevice::get_singleton() == nullptr && get_project_setting(p_preset, "rendering/rendering_device/driver.web") == "webgpu" && get_project_setting(p_preset, "rendering/renderer/rendering_method.web") != "gl_compatibility") {
+		const String consequence = TTR("Shaders were not baked, so the exported game will not display correctly.") + " ";
+		if (DisplayServer::get_singleton()->get_name() == "headless") {
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Shader Baker"), consequence + TTR("Baking needs a renderer. Export again without --headless."));
+		} else {
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Shader Baker"), consequence + vformat(TTR("Baking needs an editor that runs the Mobile or Forward+ renderer, but this one runs \"%s\" with the driver \"%s\". Select Mobile or Forward+ at the top right of the editor. If it is selected already, the editor could not use Vulkan, Direct3D 12 or Metal: update the graphics driver. Then export again."), OS::get_singleton()->get_current_rendering_method(), OS::get_singleton()->get_current_rendering_driver_name()));
 		}
 	}
 
