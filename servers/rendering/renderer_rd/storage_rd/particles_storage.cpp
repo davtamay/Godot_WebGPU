@@ -1481,6 +1481,11 @@ void ParticlesStorage::update_particles() {
 
 		_particles_update_buffers(particles);
 
+		const ParticleProcessMaterialData *process_material = static_cast<const ParticleProcessMaterialData *>(MaterialStorage::get_singleton()->material_get_data(particles->process_material, MaterialStorage::SHADER_TYPE_PARTICLES));
+		if (process_material && process_material->shader_data->is_pending()) {
+			continue; // The system starts when its shader is there.
+		}
+
 		if (particles->restart_request) {
 			particles->prev_ticks = 0;
 			particles->phase = 0;
@@ -1816,7 +1821,10 @@ void ParticlesStorage::ParticlesShaderData::set_code(const String &p_code) {
 	}
 
 	particles_storage->particles_shader.shader.version_set_compute_code(version, gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_COMPUTE], gen_code.defines);
-	ERR_FAIL_COND(!particles_storage->particles_shader.shader.version_is_valid(version));
+	if (!particles_storage->particles_shader.shader.version_is_valid(version)) {
+		ERR_FAIL_COND(!is_pending());
+		return;
+	}
 
 	ubo_size = gen_code.uniform_total_size;
 	ubo_offsets = gen_code.uniform_offsets;

@@ -1247,6 +1247,8 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
 		}
 		inst->flags_cache = flags;
 
+		draws_incomplete = draws_incomplete || inst->has_pending_surfaces;
+
 		GeometryInstanceSurfaceDataCache *surf = inst->surface_caches;
 
 		float lod_distance = 0.0;
@@ -4589,6 +4591,7 @@ void RenderForwardClustered::GeometryInstanceForwardClustered::_mark_dirty() {
 	}
 
 	surface_caches = nullptr;
+	has_pending_surfaces = false;
 
 	RenderForwardClustered::get_singleton()->geometry_instance_dirty_list.add(&dirty_list_element);
 }
@@ -4754,6 +4757,12 @@ void RenderForwardClustered::_geometry_instance_add_surface_with_material_chain(
 		RID next_pass = material->next_pass;
 		material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(next_pass, RendererRD::MaterialStorage::SHADER_TYPE_3D));
 		if (!material || !material->shader_data->is_valid()) {
+			if (material && material->shader_data->is_pending()) {
+				if (ginstance->data->dirty_dependencies) {
+					material_storage->material_update_dependency(next_pass, &ginstance->data->dependency_tracker);
+				}
+				ginstance->has_pending_surfaces = true;
+			}
 			break;
 		}
 		if (ginstance->data->dirty_dependencies) {
@@ -4774,6 +4783,16 @@ void RenderForwardClustered::_geometry_instance_add_surface(GeometryInstanceForw
 	if (m_src.is_valid()) {
 		material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(m_src, RendererRD::MaterialStorage::SHADER_TYPE_3D));
 		if (!material || !material->shader_data->is_valid()) {
+			if (material && material->shader_data->is_pending()) {
+				// Nothing is drawn. As a user of the material the instance is
+				// updated again when the shader is there.
+				if (ginstance->data->dirty_dependencies) {
+					material_storage->material_update_dependency(m_src, &ginstance->data->dependency_tracker);
+					RSG::utilities->base_update_dependency(p_mesh, &ginstance->data->dependency_tracker);
+				}
+				ginstance->has_pending_surfaces = true;
+				return;
+			}
 			material = nullptr;
 		}
 	}
@@ -4801,6 +4820,11 @@ void RenderForwardClustered::_geometry_instance_add_surface(GeometryInstanceForw
 			}
 
 			_geometry_instance_add_surface_with_material_chain(ginstance, p_surface, material, m_src, p_mesh);
+		} else if (material && material->shader_data->is_pending()) {
+			if (ginstance->data->dirty_dependencies) {
+				material_storage->material_update_dependency(m_src, &ginstance->data->dependency_tracker);
+			}
+			ginstance->has_pending_surfaces = true;
 		}
 	}
 }

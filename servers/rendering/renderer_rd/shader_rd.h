@@ -91,6 +91,12 @@ private:
 #ifdef WEBGPU_MISSED_SHADERS_ENABLED
 		WebGPUMissedShaders::Source material_source;
 #endif
+#ifdef WEBGPU_ENABLED
+		// The material storage's shader this belongs to, if it is a project's.
+		RID material_shader;
+		// A group is not baked and the page was asked for it.
+		bool pending = false;
+#endif
 
 		bool valid;
 		bool dirty;
@@ -237,6 +243,8 @@ public:
 	}
 
 	bool version_is_valid(RID p_version);
+	// Not valid yet, but it may become so (see WebGPUShaderFallback).
+	bool version_is_pending(RID p_version);
 
 	bool version_free(RID p_version);
 

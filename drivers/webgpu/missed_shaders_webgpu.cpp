@@ -85,11 +85,11 @@ static String _describe(const Source &p_source) {
 	return vformat("of a material made in code (%s)", p_source.code.substr(start, end - start));
 }
 
-void report(const String &p_shader_name, const Source &p_source) {
+void report(const String &p_shader_name, const Source &p_source, bool p_supplied) {
 	const String renderer = OS::get_singleton()->get_current_rendering_method();
 	{
 		MutexLock lock(mutex);
-		const String key = p_shader_name + "\n" + p_source.code;
+		const String key = p_shader_name + (p_supplied ? "\n" : "\n!") + p_source.code;
 		if (reported.has(key)) {
 			return; // Another group of variants of the same shader.
 		}
@@ -105,7 +105,9 @@ void report(const String &p_shader_name, const Source &p_source) {
 		}
 	}
 
-	if (p_source.code.is_empty()) {
+	if (p_supplied) {
+		print_line(vformat("Shader '%s' %s is not in the export (renderer: %s). It is drawn once the page has supplied it, and it was added to this page's list of missed shaders.", p_shader_name, _describe(p_source), renderer));
+	} else if (p_source.code.is_empty()) {
 		ERR_PRINT(vformat("Shader '%s' is missing from the baked shader cache and cannot be compiled at runtime. It is one of the engine's own, so check that the project was exported with the renderer that is running (%s).", p_shader_name, renderer));
 	} else {
 		ERR_PRINT(vformat("Shader '%s' %s is missing from the baked shader cache and cannot be compiled at runtime (renderer: %s). It was added to this page's list of missed shaders.", p_shader_name, _describe(p_source), renderer));

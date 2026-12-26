@@ -387,7 +387,10 @@ void Fog::FogShaderData::set_code(const String &p_code) {
 	}
 
 	fog_singleton->volumetric_fog.shader.version_set_compute_code(version, gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_COMPUTE], gen_code.defines);
-	ERR_FAIL_COND(!fog_singleton->volumetric_fog.shader.version_is_valid(version));
+	if (!fog_singleton->volumetric_fog.shader.version_is_valid(version)) {
+		ERR_FAIL_COND(!is_pending());
+		return;
+	}
 
 	ubo_size = gen_code.uniform_total_size;
 	ubo_offsets = gen_code.uniform_offsets;
@@ -678,6 +681,9 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 			if (fog_material.is_valid()) {
 				material = static_cast<FogMaterialData *>(material_storage->material_get_data(fog_material, RendererRD::MaterialStorage::SHADER_TYPE_FOG));
 				if (!material || !material->shader_data->valid) {
+					if (material && material->shader_data->is_pending()) {
+						continue;
+					}
 					material = nullptr;
 				}
 			}

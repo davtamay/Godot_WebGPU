@@ -2330,6 +2330,8 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 					RD::get_singleton()->draw_list_bind_uniform_set(draw_list, uniform_set, MATERIAL_UNIFORM_SET);
 					material_data->set_as_used();
 				}
+			} else if (material_data->shader_data->is_pending()) {
+				continue;
 			}
 		}
 
