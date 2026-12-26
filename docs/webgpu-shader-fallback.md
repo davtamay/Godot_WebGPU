@@ -378,8 +378,12 @@ needed for all of them there. Baking both renderers is the better cure.
    visit, and on the second without the module; a lit object with its shadow; no
    request without a miss; and the present error for a module that is absent,
    damaged, never loads or crashes.
-5. Before it can be the default: a real game with a missing shader on the S25,
-   and the module in the releases, built by CI.
+5. Before it can be the default: a running game with a missing shader on the S25,
+   and the module in the releases, built by CI. `shader_fallback_phone/build.sh`
+   exports a page for the first. A crowd of 300 lit objects moves while three
+   materials are made that the export lacks, and the page times when the colour
+   of each is on the screen and how long the frames took meanwhile. **Ready, not
+   run on a phone yet.**
 
 `shader_rd.cpp`, `material_storage.cpp` and the two forward renderers are
 shared files, so 3 and 4 are `[shared]` patches.
