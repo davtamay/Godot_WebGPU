@@ -257,6 +257,17 @@ public:
 		PipelineHashMapRD<PipelineKey, ShaderData, void (ShaderData::*)(PipelineKey)> pipeline_hash_map;
 
 		RID version;
+		bool noted_used = false;
+		bool noted_covered = false;
+
+		// Tells the driver, once each (see RenderingDeviceDriver).
+		void note(bool p_used) {
+			bool &noted = p_used ? noted_used : noted_covered;
+			if (!noted) {
+				noted = true;
+				RD::get_singleton()->scene_material_noted(uint32_t(version.get_id()), p_used);
+			}
+		}
 
 		static const uint32_t VERTEX_INPUT_MASKS_SIZE = SHADER_VERSION_MAX * 2;
 		std::atomic<uint64_t> vertex_input_masks[VERTEX_INPUT_MASKS_SIZE] = {};

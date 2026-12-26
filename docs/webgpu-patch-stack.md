@@ -712,6 +712,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 484 | `shader-module.yml` looks after each push whether the module of these sources is released. If not, it builds and tests it, and on `webgpu-stack` releases it as `shader-module-<version>` |
 | 485 | `[shared]` **Shader Baker > Missing Shaders** is *Compile in the Browser* unless changed. Needs `godot.shader_module.js` and `.wasm` next to the editor; without them the export warns and names the release. Exports without baked shaders are as before. The test projects keep *Report an Error* |
 | 486 | `[shared]` MetaHuman benchmark: PlayCanvas shows the same light, skin, eyes, ear depth and motion as Godot again, made from the Godot project by `playcanvas_model.py` |
+| 487 | `[shared]` A recorded pipeline list also names the fallback shaders of materials that every object covers with another one, as imported meshes often have, so they wait until something needs them (extends 468). The browser stops for 50 ms on a workstation and 100 to 150 ms on a Galaxy S25 while it reads each of those 205 KB. Chapel: 3 to 0 after the loading screen, late compiling 9 to 0.3 s. Without a recording nothing changes |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

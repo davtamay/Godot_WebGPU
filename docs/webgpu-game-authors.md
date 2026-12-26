@@ -142,9 +142,11 @@ Record every way the game draws its materials. The renderer prepares spare
 shaders for each material, for example one for the material without its
 lightmap. For materials the recording drew, the list marks the spares as
 `standby:` and the engine leaves them out, because each one compiled during
-play costs a phone a few frames. If the game then does something the
-recording did not show (it switches a `LightmapGI` off, or a moving object
-uses a material only seen on baked walls), that object is invisible until its
+play costs a phone a few frames. The same goes for the materials a mesh was
+imported with, if every object covers them with others. If the game then does
+something the recording did not show (it switches a `LightmapGI` off, takes a
+covering material away, or a moving object uses a material only seen on baked
+walls), that object is invisible until its
 shaders are ready, two seconds or more, and the console asks for a new
 recording. Deleting the `standby:` lines from the file brings the spares back.
 

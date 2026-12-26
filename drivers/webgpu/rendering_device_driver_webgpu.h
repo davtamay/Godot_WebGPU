@@ -1091,6 +1091,11 @@ public:
 	HashSet<uint32_t> recorded_materials;
 	HashMap<uint32_t, LocalVector<uint64_t>> recorded_fallbacks; // By material, until it is drawn.
 	void _record_material(PipelineInfo *p_pipeline);
+	// Meshes often come with materials that every object using them covers
+	// with another. The renderer makes fallbacks for those as well. If nothing
+	// used the material in the whole recording, they are in the list as above.
+	HashSet<uint32_t> materials_used;
+	HashSet<uint32_t> materials_covered;
 
 	// Render-bundle caching (see command_end_render_pass).
 	void _record_render_command(CommandBufferInfo *p_cb_info, const RenderCommandRecord &p_record);
@@ -1313,6 +1318,7 @@ public:
 	virtual void one_time_work_done() override;
 	virtual bool render_pipeline_is_ready(PipelineID p_pipeline) override;
 	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) override;
+	virtual void scene_material_noted(uint32_t p_material, bool p_used) override final;
 	virtual void command_bind_compute_pipeline(CommandBufferID p_cmd_buffer, PipelineID p_pipeline) override;
 	virtual void command_bind_compute_uniform_sets(CommandBufferID p_cmd_buffer, VectorView<UniformSetID> p_uniform_sets, ShaderID p_shader, uint32_t p_first_set_index, uint32_t p_set_count, uint32_t p_dynamic_offsets) override;
 	virtual void command_compute_dispatch(CommandBufferID p_cmd_buffer, uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups) override;

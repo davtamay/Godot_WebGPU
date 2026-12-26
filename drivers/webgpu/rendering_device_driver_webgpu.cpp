@@ -7072,6 +7072,14 @@ void RenderingDeviceDriverWebGPU::render_pipeline_set_surface_key(PipelineID p_p
 	}
 }
 
+void RenderingDeviceDriverWebGPU::scene_material_noted(uint32_t p_material, bool p_used) {
+	WEBGPU_MAIN_THREAD_GUARD(scene_material_noted(p_material, p_used));
+	if (record_pipelines) {
+		(p_used ? materials_used : materials_covered).insert(p_material);
+		pipeline_recorded_keys_dirty = true;
+	}
+}
+
 void RenderingDeviceDriverWebGPU::_record_material(PipelineInfo *p_pipeline) {
 	WEBGPU_MAIN_THREAD_GUARD(_record_material(p_pipeline));
 	const uint32_t material = uint32_t(p_pipeline->surface_key >> 32);
@@ -7087,6 +7095,7 @@ void RenderingDeviceDriverWebGPU::_record_material(PipelineInfo *p_pipeline) {
 			pipeline_recorded_keys_dirty = true;
 		} else {
 			recorded_fallbacks[material].push_back(p_pipeline->key);
+			pipeline_recorded_keys_dirty = true;
 		}
 		return;
 	}
@@ -8168,6 +8177,16 @@ void RenderingDeviceDriverWebGPU::_publish_pipeline_keys() {
 	}
 	for (const uint64_t key : recorded_standby_keys) {
 		text += PIPELINE_KEYS_STANDBY + String::num_uint64(key, 16) + "\n";
+	}
+	// Fallbacks of materials the recorded session only had covered.
+	for (const KeyValue<uint32_t, LocalVector<uint64_t>> &kv : recorded_fallbacks) {
+		if (materials_covered.has(kv.key) && !materials_used.has(kv.key)) {
+			for (const uint64_t key : kv.value) {
+				if (!recorded_standby_keys.has(key)) {
+					text += PIPELINE_KEYS_STANDBY + String::num_uint64(key, 16) + "\n";
+				}
+			}
+		}
 	}
 	godot_js_webgpu_publish_pipeline_keys(text.utf8().get_data());
 }
