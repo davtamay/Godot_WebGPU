@@ -11,6 +11,9 @@
 //   off        the page offers no fallback: the same, and no request
 //   shadow     the same as "late" for a lit object and its shadow, which come
 //              from two variants
+//   swap       a sky changes and a multimesh appears while pipelines compile
+//              in the background: the old sky and its light stay, no instance is
+//              drawn at the node, and nothing compiles next to those pipelines
 //   taa        (Forward+) a feature that needs more variants is switched on
 //
 // Then with the shader module, as an export with
@@ -66,6 +69,8 @@ const BACKGROUND = { x: 320, y: 20 };
 // which takes a minute on a processor.
 const SHADOW_QUERY = '?shadow&nowarm';
 const SHADOW_CELLS = [{ name: 'lit object', x: 209, y: 180 }, { name: 'its shadow', x: 411, y: 180 }];
+
+const SWAP_CELLS = [{ name: 'node of the multimesh', x: 80, y: 90 }, { name: 'its instance', x: 560, y: 90 }, { name: 'mirror', x: 320, y: 180 }, { name: 'square', x: 80, y: 270 }];
 
 // The scenarios after the reference pictures. Each page draws on the processor,
 // so only a few run at a time.
@@ -187,9 +192,25 @@ async function play(name, directory, { mode = 'off', query = '', cells = CELLS, 
 		page.on('pageerror', (error) => log.push({ type: 'error', text: `PAGE ERROR ${error}` }));
 		await page.addInitScript((supply) => {
 			window.asked = [];
-			// The limit for loading the module is a minute.
+			// While window.heldPipelines is a promise, what compiles in the
+			// background does not end before it.
+			window.heldCompiles = 0;
+			for (const method of ['createRenderPipelineAsync', 'createComputePipelineAsync']) {
+				const create = GPUDevice.prototype[method];
+				GPUDevice.prototype[method] = async function (...args) {
+					const gate = window.heldPipelines;
+					window.heldCompiles += gate ? 1 : 0;
+					const pipeline = await create.apply(this, args);
+					await gate;
+					return pipeline;
+				};
+			}
+			// The limit for loading the module is a minute. Its worker ends after
+			// 30 idle seconds, which a slow machine can take between two frames
+			// that need a shader; it would then fetch the module again.
+			const TIMERS = { 60000: 5000, 30000: 600000 };
 			const setTimer = window.setTimeout;
-			window.setTimeout = (call, ms, ...rest) => setTimer(call, ms === 60000 ? 5000 : ms, ...rest);
+			window.setTimeout = (call, ms, ...rest) => setTimer(call, TIMERS[ms] ?? ms, ...rest);
 			if (supply === 'off') {
 				return;
 			}
@@ -349,6 +370,39 @@ const shadowLate = (name, directory) => play(name, directory, { mode: 'late', qu
 });
 scenarios.push(() => shadowLate('shadow', incomplete));
 
+const swap = (name, directory) => play(name, directory, { mode: 'late', query: '?swap', cells: SWAP_CELLS }, async ({ page, look, log, asked }) => {
+	const before = await look('before');
+	const [node, instance, mirror, square] = before.colors;
+	check(`${name}: the baked sky lights the mirror`, near(node, before.background) && near(instance, before.background) && mirror !== '0,0,0' && square !== before.background, [before.colors, before.background]);
+
+	await page.evaluate(() => {
+		window.heldPipelines = new Promise((resolve) => { window.releasePipelines = resolve; });
+		window.swapNow = true;
+	});
+	await page.waitForFunction(() => window.asked.length > 0 && window.heldCompiles > 0, null, { timeout: 120000 });
+	const sameAsBefore = (seen) => near(seen.background, before.background) && seen.colors.every((color, i) => near(color, before.colors[i]));
+	const waiting = await look('waiting');
+	check(`${name}: the old sky and its light stay, and no instance is drawn at the node`, sameAsBefore(waiting), [waiting.colors, waiting.background, before.colors, before.background]);
+
+	// The shader is there, but its pipelines compile synchronously.
+	await page.evaluate(() => window.supplyShaders());
+	const held = await look('held');
+	check(`${name}: the new sky waits for the background compiles`, sameAsBefore(held), [held.colors, held.background]);
+
+	await page.evaluate(() => {
+		window.heldPipelines = undefined;
+		window.releasePipelines();
+	});
+	const after = await look('after', { until: (shot) => !shot.equals(held.shot) });
+	check(`${name}: the new sky is drawn, and lights the mirror`, near(after.background, reference.background) && !near(after.colors[2], mirror), [after.colors, after.background, reference.background]);
+	check(`${name}: the instance is where it belongs`, near(after.colors[0], after.background) && near(after.colors[1], square), [after.colors, after.background]);
+	check(`${name}: nothing compiled next to the background compiles`, !log.some((line) => line.text.includes('compiled synchronously while')), complaints(log));
+	check(`${name}: no complaint`, unexpected(log).length === 0, unexpected(log));
+	const requests = await asked();
+	check(`${name}: nothing is asked for again`, new Set(requests).size === requests.length, requests);
+});
+scenarios.push(() => swap('swap', incomplete));
+
 // The same pack with the release engine.
 function withReleaseEngine(directory) {
 	const release = `${directory}-release`;
@@ -364,6 +418,7 @@ function withReleaseEngine(directory) {
 if (releaseTemplate) {
 	const release = withReleaseEngine(incomplete);
 	scenarios.push(() => suppliedLate('late-release', release));
+	scenarios.push(() => swap('swap-release', release));
 }
 
 scenarios.push(() => play('none', incomplete, { mode: 'none' }, async ({ look, log, asked }) => {
