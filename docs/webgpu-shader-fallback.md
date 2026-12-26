@@ -107,6 +107,13 @@ GLSL, a crash or no answer fails the version.
 - The module compiles the same files as the exporter: the vendored glslang,
   `spirv_preprocess.cpp`, and `bake_passes_webgpu.cpp`, which holds the SPIR-V
   passes and their order. A pass added for the bake is in the module too.
+- What a pass needs both stages for cannot run in the module, which sees one
+  stage at a time so that stages can be shared, stored and lost one by one. There
+  is one such pass, `pack_stage_interface`: it numbers what the vertex stage
+  passes to the fragment stage without gaps, because phones allow 16 locations
+  and the scene shaders reserve 15. The engine has both stages when it builds the
+  container and numbers the WGSL there (`_renumber_stage_interface`), by the same
+  rule (`get_packed_stage_locations`). A new pass over both stages needs the same.
 - `shader_sources_webgpu.cpp` holds the changes made to the GLSL before a
   compile and the rule for variants the web can never select. The exporter and
   the engine at run time both use it. Without it a scene shader would be

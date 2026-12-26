@@ -84,7 +84,10 @@ compares the picture of an export that compiles them with one that baked them,
 pixel by pixel, and does so again on a second visit and with the release
 template. It holds the module back to see the objects absent and the console
 clean, fails on any request for the module without a miss, and breaks the module
-in five ways, each of which has to look like an export without it. It takes about
+in five ways, each of which has to look like an export without it. The browser
+reports a phone's limit for values passed between shader stages (16), and one
+material needs all of them; a desktop's limit would hide a shader that phones
+cannot draw. It takes about
 15 minutes on 4 cores and needs what `missed-shaders-smoke.mjs` needs.
 `RENDERERS=mobile` runs half of it. Set `THREADS=1` for threaded templates. Run it
 with both kinds, and with templates built like the shipped ones
