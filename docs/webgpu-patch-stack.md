@@ -719,6 +719,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 491 | `[shared]` The console says when a quarter or more of a pipeline pack was compiled for nothing, which happens when shaders or settings changed since it was recorded and costs seconds at start on a phone, and when a visit runs on full shaders because it records. Test: `test-pipeline-preparation.mjs` |
 | 492 | `[shared]` MetaHuman benchmark: the front light fades out where it grazes the skin, which ends the stripes of self-shadow below the ear without holes in the shadow of the chin. The guide says how the two biases trade |
 | 493 | `retry.sh` repeats a CI command that uses the network. The first release of 489 was lost to one 503 for a licence text after all builds had passed |
+| 494 | Scoreboard: one scene with 500 to 4,000 objects in Godot and PlayCanvas, and the calls, draws, triangles, uploads and memory of a frame. CI fails when a count rises more than 2% over `work-baseline.json`; a change that means to raise one records it with `--update`. Counts need no GPU. See `webgpu-scoreboard.md` |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
