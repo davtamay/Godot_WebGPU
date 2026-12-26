@@ -759,6 +759,10 @@ public:
 	// scene's settings compiled in, and the ubershader that stands in for them.
 	// The upper 32 bits name the material.
 	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {}
+	// Called once for a material (as in the key above) when an object uses it,
+	// and once when an object covers it: a mesh's own material under another
+	// one the object has. A covered one nothing uses is not drawn.
+	virtual void scene_material_noted(uint32_t p_material, bool p_used) {}
 
 	/*****************/
 	/**** COMPUTE ****/

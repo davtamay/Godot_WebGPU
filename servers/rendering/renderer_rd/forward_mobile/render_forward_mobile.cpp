@@ -2988,6 +2988,7 @@ void RenderForwardMobile::_update_global_pipeline_data_requirements_from_light_s
 }
 
 void RenderForwardMobile::_geometry_instance_add_surface_with_material(GeometryInstanceForwardMobile *ginstance, uint32_t p_surface, SceneShaderForwardMobile::MaterialData *p_material, uint32_t p_material_id, uint32_t p_shader_id, RID p_mesh) {
+	p_material->shader_data->note(true);
 	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
 	uint32_t flags = 0;
 
@@ -3176,6 +3177,14 @@ void RenderForwardMobile::_geometry_instance_add_surface(GeometryInstanceForward
 	}
 
 	ERR_FAIL_NULL(material);
+
+	const RID own_material = RendererRD::MeshStorage::get_singleton()->mesh_surface_get_material(p_mesh, p_surface);
+	if (own_material.is_valid() && own_material != m_src) {
+		SceneShaderForwardMobile::MaterialData *covered = static_cast<SceneShaderForwardMobile::MaterialData *>(material_storage->material_get_data(own_material, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+		if (covered != nullptr) {
+			covered->shader_data->note(false);
+		}
+	}
 
 	_geometry_instance_add_surface_with_material_chain(ginstance, p_surface, material, m_src, p_mesh);
 

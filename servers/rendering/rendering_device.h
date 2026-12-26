@@ -1325,6 +1325,7 @@ public:
 			driver->render_pipeline_set_surface_key(pipeline->driver_id, p_key);
 		}
 	}
+	void scene_material_noted(uint32_t p_material, bool p_used) { driver->scene_material_noted(p_material, p_used); }
 	// True when the driver would rather resolve multisampled images inside the
 	// render pass that last draws to them (see RenderingDeviceDriver).
 	bool prefers_in_pass_msaa_resolve() const { return driver->prefers_in_pass_msaa_resolve(); }
