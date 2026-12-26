@@ -523,7 +523,7 @@ void EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPreset
 
 	// What the engine reads by itself, and what the project settings make it
 	// load: anything missing here is still found, but makes the start wait.
-	for (const char *file : { "project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cache.bin", ".godot/extension_list.cfg", "webgpu_pipelines.keys" }) {
+	for (const char *file : { "project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cache.bin", ".godot/extension_list.cfg", "webgpu_pipelines.keys", ".godot/webgpu/shader_hashes" }) {
 		add_file(file);
 	}
 	List<String> resources;

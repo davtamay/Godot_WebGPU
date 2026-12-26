@@ -48,6 +48,7 @@
 #include "drivers/webgpu/shader_source_webgpu.h"
 #include "editor/export/editor_export_platform.h"
 #include "editor/file_system/editor_paths.h"
+#include "servers/rendering/renderer_rd/shader_rd.h"
 
 static const char *PIPELINE_KEYS_PATH = "res://webgpu_pipelines.keys";
 // Written by the page of a development build (WebGPUMissedShaders).
@@ -490,6 +491,18 @@ PackedStringArray ShaderBakerExportPluginPlatformWebGPU::get_extra_files() const
 		}
 		if (!filtered && FileAccess::exists(path)) {
 			files.push_back(path);
+		}
+	}
+
+	// Saves the game from reading the code of every built-in shader only to find
+	// the baked ones.
+	const String hashes = ShaderRD::get_hashes_for_export();
+	if (!hashes.is_empty() && DirAccess::make_dir_recursive_absolute(ProjectSettings::get_singleton()->globalize_path(ShaderRD::EXPORTED_HASHES_PATH).get_base_dir()) == OK) {
+		Ref<FileAccess> file = FileAccess::open(ShaderRD::EXPORTED_HASHES_PATH, FileAccess::WRITE);
+		if (file.is_valid()) {
+			file->store_string(hashes);
+			file.unref();
+			files.push_back(ShaderRD::EXPORTED_HASHES_PATH);
 		}
 	}
 	return files;
