@@ -15,8 +15,8 @@ numbers date from 2026-11-23. Item 0 replaces them.
 | Renderer features | Ahead: SDFGI, VoxelGI, SSR, SSIL, decals, occlusion culling, FSR. PlayCanvas has baked probe volumes and no realtime GI, SSR or decals found in its source |
 | More than about 2,000 objects | Ahead on CPU time |
 | 500 unique objects | Behind: 2.83 against 2.11 ms |
-| Engine download, Brotli | Behind: about 7.3 MB (5 to 5.6 MB profiled) against 0.6 MB |
-| Materials made at run time | Behind: a shader the export never saw does not draw |
+| Engine download, Brotli | Behind: about 7.6 MB in full, 2.84 MB before the first picture when stripped and split, against 0.6 to 0.8 MB |
+| Materials made at run time | Behind until item 2 lands |
 | Gaussian splats | Behind: none here |
 | Safari | Unknown: never run here |
 
@@ -24,14 +24,45 @@ numbers date from 2026-11-23. Item 0 replaces them.
 
 | # | Item | Size | Depends on | Status |
 |---|---|---|---|---|
-| 0 | Scoreboard and Safari test | Small | - | Not started |
-| 1 | One-command shipping | Medium | - | Parts exist |
-| 2 | Run-time shader fallback | Medium to large | - | Not started |
+| 0 | Scoreboard and Safari test | Small | - | Partly done: one character on one phone (454, 460, 465). Object counts, CPU time, memory, automation and Safari are open |
+| 1 | One-command shipping | Medium | - | Partly done: Fast Start (455, 459) splits the engine from the export. Still several steps |
+| 2 | Run-time shader fallback | Medium to large | - | Works, not on `webgpu-stack` yet. Built twice; see "Who is working on what" |
 | 3 | Persistent instance data | Medium to large | 0 | Not started |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
 | 6 | Space warp headset check | Small | headset | Code in patch 289 |
 | 7 | Later bets | - | 4 for virtual geometry | Not started |
+
+## Who is working on what
+
+Snapshot of 2026-12-26, 11:30 UTC, from the branches and the sessions' own
+reports. Update it when a session starts, lands or stops.
+
+| Session | Branch | Work | State |
+|---|---|---|---|
+| ShaderRD lazy WebGPU shader fallback design | `claude/lucid-feynman-9u7t6f` | Item 2, version A | Retesting before it lands as ten patches |
+| Run-time shader fallback testing on phone | `claude/elegant-gauss-9j6b71` | Item 2, version B | Active: stutter and dark sky found on a phone |
+| Shader fallback phone test failure | `claude/laughing-pasteur-yjh1f3` | Item 2, start of version B | Superseded by `elegant-gauss` |
+| Runtime shader fallback phone testing | none | Item 2 | Handed off, idle |
+| Godot WebGPU professional comparison | `webgpu-stack` | MetaHuman benchmark, shadows, light loop, Fast Start (items 0 and 1) | Active |
+
+**Item 2 exists twice.** Both versions grew from the same prototype and then
+wrote the engine part separately, so they cannot simply be merged. Version A is
+the one to land: it is on by default, has CI that builds and releases the module,
+and measured 1.9 s for a first missing shader on a Galaxy S25. Take these from
+version B as separate patches, if version A shows the same fault:
+
+- A pipeline made for plain meshes could stand in for a particle system or
+  multimesh while its own compiled, which drew it in the wrong place
+  (`fd93644921`). `webgpu-stack` lacks this fix, and it does not depend on a
+  missed shader.
+- Late sky, fog and particle shaders wait until no background compile runs, to
+  avoid losing the device on some phones (same commit).
+- Frames of up to 111 ms while shaders arrive, and a scene that goes dark while a
+  sky waits. Fixes were in progress and unpushed at the time of this snapshot.
+
+**Patch numbers.** Two sessions prepare patches for `webgpu-stack` at once. Land
+one at a time: fetch, renumber from the newest patch, retest, then push.
 
 Work on one item per session and branch. Prototype and measure before
 integrating.
@@ -57,6 +88,14 @@ against PlayCanvas at 1.12. The coverage section records 1.37 against 1.12.
 
 **Done when** one command produces a dated report for both engines.
 
+**Status, 2026-12-26.** The MetaHuman benchmark
+([webgpu-metahuman-benchmark.md](webgpu-metahuman-benchmark.md)) compares one
+character in both engines on one phone, and has rules for a fair comparison.
+First picture on a return visit: 1.0 and 1.2 s here, 1.0 and 1.8 s in
+PlayCanvas. Both hold 120 fps at about 6 ms of GPU time. These are single runs,
+so they show no winner. Still open: 500, 2,000 and 4,000 objects, CPU time,
+memory, one command that flags regressions, and Safari.
+
 ## 1. One-command shipping
 
 **Goal.** One release action that plays the game's routes, records pipelines,
@@ -79,6 +118,12 @@ difference against the full build. Profiling alone has saved 23 to 30%.
 
 **Drop if** routes cannot be made reliable enough to trust without review.
 
+**Status, 2026-12-26.** Fast Start (455, 459) is an export option that starts a
+game with the part of the engine a recorded run used. In the MetaHuman benchmark
+a stripped and split engine needs 2.84 MB before the first picture, down from
+7.65; PlayCanvas needs 0.79. Still open: one action that also plays the routes,
+records the pipelines, builds the stripped template and compares pictures.
+
 ## 2. Run-time shader fallback
 
 **Goal.** A material whose shader was not baked appears after a short delay
@@ -87,7 +132,7 @@ instead of never. An export with no misses downloads nothing extra.
 **How.** `ShaderRD::_compile_version_start` (`shader_rd.cpp`) reports the miss
 and returns. The stage GLSL can still be built there with
 `_build_variant_stage_sources`. On a miss, load a separate module with glslang,
-the SPIR-V passes of `spirv_preprocess.cpp` and Tint. Compile in a worker, cache
+the SPIR-V passes of `shader_passes_webgpu.cpp` and Tint. Compile in a worker, cache
 the WGSL by hash, and skip the draws until it is ready.
 
 **Start with** the module alone. Report its Brotli size and its compile time on
@@ -106,6 +151,22 @@ bake.
 
 **Drop if** the module's size or compile time on a phone makes the wait worse
 than the present explicit error.
+
+**Result, 2026-12-25.** The standalone module is 0.88 MB with Brotli. On a
+desktop CPU it compiles the first lit Mobile material in 794 ms and a later one
+in about 200 ms, without the download. Its SPIR-V and binding layout equal the
+baked ones for all 1,308 stages tested, its WGSL differs only in the order of
+functions, and the fixture's picture has no differing pixel on either renderer.
+A Galaxy S25 Ultra needs 0.75 s after the download, against a limit of 3 s. An
+export can contain it since (**Shader Baker > Missing Shaders**, on by default).
+Design, alternatives, phone steps and proposed limits:
+[webgpu-shader-fallback.md](webgpu-shader-fallback.md).
+
+The development part is done: a debug export lists every material shader it
+misses, and the next export bakes that list. In a test scene of four materials
+made at run time, all four are missing after the first export and drawn after
+the second, in single-threaded and threaded builds (Mobile renderer,
+SwiftShader).
 
 ## 3. Persistent instance data
 
