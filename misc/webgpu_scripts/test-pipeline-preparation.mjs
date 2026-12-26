@@ -135,6 +135,14 @@ lostDownload.lose({reason:'destroyed'});await Promise.resolve();
 deliver(new Response(JSON.stringify(header)+'\n'+JSON.stringify(body)));await downloading;
 assert.equal(lostDownload.moduleCalls.length,0,'A late download does not prepare work on a lost device');
 assert.equal(lostDownload.window.__godotWebGPUPackPending,0);
+// The engine starts after the pack is with the device, but not much later than without one.
+const none=fixture();await none.context.Pack.ready(1e6);
+const slow=fixture();let arrive;slow.context.setTimeout=(f,ms)=>ms<1000&&setTimeout(f,ms);slow.context.fetch=()=>new Promise(resolve=>arrive=resolve);
+slow.context.Pack.compile(slow.device,'pack');
+await slow.context.Pack.ready(20);assert.equal(slow.calls.length,0,'A pack that takes too long does not hold up the start');
+const waited=slow.context.Pack.ready(500).then(()=>slow.calls.length);
+arrive(new Response(JSON.stringify(header)+'\n'+JSON.stringify(body)));
+assert.equal(await waited,1,'The start waits until the pipelines are submitted, not until they are compiled');slow.release();
 // A pack the game no longer asks for only makes its start slower, so the console says so.
 for(const [asked,warned] of [[1,true],[2,false],[0,false]]){
     const u=fixture(drawBody);const later=[],said=[];

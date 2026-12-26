@@ -726,6 +726,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 498 | `[shared]` The editor crashed at the end of a web export whose pack has a file twice (since 472; Glowline with the `godot_webgpu` add-on's pipeline list). The first entry is kept, which is the one the game reads. The phone check that the Windows package exports before each release packs a file twice |
 | 499 | `[shared]` Threads decompress the next blocks of a large resource while the page reads the current one. A page loads scenes on the thread that shows its frames, and unpacking one of 26 MB took 0.13 to 0.38 s of a Galaxy S25's start-up. Only WebGPU builds with threads. Workstation: scene set-up 616 to 571 ms, with the CPU slowed 4x 2727 to 2452 ms. S25, loads with and without it taking turns: unpacking and waiting 0.18 to 0.34 of the work that does not change, against 0.35 to 0.78 |
 | 500 | End the shadow strips the MetaHuman's jaw casts on the neck: jaw and neck lie under the skin in the shadow map only |
+| 501 | `[shared]` The engine starts after its pipeline pack is with the device, 300 ms later at most. The start keeps the page's thread busy, so a pack still being unpacked waited for all of it: one MetaHuman load in three on a Galaxy phone took its pack 0.9 s later, used 17 of 25 prepared pipelines and was complete after 2.4 s instead of 1.5 s |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

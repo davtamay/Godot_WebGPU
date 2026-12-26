@@ -298,6 +298,9 @@ const WebGPUPipelinePack = (function () {
 		});
 	}
 
+	// The pack under way, settled once its pipelines are with the device.
+	let submitted = null;
+
 	// Compiles the pack at `url` on `device` and makes the engine's identical
 	// requests reuse the prepared objects (see the file comment).
 	// `download`, when given, returns the pack's bytes (the engine passes its
@@ -495,7 +498,7 @@ const WebGPUPipelinePack = (function () {
 			}
 			return response.text();
 		});
-		return text.then(function (text) {
+		submitted = text.then(function (text) {
 			stats['download_end_ms'] = performance.now();
 			if (deviceLost) {
 				report();
@@ -668,7 +671,18 @@ const WebGPUPipelinePack = (function () {
 			report();
 			console.warn(`WebGPU: could not use the pipeline pack: ${err}`); // eslint-disable-line no-console
 		});
+		return submitted;
 	}
 
-	return { 'record': record, 'compile': compile, 'share': share };
+	// Resolves once the pack's pipelines are with the device, or after `limit`
+	// milliseconds. The engine keeps the page's thread busy from its start to
+	// the first scene, so a pack that is still being unpacked then waits for
+	// all of that, and the engine compiles the same pipelines meanwhile.
+	function ready(limit) {
+		return submitted ? Promise.race([submitted, new Promise(function (resolve) {
+			setTimeout(resolve, limit);
+		})]) : Promise.resolve();
+	}
+
+	return { 'record': record, 'compile': compile, 'share': share, 'ready': ready };
 }());
