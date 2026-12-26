@@ -95,6 +95,17 @@ with both kinds, and with templates built like the shipped ones
 know, which a plain build does not show. `run-local-gates.sh` does not run this
 gate, because it builds no debug template and no shader module.
 
+    python3 misc/webgpu_scripts/shader_fallback_phone/pack.py <editor> <release_template.zip> <packed_dir>
+    node misc/webgpu_scripts/shader_fallback_phone/play.mjs <packed_dir> [output_dir]
+
+In the scene above everything is there from the start. This one adds nine
+materials, a particle system and a sky among them, to a game that already runs,
+and fails if one shows the wrong color, shows and vanishes, or leaves anything in
+the console. It takes about three minutes with the export, and needs a
+single-threaded release template. The same folder is the test for a phone (see
+[webgpu-shader-fallback.md](webgpu-shader-fallback.md)). Expected colors are in
+`page/colors.json`.
+
 The plays use `?nowarm`, because SwiftShader compiles the pipelines in the
 background for more than a minute behind the loading screen; the release play does
 not.

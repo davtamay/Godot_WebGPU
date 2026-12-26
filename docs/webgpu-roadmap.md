@@ -26,7 +26,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 |---|---|---|---|---|
 | 0 | Scoreboard and Safari test | Small | - | Not started |
 | 1 | One-command shipping | Medium | - | Parts exist |
-| 2 | Run-time shader fallback | Medium to large | - | In the engine, off by default; needs a real game on a phone |
+| 2 | Run-time shader fallback | Medium to large | - | In the engine, off by default; needs the phone test and a real game on a phone |
 | 3 | Persistent instance data | Medium to large | 0 | Not started |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
@@ -117,8 +117,10 @@ module is now in the engine: the export setting `shader_baker/missed_shaders`
 (Off, Automatic, Preload) starts as Off. On both renderers a scene of materials
 made at run time gives the same picture as a baked export, pixel for pixel. An
 export without a miss requests nothing, and a missing or crashing module gives the
-earlier error. **Next:** play a real game on a phone, then make Automatic the
-default. Design, alternatives, phone steps and limits:
+earlier error. A scene that gets such materials while it runs passes on a
+software renderer, after two faults it found were fixed. **Next:** run that test
+on a phone, play a real game there, then make Automatic the default. Design,
+alternatives, phone steps and limits:
 [webgpu-shader-fallback.md](webgpu-shader-fallback.md).
 
 The development part is done: a debug export lists every material shader it

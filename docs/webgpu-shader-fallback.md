@@ -98,6 +98,12 @@ pipeline is asked for before its variant is there, so the pipeline cache never
 stores an empty one. Skies, fog, particles and blits create all their pipelines
 at once, so they wait for all their variants.
 
+The pipelines of a sky, fog or particle shader compile synchronously when they
+are first bound. Next to a background compile that can lose the device on some
+phones (Adreno 830), so `take_late_variants` holds such a result back until no
+background compile runs, for at most 10 s. Other materials' pipelines compile in
+the background and are taken at once.
+
 A variant that WebGPU cannot express is a hole here too: when the passes or Tint
 refuse it, the version becomes ready without it, as after a bake. An error in the
 GLSL, a crash or no answer fails the version.
@@ -176,6 +182,34 @@ The worker compiles shader text the game itself produced. A page with a strict
 content security policy must allow `wasm-unsafe-eval` and its own workers,
 which the engine needs already in the threaded build. If the worker or module
 does not load, versions fail with the present error.
+
+### The phone test
+
+`misc/webgpu_scripts/shader_fallback_phone` is a scene that runs and gets nine
+materials one after another that the export never saw. The page around it times
+each one, checks its color, watches that it does not vanish again, counts long
+frames and errors, and gives a verdict and a text to copy. Open it once for the
+download and the compiles and a second time for the browser's cache. It is a test
+scene and not a game: it says nothing about a busy one.
+
+```bash
+S=misc/webgpu_scripts/shader_fallback_phone
+python3 $S/pack.py <editor> <single-threaded release template with the module> ../phone-test
+node $S/play.mjs ../phone-test   # Both visits, on SwiftShader.
+```
+
+`../phone-test` can be served by any HTTPS host. `play.mjs` is also the only gate
+in which objects come into a game that already runs; it found two faults that a
+start-up scene cannot show:
+
+- While a pipeline compiles, the driver can draw with a ready one of the same
+  shader and state. It took one made for plain meshes for a particle system,
+  which drew the particle's mesh at the node before the particles had started.
+  MultiMeshes take the same path, and it does not depend on a miss. Pipelines
+  now stand in for each other only if they read their instances the same way
+  (`render_pipeline_set_surface_key`).
+- A late particle shader compiled synchronously next to background compiles (see
+  "Only the variants that are needed").
 
 ### Trying a game on a phone
 
@@ -357,7 +391,8 @@ needed for all of them there. Baking both renderers is the better cure.
 5. Gates (`shader-fallback-smoke.mjs`): zero requests without a miss; a miss
    becomes visible and matches the baked picture; module missing or crashing gives
    the present error. **Done**, for Mobile and Forward+.
-6. A real game on a phone, then Automatic as the default. **Open.**
+6. The phone test on a phone, a real game on a phone, then Automatic as the
+   default. **Open.** The phone test passes on SwiftShader.
 
 ### Not covered
 
