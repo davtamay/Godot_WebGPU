@@ -417,6 +417,32 @@ half sample_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec3 coord, flo
 							(tap2 * low_weight.x + tap3 * high_weight.x) * high_weight.y) *
 				(1.0 / 16.0));
 	}
+	// The same with nine comparisons over 5x5 texels, for the medium quality.
+	if (sc_soft_shadow_samples() == 8u) {
+		vec2 texel = max(shadow_pixel_size * 0.5, scene_data_block.data.shadow_atlas_pixel_size);
+		vec2 at = pos / texel;
+		vec2 corner = floor(at + 0.5);
+		vec2 part = at + 0.5 - corner;
+		corner -= 0.5;
+		vec2 low_weight = 4.0 - 3.0 * part;
+		vec2 high_weight = 1.0 + 3.0 * part;
+		vec2 low = (corner + (3.0 - 2.0 * part) / low_weight - 2.0) * texel;
+		vec2 middle = (corner + (3.0 + part) / 7.0) * texel;
+		vec2 high = (corner + part / high_weight + 2.0) * texel;
+		float tap0 = textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(low, depth, 1.0));
+		float tap1 = textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(middle.x, low.y, depth, 1.0));
+		float tap2 = textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(high.x, low.y, depth, 1.0));
+		float tap3 = textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(low.x, middle.y, depth, 1.0));
+		float tap4 = textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(middle, depth, 1.0));
+		float tap5 = textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(high.x, middle.y, depth, 1.0));
+		float tap6 = textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(low.x, high.y, depth, 1.0));
+		float tap7 = textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(middle.x, high.y, depth, 1.0));
+		float tap8 = textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(high, depth, 1.0));
+		vec3 across = vec3(low_weight.x, 7.0, high_weight.x);
+		return half(dot(vec3(dot(vec3(tap0, tap1, tap2), across), dot(vec3(tap3, tap4, tap5), across), dot(vec3(tap6, tap7, tap8), across)),
+							vec3(low_weight.y, 7.0, high_weight.y)) *
+				(1.0 / 144.0));
+	}
 #endif
 
 	mat2 disk_rotation;
