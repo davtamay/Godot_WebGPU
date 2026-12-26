@@ -12,6 +12,7 @@ is for, how to run it, results and lessons: `docs/webgpu-metahuman-benchmark.md`
 | `curvature.py` | Adds the vertex color `skin.gdshader` needs |
 | `rim_shadow.py` | Then puts the shadow of the light behind him into its green |
 | `hollows.py` | Then puts how open the skin is into its blue. Without it the skin stays dark |
+| `playcanvas_model.py` | Makes PlayCanvas's `character.bin`, skin and eyes from the finished Godot project |
 | `results.json` | Every published number, with what was in the browser's cache |
 
 **The character is not here.** He was made with Epic's MetaHuman Creator, and its preset
