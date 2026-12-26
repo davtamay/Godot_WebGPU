@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shader fallback phone test</title>
+<meta name="claude:search" content="A self-running graphics test for phones. A 3D scene made with the Godot engine turns while nine new materials appear one after another, each compiled in the browser at that moment. The page times each one, checks its color, looks for stutter and errors, and gives a verdict with a button that copies the results.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #14101c; color: #f4f1f7; font: 16px/1.4 system-ui, sans-serif; }
+canvas { display: block; outline: none; }
+main { position: fixed; inset: auto 0 0; max-height: 52%; overflow-y: auto; padding: 14px 16px 18px; background: #14101cf0; }
+h1 { font-size: 24px; line-height: 1.1; margin: 0 0 4px; }
+p { margin: 0 0 8px; }
+ol { list-style: none; margin: 0 0 12px; padding: 0; }
+li { display: flex; gap: 12px; padding: 4px 0; border-top: 1px solid #ffffff1f; font-size: 14px; }
+li span:first-child { flex: 1; }
+.good { color: #8fe3b0; }
+.bad { color: #ff9a8f; }
+button { min-height: 44px; margin: 0 8px 8px 0; padding: 0 18px; border: 0; border-radius: 6px; background: #f4f1f7; color: #14101c; font: inherit; font-weight: 600; }
+button:focus-visible { outline: 3px solid #ff9ac2; outline-offset: 2px; }
+progress { width: 100%; height: 8px; accent-color: #ff9ac2; }
+textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1"></canvas>
+<main>
+<h1 id="verdict" aria-live="polite">Loading the test</h1>
+<p id="note">About 14 MB. Hold the phone upright and leave this page in front. It takes about 40 seconds.</p>
+<progress id="progress" max="1" value="0"></progress>
+<ol id="steps"></ol>
+<div id="actions" hidden><button id="copy">Copy results</button><button id="again">Run again</button></div>
+<textarea id="text" aria-label="Results as text" readonly hidden></textarea>
+</main>
+<script>
+{
+	const CONFIG = GODOT_CONFIG_JSON;
+	const COLORS = COLORS_JSON; // What each object looks like at its center, by step.
+	const TOLERANCE = 45;
+	const DARK = 60; // The board behind the objects is black.
+	const GIVE_UP_MS = 60000;
+	const $ = (id) => document.getElementById(id);
+
+	const run = { plan: null, steps: [], frames: [], errors: [], module: null, baseline: 0, last: 0, done: false, adapter: '', limit: 0 };
+
+	for (const level of ['error', 'warn']) {
+		const print = console[level].bind(console);
+		console[level] = (...values) => {
+			run.errors.push(`${level}: ${values.map(String).join(' ').slice(0, 400)}`);
+			print(...values);
+		};
+	}
+	window.addEventListener('error', (event) => run.errors.push(`page error: ${event.message}`));
+	window.addEventListener('unhandledrejection', (event) => run.errors.push(`page error: ${event.reason}`));
+
+	// The engine is stored compressed, and nothing needs the versions in the
+	// addresses here.
+	const plainAddress = (input) => String(input && input.url || input).replace(/\?.*$/, '');
+	const realFetch = window.fetch.bind(window);
+	window.fetch = async (input, init) => {
+		const address = plainAddress(input);
+		const file = address.split('/').pop();
+		if (file === 'index.wasm') {
+			const response = await realFetch('engine.bin');
+			if (!response.ok) {
+				throw new Error(`The engine could not be loaded (HTTP ${response.status}).`);
+			}
+			let got = 0;
+			const counted = response.body.pipeThrough(new TransformStream({
+				transform(chunk, controller) {
+					got += chunk.length;
+					$('progress').value = got / ENGINE_SIZE;
+					controller.enqueue(chunk);
+				},
+			}));
+			return new Response(counted.pipeThrough(new DecompressionStream('gzip')), { headers: { 'Content-Type': 'application/wasm' } });
+		}
+		if (file === 'index.pck') {
+			return realFetch('scene.bin', init);
+		}
+		if (file === 'index.shaders.wasm') {
+			const started = performance.now();
+			const response = await realFetch(address);
+			const bytes = await response.arrayBuffer();
+			run.module = { ms: Math.round(performance.now() - started), status: response.status };
+			return new Response(bytes, { status: response.status });
+		}
+		return realFetch(input, init);
+	};
+	const RealWorker = window.Worker;
+	window.Worker = class extends RealWorker {
+		constructor(address, options) {
+			super(plainAddress(address), options);
+		}
+	};
+
+	// Reads single pixels of what was just drawn.
+	let device = null;
+	let format = '';
+	let frame = null;
+	if (window.GPUCanvasContext) {
+		const { configure, getCurrentTexture } = GPUCanvasContext.prototype;
+		GPUCanvasContext.prototype.configure = function (options) {
+			({ device, format } = options);
+			return configure.call(this, { ...options, usage: (options.usage || GPUTextureUsage.RENDER_ATTACHMENT) | GPUTextureUsage.COPY_SRC });
+		};
+		GPUCanvasContext.prototype.getCurrentTexture = function () {
+			frame = getCurrentTexture.call(this);
+			return frame;
+		};
+	}
+	let reading = false;
+	function readPixels(steps) {
+		reading = true;
+		const time = performance.now();
+		const buffer = device.createBuffer({ size: 256 * steps.length, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+		const encoder = device.createCommandEncoder();
+		steps.forEach((step, i) => encoder.copyTextureToBuffer(
+			{ texture: frame, origin: step.at.map((part, axis) => Math.min(Math.max(Math.floor(part * [frame.width, frame.height][axis]), 0), [frame.width, frame.height][axis] - 1)) },
+			{ buffer, offset: 256 * i, bytesPerRow: 256 }, [1, 1]));
+		device.queue.submit([encoder.finish()]);
+		buffer.mapAsync(GPUMapMode.READ).then(() => {
+			const bytes = new Uint8Array(buffer.getMappedRange());
+			steps.forEach((step, i) => {
+				const [x, y, z] = bytes.subarray(256 * i);
+				judge(step, format.startsWith('bgra') ? [z, y, x] : [x, y, z], time);
+			});
+			buffer.destroy();
+		}).catch((error) => run.errors.push(`readback: ${error}`)).finally(() => { reading = false; });
+	}
+
+	const distance = (a, b) => Math.max(...a.map((value, i) => Math.abs(value - b[i])));
+	function judge(step, color, time) {
+		if (step.appeared) {
+			step.color = color; // The last look, once it stands still.
+			return;
+		}
+		const dark = color[0] + color[1] + color[2] < DARK;
+		if (step.sky) {
+			step.before = step.before || color;
+			if (dark) {
+				step.black = step.black || time;
+			}
+			if (dark || distance(color, step.before) < 30) {
+				return;
+			}
+			step.blackMs = step.black ? Math.round(time - step.black) : 0;
+		} else if (dark) {
+			return;
+		}
+		step.appeared = time;
+		step.color = color;
+		render();
+	}
+
+	const realFrame = window.requestAnimationFrame.bind(window);
+	window.requestAnimationFrame = (callback) => realFrame((time) => {
+		frame = null;
+		callback(time);
+		if (!run.plan || run.done) {
+			return;
+		}
+		run.frames.push(performance.now());
+		const waiting = run.steps.filter((step) => !step.appeared || performance.now() - step.appeared < 1500);
+		if (frame && device && !reading && waiting.length) {
+			readPixels(waiting);
+		}
+	});
+
+	window.phoneTest = {
+		run,
+		tell(message) {
+			if (message.event === 'plan') {
+				run.plan = message;
+				$('progress').hidden = true;
+				$('verdict').textContent = 'Measuring';
+				$('note').textContent = 'First the scene alone, then nine materials the export never saw.';
+			} else if (message.event === 'baseline') {
+				run.baseline = performance.now();
+			} else if (message.event === 'step') {
+				run.steps.push({ ...message, name: run.plan.steps[message.index], started: performance.now() });
+			} else if (message.event === 'last') {
+				run.last = performance.now();
+			}
+			render();
+		},
+	};
+
+	function gaps(from, to) {
+		const times = run.frames.filter((time) => time >= from && time <= to);
+		return times.slice(1).map((time, i) => time - times[i]);
+	}
+	const longest = (values) => Math.round(Math.max(0, ...values));
+	const colorOf = (step) => COLORS[step.index];
+	const right = (step) => step.appeared && (!colorOf(step) || distance(step.color, colorOf(step)) <= TOLERANCE);
+
+	function render() {
+		$('steps').replaceChildren(...run.steps.map((step) => {
+			const row = document.createElement('li');
+			const name = document.createElement('span');
+			const result = document.createElement('span');
+			name.textContent = step.name;
+			const wait = step.appeared && `${((step.appeared - step.started) / 1000).toFixed(2)} s`;
+			if (!step.appeared) {
+				result.textContent = run.done ? 'never appeared' : 'compiling';
+			} else if (run.done && !right(step)) {
+				result.textContent = `${wait}, wrong color`;
+			} else {
+				result.textContent = wait + (step.sky ? `, black for ${(step.blackMs / 1000).toFixed(2)} s` : '');
+			}
+			result.className = step.appeared && (!run.done || right(step)) ? 'good' : run.done ? 'bad' : '';
+			row.append(name, result);
+			return row;
+		}));
+	}
+
+	function finish() {
+		run.done = true;
+		const first = run.steps[0].started;
+		const calm = gaps(run.baseline, first).sort((a, b) => a - b);
+		const end = Math.max(run.last, ...run.steps.map((step) => step.appeared || 0)) + 500;
+		const busy = gaps(first, end);
+		const median = calm[calm.length >> 1] || 0;
+		const wrong = run.steps.filter((step) => !right(step));
+		const passed = !wrong.length && !run.errors.length;
+		$('verdict').textContent = passed ? 'Passed' : 'Something is wrong';
+		$('verdict').className = passed ? 'good' : 'bad';
+		const source = run.module ? 'compiler downloaded (first visit)' : 'shaders came from the browser (repeat visit)';
+		$('note').textContent = `${passed ? 'Every material appeared with the right color and without an error' : `${wrong.length} of ${run.steps.length} materials wrong, ${run.errors.length} errors`}; ${source}. Longest pause ${longest(busy)} ms while shaders arrived, ${longest(calm)} ms before.`;
+		const lines = [
+			`Shader fallback phone test: ${passed ? 'PASSED' : 'FAILED'}`,
+			`engine ENGINE_COMMIT, renderer ${run.plan.renderer}, ${source}${run.module ? `, ${run.module.ms} ms, HTTP ${run.module.status}` : ''}`,
+			navigator.userAgent,
+			`adapter ${run.adapter}, varyings ${run.limit}, canvas ${$('canvas').width}x${$('canvas').height}`,
+			`frame ${median.toFixed(1)} ms median, longest ${longest(calm)} ms before, ${longest(busy)} ms during; frames over 50 ms: ${calm.filter((gap) => gap > 50).length} before, ${busy.filter((gap) => gap > 50).length} during`,
+			...run.steps.map((step) => `${step.index + 1}. ${step.name}: ${step.appeared ? `${Math.round(step.appeared - step.started)} ms` : 'NEVER'}, color ${step.color || '-'}${right(step) ? '' : ` (expected ${colorOf(step)})`}, longest pause ${longest(gaps(step.started - 50, (step.appeared || end) + 500))} ms${step.sky ? `, black ${step.blackMs} ms` : ''}`),
+			`errors: ${run.errors.length}`, ...run.errors.slice(0, 20),
+		];
+		$('text').value = lines.join('\n');
+		window.phoneTest.report = $('text').value;
+		$('actions').hidden = false;
+		render();
+	}
+	const timer = setInterval(() => {
+		const now = performance.now();
+		if (run.last && run.steps.every((step) => (step.appeared ? now - step.appeared > 2000 : now - step.started > GIVE_UP_MS))) {
+			clearInterval(timer);
+			finish();
+		}
+	}, 250);
+
+	$('copy').onclick = async () => {
+		try {
+			await navigator.clipboard.writeText($('text').value);
+			$('copy').textContent = 'Copied';
+		} catch (error) {
+			$('text').hidden = false;
+			$('text').select();
+		}
+	};
+	$('again').onclick = () => location.reload();
+
+	window.phoneTestStart = async () => {
+		const fail = (text) => {
+			$('verdict').textContent = 'The test could not start';
+			$('note').textContent = text;
+			$('progress').hidden = true;
+		};
+		const adapter = navigator.gpu && await navigator.gpu.requestAdapter();
+		if (!adapter) {
+			fail('This browser gives the page no WebGPU. Open it in a current Chrome on Android, or Safari on iOS 26.');
+			return;
+		}
+		run.adapter = [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' ');
+		run.limit = adapter.limits.maxInterStageShaderVariables;
+		try {
+			await new Engine(CONFIG).startGame({});
+		} catch (error) {
+			fail(String(error && error.message || error));
+		}
+	};
+}
+</script>
+<script src="index.js"></script>
+<script>window.phoneTestStart();</script>
+</body>
+</html>
