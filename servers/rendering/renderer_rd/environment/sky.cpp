@@ -524,6 +524,7 @@ void SkyRD::Sky::free_radiance() {
 		}
 		radiance_first_layer_slice = RID();
 	}
+	radiance_has_material = false;
 }
 
 void SkyRD::Sky::free() {
@@ -901,6 +902,30 @@ void sky() {
 		sky_scene_state.default_fog_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, sky_shader.default_shader_rd, SKY_SET_FOG);
 	}
 
+#if defined(WEBGPU_ENABLED) || defined(TOOLS_ENABLED)
+	{
+		// The first level of the radiance is the sky itself, the others are
+		// blurred. It includes the fog already.
+		sky_shader.last_sky_shader = material_storage->shader_allocate();
+		material_storage->shader_initialize(sky_shader.last_sky_shader);
+
+		material_storage->shader_set_code(sky_shader.last_sky_shader, R"(
+// Last sky shader.
+
+shader_type sky;
+render_mode disable_fog;
+
+void sky() {
+	COLOR = textureLod(RADIANCE, EYEDIR, 0.0).rgb;
+}
+)");
+		sky_shader.last_sky_material = material_storage->material_allocate();
+		material_storage->material_initialize(sky_shader.last_sky_material);
+
+		material_storage->material_set_shader(sky_shader.last_sky_material, sky_shader.last_sky_shader);
+	}
+#endif
+
 	{
 		// Need defaults for using fog with clear color
 		sky_scene_state.fog_shader = material_storage->shader_allocate();
@@ -975,6 +1000,10 @@ SkyRD::~SkyRD() {
 	memdelete_arr(sky_scene_state.last_frame_directional_lights);
 	material_storage->shader_free(sky_shader.default_shader);
 	material_storage->material_free(sky_shader.default_material);
+#if defined(WEBGPU_ENABLED) || defined(TOOLS_ENABLED)
+	material_storage->shader_free(sky_shader.last_sky_shader);
+	material_storage->material_free(sky_shader.last_sky_material);
+#endif
 	material_storage->shader_free(sky_scene_state.fog_shader);
 	material_storage->material_free(sky_scene_state.fog_material);
 
@@ -1014,6 +1043,7 @@ void SkyRD::setup_sky(const RenderDataRD *p_render_data, const Size2i p_screen_s
 	material_data->set_as_used();
 
 	Sky *sky = get_sky(RendererSceneRenderRD::get_singleton()->environment_get_sky(p_render_data->environment));
+	const bool keeps_last_sky = _keeps_last_sky(sky);
 	if (sky) {
 		// Save our screen size; our buffers will already have been cleared.
 		sky->screen_size.x = p_screen_size.x < 4 ? 4 : p_screen_size.x;
@@ -1021,7 +1051,10 @@ void SkyRD::setup_sky(const RenderDataRD *p_render_data, const Size2i p_screen_s
 
 		RSE::SkyMode sky_mode = sky->mode;
 
-		if (sky_mode == RSE::SKY_MODE_AUTOMATIC) {
+		if (keeps_last_sky) {
+			// The mode depends on the shader that is still being compiled, and
+			// changing it would free the radiance.
+		} else if (sky_mode == RSE::SKY_MODE_AUTOMATIC) {
 			bool sun_scatter_enabled = RendererSceneRenderRD::get_singleton()->environment_get_fog_enabled(p_render_data->environment) && RendererSceneRenderRD::get_singleton()->environment_get_fog_sun_scatter(p_render_data->environment) > 0.001;
 
 			if ((shader_data->uses_time || shader_data->uses_position) && sky->radiance_size == Sky::REAL_TIME_SIZE) {
@@ -1312,6 +1345,10 @@ void SkyRD::update_radiance_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, 
 	ERR_FAIL_NULL(shader_data);
 
 	Sky *sky = get_sky(RendererSceneRenderRD::get_singleton()->environment_get_sky(p_env));
+	if (_keeps_last_sky(sky)) {
+		return; // Drawn anew when the shader is there, setup_sky marks it as dirty.
+	}
+
 	RSE::SkyMode sky_mode = sky->internal_mode;
 	bool update_single_frame = sky_mode == RSE::SKY_MODE_REALTIME || sky_mode == RSE::SKY_MODE_QUALITY;
 
@@ -1412,6 +1449,7 @@ void SkyRD::update_radiance_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, 
 		}
 		sky->baked_exposure = p_luminance_multiplier;
 		sky->baked_brightness = p_brightness_multiplier;
+		sky->radiance_has_material = material_data != RendererRD::MaterialStorage::get_singleton()->material_get_data(sky_shader.default_material, RendererRD::MaterialStorage::SHADER_TYPE_SKY);
 		sky->reflection.dirty = false;
 
 	} else {
@@ -1510,6 +1548,16 @@ void SkyRD::draw_sky(RD::DrawListID p_draw_list, Ref<RenderSceneBuffersRD> p_ren
 
 	Basis sky_transform = RendererSceneRenderRD::get_singleton()->environment_get_sky_orientation(p_env);
 	sky_transform.invert();
+
+	if (background == RSE::ENV_BG_SKY && _keeps_last_sky(sky)) {
+		// The radiance has the orientation, the exposure and the brightness that
+		// it was drawn with.
+		sky_transform = Basis();
+		if (sky->baked_exposure > 0.0 && sky->baked_brightness > 0.0) {
+			p_luminance_multiplier /= sky->baked_exposure;
+			p_brightness_multiplier /= sky->baked_brightness;
+		}
+	}
 
 	// Camera
 	Projection projection = sky_scene_state.cam_projection;
@@ -1644,6 +1692,25 @@ SkyRD::SkyMaterialData *SkyRD::_get_flat_color_sky_material_data(RID p_env) {
 	return material_data;
 }
 
+// Whether the sky goes on showing what it did before its material changed,
+// because the shader of the new one is still being compiled at run time. The old
+// material cannot be used for that: usually nothing refers to it any more. What
+// is left of it is the radiance, which also keeps the light that it gives.
+bool SkyRD::_keeps_last_sky(const Sky *p_sky) const {
+#ifdef WEBGPU_ENABLED
+	if (p_sky == nullptr || !p_sky->radiance_has_material || p_sky->radiance.is_null() || p_sky->material.is_null()) {
+		return false;
+	}
+	const SkyMaterialData *material_data = static_cast<SkyMaterialData *>(RendererRD::MaterialStorage::get_singleton()->material_get_data(p_sky->material, RendererRD::MaterialStorage::SHADER_TYPE_SKY));
+	if (material_data == nullptr || material_data->shader_data->valid || material_data->shader_data->version.is_null()) {
+		return false;
+	}
+	return RendererSceneRenderRD::get_singleton()->sky.sky_shader.shader.version_is_pending(material_data->shader_data->version);
+#else
+	return false;
+#endif
+}
+
 SkyRD::SkyMaterialData *SkyRD::_get_sky_material_data(RID p_env) {
 	ERR_FAIL_COND_V(p_env.is_null(), nullptr);
 
@@ -1652,6 +1719,12 @@ SkyRD::SkyMaterialData *SkyRD::_get_sky_material_data(RID p_env) {
 
 	SkyMaterialData *material_data = nullptr;
 	RID sky_material;
+
+#ifdef WEBGPU_ENABLED
+	if (_keeps_last_sky(sky)) {
+		return static_cast<SkyMaterialData *>(material_storage->material_get_data(sky_shader.last_sky_material, RendererRD::MaterialStorage::SHADER_TYPE_SKY));
+	}
+#endif
 
 	if (sky) {
 		sky_material = sky_get_material(RendererSceneRenderRD::get_singleton()->environment_get_sky(p_env));

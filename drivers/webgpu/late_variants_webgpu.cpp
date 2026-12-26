@@ -36,13 +36,11 @@
 
 #include "rendering_device_driver_webgpu.h"
 #include "runtime_shaders_webgpu.h"
-#include "shader_sources_webgpu.h"
 
 #include "core/os/os.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/safe_refcount.h"
 #include "servers/rendering/renderer_rd/shader_rd.h"
-#include "servers/rendering/shader_include_db.h"
 
 namespace {
 struct LateRequest {
@@ -59,6 +57,10 @@ struct HeldResult {
 
 // How long a finished shader waits for background compiles to end.
 static constexpr uint64_t MAX_HOLD_USEC = 10000000;
+
+// How long a frame works on shaders that are compiled at run time. One step
+// takes a few milliseconds, and several shaders are often ready at once.
+static constexpr uint64_t FRAME_BUDGET_USEC = 2000;
 
 // The variants being compiled at run time, by the number they were asked for.
 static HashMap<uint64_t, LateRequest> late_requests;
@@ -134,18 +136,6 @@ void ShaderRD::_request_late_variant(Version *p_version, int p_variant) {
 	request.name = name + ":" + itos(p_variant);
 	request.stage_sources = _build_variant_stage_sources(p_variant, compile_data);
 	request.dynamic_buffers = dynamic_buffers;
-	if (WebGPUShaderSources::skips_variant(request.stage_sources)) {
-		// The exporter leaves it out of every bake.
-		late.state = LateVariant::STATE_NONE;
-		return;
-	}
-	WebGPUShaderSources::prepare(request.stage_sources);
-	for (String &source : request.stage_sources.write) {
-		if (!source.is_empty()) {
-			source = ShaderIncludeDB::parse_include_files(source);
-		}
-	}
-
 	{
 		static uint64_t last_request = 0;
 		MutexLock lock(late_requests_mutex);
@@ -245,10 +235,24 @@ HashMap<ShaderRD::ShaderVersionPair, bool> ShaderRD::take_late_variants() {
 	// comes here.
 	static LocalVector<HeldResult> held;
 
+	// Every frame does at least one step of each kind, so nothing waits forever
+	// on a slow device. What is left over is for the next frames; there is one
+	// for as long as has_late_requests().
 	const uint64_t now = OS::get_singleton()->get_ticks_usec();
-	WebGPURuntimeShaders::Result taken;
-	while (WebGPURuntimeShaders::take_result(taken)) {
-		held.push_back({ taken, now });
+	const auto is_budget_spent = [now]() {
+		return OS::get_singleton()->get_ticks_usec() - now >= FRAME_BUDGET_USEC;
+	};
+	bool worked = true;
+	while (worked) {
+		worked = WebGPURuntimeShaders::start_next();
+		WebGPURuntimeShaders::Result taken;
+		if (WebGPURuntimeShaders::take_result(taken)) {
+			held.push_back({ taken, now });
+			worked = true;
+		}
+		if (is_budget_spent()) {
+			break;
+		}
 	}
 
 	const bool compiling = RenderingDeviceDriverWebGPU::has_background_compiles();
@@ -281,6 +285,9 @@ HashMap<ShaderRD::ShaderVersionPair, bool> ShaderRD::take_late_variants() {
 		MutexLock lock(*version->mutex);
 		if (request.shader->_finish_late_variant(version, request.variant, result.bytecode, result.status == WebGPURuntimeShaders::STATUS_FAILED)) {
 			changed[{ request.shader, request.version }] = version->valid;
+		}
+		if (is_budget_spent()) {
+			break;
 		}
 	}
 	return changed;

@@ -15,6 +15,7 @@ const WAVES := "shader_type spatial;\nvoid vertex() { VERTEX += NORMAL * sin(VER
 const PARTICLES := "shader_type particles;\nvoid start() { TRANSFORM[3].xyz = vec3(0.0); }\nvoid process() { VELOCITY = vec3(0.0); }\n"
 # One color, because the part that shows depends on the shape of the screen.
 const NEW_SKY := "shader_type sky;\nvoid sky() { COLOR = vec3(0.12, 0.5, 0.4); }\n"
+const CHANGED_SKY := "shader_type sky;\nvoid sky() { COLOR = vec3(0.5, 0.2, 0.3); }\n"
 const DISTANCE := 8.0
 const WIDTH_DEGREES := 36.0
 const STEP_SECONDS := 2.5
@@ -87,8 +88,10 @@ func _run() -> void:
 		["Particle shader", _material.bind(PARTICLES)],
 	]
 	var places := range(steps.size()).map(func(i): return Vector3((i % 4 - 1.5) * 1.25, top - 1.2 * (i / 4), -DISTANCE))
-	places.append(Vector3(0, top + 1.0, -DISTANCE)) # Above the board only the sky can show.
-	_tell("plan", {"steps": steps.map(func(step): return step[0]) + ["Sky shader"], "places": places.map(_on_screen), "renderer": RenderingServer.get_current_rendering_method()})
+	var skies := ["Sky shader", "Sky shader, changed code"]
+	for i in skies.size():
+		places.append(Vector3(0, top + 1.0, -DISTANCE)) # Above the board only the sky can show.
+	_tell("plan", {"steps": steps.map(func(step): return step[0]) + skies, "first_sky": steps.size(), "places": places.map(_on_screen), "renderer": RenderingServer.get_current_rendering_method()})
 	# The page has to know what each place looks like without its object.
 	while not JavaScriptBridge.eval("!window.phoneTest || window.phoneTest.ready()"):
 		await get_tree().process_frame
@@ -104,12 +107,21 @@ func _run() -> void:
 		else:
 			_add_particle(at, material)
 		await get_tree().create_timer(STEP_SECONDS).timeout
-	# Without a sky its light is gone too, which changes the color of the others.
+	# The light of a sky changes the color of the others. Until the new sky is
+	# there, it has to be the light of the old one.
+	await _settled()
+	_tell("step", {"index": steps.size(), "sky": true})
+	sky = null # As in a game: nothing keeps the old material.
+	environment.sky.sky_material = _material(NEW_SKY)
+	await _settled()
+	_tell("step", {"index": steps.size() + 1, "sky": true})
+	environment.sky.sky_material.shader.code = CHANGED_SKY
+	_tell("last", {})
+
+
+func _settled() -> void:
 	while not JavaScriptBridge.eval("!window.phoneTest || window.phoneTest.settled()"):
 		await get_tree().process_frame
-	_tell("step", {"index": steps.size(), "sky": true})
-	environment.sky.sky_material = _material(NEW_SKY)
-	_tell("last", {})
 
 
 func _red() -> Material:

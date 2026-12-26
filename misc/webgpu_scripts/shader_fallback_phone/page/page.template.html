@@ -127,8 +127,10 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 			const bytes = new Uint8Array(buffer.getMappedRange());
 			steps.forEach((step, i) => {
 				const [x, y, z] = bytes.subarray(256 * i);
-				judge(step, format.startsWith('bgra') ? [z, y, x] : [x, y, z], time);
+				step.now = format.startsWith('bgra') ? [z, y, x] : [x, y, z];
+				judge(step, step.now, time);
 			});
+			judgeLight(steps);
 			buffer.destroy();
 		}).catch((error) => run.errors.push(`readback: ${error}`)).finally(() => { reading = false; });
 	}
@@ -137,7 +139,7 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 	function judge(step, color, time) {
 		if (!step.name) { // A place before its object: the board, or the old sky.
 			const dark = color[0] + color[1] + color[2] < DARK;
-			step.before = dark !== (step.index === run.places.length - 1) ? color : null;
+			step.before = dark !== (step.index >= run.plan.first_sky) ? color : null;
 			return;
 		}
 		const dark = color[0] + color[1] + color[2] < DARK;
@@ -163,6 +165,16 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 		step.appeared = time;
 		step.color = color;
 		render();
+	}
+
+	// The other objects keep the light of the old sky until the new one is there.
+	// All of these were read from the same frame.
+	function judgeLight(steps) {
+		const sky = steps.find((step) => step.sky && !step.appeared);
+		if (sky) {
+			const worst = Math.max(...steps.filter((step) => step.appeared && !step.sky).map((step) => distance(step.now, step.lit || step.color)));
+			sky.lightChange = Math.max(sky.lightChange || 0, worst);
+		}
 	}
 
 	const realFrame = window.requestAnimationFrame.bind(window);
@@ -192,11 +204,16 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 				run.places = message.places.map((at, index) => ({ at, index }));
 				$('progress').hidden = true;
 				$('verdict').textContent = 'Measuring';
-				$('note').textContent = 'First the scene alone, then nine materials the export never saw.';
+				$('note').textContent = `First the scene alone, then ${message.steps.length} materials the export never saw.`;
 			} else if (message.event === 'baseline') {
 				run.baseline = performance.now();
 			} else if (message.event === 'step') {
+				run.steps.forEach((step) => { step.lit = step.now; });
 				run.steps.push({ ...run.places[message.index], ...message, name: run.plan.steps[message.index], started: performance.now() });
+				const step = run.steps.at(-1);
+				if (step.sky && message.index > run.plan.first_sky) {
+					step.before = run.steps.at(-2).now;
+				}
 			} else if (message.event === 'last') {
 				run.last = performance.now();
 			}
@@ -210,7 +227,8 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 	}
 	const longest = (values) => Math.round(Math.max(0, ...values));
 	const colorOf = (step) => COLORS[step.index];
-	const right = (step) => step.appeared && !step.vanished && (!colorOf(step) || distance(step.color, colorOf(step)) <= TOLERANCE);
+	const keptSky = (step) => !step.sky || (!step.blackMs && !(step.lightChange > 12));
+	const right = (step) => step.appeared && !step.vanished && keptSky(step) && (!colorOf(step) || distance(step.color, colorOf(step)) <= TOLERANCE);
 
 	function render() {
 		$('steps').replaceChildren(...run.steps.map((step) => {
@@ -222,9 +240,9 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 			if (!step.appeared) {
 				result.textContent = run.done ? 'never appeared' : 'compiling';
 			} else if (run.done && !right(step)) {
-				result.textContent = `${wait}, ${step.vanished ? 'then vanished' : 'wrong color'}`;
+				result.textContent = `${wait}, ${step.vanished ? 'then vanished' : keptSky(step) ? 'wrong color' : 'the old sky did not stay'}`;
 			} else {
-				result.textContent = wait + (step.sky ? `, black for ${(step.blackMs / 1000).toFixed(2)} s` : '');
+				result.textContent = wait;
 			}
 			result.className = step.appeared && (!run.done || right(step)) ? 'good' : run.done ? 'bad' : '';
 			row.append(name, result);
@@ -251,7 +269,7 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 			navigator.userAgent,
 			`adapter ${run.adapter}, varyings ${run.limit}, canvas ${$('canvas').width}x${$('canvas').height}`,
 			`frame ${median.toFixed(1)} ms median, longest ${longest(calm)} ms before, ${longest(busy)} ms during; frames over 50 ms: ${calm.filter((gap) => gap > 50).length} before, ${busy.filter((gap) => gap > 50).length} during`,
-			...run.steps.map((step) => `${step.index + 1}. ${step.name}: ${step.appeared ? `${Math.round(step.appeared - step.started)} ms` : 'NEVER'}, color ${step.color || '-'}${step.vanished ? `, VANISHED after ${step.vanished} ms` : right(step) ? '' : ` (expected ${colorOf(step)})`}, longest pause ${longest(gaps(step.started - 50, (step.appeared || end) + 500))} ms${step.sky ? `, black ${step.blackMs} ms` : ''}`),
+			...run.steps.map((step) => `${step.index + 1}. ${step.name}: ${step.appeared ? `${Math.round(step.appeared - step.started)} ms` : 'NEVER'}, color ${step.color || '-'}${step.vanished ? `, VANISHED after ${step.vanished} ms` : right(step) ? '' : ` (expected ${colorOf(step)})`}, longest pause ${longest(gaps(step.started - 50, (step.appeared || end) + 500))} ms${step.sky ? `, black ${step.blackMs || 0} ms, light of the others changed by ${step.lightChange || 0}` : ''}`),
 			`errors: ${run.errors.length}`, ...run.errors.slice(0, 20),
 		];
 		$('text').value = lines.join('\n');

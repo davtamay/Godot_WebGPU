@@ -38,8 +38,9 @@
 #include "core/io/marshalls.h"
 #include "core/os/mutex.h"
 #include "core/os/os.h"
-#include "core/templates/safe_refcount.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 
 bool RenderingShaderContainerWebGPU::_compress_wgsl(const uint8_t *p_code, uint32_t p_size, uint8_t *r_bytes, uint32_t *r_size, uint32_t *r_flags) const {
 	// Stored as it is: the exporter compresses the whole cache file, which holds
@@ -167,31 +168,59 @@ uint32_t RenderingShaderContainerWebGPU::_format_version() const {
 
 // Newer WGSL reserves words Tint's pinned version still emits as identifiers
 // (e.g. struct members named 'target' or 'type'); rename them at identifier
-// boundaries.
-static bool _rename_reserved_words(String &r_text) {
-	bool changed = false;
-	// The list covers WGSL-reserved words that are legal GLSL identifiers
-	// (GLSL's own reserved words can never reach the WGSL text). None of
-	// them collide with WGSL builtin function names, so a blind whole-word
-	// rename is safe: declarations and uses move together.
-	for (const char *reserved : { "target", "unorm", "snorm", "filter", "type", "from", "get", "set", "pass", "self", "active", "common", "meta", "final", "new", "ref", "use", "of", "std", "with", "mod", "match", "move", "impl", "where" }) {
-		const String word = reserved;
-		int pos = 0;
-		while ((pos = r_text.find(word, pos)) != -1) {
-			const char32_t before = pos > 0 ? r_text[pos - 1] : ' ';
-			const char32_t after = pos + word.length() < r_text.length() ? r_text[pos + word.length()] : ' ';
-			const bool ident_before = is_ascii_identifier_char(before);
-			const bool ident_after = is_ascii_identifier_char(after);
-			if (!ident_before && !ident_after) {
-				r_text = r_text.substr(0, pos) + word + "_gd" + r_text.substr(pos + word.length());
-				changed = true;
-				pos += word.length() + 3;
-			} else {
-				pos += word.length();
+// boundaries. The list covers WGSL-reserved words that are legal GLSL
+// identifiers (GLSL's own reserved words can never reach the WGSL text). None
+// of them collide with WGSL builtin function names, so a blind whole-word
+// rename is safe: declarations and uses move together.
+//
+// A game also does this for every shader it compiles at run time, in the middle
+// of a frame, so it reads the text once instead of searching it for each word.
+static bool _rename_reserved_words(PackedByteArray &r_wgsl) {
+	static const char *reserved_words[] = { "target", "unorm", "snorm", "filter", "type", "from", "get", "set", "pass", "self", "active", "common", "meta", "final", "new", "ref", "use", "of", "std", "with", "mod", "match", "move", "impl", "where" };
+	static constexpr int64_t MIN_LENGTH = 2;
+	static constexpr int64_t MAX_LENGTH = 6;
+	static const char SUFFIX[] = "_gd";
+	static constexpr int64_t SUFFIX_LENGTH = sizeof(SUFFIX) - 1;
+
+	const uint8_t *text = r_wgsl.ptr();
+	const int64_t size = r_wgsl.size();
+	LocalVector<int64_t> renamed_ends;
+	for (int64_t end = 0; end < size;) {
+		const int64_t start = end;
+		while (end < size && is_ascii_identifier_char(text[end])) {
+			end++;
+		}
+		const int64_t length = end - start;
+		if (length >= MIN_LENGTH && length <= MAX_LENGTH) {
+			for (const char *word : reserved_words) {
+				if (word[0] == (char)text[start] && strlen(word) == (size_t)length && memcmp(word, text + start, length) == 0) {
+					renamed_ends.push_back(end);
+					break;
+				}
 			}
 		}
+		if (length == 0) {
+			end++;
+		}
 	}
-	return changed;
+	if (renamed_ends.is_empty()) {
+		return false;
+	}
+
+	PackedByteArray renamed;
+	renamed.resize(size + renamed_ends.size() * SUFFIX_LENGTH);
+	uint8_t *write = renamed.ptrw();
+	int64_t copied = 0;
+	for (const int64_t end : renamed_ends) {
+		memcpy(write, text + copied, end - copied);
+		write += end - copied;
+		memcpy(write, SUFFIX, SUFFIX_LENGTH);
+		write += SUFFIX_LENGTH;
+		copied = end;
+	}
+	memcpy(write, text + copied, size - copied);
+	r_wgsl = renamed;
+	return true;
 }
 
 // Tint's SPIR-V reader taints every load through a buffer variable that has
@@ -585,13 +614,13 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 				// would compute the same layout) and reserved words used as
 				// identifiers.
 				wgsl_text = wgsl_text.replace("@stride(16) @internal(disable_validation__ignore_stride)", "");
-				_rename_reserved_words(wgsl_text);
+				PackedByteArray fixed_wgsl = wgsl_text.to_utf8_buffer();
+				_rename_reserved_words(fixed_wgsl);
 				const String fixed_path = spirv_path + ".fix.wgsl";
 				{
 					Ref<FileAccess> fixed_file = FileAccess::open(fixed_path, FileAccess::WRITE);
 					ERR_FAIL_COND_V(fixed_file.is_null(), false);
-					const CharString fixed_utf8 = wgsl_text.utf8();
-					fixed_file->store_buffer((const uint8_t *)fixed_utf8.get_data(), fixed_utf8.length());
+					fixed_file->store_buffer(fixed_wgsl.ptr(), fixed_wgsl.size());
 				}
 				List<String> revalidate_args;
 				revalidate_args.push_back(fixed_path);
@@ -671,22 +700,16 @@ bool RenderingShaderContainerWebGPU::_finalize_wgsl(PackedByteArray &r_wgsl) con
 	if (!_wgsl_storage_textures_supported(text)) {
 		return false;
 	}
-	bool directives_changed = false;
 	// Tint stamps its output with a Chromium-internal extension that
 	// browsers only accept behind --enable-unsafe-webgpu; the
 	// standards-track diagnostic filter expresses the same intent
 	// (non-uniform derivatives are deliberate in Godot's shaders).
 	if (text.contains("enable chromium_disable_uniformity_analysis;")) {
-		text = text.replace("enable chromium_disable_uniformity_analysis;", "diagnostic(off, derivative_uniformity);");
-		directives_changed = true;
+		r_wgsl = text.replace("enable chromium_disable_uniformity_analysis;", "diagnostic(off, derivative_uniformity);").to_utf8_buffer();
 	}
 	// Newer WGSL reserves words Tint's pinned version still emits as
 	// identifiers (e.g. struct members named 'target'); rename them.
-	if (_rename_reserved_words(text) || directives_changed) {
-		CharString utf8 = text.utf8();
-		r_wgsl.resize(utf8.length());
-		memcpy(r_wgsl.ptrw(), utf8.get_data(), utf8.length());
-	}
+	_rename_reserved_words(r_wgsl);
 	return true;
 }
 

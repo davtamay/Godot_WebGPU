@@ -33,11 +33,13 @@
 #ifdef WEBGPU_ENABLED
 
 #include "rendering_shader_container_webgpu.h"
+#include "shader_sources_webgpu.h"
 
 #include "core/os/mutex.h"
 #include "core/string/print_string.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
+#include "servers/rendering/shader_include_db.h"
 
 #include <cstdlib>
 
@@ -95,6 +97,9 @@ static constexpr RenderingDeviceCommons::ShaderSpirvVersion SPIRV_VERSION = Rend
 // By request ID. Render thread only, like the page's side of it.
 static HashMap<int, Job> jobs;
 
+// Results of what is not compiled at all. Render thread only.
+static LocalVector<Result> skipped;
+
 void initialize() {
 	available = godot_js_webgpu_late_shaders_available() != 0;
 }
@@ -114,25 +119,38 @@ void request(const Request &p_request) {
 	queued.push_back(p_request);
 }
 
-static void _start_queued() {
-	LocalVector<Request> starting;
+bool start_next() {
+	Request next;
 	{
 		MutexLock lock(mutex);
-		SWAP(starting, queued);
-	}
-	for (const Request &request : starting) {
-		Job &job = jobs[(int)request.id];
-		job.request = request;
-		job.container.instantiate();
-		for (int i = 0; i < request.stage_sources.size(); i++) {
-			if (request.stage_sources[i].is_empty()) {
-				continue;
-			}
-			job.waiting++;
-			godot_js_webgpu_late_shaders_compile((int)request.id, i, request.stage_sources[i].utf8().get_data(), LANGUAGE_VERSION, SPIRV_VERSION);
+		if (queued.is_empty()) {
+			return false;
 		}
-		job.request.stage_sources.clear(); // Not needed again.
+		next = queued[0];
+		queued.remove_at(0);
 	}
+	if (WebGPUShaderSources::skips_variant(next.stage_sources)) {
+		// The exporter leaves it out of every bake.
+		Result result;
+		result.id = next.id;
+		result.status = STATUS_EXCLUDED;
+		skipped.push_back(result);
+		return true;
+	}
+	WebGPUShaderSources::prepare(next.stage_sources);
+
+	Job &job = jobs[(int)next.id];
+	job.container.instantiate();
+	for (int i = 0; i < next.stage_sources.size(); i++) {
+		if (next.stage_sources[i].is_empty()) {
+			continue;
+		}
+		job.waiting++;
+		godot_js_webgpu_late_shaders_compile((int)next.id, i, ShaderIncludeDB::parse_include_files(next.stage_sources[i]).utf8().get_data(), LANGUAGE_VERSION, SPIRV_VERSION);
+	}
+	next.stage_sources.clear(); // Not needed again.
+	job.request = next;
+	return true;
 }
 
 static void _add_stage(Job &p_job, const GodotWebGPULateStage &p_stage) {
@@ -156,7 +174,11 @@ static void _add_stage(Job &p_job, const GodotWebGPULateStage &p_stage) {
 }
 
 bool take_result(Result &r_result) {
-	_start_queued();
+	if (!skipped.is_empty()) {
+		r_result = skipped[skipped.size() - 1];
+		skipped.resize(skipped.size() - 1);
+		return true;
+	}
 
 	GodotWebGPULateStage stage = {};
 	while (godot_js_webgpu_late_shaders_take(&stage)) {

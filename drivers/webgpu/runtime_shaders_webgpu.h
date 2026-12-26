@@ -77,7 +77,12 @@ void preload();
 // Can be called from any thread. Every request gets exactly one result.
 void request(const Request &p_request);
 
-// Takes one finished request, on the render thread. Requests start here too.
+// Hands the next request to the compiler, on the render thread. Returns whether
+// there was one. This and take_result() take a few milliseconds each, so the
+// caller decides how many fit into a frame.
+bool start_next();
+
+// Takes one finished request, on the render thread.
 bool take_result(Result &r_result);
 
 } // namespace WebGPURuntimeShaders
