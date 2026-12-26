@@ -94,6 +94,16 @@ material:
 | A fog volume | Left out |
 | A drawable texture's blit | The blit does not happen, with a warning: it cannot be repeated later |
 
+The pipelines of a sky, fog, particle, blit or canvas item shader compile
+synchronously when they are first bound. Next to a background compile that can
+lose the device on some phones (Adreno 830). So `WebGPUShaderFallback` keeps the
+answer for such a shader until no background compile runs, and hands out no scene
+shader in the same frame. The first draw can be a frame later, so the driver
+also starts no background compile in the next frames (`announce_sync_compile`).
+After 2 s it hands out no scene shader at all, so the
+background compiles run dry. The limit is 60 s, for a compile that never ends.
+The driver tells which kind a shader is (`compiles_in_background`).
+
 What the renderer draws once and keeps (one-shot reflection probes, SDFGI) is
 drawn again until nothing in it waits, as in patch 431. A game in low processor
 mode keeps drawing while a shader waits, and while pipelines compile in the

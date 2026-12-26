@@ -227,6 +227,11 @@ static const uint64_t TRANSFER_QUEUE_TOKEN_ID = 2;
 // Warm compiles handed to createRenderPipelineAsync/createComputePipelineAsync
 // whose callbacks have not fired yet (main-thread only - no atomics needed).
 static uint32_t g_warm_inflight = 0;
+// The same at the end of the last frame, with those that wait for quiet frames,
+// for the render thread.
+static std::atomic<bool> g_has_background_compiles = false;
+// Set by announce_sync_compile(), until the frame ends.
+static std::atomic<bool> g_sync_compile_announced = false;
 // The subset of those started from the recorded pipeline list.
 static uint32_t g_replay_inflight = 0;
 // Frame hold (see wants_frame_hold): on when the recorded list loaded.
@@ -668,6 +673,7 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 	// browser for background compilation (runs on the main thread, where
 	// the spontaneous completion callbacks also fire).
 	_pump_pipeline_warm_queue();
+	g_has_background_compiles = g_warm_inflight > 0 || !frame_end_compiles.is_empty();
 #ifdef WEBGPU_MISSED_SHADERS_ENABLED
 	WebGPUMissedShaders::flush();
 #endif
@@ -4510,7 +4516,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 
 	ShaderInfo *shader = memnew(ShaderInfo);
 	shader->name = p_shader_container->shader_name;
-	shader->draws_skippable_while_compiling = strncmp(p_shader_container->shader_name.get_data(), "SceneForward", 12) == 0;
+	shader->draws_skippable_while_compiling = compiles_in_background(p_shader_container->shader_name.get_data());
 	shader->draws_skippable_during_startup = shader->draws_skippable_while_compiling || strncmp(p_shader_container->shader_name.get_data(), "Blit", 4) == 0 || strncmp(p_shader_container->shader_name.get_data(), "Tonemap", 7) == 0;
 	// These read a depth attachment through a combined sampler, which WebGPU
 	// only admits as an unfilterable binding with a non-filtering sampler.
@@ -7256,6 +7262,18 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	}
 }
 
+bool RenderingDeviceDriverWebGPU::has_background_compiles() {
+	return g_has_background_compiles;
+}
+
+void RenderingDeviceDriverWebGPU::announce_sync_compile() {
+	g_sync_compile_announced = true;
+}
+
+bool RenderingDeviceDriverWebGPU::compiles_in_background(const String &p_shader_name) {
+	return p_shader_name.begins_with("SceneForward");
+}
+
 bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 	// Recorded pipelines start compiling in the background as soon as their
 	// shader exists, but the engine creates some of them only in the frame
@@ -7470,6 +7488,9 @@ bool RenderingDeviceDriverWebGPU::_request_background_compile(PipelineInfo *p_pi
 }
 
 void RenderingDeviceDriverWebGPU::_flush_frame_end_compiles() {
+	if (g_sync_compile_announced.exchange(false)) {
+		last_sync_compile_frame = present_count;
+	}
 	if (frame_end_compiles.is_empty()) {
 		return;
 	}
