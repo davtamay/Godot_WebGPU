@@ -1,0 +1,126 @@
+# Fork-local workflow for the WebGPU patch stack; not intended for upstream.
+#
+# Builds the compiler that a web export can contain for shaders it lacks
+# (misc/webgpu_scripts/shader_module, docs/webgpu-shader-fallback.md), and
+# releases it as shader-module-<version>. The version is a hash of the sources
+# that decide its output, and an editor only accepts the one it was built with.
+# So this looks after every push to the driver whether that version exists, and
+# builds it if not. Only webgpu-stack releases; other branches build and test.
+
+name: WebGPU stack - shader module
+
+on:
+  push:
+    paths:
+      - drivers/webgpu/**
+      - misc/webgpu_scripts/shader_module/**
+      - thirdparty/glslang/**
+      - .github/workflows/shader-module.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shader-module-${{ github.ref }}
+
+jobs:
+  version:
+    name: Look for the release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      released: ${{ steps.version.outputs.released }}
+      emscripten: ${{ steps.version.outputs.emscripten }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Compare the version with the releases
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="shader-module-$(python3 drivers/webgpu/shader_module_version.py)"
+          # Complete only with both files: an upload can have failed.
+          ASSETS=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq ".[] | select(.tag_name == \"$TAG\") | .assets[].name" | sort | xargs)
+          RELEASED=false
+          [ "$ASSETS" = "godot.shader_module.js godot.shader_module.wasm" ] && RELEASED=true
+          EMSCRIPTEN=$(grep -oE 'EM_VERSION: *[0-9.]+' .github/workflows/web-baseline.yml | grep -oE '[0-9.]+')
+          {
+            echo "tag=$TAG"
+            echo "released=$RELEASED"
+            echo "emscripten=$EMSCRIPTEN"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and test
+    needs: version
+    if: ${{ needs.version.outputs.released == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # A branch that has changed the module does not build it at each push.
+      - name: Restore an earlier build of this version
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: module
+          key: ${{ needs.version.outputs.tag }}-${{ needs.version.outputs.emscripten }}
+
+      - name: Set up Emscripten
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: ${{ needs.version.outputs.emscripten }}
+
+      - name: Build
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build brotli
+          bash misc/webgpu_scripts/shader_module/build.sh "$RUNNER_TEMP/work" -Oz
+          mkdir -p module
+          cp "$RUNNER_TEMP"/work/build-Oz/godot.shader_module.{js,wasm} module/
+
+      - name: Test
+        run: |
+          node misc/webgpu_scripts/shader_module/test-module.mjs module
+          (cd module && sha256sum godot.shader_module.js godot.shader_module.wasm)
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.version.outputs.tag }}
+          path: module/godot.shader_module.*
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: [version, build]
+    if: ${{ github.ref == 'refs/heads/webgpu-stack' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the build
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.version.outputs.tag }}
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+              --title "Shader module ${TAG#shader-module-}" \
+              --notes "Compiles shaders that a WebGPU web export lacks, in the player's browser. Put both files next to the editor. An editor names the version it needs when it exports; see docs/webgpu-shader-fallback.md."
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" godot.shader_module.js godot.shader_module.wasm --clobber
