@@ -732,6 +732,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 504 | `[shared]` While a pipeline compiles, only one that reads its instances the same way stands in for it. One made for plain meshes drew particles and multimeshes at the node itself, even particles that had not started |
 | 505 | A sky, fog, particle or 2D shader that arrives at run time waits until no pipeline compiles in the background. Its own pipelines compile synchronously, and both at once can lose the device on Adreno 830 |
 | 506 | `[shared]` Shaders that arrive at run time take less of a frame: about 2 ms of work per frame, at least one step, and the reserved words of WGSL are renamed in one pass instead of 25 searches |
+| 507 | `[shared]` A sky whose shader is still being compiled shows the sky before it, and keeps its light, instead of turning the scene black |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
