@@ -75,7 +75,7 @@ jobs:
       # The flags of run-local-gates.sh.
       - name: Build
         run: |
-          python -m pip install scons
+          python -m pip install scons zstandard
           scons platform=web target=${{ matrix.target }} threads=${{ matrix.threads }} webgpu=yes use_closure_compiler=yes production=yes optimize=size_extra lto=none "cache_path=$SCONS_CACHE" cache_limit=1 redirect_build_objects=no
           cp "bin/godot.web.${{ matrix.target }}.wasm32${{ matrix.suffix }}.zip" "${{ matrix.name }}.zip"
 
@@ -111,7 +111,7 @@ jobs:
 
       - name: Build
         run: |
-          python -m pip install scons
+          python -m pip install scons zstandard
           python misc/scripts/install_angle.py
           scons platform=windows target=editor arch=x86_64 accesskit=no d3d12=no "cache_path=$env:SCONS_CACHE" cache_limit=2 redirect_build_objects=no
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
