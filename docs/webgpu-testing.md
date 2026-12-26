@@ -61,6 +61,17 @@ of JSON: whether it started and when, the renderer, errors, and the path of a
 screenshot. `--debug` needs the debug web template and is the one that reports
 errors in running scripts. The file's header lists the other options.
 
+## Shaders missed at run time
+
+    node misc/webgpu_scripts/test-missed-shaders.mjs
+    node misc/webgpu_scripts/missed-shaders-smoke.mjs <editor> <debug_template.zip> <release_template.zip>
+
+The first tests the page's list (`webgpu_shaders.missed`) without an engine and
+runs in CI. The second exports `missed_shaders_fixture`, whose materials are all
+made at run time, plays it, saves the list, exports again and checks the colour
+of every material. It needs single-threaded templates (`THREADS=1` for threaded ones),
+Tint and a display with Vulkan; SwiftShader draws the pictures.
+
 ## Baked shader cache
 
 The editor keeps the WebGPU shaders it bakes (`webgpu_baked_shaders` in its

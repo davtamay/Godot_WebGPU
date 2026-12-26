@@ -26,7 +26,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 |---|---|---|---|---|
 | 0 | Scoreboard and Safari test | Small | - | Not started |
 | 1 | One-command shipping | Medium | - | Parts exist |
-| 2 | Run-time shader fallback | Medium to large | - | Prototype done; S25 run and approval open |
+| 2 | Run-time shader fallback | Medium to large | - | Miss list done; module waits for the S25 run |
 | 3 | Persistent instance data | Medium to large | 0 | Not started |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
@@ -112,9 +112,15 @@ desktop CPU it compiles the first lit Mobile material in 794 ms and a later one
 in about 200 ms, without the download. Its SPIR-V and binding layout equal the
 baked ones for all 1,308 stages tested, its WGSL differs only in the order of
 functions, and the fixture's picture has no differing pixel on either renderer.
-The Galaxy S25 has not been measured. No engine code has changed. Design,
+The Galaxy S25 has not been measured, and the module is not in the engine. Design,
 alternatives, phone steps and proposed limits:
 [webgpu-shader-fallback.md](webgpu-shader-fallback.md).
+
+The development part is done: a debug export lists every material shader it
+misses, and the next export bakes that list. In a test scene of four materials
+made at run time, all four are missing after the first export and drawn after
+the second, in single-threaded and threaded builds (Mobile renderer,
+SwiftShader).
 
 ## 3. Persistent instance data
 

@@ -43,6 +43,7 @@
 #include "servers/rendering/renderer_rd/effects/copy_effects.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
+#include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_shader_container.h"
 
 // Ensure that AlphaCut is the same between the two classes so we can share the code to detect transparency.
@@ -230,16 +231,19 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
 	// (The general upstream gap - a channel for engine-static scene shaders -
 	// is worth its own fix; this covers the shaders that exist today.)
 	for (const Ref<Shader> &embedded_shader : Trail3D::get_embedded_shaders()) {
-		if (embedded_shader.is_null()) {
-			continue;
+		if (embedded_shader.is_valid()) {
+			_customize_material_shader(embedded_shader->get_rid());
 		}
-		RendererRD::MaterialStorage::ShaderData *shader_data = material_storage->shader_get_data(embedded_shader->get_rid());
-		if (shader_data != nullptr) {
-			Pair<ShaderRD *, RID> shader_version_pair = shader_data->get_native_shader_and_version();
-			if (shader_version_pair.first != nullptr) {
-				_customize_shader_version(shader_version_pair.first, shader_version_pair.second);
-			}
+	}
+
+	// Shaders that only ever exist while the game runs, by their code.
+	for (const String &code : shader_container_platform->get_extra_shader_codes(p_features.has("debug"))) {
+		// The work items copy what they need, so the shader can go at once.
+		const RID shader = RS::get_singleton()->shader_create_from_code(code);
+		if (!_customize_material_shader(shader)) {
+			WARN_PRINT(vformat("Shader baker: a recorded shader is not valid in this project or engine version and was left out. It starts with: %s", code.substr(0, 200)));
 		}
+		RS::get_singleton()->free_rid(shader);
 	}
 
 	return true;
@@ -460,6 +464,19 @@ Node *ShaderBakerExportPlugin::_customize_scene(Node *p_root, const String &p_pa
 
 uint64_t ShaderBakerExportPlugin::_get_customization_configuration_hash() const {
 	return customization_configuration_hash;
+}
+
+bool ShaderBakerExportPlugin::_customize_material_shader(RID p_shader) {
+	const RendererRD::MaterialStorage::ShaderData *shader_data = RendererRD::MaterialStorage::get_singleton()->shader_get_data(p_shader);
+	if (shader_data == nullptr) {
+		return false;
+	}
+	const Pair<ShaderRD *, RID> shader_version_pair = shader_data->get_native_shader_and_version();
+	if (shader_version_pair.first == nullptr) {
+		return false;
+	}
+	_customize_shader_version(shader_version_pair.first, shader_version_pair.second);
+	return true;
 }
 
 void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID p_version) {

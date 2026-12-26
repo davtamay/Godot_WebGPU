@@ -327,6 +327,7 @@ jobs:
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-web-frame-pacing.py
           node --experimental-global-webcrypto misc/webgpu_scripts/test-content-store.cjs
           node misc/webgpu_scripts/test-pipeline-pack.mjs
+          node misc/webgpu_scripts/test-missed-shaders.mjs
           node misc/webgpu_scripts/test-pipeline-preparation.mjs
           node misc/webgpu_scripts/test-webgpu-startup.mjs
           node misc/webgpu_scripts/test-split-engine.mjs

@@ -31,6 +31,7 @@
 #include "rendering_device_driver_webgpu.h"
 
 #include "first_images_webgpu.h"
+#include "missed_shaders_webgpu.h"
 
 
 
@@ -663,6 +664,9 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 	// browser for background compilation (runs on the main thread, where
 	// the spontaneous completion callbacks also fire).
 	_pump_pipeline_warm_queue();
+#ifdef WEBGPU_MISSED_SHADERS_ENABLED
+	WebGPUMissedShaders::flush();
+#endif
 	present_count++;
 	if (present_count == 120) {
 		WebGPUFirstImages::finish(); // The first scene has loaded.

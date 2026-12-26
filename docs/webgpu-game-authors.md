@@ -24,18 +24,50 @@ toggle does both.
 
 Browsers cannot compile Godot's shaders at runtime, so every shader the game
 draws with is translated when it is exported. A material the export never saw
-renders invisible, and the console says the shader is "missing from the baked
-shader cache".
+is not drawn as authored, and the console says the shader is "missing from the
+baked shader cache".
 
 - Author materials as `.tres` files. Changing colours, textures or numbers on
   a duplicate at runtime is fine; turning features on or off (transparency,
   emission, unshaded, billboard) creates a different shader and is not.
 - A material only ever made in code needs its `.tres` twin referenced from a
   `BakeAnchor` node (the `godot_webgpu` addon) in an exported scene.
+- To find what an export misses, play a debug export (see below).
 - `Label3D` and `Sprite3D` build internal materials; `FontBakeAnchor` covers
   text.
 - If an export prints that a shader variant was excluded, or a shader failed
   to translate, read the line: the variant is missing from the game.
+
+### Bake what testing finds
+
+A debug export keeps a list of every material shader it misses, with the code
+the shader was made from:
+
+1. Export with debug and play through the game, with every item, effect and
+   setting that makes a material in code.
+2. Each miss is an error in the browser console. It names the shader's file, or
+   the render modes of a material made in code, and the line of the script that
+   made it when that line caused the error.
+3. Run `__godotWebGPUSaveMissedShaders()` in the console. It downloads
+   `webgpu_shaders.missed`.
+4. Put the file in the project folder (`res://webgpu_shaders.missed`) and
+   export again. Those shaders are now baked, in debug and release exports.
+
+Lists add up: a new one starts from the list the debug export shipped with and
+from what the same browser found before in this project with the same engine
+build. `?missedshaders=fresh` in the page's address starts from nothing, which
+is worth doing after an engine upgrade: the code of `StandardMaterial3D` can
+change, and the old entries then only make the export larger. Shaders baked once
+stay in the project's exports until its `.godot/exported` folder is deleted. The
+export warns about entries that no longer compile and leaves them out. A release export does
+not contain the list.
+
+The list belongs to a renderer. If the export warns that shaders were missed
+with another one, the game fell back to it on that device, and the list cannot
+help there.
+
+This finds what testing plays. Shaders that depend on a player's data are still
+missing from an export.
 
 ## Things that now work, and what changed
 

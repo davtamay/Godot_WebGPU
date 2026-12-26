@@ -1,7 +1,8 @@
 # Run-time shader fallback (roadmap item 2)
 
-Status: standalone prototype done and measured on a desktop CPU. No engine code
-has changed. The Galaxy S25 run and the go-ahead for the engine work are open.
+Status: standalone prototype done and measured on a desktop CPU. The list of
+misses in development builds is in the engine. The module is not: that waits for
+the Galaxy S25 run.
 
 ## The problem
 
@@ -107,15 +108,35 @@ hash into the page's configuration. Nothing fetches them until step 3: no
 preload, no entry in the PWA's list of files to cache. A gate exports the
 fixtures, plays them and fails on any request for the module.
 
-### Misses in development
+### Misses in development (done)
 
-A debug export writes each miss to the console, with the shader's name, the
-material's path if it has one, and the wait it caused. It also collects the
-material's shader code, and the page can save the list as
-`res://webgpu_shaders.missed`, the way pipelines are recorded today. The next
-export compiles every shader in that file, so a miss found in testing is a
-baked shader in release. This part works without the module and is worth having
-even if the module is dropped.
+A debug build reports each missed material shader once, with the file it came
+from or its render modes, and keeps its code. The page saves the list as
+`webgpu_shaders.missed`; the next export compiles every shader in it, so a miss
+found in testing is a baked shader in release. How to use it:
+[webgpu-game-authors.md](webgpu-game-authors.md).
+
+| Part | Where |
+|---|---|
+| Remembers which shader code a version was made from | `MaterialStorage::shader_set_code` opens a scope, `ShaderRD::_version_set` stores its source |
+| Reports and queues a miss | `drivers/webgpu/missed_shaders_webgpu.cpp`, called where `_compile_version_start` gives up |
+| Keeps and saves the list | `library_godot_webgpu.js`, once per frame with misses |
+| Bakes the list | `ShaderBakerExportPluginPlatform::get_extra_shader_codes`; each code becomes a shader for a moment and takes the path of every other material |
+
+It records Godot shader code, not the GLSL made from it: that survives engine
+changes, and the exporter makes the variants from it as for any material.
+Release builds contain none of the recording code. With the module, the same
+report can also give the wait a miss caused.
+
+### The export setting
+
+One setting with three values: **Automatic** (the module is fetched on the first
+miss), **Preload** (fetched in the background after the game has started, for
+games built on player content) and **Off** (left out; a miss gives the present
+error). It starts as Off. Automatic becomes the default once the S25 needs no
+more than 3 s after the download, a gate proves that an export without misses
+requests nothing extra, and a module that fails to load leaves the game running
+with the present error.
 
 ### Security
 
@@ -251,9 +272,9 @@ A side finding: a Forward+ export on a device whose sampled-texture limit is 16
 falls back to Mobile and then misses every scene shader. The module would be
 needed for all of them there. Baking both renderers is the better cure.
 
-## Order of the engine work, if approved
+## Order of the engine work
 
-1. Miss log and `webgpu_shaders.missed` (E). Useful alone.
+1. Miss log and `webgpu_shaders.missed` (E). **Done.**
 2. Shared pass and source-preparation files. No behaviour change; the bake
    census and `verify.mjs` prove it.
 3. Pending state, with a stub that never finishes: the object is absent, the
@@ -263,4 +284,4 @@ needed for all of them there. Baking both renderers is the better cure.
    baked picture; module missing or crashing gives the present error.
 
 `shader_rd.cpp`, `material_storage.cpp` and the two forward renderers are
-shared files, so 1 and 3 need `[shared]` patches and allowlist entries.
+shared files, so 3 needs `[shared]` patches and allowlist entries.
