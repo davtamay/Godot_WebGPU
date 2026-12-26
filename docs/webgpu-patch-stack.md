@@ -703,6 +703,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 475 | `[shared]` Spotlight shadows at the high soft quality use a smooth 7x7 tent filter: eight comparisons away from shadow edges, sixteen on them, instead of sixteen or more points of a rotated disk everywhere. Edges hop less than half as far on moving things. Only in Forward+ shaders baked for WebGPU, up to a `shadow_blur` of 1. Needs a new export |
 | 476 | The plan of the larger work items: goals, order, and when to drop one. [webgpu-roadmap.md](webgpu-roadmap.md) keeps their state |
 | 477 | glslang, the baker's SPIR-V passes and Tint as one WebAssembly module of 0.9 MB (Brotli) that runs in a worker, with a page that times it on a phone and `verify.mjs`, which compares it with a bake. Not used by the engine yet. Design: [webgpu-shader-fallback.md](webgpu-shader-fallback.md) |
+| 478 | `[shared]` A debug export writes down the code of every material shader it was asked for and does not contain. `serve.py` stores the list in the project, and the next export bakes it. Release builds contain none of this |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
@@ -738,6 +739,10 @@ default behavior. No laboratory stutter resolution is claimed by these patches.
   iteration while recorded pipelines compile),
   `platform/web/web_main.cpp` (added in patch 264: a frame-rate limit paces
   against display refreshes that land just before the target),
+  `servers/rendering/renderer_rd/shader_rd.h` and
+  `servers/rendering/renderer_rd/storage_rd/material_storage.cpp` (added with
+  the list of missed shaders: a debug build remembers the code of a shader that
+  was not baked),
   `misc/dist/html/service-worker.js` (added in patch 265: PWA exports cache
   the files the loader actually fetches and start offline),
   `drivers/gles3/shader_gles3.cpp/.h` and

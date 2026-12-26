@@ -45,6 +45,7 @@ public:
 	virtual void store_baked_shader(const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers, const PackedByteArray &p_bytes) const override;
 	virtual PackedByteArray pack_cache_file(const PackedByteArray &p_bytes) const override;
 	virtual PackedStringArray get_extra_files() const override;
+	virtual PackedStringArray get_extra_shader_codes(bool p_debug) override;
 	virtual void finish_bake(const Vector<PackedByteArray> &p_cache_files) override;
 
 	// Writes the project's recorded pipeline pack to p_target with a trimmed
@@ -77,4 +78,5 @@ private:
 
 	Ref<EditorExportPlatform> export_platform;
 	Ref<EditorExportPreset> export_preset;
+	bool debug_export = false;
 };

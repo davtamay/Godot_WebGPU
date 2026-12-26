@@ -34,6 +34,7 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/rid_owner.h"
+#include "drivers/webgpu/missed_shaders_webgpu.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server_types.h"
 
@@ -86,6 +87,10 @@ private:
 
 		Vector<Vector<uint8_t>> variant_data;
 		Vector<RID> variants;
+
+#ifdef WEBGPU_MISSED_SHADERS_ENABLED
+		WebGPUMissedShaders::Source material_source;
+#endif
 
 		bool valid;
 		bool dirty;

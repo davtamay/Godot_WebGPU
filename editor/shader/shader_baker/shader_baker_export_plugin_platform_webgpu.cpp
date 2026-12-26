@@ -47,6 +47,8 @@
 #include "editor/file_system/editor_paths.h"
 
 static const char *PIPELINE_KEYS_PATH = "res://webgpu_pipelines.keys";
+// Written by the page of a development build (WebGPUMissedShaders).
+static const char *MISSED_SHADERS_PATH = "res://webgpu_shaders.missed";
 
 RenderingShaderContainerFormat *ShaderBakerExportPluginPlatformWebGPU::create_shader_container_format(const Ref<EditorExportPlatform> &p_platform, const Ref<EditorExportPreset> &p_preset) {
 	export_platform = p_platform;
@@ -453,20 +455,62 @@ PackedStringArray ShaderBakerExportPluginPlatformWebGPU::get_extra_files() const
 	// The recorded pipeline list. Without it the engine compiles every effect
 	// it has at start-up instead of the ones the game uses, even when the
 	// project's pipeline pack ships.
-	PackedStringArray files;
-	if (!FileAccess::exists(PIPELINE_KEYS_PATH)) {
-		return files;
+	PackedStringArray candidates = { PIPELINE_KEYS_PATH };
+	if (debug_export) {
+		// A new list of missed shaders continues this one.
+		candidates.push_back(MISSED_SHADERS_PATH);
 	}
+
+	Vector<String> patterns;
 	if (export_preset.is_valid()) {
-		for (const String &filter : (export_preset->get_include_filter() + "," + export_preset->get_exclude_filter()).split(",", false)) {
+		patterns = (export_preset->get_include_filter() + "," + export_preset->get_exclude_filter()).split(",", false);
+	}
+
+	PackedStringArray files;
+	for (const String &path : candidates) {
+		bool filtered = false; // Exported already, or left out on purpose.
+		for (const String &filter : patterns) {
 			const String pattern = filter.strip_edges();
-			if (String(PIPELINE_KEYS_PATH).matchn(pattern) || String(PIPELINE_KEYS_PATH).trim_prefix("res://").matchn(pattern)) {
-				return files; // Exported already, or left out on purpose.
-			}
+			filtered = filtered || path.matchn(pattern) || path.trim_prefix("res://").matchn(pattern);
+		}
+		if (!filtered && FileAccess::exists(path)) {
+			files.push_back(path);
 		}
 	}
-	files.push_back(PIPELINE_KEYS_PATH);
 	return files;
+}
+
+PackedStringArray ShaderBakerExportPluginPlatformWebGPU::get_extra_shader_codes(bool p_debug) {
+	debug_export = p_debug;
+
+	PackedStringArray codes;
+	if (!FileAccess::exists(MISSED_SHADERS_PATH)) {
+		return codes;
+	}
+	const Dictionary list = JSON::parse_string(FileAccess::get_file_as_string(MISSED_SHADERS_PATH));
+	if (int(list.get("version", 0)) != 1) {
+		WARN_PRINT(vformat("WebGPU: ignoring %s: it is not a list of missed shaders this engine version can read.", MISSED_SHADERS_PATH));
+		return codes;
+	}
+
+	const String renderer = OS::get_singleton()->get_current_rendering_method();
+	HashSet<String> other_renderers;
+	const Array shaders = list.get("shaders", Array());
+	for (const Variant &shader : shaders) {
+		const Dictionary entry = shader;
+		const String code = entry.get("code", String());
+		if (!code.is_empty() && !codes.has(code)) {
+			codes.push_back(code);
+		}
+		if (String(entry.get("renderer", renderer)) != renderer) {
+			other_renderers.insert(entry["renderer"]);
+		}
+	}
+	print_line(vformat("WebGPU: baking %d shader(s) listed in %s.", codes.size(), MISSED_SHADERS_PATH));
+	for (const String &other : other_renderers) {
+		WARN_PRINT(vformat("WebGPU: some shaders in %s were missed while the game ran with the \"%s\" renderer, but this export bakes for \"%s\". They will be missing again wherever the game runs with \"%s\".", MISSED_SHADERS_PATH, other, renderer, other));
+	}
+	return codes;
 }
 
 void ShaderBakerExportPluginPlatformWebGPU::finish_bake(const Vector<PackedByteArray> &p_cache_files) {

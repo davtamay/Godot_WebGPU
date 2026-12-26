@@ -66,6 +66,10 @@ public:
 	// Project files the target needs next to the baked shaders, which the
 	// export would leave out as unknown types.
 	virtual PackedStringArray get_extra_files() const { return PackedStringArray(); }
+	// Code, in Godot's shading language, of material shaders to bake although
+	// no exported resource uses them. Called once per export, before
+	// get_extra_files().
+	virtual PackedStringArray get_extra_shader_codes(bool p_debug) { return PackedStringArray(); }
 	// Every shader cache file the export packs, baked now or reused from an
 	// earlier export, once baking has finished.
 	virtual void finish_bake(const Vector<PackedByteArray> &p_cache_files) {}
@@ -125,6 +129,7 @@ protected:
 	virtual Node *_customize_scene(Node *p_root, const String &p_path) override;
 	virtual uint64_t _get_customization_configuration_hash() const override;
 	virtual void _customize_shader_version(ShaderRD *p_shader, RID p_version);
+	bool _customize_material_shader(RID p_shader);
 	void _process_work_item(WorkItem p_work_item);
 
 public:

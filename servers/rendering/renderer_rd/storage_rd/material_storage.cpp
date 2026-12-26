@@ -2309,6 +2309,9 @@ void MaterialStorage::shader_set_code(RID p_shader, const String &p_code) {
 	}
 
 	if (shader->data) {
+#ifdef WEBGPU_MISSED_SHADERS_ENABLED
+		const WebGPUMissedShaders::SourceScope source_scope(p_code, shader->path_hint);
+#endif
 		shader->data->set_path_hint(shader->path_hint);
 		shader->data->set_code(p_code);
 	}
