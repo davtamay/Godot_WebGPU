@@ -32,6 +32,7 @@
 
 #include "first_images_webgpu.h"
 #include "missed_shaders_webgpu.h"
+#include "shader_fallback_webgpu.h"
 
 
 
@@ -422,6 +423,7 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	ERR_FAIL_NULL_V(device, ERR_UNAVAILABLE);
 	queue = wgpuDeviceGetQueue(device);
 	ERR_FAIL_NULL_V(queue, ERR_CANT_CREATE);
+	WebGPUShaderFallback::initialize();
 	use_render_bundles = godot_js_webgpu_use_bundles() != 0;
 	use_deferred_destroy = godot_js_webgpu_use_deferred_destroy() != 0;
 	if (!use_deferred_destroy) {

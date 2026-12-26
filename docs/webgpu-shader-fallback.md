@@ -2,7 +2,8 @@
 
 Status: standalone prototype done and measured on a desktop CPU and a Galaxy S25
 Ultra, where it passes the limit set for it. The list of misses in development
-builds is in the engine. The module is not yet.
+builds is in the engine, and so is waiting for a missing shader. Nothing supplies
+one yet: the module is not connected.
 
 ## The problem
 
@@ -29,63 +30,84 @@ only its next-pass and overlay materials are left out.
 | Module: glslang + SPIR-V passes + Tint, one C function | its own `.wasm`, built separately from the engine | glslang and Tint are third-party; the passes are the baker's own source files |
 | Worker | `shader_worker.js` | Web Worker, `WebAssembly` |
 | Loader glue: starts the worker, caches results | new file under `platform/web/js/libs/` | `fetch`, Cache Storage |
-| Pending state and request queue | `ShaderRD`, small | ours |
-| Building a container from SPIR-V + WGSL | `drivers/webgpu/` | ours |
+| Pending state and requests | `shader_fallback_webgpu.cpp`, `ShaderRD`, the material storage | ours |
+| Building a cache file from SPIR-V + WGSL | the module | ours |
 
 ### What runs, and where
 
-1. The render thread asks for a version. The cache has no file for the group.
-   The version becomes **pending**. No RID, pipeline or uniform set is created.
-2. `ShaderRD` builds the GLSL of the variants the renderer needs first and
-   applies the baker's source changes. The glue hashes stage, GLSL and module
-   version, and looks in Cache Storage. A hit skips to step 5.
+Steps 1, 5 and 6 are in the engine. Steps 2 to 4 are the page's and not made yet.
+
+1. The render thread sets up a material's shader. The cache has no file for the
+   group. The version becomes **pending**: no RID, pipeline or uniform set is
+   created. The engine asks the page once for the file, by its cache path.
+2. The glue looks in Cache Storage. The path holds a hash of the engine's
+   templates and one of the material's code. A hit skips to step 5.
 3. On the first real miss of the session the glue fetches the module
    (streaming compile) and starts the worker. Later misses reuse it. The worker
    ends after 30 s without work, which returns its memory.
-4. The worker compiles stage by stage and posts back WGSL plus the SPIR-V as
-   glslang wrote it. The glue stores both.
-5. The engine takes finished results from a queue at the start of a frame, on
-   the render thread. It reflects the SPIR-V exactly as the exporter does,
-   builds the same container, creates the shader, and marks the version ready.
-6. The materials that use it are updated and their instances marked dirty, as
-   after `shader_set_code`. From here on the shader is an ordinary one:
-   patches 256 and 269 cover the browser's own pipeline compile.
+4. The worker compiles stage by stage and makes **the cache file the export
+   would have shipped**. The glue stores it.
+5. At the start of a frame the render thread takes the answers and keeps the
+   files in memory (`drivers/webgpu/shader_fallback_webgpu.cpp`).
+6. A shader with nothing left to wait for is set up again by
+   `MaterialStorage::shader_set_code`, the path of a game that edits a shader
+   while it runs. It finds the file like a baked one, and updates its materials
+   and their instances. Patches 256 and 269 cover the browser's own pipeline
+   compile from here on.
+
+The page's side is one function, `window.__godotWebGPUShaderFallback(path)`,
+which returns a promise of the file's bytes, or of null when it has none. The
+engine looks for it once, at the start. Without it no version is ever pending
+and a miss is the error it was. It must always answer in the end: null after a
+time limit gives the error and the default material instead of a hidden object.
 
 Strings and byte arrays are copied between the engine heap, the page and the
-worker. The worker owns the module's memory; nothing in the engine points into
-it. A result for a version that was freed or changed meanwhile is dropped, by a
-generation number.
+worker. The engine keeps a file for the session, because a material made in code
+is often freed and made again. Nothing refers to a version while it waits, only
+to the material storage's shader and a path made of hashes. So a shader changed
+or freed meanwhile needs no bookkeeping: its answer is kept and not used.
+
+An earlier plan patched finished variants into the live version, with a
+generation number to drop late ones. Whole files and the existing path for
+edited shaders do the same with no second way to build a shader. The price is
+that a group's variants arrive together (see below).
 
 ### Pending is its own state
 
 Patch 269 skips the draws of a pipeline that is compiling. It starts from a
-pipeline, and a pending version has none, nor a shader RID. Letting null RIDs
-through instead fails in three places:
+pipeline, and a pending version has none, nor a shader RID. So a version is one
+of four things: **ready**, **pending**, **failed** (the present error, once), or
+a **hole** (a variant the exporter left out because the platform cannot express
+it, which never starts a request). `ShaderData::is_pending()` tells the
+renderers to leave out what the shader draws where they would use the default
+material:
 
-- `_create_pipeline` reports an error on a null shader.
-- `PipelineHashMapRD::get_pipeline` stores an empty RID for a pipeline that
-  could not be made and never tries again.
-- `update_parameters` cannot build the material's uniform set.
+| Shader of | While it waits |
+|---|---|
+| A 3D surface | Not drawn. The instance still counts as a user of the material, which is what brings it back |
+| A next pass or overlay | Only that pass is missing |
+| A canvas item | Not drawn |
+| A sky | The default sky (black) |
+| Particles | The system starts when the shader is there |
+| A fog volume | Left out |
+| A drawable texture's blit | The blit does not happen, with a warning: it cannot be repeated later |
 
-So a version is one of four things: **ready**, **pending**, **failed** (the
-present error, once), or a **hole** (a variant the exporter left out because
-the platform cannot express it, which must never start a compile). The
-renderers get one new question, `is_pending()`, at the places that now fall
-back to the default material: pending means leave the surface out, but still
-register the instance as a user of the material. That registration is what
-brings the object back when the shader is ready.
+What the renderer draws once and keeps (one-shot reflection probes, SDFGI) is
+drawn again until nothing in it waits, as in patch 431. A game in low processor
+mode keeps drawing while a shader waits. Turning on a feature that needs a
+further group of variants (TAA, for one) makes shaders in use wait again, so
+their objects disappear until it is there.
 
-Users that cannot leave a draw out need a decision each: canvas items skip the
-item, a sky keeps the previous or the clear colour, particle and fog shaders
-wait to start. What the renderer draws once and keeps (SDFGI, one-shot
-reflection probes) must be drawn again, as in patch 431.
+Only the shaders of a project's materials can wait. The engine's own are needed
+at once, and one that is missing means a wrong export.
 
 ### Only the variants that are needed
 
 A scene material has 28 baked variants on either renderer; a first draw uses
-two (colour, and depth or shadow). Those two are requested first. Others follow
-when the renderer asks for them. When one arrives late, the pipelines stored as
-empty for its version are forgotten, so that they are tried again.
+two (colour, and depth or shadow). The S25 needs 0.75 s for two and 3.5 s for all
+of Mobile's. The engine now takes a whole file, so step 4 has to either answer
+with a file that holds the first two, and holes for the rest, and then again
+with the full one, or accept the longer wait. This is open.
 
 ### Matching the baked output
 
@@ -312,11 +334,12 @@ needed for all of them there. Baking both renderers is the better cure.
    the same 1,501 modules as before the move, 114 of them for native subgroups,
    and the same 430 with the FP16 variants off. The module still matches all
    1,308 stages, with no differing pixel on either renderer.
-3. Pending state, with a stub that never finishes: the object is absent, the
-   console clean.
+3. Pending state. **Done.** `shader-fallback-smoke.mjs` has a page that holds back
+   the files of a complete export. Before they arrive the objects are absent and
+   the console is clean. Afterwards every pixel is that of the complete export.
 4. Glue, worker, cache and export option.
 5. Gates: zero requests without a miss; a miss becomes visible and matches the
    baked picture; module missing or crashing gives the present error.
 
 `shader_rd.cpp`, `material_storage.cpp` and the two forward renderers are
-shared files, so 3 needs `[shared]` patches and allowlist entries.
+shared files, so 3 is a `[shared]` patch.

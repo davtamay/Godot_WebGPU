@@ -983,6 +983,56 @@ const GodotWebGPU = {
 		}
 	},
 
+	// Baked cache files the export lacks, supplied by the page while the game
+	// runs (drivers/webgpu/shader_fallback_webgpu.h). Whatever goes wrong there
+	// is an answer too: a shader must not wait for ever.
+	$GodotWebGPUShaderFallback__deps: ['$GodotRuntime'],
+	$GodotWebGPUShaderFallback: {
+		answers: [],
+		request: function (p_id, p_file) {
+			const answer = function (data) {
+				GodotWebGPUShaderFallback.answers.push({ id: p_id, data: data });
+			};
+			new Promise(function (resolve) {
+				resolve(window['__godotWebGPUShaderFallback'](p_file));
+			}).then(function (data) {
+				answer(data && data['byteLength'] ? new Uint8Array(data) : null);
+			}).catch(function (error) {
+				GodotRuntime.error(`WebGPU: no shader for ${p_file}: ${error}`);
+				answer(null);
+			});
+		},
+	},
+
+	godot_js_webgpu_has_shader_fallback__sig: 'i',
+	godot_js_webgpu_has_shader_fallback: function () {
+		return typeof window['__godotWebGPUShaderFallback'] === 'function' ? 1 : 0;
+	},
+
+	godot_js_webgpu_request_shader__deps: ['$GodotRuntime', '$GodotWebGPUShaderFallback'],
+	godot_js_webgpu_request_shader__sig: 'vii',
+	godot_js_webgpu_request_shader: function (p_id, p_file) {
+		GodotWebGPUShaderFallback.request(p_id, GodotRuntime.parseString(p_file));
+	},
+
+	godot_js_webgpu_take_shader__deps: ['$GodotRuntime', '$GodotWebGPUShaderFallback'],
+	godot_js_webgpu_take_shader__sig: 'iiii',
+	godot_js_webgpu_take_shader: function (r_id, r_data, r_size) {
+		const answer = GodotWebGPUShaderFallback.answers.shift();
+		if (!answer) {
+			return 0;
+		}
+		let data = 0;
+		if (answer.data) {
+			data = GodotRuntime.malloc(answer.data.length);
+			HEAPU8.set(answer.data, data);
+		}
+		GodotRuntime.setHeapValue(r_id, answer.id, 'i32');
+		GodotRuntime.setHeapValue(r_data, data, '*');
+		GodotRuntime.setHeapValue(r_size, answer.data ? answer.data.length : 0, 'i32');
+		return 1;
+	},
+
 	godot_js_webgpu_use_fastpath__sig: 'i',
 	godot_js_webgpu_use_fastpath: function () {
 		// ?nofastpath disables the identity (memcmp) bundle fast path for

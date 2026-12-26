@@ -61,8 +61,9 @@ public:
 Source get_current_source();
 
 // Reports a shader missing from the baked cache, once, and queues its source
-// for the page. Can be called from any thread.
-void report(const String &p_shader_name, const Source &p_source);
+// for the page. It is an error unless the page can supply the shader. Can be
+// called from any thread.
+void report(const String &p_shader_name, const Source &p_source, bool p_supplied);
 
 // Hands queued sources to the page. Called once per frame by the driver.
 void flush();
