@@ -6,6 +6,8 @@ render_mode cull_back;
 // surface curves within that distance it wraps past the edge of the light. Vertex
 // colour red holds the curvature in 1/m, divided by 200. Green holds which skin the
 // coloured light behind him reaches: a baked shadow, for a light that casts none.
+// Blue holds how open the skin is. Little direct light gets deep into an ear, whatever
+// the shadow maps say, so what they still flip there hardly shows.
 //
 // Phone GPUs pass at most 16 values between shader stages and Godot needs 15 here, so
 // this shader has no varyings: both reach light() through BACKLIGHT, which a
@@ -33,7 +35,7 @@ void light() {
 	vec3 spread = 1.0 + wrap;
 	vec3 lit = max(facing + wrap, vec3(0.0)) / (spread * spread);
 	// The light behind him is the only one this blue.
-	float reaching = ATTENUATION * (LIGHT_COLOR.r < 0.5 * LIGHT_COLOR.b ? BACKLIGHT.g : 1.0);
+	float reaching = ATTENUATION * (LIGHT_COLOR.r < 0.5 * LIGHT_COLOR.b ? BACKLIGHT.g : 1.0) * mix(0.12, 1.0, BACKLIGHT.b);
 	DIFFUSE_LIGHT += lit * reaching * LIGHT_COLOR / PI;
 
 	float n_l = max(facing, 0.0);
