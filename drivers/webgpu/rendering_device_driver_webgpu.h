@@ -667,6 +667,7 @@ private:
 		// Set by the renderer from its own thread (see
 		// render_pipeline_set_surface_key).
 		std::atomic<uint64_t> surface_key = 0;
+		std::atomic<uint32_t> instance_layout = 0;
 		uint64_t targets = 0; // Hash of the attachment formats, with family.
 		bool fallback_released = false; // Was in fallbacks_held; not to be held again.
 		bool fallback_standby = false; // Held because of the recorded list.
@@ -976,10 +977,11 @@ public:
 	static constexpr uint32_t FALLBACK_SKIP_BINDS = 4;
 	bool _is_scene_fallback(const ShaderInfo *p_shader) const;
 	bool _defers_fallbacks() const;
-	// The scene pipeline last drawn with for each shader and state, whatever
-	// settings it has compiled in. While the fallbacks are not ready yet it
-	// stands in for a new one of its family: a light added meanwhile shows
-	// up late instead of the objects going missing until the compile ends.
+	// The scene pipeline last drawn with for each shader, state and instance
+	// layout, whatever other settings it has compiled in. While the fallbacks
+	// are not ready yet it stands in for a new one of its family: a light added
+	// meanwhile shows up late instead of the objects going missing until the
+	// compile ends.
 	HashMap<uint64_t, PipelineInfo *> pipelines_by_family;
 	bool _pipeline_family(PipelineInfo *p_pipeline);
 	PipelineInfo *_ready_relative(PipelineInfo *p_pipeline);
@@ -1370,7 +1372,7 @@ public:
 	virtual bool render_pipeline_is_compiled(PipelineID p_pipeline) override;
 	virtual void one_time_work_done() override;
 	virtual bool render_pipeline_is_ready(PipelineID p_pipeline) override;
-	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) override;
+	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key, uint32_t p_instance_layout) override;
 	virtual void scene_material_noted(uint32_t p_material, bool p_used) override final;
 	virtual void command_bind_compute_pipeline(CommandBufferID p_cmd_buffer, PipelineID p_pipeline) override;
 	virtual void command_bind_compute_uniform_sets(CommandBufferID p_cmd_buffer, VectorView<UniformSetID> p_uniform_sets, ShaderID p_shader, uint32_t p_first_set_index, uint32_t p_set_count, uint32_t p_dynamic_offsets) override;
