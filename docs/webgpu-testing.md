@@ -108,6 +108,16 @@ found by a hash of the shader's sources, the editor and the translators, so a
 change to any of them bakes it again. `GODOT_WEBGPU_NO_BAKE_CACHE=1` neither
 reads nor writes it; the local gates set it, to test the baking itself.
 
+## Ready-made Windows editor
+
+The "WebGPU stack - Windows package" workflow releases one zip with the editor,
+the web export templates, Tint, the trimming tools and the shader module, all
+from one commit of `webgpu-stack`:
+<https://github.com/davtamay/Godot_WebGPU/releases/download/webgpu-windows/godot-webgpu-windows.zip>.
+Unpack it and start `godot-webgpu.exe`. It keeps its settings beside itself.
+Each zip has exported a game on Windows, and that game has run in Chromium, both
+on software Vulkan. It has no templates with GDExtension support.
+
 ## Shader baking (patch 07)
 
 Baking WebGPU shaders needs an external Tint binary (interim until Tint is
