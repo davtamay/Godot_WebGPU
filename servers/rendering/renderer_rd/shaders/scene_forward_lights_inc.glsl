@@ -392,14 +392,17 @@ half sample_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec3 coord, flo
 	}
 
 #if defined(WEBGPU_SCENE_BAKE) && !defined(USING_MOBILE_RENDERER) && !defined(UBERSHADER)
+	// Only for a shadow_blur of up to 1, which comes in as a radius of two texels. The
+	// smooth filters below lean on the sampler blending neighbors: stretched over
+	// more texels they fall apart into tiles, so wider ones use the rotated disk.
+	bool smooth_filter = shadow_pixel_size.x < 2.01 * scene_data_block.data.shadow_atlas_pixel_size.x;
 	// The Forward+ spotlight sample count is fixed at pipeline creation. Four
 	// comparisons, each blended from four texels by the sampler, weigh 3x3
 	// texels evenly with where the point lies between them. The rotated disk
 	// below needs many more to hide its noise, which stays put on the screen
 	// and flickers on whatever moves.
-	if (sc_soft_shadow_samples() == 4u) {
-		// The low quality's radius is two texels, what this filter covers.
-		vec2 texel = max(shadow_pixel_size * 0.5, scene_data_block.data.shadow_atlas_pixel_size);
+	if (sc_soft_shadow_samples() == 4u && smooth_filter) {
+		vec2 texel = scene_data_block.data.shadow_atlas_pixel_size;
 		vec2 at = pos / texel;
 		vec2 corner = floor(at + 0.5);
 		vec2 part = at + 0.5 - corner;
@@ -418,8 +421,8 @@ half sample_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec3 coord, flo
 				(1.0 / 16.0));
 	}
 	// The same with nine comparisons over 5x5 texels, for the medium quality.
-	if (sc_soft_shadow_samples() == 8u) {
-		vec2 texel = max(shadow_pixel_size * 0.5, scene_data_block.data.shadow_atlas_pixel_size);
+	if (sc_soft_shadow_samples() == 8u && smooth_filter) {
+		vec2 texel = scene_data_block.data.shadow_atlas_pixel_size;
 		vec2 at = pos / texel;
 		vec2 corner = floor(at + 0.5);
 		vec2 part = at + 0.5 - corner;
