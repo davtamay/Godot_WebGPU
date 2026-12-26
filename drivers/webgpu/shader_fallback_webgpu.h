@@ -89,7 +89,8 @@ bool is_waiting(RID p_shader);
 
 // Render thread, once or more per frame. Exchanges requests and answers with
 // the page. r_waiting: shaders that asked for something since the last call.
-// r_answered: shaders that something they asked for is known of now. Returns
+// r_answered: shaders that something they asked for is known of now, which
+// waits while the pipelines it leads to could not compile safely. Returns
 // whether any shader still waits.
 bool update(LocalVector<RID> &r_waiting, LocalVector<RID> &r_answered);
 

@@ -32,11 +32,13 @@
 
 #ifdef WEBGPU_ENABLED
 
+#include "rendering_device_driver_webgpu.h"
 #include "rendering_shader_container_webgpu.h"
 #include "shader_source_webgpu.h"
 
 #include "core/io/marshalls.h"
 #include "core/os/mutex.h"
+#include "core/os/os.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/safe_refcount.h"
@@ -81,6 +83,21 @@ struct Variant {
 	Vector<uint8_t> binary;
 };
 
+// An answer that the engine has not been told of yet.
+struct HeldAnswer {
+	uint32_t id = 0;
+	Vector<uint8_t> binary;
+	uint64_t since_usec = 0;
+};
+
+// How long an answer waits for background compiles to end before no more of them
+// are started for its sake.
+static constexpr uint64_t PATIENCE_USEC = 2000000;
+
+// How long it waits at most. Only for a compile that never ends: going ahead
+// next to one can lose the device, and a slow device needs many seconds.
+static constexpr uint64_t MAX_HOLD_USEC = 60000000;
+
 static bool enabled = false;
 static thread_local RID current_shader;
 
@@ -90,6 +107,11 @@ static LocalVector<Variant> variants;
 static HashMap<String, uint32_t> variant_ids;
 static uint32_t sent = 0;
 static uint32_t answered = 0;
+static LocalVector<HeldAnswer> held;
+// What this frame may still hand out, see _begin_frame().
+static bool compiling = false;
+static bool hands_out_sync = false;
+static bool drains = false;
 // What each waiting shader waits for.
 static HashMap<RID, HashSet<uint32_t>> waiting;
 static LocalVector<RID> newly_waiting;
@@ -209,6 +231,54 @@ static Vector<uint8_t> _build_binary(const Variant &p_variant, const uint8_t *p_
 	return container->to_bytes();
 }
 
+// The pipelines of a sky, fog, particle or canvas item shader compile
+// synchronously when they are first bound. Next to background compiles that can
+// lose the device on some phones (see RenderingDeviceDriverWebGPU::
+// _request_background_compile), and here it is this code that picks the moment.
+// So these wait until no background compile runs, and no shader that would start
+// one is handed out in the same frame, nor while one of them has waited for
+// long.
+static void _begin_frame() {
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	compiling = RenderingDeviceDriverWebGPU::has_background_compiles();
+	hands_out_sync = false;
+	drains = false;
+	for (const HeldAnswer &answer : held) {
+		drains = drains || (now - answer.since_usec >= PATIENCE_USEC && !RenderingDeviceDriverWebGPU::compiles_in_background(variants[answer.id].name));
+	}
+}
+
+// Returns whether there was an answer to hand out.
+static bool _hand_out_answer(LocalVector<RID> &r_answered) {
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	for (uint32_t i = 0; i < held.size(); i++) {
+		const uint32_t id = held[i].id;
+		Variant &variant = variants[id];
+		const bool is_sync = !RenderingDeviceDriverWebGPU::compiles_in_background(variant.name);
+		if ((is_sync ? compiling : (hands_out_sync || drains)) && now - held[i].since_usec < MAX_HOLD_USEC) {
+			continue;
+		}
+		if (is_sync) {
+			hands_out_sync = true;
+			RenderingDeviceDriverWebGPU::announce_sync_compile();
+		} else {
+			compiling = true;
+		}
+
+		variant.binary = held[i].binary;
+		variant.state = variant.binary.is_empty() ? STATE_FAILED : STATE_READY;
+		held.remove_at(i);
+		answered++;
+		for (KeyValue<RID, HashSet<uint32_t>> &E : waiting) {
+			if (E.value.erase(id) && !r_answered.has(E.key)) {
+				r_answered.push_back(E.key);
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
 bool update(LocalVector<RID> &r_waiting, LocalVector<RID> &r_answered) {
 	if (!active.is_set()) {
 		return false;
@@ -229,26 +299,24 @@ bool update(LocalVector<RID> &r_waiting, LocalVector<RID> &r_answered) {
 	uint8_t *data = nullptr;
 	int size = 0;
 	for (int answer = 0; (answer = godot_js_webgpu_take_shader(&id, &data, &size)) != ANSWER_NONE;) {
-		Variant &variant = variants[id];
+		const Variant &variant = variants[id];
+		Vector<uint8_t> answer_binary;
 		if (answer == ANSWER_BINARY) {
-			variant.binary.resize(size);
-			memcpy(variant.binary.ptrw(), data, size);
+			answer_binary.resize(size);
+			memcpy(answer_binary.ptrw(), data, size);
 		} else if (answer == ANSWER_STAGES) {
-			variant.binary = _build_binary(variant, data, size);
-			if (!variant.binary.is_empty()) {
-				godot_js_webgpu_store_shader(variant.key.utf8().get_data(), variant.binary.ptr(), variant.binary.size());
+			answer_binary = _build_binary(variant, data, size);
+			if (!answer_binary.is_empty()) {
+				godot_js_webgpu_store_shader(variant.key.utf8().get_data(), answer_binary.ptr(), answer_binary.size());
 			}
 		}
 		free(data);
-		variant.state = variant.binary.is_empty() ? STATE_FAILED : STATE_READY;
-		answered++;
-
-		for (KeyValue<RID, HashSet<uint32_t>> &E : waiting) {
-			if (E.value.erase(id) && !r_answered.has(E.key)) {
-				r_answered.push_back(E.key);
-			}
-		}
+		held.push_back({ (uint32_t)id, answer_binary, OS::get_singleton()->get_ticks_usec() });
 	}
+	_begin_frame();
+	while (_hand_out_answer(r_answered)) {
+	}
+
 	for (const RID &shader : r_answered) {
 		if (waiting[shader].is_empty()) {
 			waiting.erase(shader);

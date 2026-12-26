@@ -847,6 +847,17 @@ public:
 	// True when the web main loop should skip this iteration because the
 	// recorded pipelines its next frames bind are still compiling.
 	static bool wants_frame_hold();
+	// Whether pipelines were compiling in the background, or about to, when the
+	// last frame ended. Can be called from the render thread.
+	static bool has_background_compiles();
+	// Says that something which compiles synchronously is drawn from now on. The
+	// first time can be a frame later, so requested background compiles wait as
+	// they do after a synchronous one. Can be called from the render thread.
+	static void announce_sync_compile();
+	// Whether the pipelines of a shader with this name compile in the background
+	// when they are first drawn with, and their draws are left out until then.
+	// All others compile synchronously when they are first bound.
+	static bool compiles_in_background(const String &p_shader_name);
 
 	virtual Error initialize(uint32_t p_device_index, uint32_t p_frame_count) override;
 	virtual BufferID buffer_create(uint64_t p_size, BitField<BufferUsageBits> p_usage, MemoryAllocationType p_allocation_type, uint64_t p_frames_drawn) override;
