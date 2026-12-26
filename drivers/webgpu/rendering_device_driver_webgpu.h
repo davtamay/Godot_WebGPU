@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "bake_passes_webgpu.h"
 #include "rendering_context_driver_webgpu.h"
 #include "rendering_shader_container_webgpu.h"
 
