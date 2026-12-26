@@ -20,7 +20,7 @@ mkdir -p "$3"
 OUT="$(realpath "$3")"
 PROJECT="$(mktemp -d)"
 trap 'rm -rf "$PROJECT"' EXIT
-cp "$HERE"/{project.godot,main.gd,main.tscn,page.html} "$PROJECT"
+cp -r "$HERE"/{project.godot,main.gd,main.tscn,page.html,addons} "$PROJECT"
 cat > "$PROJECT/export_presets.cfg" <<PRESET
 [preset.0]
 
@@ -29,7 +29,7 @@ platform="Web"
 runnable=true
 export_filter="all_resources"
 include_filter=""
-exclude_filter=""
+exclude_filter="addons/*"
 
 [preset.0.options]
 
