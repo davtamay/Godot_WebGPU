@@ -499,6 +499,7 @@ public:
 	void _update_queued_materials();
 #ifdef WEBGPU_ENABLED
 	void _update_pending_shaders();
+	bool _update_next_pending_shader(bool p_new_frame);
 #endif
 
 	virtual RID material_allocate() override;

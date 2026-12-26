@@ -76,7 +76,7 @@ struct Variant {
 	String key;
 	String name;
 	Vector<uint64_t> dynamic_buffers;
-	Vector<CharString> stage_sources; // Until the page has them.
+	Vector<String> stage_sources; // Until the page has them.
 	State state = STATE_WAITING;
 	// Kept for the session, as a material made in code is often freed and made
 	// again.
@@ -161,16 +161,11 @@ State find(const String &p_variant, RID p_shader, Vector<uint8_t> &r_binary) {
 }
 
 void request(const String &p_variant, RID p_shader, const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers) {
-	Vector<String> sources = p_stage_sources;
-	WebGPUShaderSource::prepare(sources);
-
 	Variant variant;
 	variant.key = p_variant;
 	variant.name = p_name;
 	variant.dynamic_buffers = p_dynamic_buffers;
-	for (const String &source : sources) {
-		variant.stage_sources.push_back(source.is_empty() ? CharString() : ShaderIncludeDB::parse_include_files(source).utf8());
-	}
+	variant.stage_sources = p_stage_sources;
 
 	MutexLock lock(mutex);
 	uint32_t id = variants.size();
@@ -279,44 +274,66 @@ static bool _hand_out_answer(LocalVector<RID> &r_answered) {
 	return false;
 }
 
-bool update(LocalVector<RID> &r_waiting, LocalVector<RID> &r_answered) {
+// Returns whether there was a request to send.
+static bool _send_request() {
+	if (sent == variants.size()) {
+		return false;
+	}
+	Variant &variant = variants[sent];
+	WebGPUShaderSource::prepare(variant.stage_sources);
+	LocalVector<CharString> sources;
+	for (const String &source : variant.stage_sources) {
+		sources.push_back(source.is_empty() ? CharString() : ShaderIncludeDB::parse_include_files(source).utf8());
+	}
+	variant.stage_sources.clear();
+	LocalVector<const char *> pointers;
+	for (const CharString &source : sources) {
+		pointers.push_back(source.length() ? source.get_data() : nullptr);
+	}
+	godot_js_webgpu_request_shader(sent, variant.key.utf8().get_data(), pointers.ptr(), pointers.size());
+	sent++;
+	return true;
+}
+
+// Returns whether there was an answer to take.
+static bool _take_answer() {
+	int id = 0;
+	uint8_t *data = nullptr;
+	int size = 0;
+	const int answer = godot_js_webgpu_take_shader(&id, &data, &size);
+	if (answer == ANSWER_NONE) {
+		return false;
+	}
+	const Variant &variant = variants[id];
+	Vector<uint8_t> binary;
+	if (answer == ANSWER_BINARY) {
+		binary.resize(size);
+		memcpy(binary.ptrw(), data, size);
+	} else if (answer == ANSWER_STAGES) {
+		binary = _build_binary(variant, data, size);
+		if (!binary.is_empty()) {
+			godot_js_webgpu_store_shader(variant.key.utf8().get_data(), binary.ptr(), binary.size());
+		}
+	}
+	free(data);
+	held.push_back({ (uint32_t)id, binary, OS::get_singleton()->get_ticks_usec() });
+	return true;
+}
+
+bool update(bool p_new_frame, LocalVector<RID> &r_waiting, LocalVector<RID> &r_answered, bool &r_worked) {
+	r_worked = false;
 	if (!active.is_set()) {
 		return false;
 	}
 
 	MutexLock lock(mutex);
-	for (; sent < variants.size(); sent++) {
-		Variant &variant = variants[sent];
-		LocalVector<const char *> sources;
-		for (const CharString &source : variant.stage_sources) {
-			sources.push_back(source.length() ? source.get_data() : nullptr);
-		}
-		godot_js_webgpu_request_shader(sent, variant.key.utf8().get_data(), sources.ptr(), sources.size());
-		variant.stage_sources.clear();
+	if (p_new_frame) {
+		_begin_frame();
 	}
-
-	int id = 0;
-	uint8_t *data = nullptr;
-	int size = 0;
-	for (int answer = 0; (answer = godot_js_webgpu_take_shader(&id, &data, &size)) != ANSWER_NONE;) {
-		const Variant &variant = variants[id];
-		Vector<uint8_t> answer_binary;
-		if (answer == ANSWER_BINARY) {
-			answer_binary.resize(size);
-			memcpy(answer_binary.ptrw(), data, size);
-		} else if (answer == ANSWER_STAGES) {
-			answer_binary = _build_binary(variant, data, size);
-			if (!answer_binary.is_empty()) {
-				godot_js_webgpu_store_shader(variant.key.utf8().get_data(), answer_binary.ptr(), answer_binary.size());
-			}
-		}
-		free(data);
-		held.push_back({ (uint32_t)id, answer_binary, OS::get_singleton()->get_ticks_usec() });
-	}
-	_begin_frame();
-	while (_hand_out_answer(r_answered)) {
-	}
-
+	const bool has_sent = _send_request();
+	const bool has_taken = _take_answer();
+	const bool has_handed_out = _hand_out_answer(r_answered);
+	r_worked = has_sent || has_taken || has_handed_out;
 	for (const RID &shader : r_answered) {
 		if (waiting[shader].is_empty()) {
 			waiting.erase(shader);
