@@ -66,6 +66,8 @@ private:
 	int h = 0;
 	bool mipmaps = false;
 	mutable Ref<BitMap> alpha_cache;
+	bool large_sizes_missing = false;
+	uint64_t large_sizes_end = 0;
 
 	Error _load_data(const String &p_path, int &r_width, int &r_height, Ref<Image> &image, bool &r_request_3d, bool &r_request_normal, bool &r_request_roughness, int &mipmap_limit);
 	virtual void reload_from_file() override;
@@ -84,6 +86,18 @@ public:
 	// ahead of time hands them over here (an empty image: not unpacked).
 	static constexpr uint32_t IMAGE_OFFSET = 36;
 	static inline Ref<Image> (*unpacked_image)(const String &p_path) = nullptr;
+
+	// An export whose files are still arriving when the game starts may keep
+	// the largest sizes of a texture in a second file. The header then says how
+	// many (32 bits) and where in the pack that file ends (64 bits). The
+	// platform tells if it is there; if not, it is given the texture and calls
+	// add_large_sizes() later.
+	static constexpr uint32_t LARGE_SIZES_OFFSET = 24;
+	static constexpr const char *LARGE_SIZES_SUFFIX = ".large";
+	static inline bool (*large_sizes_arrived)(uint64_t p_pack_position) = nullptr;
+	static inline void (*large_sizes_wanted)(CompressedTexture2D *p_texture, uint64_t p_pack_position) = nullptr;
+	static Ref<Image> load_with_large_sizes(const String &p_path);
+	void add_large_sizes(const Ref<Image> &p_image);
 
 	typedef void (*TextureFormatRequestCallback)(const Ref<CompressedTexture2D> &);
 	typedef void (*TextureFormatRoughnessRequestCallback)(const Ref<CompressedTexture2D> &, const String &p_normal_path, RSE::TextureDetectRoughnessChannel p_roughness_channel);

@@ -10,6 +10,8 @@ is for, how to run it, results and lessons: `docs/webgpu-metahuman-benchmark.md`
 | `page.template.html`, `pack-page.py` | The web page around a split engine |
 | `stubble.py` | Paints a day's beard into the skin textures |
 | `curvature.py` | Adds the vertex color `skin.gdshader` needs |
+| `rim_shadow.py` | Then puts the shadow of the light behind him into its green |
+| `hollows.py` | Then puts how open the skin is into its blue. Without it the skin stays dark |
 | `results.json` | Every published number, with what was in the browser's cache |
 
 **The character is not here.** He was made with Epic's MetaHuman Creator, and its preset

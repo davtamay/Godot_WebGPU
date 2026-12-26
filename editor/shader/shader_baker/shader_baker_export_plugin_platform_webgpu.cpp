@@ -165,28 +165,45 @@ void ShaderBakerExportPluginPlatformWebGPU::TrimBatch::run(uint32_t p_index, voi
 	to_spirv.push_back(full);
 	to_spirv.push_back(source);
 
-	List<String> optimize = { "--target-env=vulkan1.1", "--preserve-interface" };
+	LocalVector<List<String>> attempts;
 	if (job.fragment) {
-		optimize.push_back("-O");
+		attempts.push_back({ "-O" });
+		// Tint cannot read back some loops `-O` leaves behind: sharing a value
+		// between blocks removes a loop's own copy of it. The same passes with
+		// that sharing kept inside each block.
+		attempts.push_back({ "--wrap-opkill", "--eliminate-dead-branches", "--merge-return", "--inline-entry-points-exhaustive", "--eliminate-dead-functions", "--eliminate-dead-code-aggressive", "--private-to-local", "--eliminate-local-single-block", "--eliminate-local-single-store", "--eliminate-dead-code-aggressive", "--scalar-replacement=100", "--convert-local-access-chains", "--eliminate-local-single-block", "--eliminate-local-single-store", "--eliminate-dead-code-aggressive", "--ssa-rewrite", "--eliminate-dead-code-aggressive", "--ccp", "--eliminate-dead-code-aggressive", "--loop-unroll", "--eliminate-dead-branches", "--local-redundancy-elimination", "--combine-access-chains", "--simplify-instructions", "--scalar-replacement=100", "--convert-local-access-chains", "--eliminate-local-single-block", "--eliminate-local-single-store", "--eliminate-dead-code-aggressive", "--ssa-rewrite", "--eliminate-dead-code-aggressive", "--vector-dce", "--eliminate-dead-inserts", "--eliminate-dead-branches", "--simplify-instructions", "--if-conversion", "--copy-propagate-arrays", "--reduce-load-size", "--eliminate-dead-code-aggressive", "--merge-blocks", "--local-redundancy-elimination", "--eliminate-dead-branches", "--merge-blocks", "--simplify-instructions" });
 	} else {
+		List<String> only_remove;
 		// Passes that draw the same geometry must arrive at the same depth
 		// to the last bit, whichever of them is trimmed. These only remove
 		// code; `-O` also rewrites arithmetic.
 		for (const char *pass : { "--eliminate-dead-branches", "--merge-return", "--inline-entry-points-exhaustive", "--eliminate-dead-functions", "--private-to-local", "--eliminate-local-single-block", "--eliminate-local-single-store", "--eliminate-dead-code-aggressive", "--scalar-replacement=100", "--convert-local-access-chains", "--eliminate-local-single-block", "--eliminate-local-single-store", "--eliminate-dead-code-aggressive", "--ssa-rewrite", "--ccp", "--eliminate-dead-branches", "--eliminate-dead-code-aggressive", "--vector-dce", "--eliminate-dead-inserts", "--eliminate-dead-branches", "--merge-blocks", "--eliminate-dead-code-aggressive", "--cfg-cleanup", "--compact-ids" }) {
-			optimize.push_back(pass);
+			only_remove.push_back(pass);
 		}
+		attempts.push_back(only_remove);
 	}
-	optimize.push_back(full);
-	optimize.push_back("-o");
-	optimize.push_back(small);
 
 	const List<String> to_wgsl = { "--format", "wgsl", "--allow-non-uniform-derivatives", "-o", result, small };
 
 	String output;
 	int exit_code = 0;
-	const bool ok = OS::get_singleton()->execute(tint_path, to_spirv, &output, &exit_code, true) == OK && exit_code == 0 &&
-			OS::get_singleton()->execute(optimizer_path, optimize, &output, &exit_code, true) == OK && exit_code == 0 &&
-			OS::get_singleton()->execute(tint_path, to_wgsl, &output, &exit_code, true) == OK && exit_code == 0;
+	bool ok = OS::get_singleton()->execute(tint_path, to_spirv, &output, &exit_code, true) == OK && exit_code == 0;
+	if (ok) {
+		for (const List<String> &passes : attempts) {
+			List<String> optimize = { "--target-env=vulkan1.1", "--preserve-interface" };
+			for (const String &pass : passes) {
+				optimize.push_back(pass);
+			}
+			optimize.push_back(full);
+			optimize.push_back("-o");
+			optimize.push_back(small);
+			ok = OS::get_singleton()->execute(optimizer_path, optimize, &output, &exit_code, true) == OK && exit_code == 0 &&
+					OS::get_singleton()->execute(tint_path, to_wgsl, &output, &exit_code, true) == OK && exit_code == 0;
+			if (ok) {
+				break;
+			}
+		}
+	}
 	if (ok) {
 		const String code = FileAccess::get_file_as_string(result);
 		const int stage = code.find(job.fragment ? "@fragment" : "@vertex");
@@ -197,6 +214,7 @@ void ShaderBakerExportPluginPlatformWebGPU::TrimBatch::run(uint32_t p_index, voi
 			job.trimmed_entry_point = code.substr(function + 3, parenthesis - function - 3).strip_edges();
 		}
 	} else {
+		job.failed = true;
 		print_verbose(vformat("WebGPU: a recorded shader keeps its full code (exit code %d): %s", exit_code, output.right(400)));
 	}
 	for (const String &path : { source, full, small, result }) {
@@ -293,7 +311,13 @@ bool ShaderBakerExportPluginPlatformWebGPU::trim_pipeline_pack(const String &p_s
 	LocalVector<int> module_of_job;
 	int64_t before = 0;
 	int64_t after = 0;
+	int failed = 0;
+	int64_t failed_size = 0;
 	for (const TrimJob &job : batch.jobs) {
+		if (job.failed) {
+			failed++;
+			failed_size += job.code.length();
+		}
 		module_of_job.push_back(job.trimmed_code.is_empty() ? -1 : trimmed_modules.size());
 		if (!job.trimmed_code.is_empty()) {
 			trimmed_modules.push_back(job.trimmed_code);
@@ -325,6 +349,9 @@ bool ShaderBakerExportPluginPlatformWebGPU::trim_pipeline_pack(const String &p_s
 	ERR_FAIL_COND_V(out.is_null(), false);
 	out->store_string(header + "\n" + body + "\n" + JSON::stringify(trimmed));
 	r_report = vformat("WebGPU: trimmed %d of %d recorded shaders to what the game uses, %d to %d KB.", trimmed_modules.size(), batch.jobs.size(), before / 1024, after / 1024);
+	if (failed > 0) {
+		r_report += vformat(" %d could not be trimmed and keep all their code, %d KB (--verbose says why).", failed, failed_size / 1024);
+	}
 	return out->get_error() == OK;
 }
 

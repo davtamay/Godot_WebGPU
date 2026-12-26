@@ -257,10 +257,15 @@ Shadows that still come and go while a face moves, at any resolution, have other
   steps of 4 mm at 2.6 m. Turn `atlas_16_bits` off and halve the `shadow_bias`.
 - The animation jerks. A clip with 15 poses a second, blended in straight lines, changes the
   speed of the head at every pose. Set the tracks of the
-  spine, neck and head to cubic interpolation. Not those of the face: where an import left
-  out keys that did not change, a curve swings far past the next one, and a blink turns
-  the eyelid inside out. On the MetaHuman
-  that made the largest jump in speed four times smaller.
+  spine, neck and head to cubic interpolation. On the MetaHuman that made the largest
+  jump in speed four times smaller. Leave the face as it is: where an import left out keys
+  that did not change, a curve swings far past the next one, and a blink turns the eyelid
+  inside out.
+- The place is a deep hollow. In the bowl of an ear or a nostril a shadow map decides
+  between fully lit and dark, and lights without shadows shine in through the head. Bake
+  how open the skin is into a vertex color and dim all direct light by it
+  (`misc/webgpu_scripts/metahuman_benchmark/hollows.py`, about 3 seconds). It costs one
+  multiplication per light and gives ears, nostrils and lips the depth they lacked.
 
 A light from behind that only draws a rim can have its shadow baked into a vertex color
 (`misc/webgpu_scripts/metahuman_benchmark/rim_shadow.py`).
@@ -286,5 +291,11 @@ skip events whose `device` is `InputEvent.DEVICE_ID_EMULATION`, or every drag co
   recorder.
 - Build an engine for your game: `misc/webgpu_scripts/build-web-profiled.sh`.
 - Without threads, opaque WebP images are unpacked by the browser while the game downloads.
+- An export with thread support starts before its download is complete: once the main scene
+  and everything it refers to has arrived. Put into the main scene what the player sees
+  first. Other scenes follow, and the larger sizes of the textures come last (above 512
+  pixels; see the export option **Textures > Size at Start**). What the game loads before it has
+  arrived is waited for: use `ResourceLoader.load_threaded_request()` for the next scene, since
+  `load()` makes the game stand still meanwhile.
 - Browsers may not keep very large files. See `webgpu-metahuman-benchmark.md` for a page
   that keeps them itself and for splitting the engine.

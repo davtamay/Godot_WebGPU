@@ -23,6 +23,7 @@ top = np.interp(z, [-.01, .02, .05, .075, .095, .14], [1.775, 1.768, 1.722, 1.71
 m = step(0.010, -0.014, y - top) * step(1.622, 1.668, y) * step(-.012, .012, z) * step(-.03, .02, z + (y - 1.66) * .5)
 mouth = np.sqrt((ax / .029) ** 2 + ((y - 1.7015) / .0115) ** 2); m *= np.where(z > .085, step(.95, 1.75, mouth), 1)
 m *= 1 - .45 * step(.030, .0, np.hypot(ax - .055, y - 1.70)) * (z > .03)  # thinner on the cheeks
+m *= 1 - step(1.722, 1.730, y) * step(.027, .021, z)  # none on the ears
 m[y > 5] = 0
 im = cv2.imread(ic, -1).astype('f4') / 255; S = im.shape[0]; M = cv2.resize(cv2.GaussianBlur(m.astype('f4'), (0, 0), 3), (S, S), interpolation=cv2.INTER_CUBIC).clip(0, 1)
 cv2.imwrite(out + '/beard_mask.png', (M * 255).astype('u1'))

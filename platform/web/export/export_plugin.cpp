@@ -36,15 +36,18 @@
 #include "run_icon_svg.gen.h"
 
 #include "core/config/project_settings.h"
+#include "core/crypto/crypto_core.h"
 #include "core/io/compression.h"
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access_pack.h"
 #include "core/io/json.h"
 #include "core/io/marshalls.h"
+#include "core/io/resource_format_binary.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
 #include "core/io/zip_io.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/version.h"
 #include "editor/editor_string_names.h"
@@ -70,6 +73,7 @@ enum WebCompressionMode {
 };
 } // namespace
 #include "editor/themes/editor_scale.h"
+#include "scene/resources/compressed_texture.h"
 #include "scene/resources/image_texture.h"
 
 #include "modules/modules_enabled.gen.h" // For mono.
@@ -141,61 +145,380 @@ enum MissingShaders {
 	MISSING_SHADERS_ERROR,
 	MISSING_SHADERS_COMPILE,
 };
+static constexpr const char *MAIN_PACK_SCENE = "main pack scene";
 
 static uint64_t _align(uint64_t p_value, uint64_t p_alignment) {
 	return (p_value + p_alignment - 1) / p_alignment * p_alignment;
 }
 
-// Rewrites the pack with its directory first, then the files the engine reads
-// before it loads the scene, so the loader can start the engine while the rest
-// still downloads (see preloadStreamed in preloader.js). Returns how much of the
-// pack that is, or 0 when the pack was left as it is.
-uint64_t EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPreset> &p_preset, const String &p_path) {
+struct ResourceBlocks {
+	static constexpr uint32_t SIZE = 4 * 1024 * 1024;
+	const uint8_t *data = nullptr;
+	uint32_t size = 0;
+	LocalVector<Vector<uint8_t>> blocks;
+
+	void compress(uint32_t p_index, void *p_userdata) {
+		const uint32_t from = p_index * SIZE;
+		const uint32_t length = MIN(SIZE, size - from);
+		Vector<uint8_t> &block = blocks[p_index];
+		block.resize(Compression::get_max_compressed_buffer_size(length, Compression::MODE_ZSTD));
+		block.resize(MAX(0, Compression::compress(block.ptrw(), data + from, length, Compression::MODE_ZSTD)));
+	}
+};
+
+// A binary resource (without its mark) lists where in the file each resource it
+// contains starts. Makes those places p_by bytes earlier; false when the file
+// is not laid out as ResourceLoaderBinary::open() expects.
+static bool _move_resource_offsets(Vector<uint8_t> &r_resource, uint64_t p_by) {
+	constexpr uint32_t KNOWN_FORMAT = 6; // FORMAT_VERSION in resource_format_binary.cpp.
+	uint8_t *data = r_resource.ptrw();
+	const uint64_t size = r_resource.size();
+	uint64_t at = 0;
+	bool valid = true;
+	auto skip = [&](uint64_t p_bytes) {
+		valid = valid && p_bytes <= size - at;
+		at += valid ? p_bytes : 0;
+	};
+	auto get_32 = [&]() -> uint32_t {
+		const uint64_t from = at;
+		skip(4);
+		return valid ? decode_uint32(data + from) : 0;
+	};
+	if (get_32() != 0) {
+		return false; // Big endian.
+	}
+	skip(4 + 4 + 4); // Size of a real, version.
+	if (get_32() > KNOWN_FORMAT) {
+		return false;
+	}
+	skip(get_32()); // Type.
+	if (get_32() != 0 || get_32() != 0) {
+		return false; // Import metadata, from old versions.
+	}
+	const uint32_t flags = get_32();
+	skip(8); // UID.
+	if (flags & ResourceFormatSaverBinaryInstance::FORMAT_FLAG_HAS_SCRIPT_CLASS) {
+		skip(get_32());
+	}
+	skip(4 * ResourceFormatSaverBinaryInstance::RESERVED_FIELDS);
+	for (uint32_t count = get_32(); valid && count > 0; count--) {
+		skip(get_32()); // Names.
+	}
+	for (uint32_t count = get_32(); valid && count > 0; count--) {
+		skip(get_32()); // Type and path of what it refers to.
+		skip(get_32());
+		if (flags & ResourceFormatSaverBinaryInstance::FORMAT_FLAG_UIDS) {
+			skip(8);
+		}
+	}
+	const uint32_t resources = get_32();
+	for (uint32_t i = 0; valid && i < resources; i++) {
+		skip(get_32()); // Path.
+		const uint64_t from = at;
+		skip(8);
+		if (!valid) {
+			break;
+		}
+		const uint64_t offset = decode_uint64(data + from);
+		if (offset < p_by || offset - p_by >= size) {
+			return false;
+		}
+		encode_uint64(offset - p_by, data + from);
+	}
+	return valid && resources > 0;
+}
+
+// Compressed resources are saved in blocks of 4 KB, each compressed by itself,
+// which leaves them a third larger than they need to be. Returns the resource
+// in large blocks, which any version reads, or nothing if that does not help.
+static Vector<uint8_t> _compress_resource(const uint8_t *p_data, uint64_t p_size, bool p_compress_plain) {
+	constexpr uint32_t HEADER_SIZE = 16;
+	constexpr uint64_t WORTH_IT = 64 * 1024;
+	if (p_size < WORTH_IT || p_size > UINT32_MAX) {
+		return Vector<uint8_t>();
+	}
+	Vector<uint8_t> plain;
+	if (memcmp(p_data, "RSCC", 4) == 0) {
+		const Compression::Mode mode = (Compression::Mode)decode_uint32(p_data + 4);
+		const uint32_t block_size = decode_uint32(p_data + 8);
+		const uint32_t total = decode_uint32(p_data + 12);
+		ERR_FAIL_COND_V(block_size == 0, Vector<uint8_t>());
+		const uint32_t count = total / block_size + 1;
+		uint64_t at = HEADER_SIZE + (uint64_t)count * 4;
+		plain.resize(total);
+		for (uint32_t i = 0; i < count; i++) {
+			const uint32_t stored = decode_uint32(p_data + HEADER_SIZE + i * 4);
+			const uint32_t length = i == count - 1 ? total % block_size : block_size;
+			ERR_FAIL_COND_V(at + stored > p_size, Vector<uint8_t>());
+			if (length > 0) {
+				ERR_FAIL_COND_V(Compression::decompress(plain.ptrw() + (uint64_t)i * block_size, length, p_data + at, stored, mode) != length, Vector<uint8_t>());
+			}
+			at += stored;
+		}
+	} else if (p_compress_plain && memcmp(p_data, "RSRC", 4) == 0) {
+		plain.resize(p_size - 4); // The compressed form leaves this mark out.
+		memcpy(plain.ptrw(), p_data + 4, p_size - 4);
+		if (!_move_resource_offsets(plain, 4)) {
+			return Vector<uint8_t>();
+		}
+	} else {
+		return Vector<uint8_t>();
+	}
+
+	ResourceBlocks blocks;
+	blocks.data = plain.ptr();
+	blocks.size = plain.size();
+	blocks.blocks.resize(blocks.size / ResourceBlocks::SIZE + 1);
+	// An export is a release step, so trade time for bytes (see _precompress_file).
+	const int previous_level = Compression::zstd_level;
+	Compression::zstd_level = 19;
+	const WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_template_group_task(&blocks, &ResourceBlocks::compress, (void *)nullptr, blocks.blocks.size(), -1, true, "WebExportCompressResource");
+	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
+	Compression::zstd_level = previous_level;
+
+	uint64_t stored = HEADER_SIZE + blocks.blocks.size() * 4 + 4;
+	for (const Vector<uint8_t> &block : blocks.blocks) {
+		ERR_FAIL_COND_V(block.is_empty(), Vector<uint8_t>());
+		stored += block.size();
+	}
+	if (stored >= p_size) {
+		return Vector<uint8_t>();
+	}
+	Vector<uint8_t> result;
+	result.resize(stored);
+	uint8_t *out = result.ptrw();
+	memcpy(out, "RSCC", 4);
+	encode_uint32(Compression::MODE_ZSTD, out + 4);
+	encode_uint32(ResourceBlocks::SIZE, out + 8);
+	encode_uint32(blocks.size, out + 12);
+	uint64_t at = HEADER_SIZE + blocks.blocks.size() * 4;
+	for (uint32_t i = 0; i < blocks.blocks.size(); i++) {
+		encode_uint32(blocks.blocks[i].size(), out + HEADER_SIZE + i * 4);
+		memcpy(out + at, blocks.blocks[i].ptr(), blocks.blocks[i].size());
+		at += blocks.blocks[i].size();
+	}
+	memcpy(out + at, "RSCC", 4);
+	return result;
+}
+
+// Takes the sizes above p_limit out of a texture for the graphics card, if it
+// has any: r_large gets those, for CompressedTexture2D to add later.
+static Vector<uint8_t> _split_texture(const uint8_t *p_data, uint64_t p_size, int p_limit, Vector<uint8_t> &r_large) {
+	constexpr uint32_t IMAGE = CompressedTexture2D::IMAGE_OFFSET;
+	constexpr uint32_t DATA = IMAGE + 16;
+	if (p_limit <= 0 || p_size < DATA || memcmp(p_data, "GST2", 4) != 0 || decode_uint32(p_data + 4) > CompressedTexture2D::FORMAT_VERSION || decode_uint32(p_data + IMAGE) != CompressedTexture2D::DATA_FORMAT_IMAGE) {
+		return Vector<uint8_t>();
+	}
+	const int width = decode_uint16(p_data + IMAGE + 4);
+	const int height = decode_uint16(p_data + IMAGE + 6);
+	const uint32_t mipmaps = decode_uint32(p_data + IMAGE + 8);
+	const uint32_t format = decode_uint32(p_data + IMAGE + 12);
+	switch (format) {
+		// Skies: their light is worked out once, from what is there then.
+		case Image::FORMAT_RF:
+		case Image::FORMAT_RGF:
+		case Image::FORMAT_RGBF:
+		case Image::FORMAT_RGBAF:
+		case Image::FORMAT_RH:
+		case Image::FORMAT_RGH:
+		case Image::FORMAT_RGBH:
+		case Image::FORMAT_RGBAH:
+		case Image::FORMAT_RGBE9995:
+		case Image::FORMAT_BPTC_RGBF:
+		case Image::FORMAT_BPTC_RGBFU:
+		case Image::FORMAT_ASTC_4x4_HDR:
+		case Image::FORMAT_ASTC_8x8_HDR:
+		case Image::FORMAT_ASTC_6x6_HDR:
+			return Vector<uint8_t>();
+		default:
+			break;
+	}
+	if (mipmaps == 0 || format >= Image::FORMAT_MAX || (uint64_t)Image::get_image_data_size(width, height, (Image::Format)format, true) != p_size - DATA) {
+		return Vector<uint8_t>();
+	}
+	uint32_t levels = 0;
+	// A texture's own size has to be whole blocks.
+	while (MAX(width, height) >> levels > p_limit && ((width >> (levels + 1)) % 4) == 0 && ((height >> (levels + 1)) % 4) == 0 && (width >> (levels + 1)) > 0 && (height >> (levels + 1)) > 0) {
+		levels++;
+	}
+	if (levels == 0) {
+		return Vector<uint8_t>();
+	}
+	const uint64_t taken = Image::get_image_mipmap_offset(width, height, (Image::Format)format, levels);
+	r_large.resize(8 + taken);
+	encode_uint32(width, r_large.ptrw());
+	encode_uint32(height, r_large.ptrw() + 4);
+	memcpy(r_large.ptrw() + 8, p_data + DATA, taken);
+	Vector<uint8_t> small;
+	small.resize(p_size - taken);
+	uint8_t *out = small.ptrw();
+	memcpy(out, p_data, DATA);
+	encode_uint32(levels, out + CompressedTexture2D::LARGE_SIZES_OFFSET);
+	encode_uint16(width >> levels, out + IMAGE + 4);
+	encode_uint16(height >> levels, out + IMAGE + 6);
+	encode_uint32(mipmaps - levels, out + IMAGE + 8);
+	memcpy(out + DATA, p_data + DATA + taken, p_size - DATA - taken);
+	return small;
+}
+
+// Rewrites the pack in the order the game needs it: its directory, the files
+// the engine reads before it loads the project (up to r_start), those of the
+// main scene (up to r_scene), all others, and last the largest sizes of the
+// textures. The loader starts the engine and the project when their part has
+// arrived (see preloadStreamed in preloader.js). Both stay 0 when the pack was
+// left as it is.
+void EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPreset> &p_preset, const String &p_path, bool p_streamed, uint64_t &r_start, uint64_t &r_scene) {
 	constexpr uint64_t HEADER_SIZE = 24 + 8 + 8 + 64;
 	constexpr uint64_t ALIGNMENT = 16;
+	constexpr uint64_t SMALL_FILE = 16 * 1024;
 	const Vector<uint8_t> src = FileAccess::get_file_as_bytes(p_path);
 	const uint8_t *data = src.ptr();
 	const uint64_t size = src.size();
 	if (size < HEADER_SIZE || decode_uint32(data) != PACK_HEADER_MAGIC || decode_uint32(data + 4) != PACK_FORMAT_VERSION_V4 || decode_uint32(data + 20) != PACK_REL_FILEBASE) {
-		return 0; // Includes an encrypted directory.
+		return; // Includes an encrypted directory.
 	}
 	const uint64_t file_base = decode_uint64(data + 24);
 	const uint64_t directory = decode_uint64(data + 32);
-	ERR_FAIL_COND_V(file_base > directory || directory + 4 > size, 0);
+	ERR_FAIL_COND(file_base > directory || directory + 4 > size);
 
 	struct PackedFile {
-		uint64_t entry = 0; // Its offset field, from the start of the directory.
+		String path;
+		CharString name;
 		uint64_t offset = 0;
 		uint64_t size = 0;
+		uint8_t md5[16] = {};
+		uint32_t flags = 0;
+		int64_t content = -1; // Index of what replaces it.
 	};
-	HashMap<String, PackedFile> files; // In directory order.
+	struct Content {
+		Vector<uint8_t> bytes;
+		int64_t large = -1; // Index of the file with the sizes taken out.
+	};
+	LocalVector<PackedFile> files;
+	LocalVector<Content> contents;
+	HashMap<String, uint32_t> indices;
 	RBMap<uint64_t, uint64_t> ends; // By offset. As stored, which encryption makes larger than the size.
 	uint64_t at = directory + 4;
 	const uint32_t count = decode_uint32(data + directory);
 	for (uint32_t i = 0; i < count; i++) {
-		ERR_FAIL_COND_V(at + 4 > size, 0);
+		ERR_FAIL_COND(at + 4 > size);
 		const uint32_t length = decode_uint32(data + at);
 		at += 4;
-		ERR_FAIL_COND_V(at + length + 36 > size, 0);
-		const String path = String::utf8((const char *)data + at, strnlen((const char *)data + at, length)).trim_prefix("res://");
-		at += length;
+		ERR_FAIL_COND(at + length + 36 > size);
 		PackedFile file;
-		file.entry = at - directory;
+		file.path = String::utf8((const char *)data + at, strnlen((const char *)data + at, length));
+		file.name = file.path.utf8();
+		file.path = file.path.trim_prefix("res://");
+		at += length;
 		file.offset = decode_uint64(data + at);
 		file.size = decode_uint64(data + at + 8);
+		memcpy(file.md5, data + at + 16, 16);
+		file.flags = decode_uint32(data + at + 32);
 		at += 36;
-		ERR_FAIL_COND_V(file_base + file.offset + file.size > directory, 0);
-		files.insert(path, file);
+		ERR_FAIL_COND(file_base + file.offset + file.size > directory);
+		indices.insert(file.path, files.size());
 		ends.insert(file.offset, 0);
+		files.push_back(file);
 	}
-	ERR_FAIL_COND_V(at != size, 0);
+	ERR_FAIL_COND(at != size);
 	for (RBMap<uint64_t, uint64_t>::Element *E = ends.front(); E; E = E->next()) {
 		E->value() = E->next() ? E->next()->key() : directory - file_base;
 	}
 
+	const bool compress_plain = (int)p_preset->get_or_env("compression/mode", ENV_COMPRESSION_MODE) == COMPRESSION_DISABLED;
+	const int first_texture_size = p_streamed ? (int)p_preset->get("textures/size_at_start") : 0;
+	HashMap<uint64_t, int64_t> replaced; // By offset: files with the same content share it.
+	for (uint32_t i = 0; i < count; i++) {
+		if (files[i].flags != 0 || files[i].size == 0) {
+			continue;
+		}
+		if (const int64_t *content = replaced.getptr(files[i].offset)) {
+			files[i].content = *content;
+			continue;
+		}
+		const uint8_t *bytes = data + file_base + files[i].offset;
+		Content content;
+		Vector<uint8_t> large;
+		content.bytes = _split_texture(bytes, files[i].size, first_texture_size, large);
+		if (content.bytes.is_empty()) {
+			content.bytes = _compress_resource(bytes, files[i].size, compress_plain);
+		} else {
+			PackedFile file;
+			file.path = files[i].path + CompressedTexture2D::LARGE_SIZES_SUFFIX;
+			file.name = (String::utf8(files[i].name.get_data()) + CompressedTexture2D::LARGE_SIZES_SUFFIX).utf8();
+			file.content = contents.size();
+			content.large = files.size();
+			files.push_back(file);
+			Content sizes;
+			sizes.bytes = large;
+			contents.push_back(sizes);
+		}
+		if (!content.bytes.is_empty()) {
+			files[i].content = contents.size();
+			contents.push_back(content);
+		}
+		replaced.insert(files[i].offset, files[i].content);
+	}
+
+	LocalVector<uint32_t> order;
+	HashSet<uint32_t> ordered;
+	auto add_file = [&](const String &p_file) {
+		const uint32_t *index = indices.getptr(p_file);
+		if (index && !ordered.has(*index)) {
+			ordered.insert(*index);
+			order.push_back(*index);
+		}
+	};
+	// With everything the resources refer to, and what scripts name in r_named.
+	HashSet<String> seen;
+	auto add_resources = [&](List<String> &p_resources, List<String> *r_named) {
+		while (!p_resources.is_empty()) {
+			String resource = p_resources.front()->get();
+			p_resources.pop_front();
+			if (resource.contains("::")) {
+				resource = resource.get_slice("::", 2); // uid::type::path
+			}
+			resource = ResourceUID::ensure_path(resource);
+			if (resource.is_empty() || seen.has(resource)) {
+				continue;
+			}
+			seen.insert(resource);
+			ResourceLoader::get_dependencies(resource, &p_resources);
+			if (r_named && resource.get_extension() == "gd") {
+				const PackedStringArray parts = FileAccess::get_file_as_string(resource).split("\"");
+				for (const String &part : parts) {
+					if (part.begins_with("res://") || part.begins_with("uid://")) {
+						r_named->push_back(part);
+					}
+				}
+			}
+			const String path = resource.trim_prefix("res://");
+			add_file(path);
+			for (const char *redirect : { ".import", ".remap" }) {
+				const uint32_t *index = indices.getptr(path + redirect);
+				if (!index) {
+					continue;
+				}
+				add_file(path + redirect);
+				Ref<ConfigFile> config;
+				config.instantiate();
+				if (config->parse(String::utf8((const char *)data + file_base + files[*index].offset, files[*index].size)) != OK || !config->has_section("remap")) {
+					continue;
+				}
+				for (const String &key : config->get_section_keys("remap")) {
+					if (key.begins_with("path")) {
+						add_file(String(config->get_value("remap", key)).trim_prefix("res://"));
+					}
+				}
+			}
+		}
+	};
+
 	// What the engine reads by itself, and what the project settings make it
 	// load: anything missing here is still found, but makes the start wait.
-	LocalVector<String> first = { "project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cache.bin", ".godot/extension_list.cfg", "webgpu_pipelines.keys" };
+	for (const char *file : { "project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cache.bin", ".godot/extension_list.cfg", "webgpu_pipelines.keys" }) {
+		add_file(file);
+	}
 	List<String> resources;
 	for (const char *setting : { "application/boot_splash/image", "display/mouse_cursor/custom_image", "gui/theme/custom", "gui/theme/custom_font" }) {
 		resources.push_back(get_project_setting(p_preset, setting));
@@ -203,80 +526,121 @@ uint64_t EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPr
 	for (const String &translation : PackedStringArray(get_project_setting(p_preset, "internationalization/locale/translations"))) {
 		resources.push_back(translation);
 	}
-	HashSet<String> seen;
-	while (!resources.is_empty()) {
-		String resource = resources.front()->get();
-		resources.pop_front();
-		if (resource.contains("::")) {
-			resource = resource.get_slice("::", 2); // uid::type::path
-		}
-		resource = ResourceUID::ensure_path(resource);
-		if (resource.is_empty() || seen.has(resource)) {
-			continue;
-		}
-		seen.insert(resource);
-		ResourceLoader::get_dependencies(resource, &resources);
-		const String path = resource.trim_prefix("res://");
-		first.push_back(path);
-		for (const char *redirect : { ".import", ".remap" }) {
-			const PackedFile *file = files.getptr(path + redirect);
-			if (!file) {
-				continue;
-			}
-			first.push_back(path + redirect);
-			Ref<ConfigFile> config;
-			config.instantiate();
-			if (config->parse(String::utf8((const char *)data + file_base + file->offset, file->size)) != OK || !config->has_section("remap")) {
-				continue;
-			}
-			for (const String &key : config->get_section_keys("remap")) {
-				if (key.begins_with("path")) {
-					first.push_back(String(config->get_value("remap", key)).trim_prefix("res://"));
-				}
-			}
+	add_resources(resources, nullptr);
+	for (uint32_t i = 0; i < count; i++) {
+		if (files[i].path.begins_with(".godot/shader_cache/")) {
+			add_file(files[i].path);
 		}
 	}
-	for (const KeyValue<String, PackedFile> &file : files) {
-		if (file.key.begins_with(".godot/shader_cache/")) {
-			first.push_back(file.key);
-		}
-	}
+	const uint32_t start_count = order.size();
 
-	Vector<uint8_t> dst;
-	const uint64_t directory_size = size - directory;
+	// The main scene. Again, whatever is missing is waited for when it is read.
+	List<String> named;
+	for (const KeyValue<StringName, ProjectSettings::AutoloadInfo> &autoload : ProjectSettings::get_singleton()->get_autoload_list()) {
+		resources.push_back(autoload.value.path);
+	}
+	resources.push_back(get_project_setting(p_preset, "application/run/main_scene"));
+	add_resources(resources, &named);
+	for (uint32_t i = 0; i < count; i++) {
+		if (files[i].size < SMALL_FILE) {
+			add_file(files[i].path);
+		}
+	}
+	const uint32_t scene_count = order.size();
+	add_resources(named, nullptr);
+	for (uint32_t i = 0; i < count; i++) {
+		add_file(files[i].path);
+	}
+	for (uint32_t i = 0; i < count; i++) {
+		const int64_t content = files[order[i]].content;
+		if (content >= 0 && contents[content].large >= 0 && !ordered.has(contents[content].large)) {
+			ordered.insert(contents[content].large);
+			order.push_back(contents[content].large);
+		}
+	}
+	ERR_FAIL_COND(order.size() != files.size());
+
+	uint64_t directory_size = 4;
+	uint64_t total = 0;
+	for (const PackedFile &file : files) {
+		directory_size += 4 + _align(file.name.length(), 4) + 36;
+		total += ALIGNMENT + (file.content >= 0 ? contents[file.content].bytes.size() : ends[file.offset] - file.offset);
+	}
 	const uint64_t new_base = _align(HEADER_SIZE + directory_size, ALIGNMENT);
-	dst.resize(new_base + (directory - file_base) + ends.size() * ALIGNMENT);
+	Vector<uint8_t> dst;
+	dst.resize(new_base + total);
 	uint8_t *out = dst.ptrw();
 	memset(out, 0, dst.size());
+
+	uint64_t start_end = 0;
+	uint64_t scene_end = 0;
+	uint64_t end = new_base;
+	HashMap<uint64_t, uint64_t> moved; // Unchanged files by offset, others by content.
+	HashMap<int64_t, uint64_t> placed;
+	for (uint32_t i = 0; i < order.size(); i++) {
+		if (i == start_count) {
+			start_end = end;
+		}
+		if (i == scene_count) {
+			scene_end = end;
+		}
+		PackedFile &file = files[order[i]];
+		const uint64_t *offset = file.content >= 0 ? placed.getptr(file.content) : moved.getptr(file.offset);
+		if (!offset) {
+			uint64_t stored = 0;
+			if (file.content >= 0) {
+				const Vector<uint8_t> &bytes = contents[file.content].bytes;
+				stored = bytes.size();
+				memcpy(out + end, bytes.ptr(), stored);
+				offset = &placed.insert(file.content, end - new_base)->value;
+			} else {
+				stored = ends[file.offset] - file.offset;
+				memcpy(out + end, data + file_base + file.offset, stored);
+				offset = &moved.insert(file.offset, end - new_base)->value;
+			}
+			end = _align(end + stored, ALIGNMENT);
+		}
+		if (file.content >= 0) {
+			file.size = contents[file.content].bytes.size();
+		}
+		file.offset = *offset;
+	}
+	for (PackedFile &file : files) {
+		if (file.content < 0) {
+			continue;
+		}
+		uint8_t *bytes = out + new_base + file.offset;
+		if (contents[file.content].large >= 0) {
+			// Where the rest of the texture ends, so the game knows when it is there.
+			const PackedFile &large = files[contents[file.content].large];
+			encode_uint64(new_base + large.offset + large.size, bytes + CompressedTexture2D::LARGE_SIZES_OFFSET + 4);
+		}
+		CryptoCore::md5(bytes, file.size, file.md5);
+	}
+
 	memcpy(out, data, HEADER_SIZE);
 	encode_uint64(new_base, out + 24);
 	encode_uint64(HEADER_SIZE, out + 32);
-	memcpy(out + HEADER_SIZE, data + directory, directory_size);
-	uint64_t end = new_base;
-	HashMap<uint64_t, uint64_t> moved; // Files with the same content share it.
-	auto place = [&](const PackedFile &p_file) {
-		uint64_t *offset = moved.getptr(p_file.offset);
-		if (!offset) {
-			const uint64_t stored = ends[p_file.offset] - p_file.offset;
-			memcpy(out + end, data + file_base + p_file.offset, stored);
-			offset = &moved.insert(p_file.offset, end - new_base)->value;
-			end = _align(end + stored, ALIGNMENT);
-		}
-		encode_uint64(*offset, out + HEADER_SIZE + p_file.entry);
-	};
-	for (const String &path : first) {
-		if (const PackedFile *file = files.getptr(path)) {
-			place(*file);
-		}
-	}
-	const uint64_t start_size = end;
-	for (const KeyValue<String, PackedFile> &file : files) {
-		place(file.value);
+	uint8_t *entry = out + HEADER_SIZE;
+	entry += encode_uint32(files.size(), entry);
+	for (const PackedFile &file : files) {
+		const uint32_t length = _align(file.name.length(), 4);
+		entry += encode_uint32(length, entry);
+		memcpy(entry, file.name.get_data(), file.name.length());
+		entry += length;
+		entry += encode_uint64(file.offset, entry);
+		entry += encode_uint64(file.size, entry);
+		memcpy(entry, file.md5, 16);
+		entry += 16;
+		entry += encode_uint32(file.flags, entry);
 	}
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
-	ERR_FAIL_COND_V(f.is_null(), 0);
+	ERR_FAIL_COND(f.is_null());
 	f->store_buffer(out, end);
-	return start_size;
+	if (p_streamed) {
+		r_start = start_end;
+		r_scene = scene_end > 0 ? scene_end : end;
+	}
 }
 
 Error EditorExportPlatformWeb::_precompress_file(const String &p_path, int p_mode, uint64_t &r_raw, uint64_t &r_compressed) {
@@ -420,9 +784,11 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	config["args"] = args;
 	Dictionary file_sizes = p_file_sizes.duplicate();
 	config["mainPackStart"] = file_sizes.get(MAIN_PACK_START, 0);
+	config["mainPackScene"] = file_sizes.get(MAIN_PACK_SCENE, 0);
 	file_sizes.erase(MAIN_PACK_START);
 	const String shader_module_version = file_sizes.get(SHADER_MODULE_VERSION, String());
 	file_sizes.erase(SHADER_MODULE_VERSION);
+	file_sizes.erase(MAIN_PACK_SCENE);
 	config["fileSizes"] = file_sizes;
 	{
 		// Tells the loader that precompressed copies exist, so it can ask
@@ -744,6 +1110,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "fast_start/enabled"), false)); // Start with the part of the engine a recorded run used.
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "compression/mode", PROPERTY_HINT_ENUM, "Disabled,Gzip,Brotli"), 0));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "textures/size_at_start", PROPERTY_HINT_ENUM, "Full Size:0,256:256,512:512,1024:1024"), 512));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "html/export_icon"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/custom_html_shell", PROPERTY_HINT_FILE, "*.html"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/head_include", PROPERTY_HINT_MULTILINE_TEXT, "monospace,no_wrap"), ""));
@@ -922,8 +1289,12 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 
 	// Parse generated file sizes (pck and wasm, to help show a meaningful loading bar).
 	Dictionary file_sizes;
-	if (get_project_setting(p_preset, "rendering/rendering_device/driver.web") == "webgpu" && (bool)p_preset->get("variant/thread_support") && shared_objects.is_empty()) {
-		file_sizes[MAIN_PACK_START] = _order_pack_for_start(p_preset, pck_path);
+	if (get_project_setting(p_preset, "rendering/rendering_device/driver.web") == "webgpu") {
+		uint64_t start = 0;
+		uint64_t scene = 0;
+		_order_pack_for_start(p_preset, pck_path, (bool)p_preset->get("variant/thread_support") && shared_objects.is_empty(), start, scene);
+		file_sizes[MAIN_PACK_START] = start;
+		file_sizes[MAIN_PACK_SCENE] = scene;
 	}
 	Ref<FileAccess> f = FileAccess::open(pck_path, FileAccess::READ);
 	if (f.is_valid()) {

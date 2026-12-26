@@ -64,6 +64,7 @@ private:
 		String entry_point;
 		String overrides;
 		bool fragment = false;
+		bool failed = false;
 		String trimmed_code;
 		String trimmed_entry_point;
 	};
