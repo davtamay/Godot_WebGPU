@@ -757,8 +757,10 @@ public:
 
 	// Pipelines with the same key draw the same surfaces: the ones with the
 	// scene's settings compiled in, and the ubershader that stands in for them.
-	// The upper 32 bits name the material.
-	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {}
+	// The upper 32 bits name the material. Only pipelines with the same instance
+	// layout can stand in for each other: one made for plain meshes draws every
+	// instance of a multimesh or particle system at the node itself.
+	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key, uint32_t p_instance_layout) {}
 	// Called once for a material (as in the key above) when an object uses it,
 	// and once when an object covers it: a mesh's own material under another
 	// one the object has. A covered one nothing uses is not drawn.

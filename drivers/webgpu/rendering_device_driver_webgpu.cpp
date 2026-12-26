@@ -6865,6 +6865,7 @@ bool RenderingDeviceDriverWebGPU::_pipeline_family(PipelineInfo *p_pipeline) {
 				VectorView<int32_t>(p_pipeline->render_color_attachments.ptr(), p_pipeline->render_color_attachments.size()),
 				p_pipeline->render_dynamic_state, p_pipeline->render_pass, p_pipeline->render_subpass,
 				VectorView<PipelineSpecializationConstant>((const PipelineSpecializationConstant *)nullptr, 0), nullptr, &p_pipeline->family, nullptr, &p_pipeline->targets);
+		p_pipeline->family = _fnv64_value(p_pipeline->family, p_pipeline->instance_layout.load());
 		p_pipeline->family_valid = true;
 	}
 	return true;
@@ -6913,9 +6914,10 @@ bool RenderingDeviceDriverWebGPU::render_pipeline_is_ready(PipelineID p_pipeline
 	return !g_compile_skip_enabled || pipeline->render_pipeline != nullptr || pipeline->render_failed || !pipeline->render_pending;
 }
 
-void RenderingDeviceDriverWebGPU::render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {
+void RenderingDeviceDriverWebGPU::render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key, uint32_t p_instance_layout) {
 	PipelineInfo *pipeline = (PipelineInfo *)p_pipeline.id;
 	pipeline->surface_key = p_key;
+	pipeline->instance_layout = p_instance_layout;
 	if (record_pipelines && _is_scene_fallback(pipeline->shader)) {
 		_record_material(pipeline);
 	}
