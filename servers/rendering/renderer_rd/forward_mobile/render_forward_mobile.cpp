@@ -2658,6 +2658,22 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 		while (pipeline_key.ubershader < ubershader_iterations) {
 			// Skeleton and blend shape.
 			uint64_t input_mask = shader->get_vertex_input_mask(pipeline_key.version, pipeline_key.ubershader);
+#ifdef WEBGPU_ENABLED
+			if (unlikely(input_mask == 0)) {
+				const int variant = SceneShaderForwardMobile::ShaderData::get_variant_index(pipeline_key.version, pipeline_key.ubershader);
+				if (shader->is_variant_late(variant)) {
+					if (pipeline_key.ubershader) {
+						// Not worth asking for, only to bridge the time until the
+						// browser has compiled the specialized pipeline.
+						pipeline_key.ubershader = 0;
+						ubershader_iterations = 1;
+						continue;
+					}
+					draws_incomplete = shader->request_variant(variant) || draws_incomplete;
+					break;
+				}
+			}
+#endif
 			if (surf->owner->mesh_instance.is_valid()) {
 				mesh_storage->mesh_instance_surface_get_vertex_arrays_and_format(surf->owner->mesh_instance, surf->surface_index, input_mask, p_pass_mode == PASS_MODE_MOTION_VECTORS, emulate_point_size, vertex_array_rd, vertex_format);
 			} else {
@@ -3465,6 +3481,9 @@ void RenderForwardMobile::_mesh_compile_pipeline_for_surface(SceneShaderForwardM
 
 	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
 	uint64_t input_mask = p_shader->get_vertex_input_mask(r_pipeline_key.version, true);
+	if (unlikely(input_mask == 0) && p_shader->is_variant_late(SceneShaderForwardMobile::ShaderData::get_variant_index(r_pipeline_key.version, true))) {
+		return;
+	}
 	bool emulate_point_size = p_shader->uses_point_size && scene_shader.emulate_point_size;
 	r_pipeline_key.vertex_format_id = mesh_storage->mesh_surface_get_vertex_format(p_mesh_surface, input_mask, p_instanced_surface, false, emulate_point_size);
 	r_pipeline_key.ubershader = true;

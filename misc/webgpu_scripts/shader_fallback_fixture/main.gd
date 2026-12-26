@@ -5,19 +5,21 @@
 extends Node3D
 
 const SPATIAL := "shader_type spatial;\nrender_mode unshaded%s;\nvoid fragment() { ALBEDO = vec3(%s); }\n"
+const LIT := "shader_type spatial;\nvoid vertex() { VERTEX.y += 0.1; }\nvoid fragment() { ALBEDO = vec3(1.0, 0.5, 0.0); }\n"
 const CANVAS := "shader_type canvas_item;\nuniform vec4 tint : source_color;\nvoid fragment() { COLOR = tint; }\n"
 const PARTICLES := "shader_type particles;\nvoid start() { TRANSFORM = EMISSION_TRANSFORM; }\n"
 const SKY := "shader_type sky;\nvoid sky() { COLOR = vec3(0.0, 0.0, 0.1); }\n"
 const FOG := "shader_type fog;\nvoid fog() { DENSITY = 4.0; ALBEDO = vec3(0.0); EMISSION = vec3(0.5, 0.0, 0.5); }\n"
 
-
 func _ready() -> void:
+	if JavaScriptBridge.eval("location.search.includes('shadow')", true):
+		await _show_shadow()
+		return
+
 	var forward_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
 
 	var camera := Camera3D.new()
-	camera.position = Vector3(0, 0, 10)
-	camera.fov = rad_to_deg(2.0 * atan(0.18))
-	add_child(camera)
+	_place(camera)
 
 	var sky := Sky.new()
 	sky.sky_material = _shader_material(SKY)
@@ -64,6 +66,10 @@ func _ready() -> void:
 	standard.grow = true
 	standard.albedo_color = Color(1, 0, 0)
 	_add_square(Vector3(-2.4, 0.9, 0), standard)
+
+	# Behind the camera: only for the list of missing shaders, which
+	# the export for _show_shadow() bakes from.
+	_add_square(Vector3(0, 0, 20), _shader_material(LIT))
 
 	_add_square(Vector3(-0.8, 0.9, 0), _shader_material(SPATIAL % ["", "0.0, 1.0, 0.0"]))
 
@@ -131,3 +137,42 @@ func _add_square(at: Vector3, material: Material) -> void:
 	square.material_override = material
 	square.position = at
 	add_child(square)
+
+
+func _place(camera: Camera3D) -> void:
+	camera.position = Vector3(0, 0, 10)
+	camera.fov = rad_to_deg(2.0 * atan(0.18))
+	add_child(camera)
+
+
+# A lit square before a wall, and its shadow beside it. It moves its vertices,
+# so its shadow needs a variant of its own: with other shaders the engine draws
+# the default material's.
+func _show_shadow() -> void:
+	_place(Camera3D.new())
+	for resource: Node3D in [$NextPass, $Overlay, $Mirror]:
+		resource.hide()
+
+	# The filter's loops take a software renderer a minute to compile.
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
+
+	var wall := MeshInstance3D.new()
+	wall.mesh = QuadMesh.new()
+	wall.mesh.size = Vector2(20, 20)
+	wall.material_override = StandardMaterial3D.new() # The same shader as the mirror's.
+	wall.position.z = -1
+	add_child(wall)
+
+	_add_square(Vector3(-1, 0, 1), _shader_material(LIT))
+
+	var light := DirectionalLight3D.new()
+	light.rotation.y = -PI / 4
+	light.light_energy = 0.5
+	light.shadow_enabled = true
+	light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	light.directional_shadow_max_distance = 20.0
+	add_child(light)
+
+	await get_tree().process_frame
+	OS.low_processor_usage_mode = true
+	print("FIXTURE READY")

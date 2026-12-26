@@ -137,6 +137,14 @@ Error EditorExportPlatformWeb::_extract_template(const String &p_template, const
 
 // Passed to the page with the file sizes (see _order_pack_for_start).
 static constexpr const char *MAIN_PACK_START = "main pack start";
+// The same for the version of the shader module the export contains, if any.
+static constexpr const char *SHADER_MODULE_VERSION = "shader module version";
+
+// Values of the option shader_baker/missing_shaders.
+enum MissingShaders {
+	MISSING_SHADERS_ERROR,
+	MISSING_SHADERS_COMPILE,
+};
 static constexpr const char *MAIN_PACK_SCENE = "main pack scene";
 
 static uint64_t _align(uint64_t p_value, uint64_t p_alignment) {
@@ -778,6 +786,8 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	config["mainPackStart"] = file_sizes.get(MAIN_PACK_START, 0);
 	config["mainPackScene"] = file_sizes.get(MAIN_PACK_SCENE, 0);
 	file_sizes.erase(MAIN_PACK_START);
+	const String shader_module_version = file_sizes.get(SHADER_MODULE_VERSION, String());
+	file_sizes.erase(SHADER_MODULE_VERSION);
 	file_sizes.erase(MAIN_PACK_SCENE);
 	config["fileSizes"] = file_sizes;
 	{
@@ -788,6 +798,16 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 			config["compression"] = "gzip";
 		} else if (mode == COMPRESSION_BROTLI) {
 			config["compression"] = "brotli";
+		}
+		if (!shader_module_version.is_empty()) {
+			// Fetched by the engine when a shader is missing (see
+			// library_godot_webgpu.js), so it is in no list of downloads.
+			Dictionary shader_module;
+			shader_module["script"] = p_name + ".shader_module.js";
+			shader_module["wasm"] = p_name + ".shader_module.wasm";
+			shader_module["version"] = shader_module_version;
+			shader_module["gzip"] = mode == COMPRESSION_GZIP;
+			config["shaderModule"] = shader_module;
 		}
 	}
 	if (p_file_sizes.has(p_name + ".pipelines.pack")) {
@@ -1085,6 +1105,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_desktop"), true)); // S3TC
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_mobile"), false)); // ETC or ETC2, depending on renderer
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false)); // Bake shaders (required by the WebGPU driver).
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "shader_baker/missing_shaders", PROPERTY_HINT_ENUM, "Report an Error,Compile in the Browser"), MISSING_SHADERS_ERROR)); // WebGPU only.
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webxr/uses_webxr"), false)); // Keep a WebXR-capable driver on browsers where WebGPU cannot render immersive sessions.
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "fast_start/enabled"), false)); // Start with the part of the engine a recorded run used.
@@ -1316,6 +1337,35 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		}
 	}
 
+	for (const char *extension : { ".js", ".wasm" }) {
+		// From an earlier export with other settings.
+		const String stale = base_path + ".shader_module" + extension;
+		for (const String &file : { stale, stale + ".gz", stale + ".br" }) {
+			if (FileAccess::exists(file)) {
+				DirAccess::remove_absolute(file);
+			}
+		}
+	}
+	if (int(p_preset->get("shader_baker/missing_shaders")) == MISSING_SHADERS_COMPILE && get_project_setting(p_preset, "rendering/rendering_device/driver.web") == "webgpu") {
+		String version;
+		String problem;
+		const String module = ShaderBakerExportPluginPlatformWebGPU::find_shader_module(version, problem);
+		if (module.is_empty()) {
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), problem + " " + TTR("Shaders that are missing from this export will not be compiled in the browser."));
+		} else {
+			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+			for (const char *extension : { ".js", ".wasm" }) {
+				const String target = base_path + ".shader_module" + extension;
+				error = da->copy(module.get_basename() + extension, target);
+				if (error != OK) {
+					add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not write file: \"%s\"."), target.get_file()));
+					return error;
+				}
+			}
+			file_sizes[SHADER_MODULE_VERSION] = version;
+		}
+	}
+
 	if (p_preset->get("fast_start/enabled")) {
 		_split_engine(p_preset, base_path, file_sizes);
 	}
@@ -1382,6 +1432,8 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		compress_paths.push_back(base_path + ".audio.position.worklet.js");
 		compress_paths.push_back(base_path + ".pipelines.pack");
 		compress_paths.push_back(base_path + ".rest.wasm");
+		compress_paths.push_back(base_path + ".shader_module.js");
+		compress_paths.push_back(base_path + ".shader_module.wasm");
 		uint64_t total_raw = 0;
 		uint64_t total_compressed = 0;
 		for (const String &path : compress_paths) {

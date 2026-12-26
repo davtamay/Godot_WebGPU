@@ -44,6 +44,7 @@
 #include "core/io/file_access_memory.h"
 #include "drivers/webgpu/shader_cache_pack_webgpu.h"
 #include "drivers/webgpu/shader_fallback_webgpu.h"
+#include "drivers/webgpu/shader_source_webgpu.h"
 #endif
 
 #define ENABLE_SHADER_CACHE 1
@@ -270,7 +271,7 @@ void ShaderRD::_initialize_version(Version *p_version) {
 	p_version->valid = false;
 	p_version->dirty = false;
 #ifdef WEBGPU_ENABLED
-	p_version->pending = false;
+	p_version->late_variants.clear();
 #endif
 
 	p_version->variants.resize_initialized(variant_defines.size());
@@ -667,19 +668,6 @@ bool ShaderRD::_load_from_cache(Version *p_version, int p_group) {
 		f = FileAccess::open(_get_cache_file_path(p_version, p_group, api_safe_name, false), FileAccess::READ);
 	}
 
-#ifdef WEBGPU_ENABLED
-	PackedByteArray plain_file; // What a file in memory reads from.
-	if (f.is_null()) {
-		plain_file = WebGPUShaderFallback::get_file(_get_cache_file_relative_path(p_version, p_group, api_safe_name));
-		if (!plain_file.is_empty()) {
-			Ref<FileAccessMemory> supplied_file;
-			supplied_file.instantiate();
-			ERR_FAIL_COND_V(supplied_file->open_custom(plain_file.ptr(), plain_file.size()) != OK, false);
-			f = supplied_file;
-		}
-	}
-#endif
-
 	if (f.is_null()) {
 		const String &sha1 = _version_get_sha1(p_version);
 		print_verbose(vformat("Shader cache miss for %s", name.path_join(group_sha256[p_group]).path_join(sha1)));
@@ -689,6 +677,7 @@ bool ShaderRD::_load_from_cache(Version *p_version, int p_group) {
 	char header[5] = { 0, 0, 0, 0, 0 };
 	f->get_buffer((uint8_t *)header, 4);
 #ifdef WEBGPU_ENABLED
+	PackedByteArray plain_file;
 	if (header == String(WebGPUShaderCachePack::MAGIC)) {
 		f->seek(0);
 		const PackedByteArray packed_file = f->get_buffer(f->get_length());
@@ -797,14 +786,13 @@ void ShaderRD::_compile_version_start(Version *p_version, int p_group) {
 #endif
 
 #ifdef WEBGPU_ENABLED
-	const String api_safe_name = String(RD::get_singleton()->get_device_api_name()).validate_filename().to_lower();
-	p_version->pending = WebGPUShaderFallback::request(_get_cache_file_relative_path(p_version, p_group, api_safe_name), p_version->material_shader) || p_version->pending;
+	const bool supplied = _start_late_variants(p_version, p_group);
 #endif
 #if defined(WEBGPU_MISSED_SHADERS_ENABLED)
-	WebGPUMissedShaders::report(name, p_version->material_source, p_version->pending);
+	WebGPUMissedShaders::report(name, p_version->material_source, supplied);
 	return;
 #elif defined(WEBGPU_ENABLED)
-	if (p_version->pending) {
+	if (supplied) {
 		return;
 	}
 	// This platform cannot compile shaders at runtime, so a version that
@@ -826,6 +814,137 @@ void ShaderRD::_compile_version_start(Version *p_version, int p_group) {
 	p_version->group_compilation_tasks.write[p_group] = group_task;
 	p_version->group_loaded_from_cache.write[p_group] = false;
 }
+
+#ifdef WEBGPU_ENABLED
+// Returns whether the page may supply what the export lacks of the group.
+bool ShaderRD::_start_late_variants(Version *p_version, int p_group) {
+	if (!WebGPUShaderFallback::is_enabled() || p_version->material_shader.is_null() || p_version->variants.is_empty()) {
+		return false;
+	}
+
+	p_version->late_variants.resize_initialized(variant_defines.size());
+	for (const int &variant : group_to_variant_map[p_group]) {
+		if (variants_enabled[variant]) {
+			p_version->late_variants[variant] = LATE_VARIANT_MISSING;
+		}
+	}
+	for (const int &variant : group_to_variant_map[p_group]) {
+		if (late_base_variant < 0 || variant == late_base_variant) {
+			_request_late_variant(p_version, variant);
+		}
+	}
+
+	const LateVariant state = _get_late_state(p_version);
+	if (state == LATE_VARIANT_NONE) {
+		p_version->valid = true;
+	}
+	return state != LATE_VARIANT_FAILED;
+}
+
+void ShaderRD::_request_late_variant(Version *p_version, int p_variant) {
+	if (p_version->late_variants[p_variant] == LATE_VARIANT_NONE || p_version->variants.is_empty()) {
+		return;
+	}
+
+	const String api_safe_name = String(RD::get_singleton()->get_device_api_name()).validate_filename().to_lower();
+	const int group = variant_to_group[p_variant];
+	const String key = _get_cache_file_relative_path(p_version, group, api_safe_name) + "#" + itos(group_to_variant_map[group].find(p_variant));
+	LateVariant state = LATE_VARIANT_WAITING;
+	RID shader;
+	Vector<uint8_t> binary;
+	switch (WebGPUShaderFallback::find(key, p_version->material_shader, binary)) {
+		case WebGPUShaderFallback::STATE_WAITING: {
+		} break;
+		case WebGPUShaderFallback::STATE_READY: {
+			// An existing RID is the placeholder of a group that was off.
+			shader = RD::get_singleton()->shader_create_from_bytecode_with_samplers(binary, p_version->variants[p_variant], immutable_samplers);
+			state = shader.is_valid() ? LATE_VARIANT_NONE : LATE_VARIANT_FAILED;
+		} break;
+		case WebGPUShaderFallback::STATE_FAILED: {
+			state = LATE_VARIANT_FAILED;
+		} break;
+		case WebGPUShaderFallback::STATE_UNKNOWN: {
+			CompileData compile_data;
+			compile_data.version = p_version;
+			compile_data.group = group;
+			const Vector<String> stage_sources = _build_variant_stage_sources(p_variant, compile_data);
+			if (WebGPUShaderSource::is_variant_used(stage_sources, true)) {
+				WebGPUShaderFallback::request(key, p_version->material_shader, name, stage_sources, dynamic_buffers);
+			} else {
+				state = LATE_VARIANT_NONE; // The export would leave it out as well.
+			}
+		} break;
+	}
+
+	p_version->late_variants[p_variant] = state;
+	if (state == LATE_VARIANT_NONE) {
+		p_version->variants.write[p_variant] = shader;
+	}
+}
+
+// What the version as a whole waits for: NONE, WAITING or FAILED.
+ShaderRD::LateVariant ShaderRD::_get_late_state(const Version *p_version) const {
+	if (p_version->late_variants.is_empty()) {
+		return LATE_VARIANT_NONE;
+	}
+	if (late_base_variant >= 0) {
+		return LateVariant(p_version->late_variants[late_base_variant]);
+	}
+	LateVariant state = LATE_VARIANT_NONE;
+	for (const uint8_t &variant : p_version->late_variants) {
+		if (variant == LATE_VARIANT_WAITING) {
+			return LATE_VARIANT_WAITING;
+		}
+		state = MAX(state, LateVariant(variant));
+	}
+	return state;
+}
+
+void ShaderRD::set_late_base_variant(int p_variant) {
+	ERR_FAIL_INDEX(p_variant, variant_defines.size());
+	late_base_variant = p_variant;
+}
+
+bool ShaderRD::version_is_variant_late(RID p_version, int p_variant) {
+	if (!WebGPUShaderFallback::is_enabled()) {
+		return false;
+	}
+	Version *version = version_owner.get_or_null(p_version);
+	ERR_FAIL_NULL_V(version, false);
+
+	MutexLock lock(*version->mutex);
+	return !version->late_variants.is_empty() && version->late_variants[p_variant] != LATE_VARIANT_NONE && _get_late_state(version) == LATE_VARIANT_NONE;
+}
+
+bool ShaderRD::version_request_variant(RID p_version, int p_variant) {
+	Version *version = version_owner.get_or_null(p_version);
+	ERR_FAIL_NULL_V(version, false);
+
+	MutexLock lock(*version->mutex);
+	if (version->late_variants.is_empty()) {
+		return true;
+	}
+	if (version->late_variants[p_variant] == LATE_VARIANT_MISSING) {
+		_request_late_variant(version, p_variant);
+	}
+	return version->late_variants[p_variant] != LATE_VARIANT_FAILED;
+}
+
+void ShaderRD::version_update_late_variants(RID p_version) {
+	Version *version = version_owner.get_or_null(p_version);
+	ERR_FAIL_NULL(version);
+
+	MutexLock lock(*version->mutex);
+	for (uint32_t i = 0; i < version->late_variants.size(); i++) {
+		if (version->late_variants[i] == LATE_VARIANT_WAITING) {
+			_request_late_variant(version, i);
+			if (version->late_variants[i] == LATE_VARIANT_FAILED) {
+				ERR_PRINT(vformat("Variant %d of shader '%s' is missing from the baked shader cache and could not be compiled at runtime. Whatever needs it is not drawn.", i, name));
+			}
+		}
+	}
+}
+#endif
 
 void ShaderRD::_compile_version_end(Version *p_version, int p_group) {
 	if (p_version->group_compilation_tasks.size() <= p_group || p_version->group_compilation_tasks[p_group] == 0) {
@@ -869,6 +988,9 @@ void ShaderRD::_compile_version_end(Version *p_version, int p_group) {
 
 		p_version->variants.clear();
 		p_version->variant_data.clear();
+#ifdef WEBGPU_ENABLED
+		p_version->valid = false; // Late variants may have made it valid.
+#endif
 		return;
 	}
 #if ENABLE_SHADER_CACHE
@@ -999,7 +1121,7 @@ bool ShaderRD::version_is_valid(RID p_version) {
 	_compile_ensure_finished(version);
 
 #ifdef WEBGPU_ENABLED
-	if (version->pending) {
+	if (_get_late_state(version) != LATE_VARIANT_NONE) {
 		return false;
 	}
 #endif
@@ -1014,7 +1136,7 @@ bool ShaderRD::version_is_pending(RID p_version) {
 	}
 
 	MutexLock lock(*version->mutex);
-	return !version_is_valid(p_version) && version->pending;
+	return !version_is_valid(p_version) && _get_late_state(version) == LATE_VARIANT_WAITING;
 #else
 	return false;
 #endif

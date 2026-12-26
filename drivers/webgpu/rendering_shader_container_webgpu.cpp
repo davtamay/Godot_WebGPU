@@ -370,8 +370,11 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 	const LocalVector<ReflectShaderStage> &spirv_stages = p_shader.shader_stages;
 	shaders.resize(spirv_stages.size());
 	native_shaders.resize(spirv_stages.size());
+	if (!translated_wgsl.is_empty()) {
+		return _set_translated_wgsl(spirv_stages);
+	}
 	ERR_FAIL_COND_V_MSG(tint_path.is_empty(), false,
-			"WebGPU shaders can only be compiled at export time with the Tint translator configured; runtime shader compilation is not supported on the web platform.");
+			"WebGPU shaders can only be compiled at export time with the Tint translator configured; the web platform needs the run-time shader module for it.");
 
 	LocalVector<Vector<uint8_t>> modules;
 	int vertex_stage = -1;
@@ -564,6 +567,22 @@ bool RenderingShaderContainerWebGPU::_set_code_from_spirv(const ReflectShader &p
 				print_verbose(vformat("WebGPU bake: shader '%s' stage #%d also translated with native subgroup operations.", String::utf8(shader_name.get_data()), i));
 			}
 		}
+	}
+	return true;
+}
+
+bool RenderingShaderContainerWebGPU::_set_translated_wgsl(const LocalVector<ReflectShaderStage> &p_stages) {
+	ERR_FAIL_COND_V((uint32_t)translated_wgsl.size() != p_stages.size(), false);
+	for (uint32_t i = 0; i < p_stages.size(); i++) {
+		PackedByteArray wgsl = translated_wgsl[i];
+		if (wgsl.is_empty() || !_finalize_wgsl(wgsl)) {
+			return false;
+		}
+		RenderingShaderContainer::Shader &shader = shaders.ptrw()[i];
+		shader.shader_stage = p_stages[i].shader_stage;
+		shader.code_decompressed_size = wgsl.size();
+		shader.code_compression_flags = 0;
+		shader.code_compressed_bytes = wgsl;
 	}
 	return true;
 }

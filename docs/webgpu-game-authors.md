@@ -67,7 +67,12 @@ with another one, the game fell back to it on that device, and the list cannot
 help there.
 
 This finds what testing plays. Shaders that depend on a player's data are still
-missing from an export.
+missing from an export. For those, set **Shader Baker > Missing Shaders** to
+*Compile in the Browser*. The export then contains a shader compiler of about
+1 MB, which the page downloads when the first shader is missing and not before.
+The object appears when its shader is ready, roughly a second after the download
+on a fast phone, and at once on the next visit. The compiler does not come with
+the editor yet; [webgpu-testing.md](webgpu-testing.md) says how to build it.
 
 ## Things that now work, and what changed
 

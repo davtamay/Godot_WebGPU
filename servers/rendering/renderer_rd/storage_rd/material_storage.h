@@ -88,6 +88,12 @@ public:
 		// what it draws, instead of drawing it with a default material.
 		bool is_pending() const;
 
+		// The shader is valid but lacks this variant, so what needs it has to
+		// be left out. Always false unless the page can supply shaders.
+		bool is_variant_late(int p_variant) const;
+		// Asks for it. Returns whether it can still come.
+		bool request_variant(int p_variant) const;
+
 		virtual ~ShaderData() {}
 
 		static RD::PipelineColorBlendState::Attachment blend_mode_to_blend_attachment(BlendMode p_mode);

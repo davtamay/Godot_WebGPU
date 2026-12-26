@@ -1,9 +1,9 @@
-// Compare the module with the exporter, stage by stage.
+// Compare the module with the exporter, for every shader variant of an export.
 //
 //   node verify.mjs <build_dir> <corpus_dir> [shard/shards] [output_dir]
 //
-// The corpus holds what one export compiled: <name>.json lists the stages,
-// and each has its GLSL, glslang's SPIR-V and the WGSL Tint wrote. The module
+// The corpus holds what one export compiled: corpus.json lists the variants,
+// and each stage has its GLSL, glslang's SPIR-V and the WGSL Tint wrote. The module
 // has to reproduce the SPIR-V byte for byte. Tint does not fix the order of
 // the functions it writes (two exports differ the same way), so the WGSL has
 // to be equal after canonical(), which follows the declarations from the entry
@@ -109,48 +109,56 @@ function layout(wgsl) {
 }
 
 let module = await factory({ wasmBinary, printErr: () => {} });
-const tally = { stages: 0, bindings: 0, layout_equal: 0, spirv_equal: 0, wgsl_equal: 0, wgsl_reordered: 0, failed: 0, crashed: 0 };
+const tally = { variants: 0, stages: 0, bindings: 0, layout_equal: 0, spirv_equal: 0, wgsl_equal: 0, wgsl_reordered: 0, failed: 0, crashed: 0 };
 const problems = [];
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 for (const entry of entries) {
-	tally.stages++;
-	const glsl = readFileSync(path.resolve(corpus, entry.glsl), 'utf8');
+	tally.variants++;
+	const name = `${entry.shader}:${entry.variant}`;
 	let status;
 	try {
-		const source = module.stringToNewUTF8(glsl);
-		status = module._shader_module_compile(entry.stage, source, 100, entry.spirv_version);
-		module._free(source);
+		module._shader_module_begin();
+		for (const { stage, glsl } of entry.stages) {
+			const source = module.stringToNewUTF8(readFileSync(path.resolve(corpus, glsl), 'utf8'));
+			module._shader_module_add_stage(stage, source);
+			module._free(source);
+		}
+		status = module._shader_module_compile();
 	} catch (error) {
 		tally.crashed++;
-		problems.push(`${entry.shader}:${entry.variant} stage ${entry.stage}: ${error}`);
+		problems.push(`${name}: ${error}`);
 		module = await factory({ wasmBinary, printErr: () => {} });
 		continue;
 	}
 	const read = (pointer, size) => Buffer.from(module.HEAPU8.subarray(pointer, pointer + size));
-	const spirv = read(module._shader_module_spirv(), module._shader_module_spirv_size());
-	const wgsl = read(module._shader_module_wgsl(), module._shader_module_wgsl_size());
 	if (status !== 0) {
 		tally.failed++;
-		problems.push(`${entry.shader}:${entry.variant} stage ${entry.stage}: status ${status} ${read(module._shader_module_log(), Math.min(300, module._shader_module_log_size()))}`);
+		problems.push(`${name}: status ${status} ${read(module._shader_module_log(), Math.min(300, module._shader_module_log_size()))}`);
 		continue;
 	}
-	if (output) {
-		mkdirSync(output, { recursive: true });
-		writeFileSync(path.join(output, path.basename(entry.wgsl)), wgsl);
-	}
-	const sameSpirv = createHash('sha256').update(spirv).digest('hex') === entry.spirv_sha256;
-	const sameWgsl = createHash('sha256').update(wgsl).digest('hex') === entry.wgsl_sha256;
-	tally.spirv_equal += sameSpirv;
-	const reference = readFileSync(path.resolve(corpus, entry.wgsl), 'utf8');
-	const rows = layout(wgsl.toString());
-	const sameLayout = rows.join('\n') === layout(reference).join('\n');
-	tally.bindings += rows.length;
-	tally.layout_equal += sameLayout;
-	const reordered = !sameWgsl && canonical(wgsl.toString()) === canonical(reference);
-	tally.wgsl_equal += sameWgsl;
-	tally.wgsl_reordered += reordered;
-	if (!sameSpirv || !sameLayout || (!sameWgsl && !reordered)) {
-		problems.push(`${entry.shader}:${entry.variant} stage ${entry.stage}: ${sameSpirv ? '' : 'SPIR-V '}${sameLayout ? '' : 'bindings '}${sameWgsl || reordered ? '' : 'WGSL '}differs`);
-	}
+	entry.stages.forEach((stage, i) => {
+		tally.stages++;
+		const spirv = read(module._shader_module_spirv(i), module._shader_module_spirv_size(i));
+		const wgsl = read(module._shader_module_wgsl(i), module._shader_module_wgsl_size(i));
+		if (output) {
+			mkdirSync(output, { recursive: true });
+			writeFileSync(path.join(output, path.basename(stage.wgsl)), wgsl);
+		}
+		const sameSpirv = sha256(spirv) === stage.spirv_sha256;
+		const sameWgsl = sha256(wgsl) === stage.wgsl_sha256;
+		tally.spirv_equal += sameSpirv;
+		const reference = readFileSync(path.resolve(corpus, stage.wgsl), 'utf8');
+		const rows = layout(wgsl.toString());
+		const sameLayout = rows.join('\n') === layout(reference).join('\n');
+		tally.bindings += rows.length;
+		tally.layout_equal += sameLayout;
+		const reordered = !sameWgsl && canonical(wgsl.toString()) === canonical(reference);
+		tally.wgsl_equal += sameWgsl;
+		tally.wgsl_reordered += reordered;
+		if (!sameSpirv || !sameLayout || (!sameWgsl && !reordered)) {
+			problems.push(`${name} stage ${stage.stage}: ${sameSpirv ? '' : 'SPIR-V '}${sameLayout ? '' : 'bindings '}${sameWgsl || reordered ? '' : 'WGSL '}differs`);
+		}
+	});
 }
 if (!tally.stages) {
 	problems.push('No stages to compare: the corpus is empty.');

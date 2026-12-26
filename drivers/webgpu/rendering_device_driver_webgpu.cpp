@@ -42,6 +42,7 @@
 #include "core/os/os.h"
 #include "core/string/print_string.h"
 #include "core/version.h"
+#include "servers/rendering/rendering_server_default.h"
 
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
@@ -8580,6 +8581,12 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
 		// twins by clearing window.__godotWebGPUPrecompileOtherMsaa (see
 		// _pump_msaa_twins), so the wait is at most the twins in flight.
 		const int32_t pending = (int32_t)(g_warm_inflight + precompile_queue.size() + engine_compile_queue.size() + frame_end_compiles.size());
+		if (pending > 0 || compiles_pending_reported > 0) {
+			// The queues move, and what waited for a pipeline is drawn, only
+			// in a frame. In low processor mode nothing else may ask for one,
+			// not even for the one after the last compile.
+			RenderingServerDefault::redraw_request();
+		}
 		if (pending != compiles_pending_reported) {
 			compiles_pending_reported = pending;
 			godot_js_webgpu_report_compiles_pending(pending);

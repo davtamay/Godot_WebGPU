@@ -1002,36 +1002,228 @@ const GodotWebGPU = {
 		}
 	},
 
-	// Baked cache files the export lacks, supplied by the page while the game
-	// runs (drivers/webgpu/shader_fallback_webgpu.h). Whatever goes wrong there
-	// is an answer too: a shader must not wait for ever.
+	// Shaders the export lacks, supplied while the game runs: from this
+	// browser's cache, or compiled by the shader module (glslang, the
+	// exporter's SPIR-V passes and Tint; misc/webgpu_scripts/shader_module) in
+	// a worker. See drivers/webgpu/shader_fallback_webgpu.h. The module is
+	// downloaded when the first shader is missing and not before. Whatever
+	// goes wrong is an answer too: a shader must not wait for ever.
+	//
+	// A page can take over with __godotWebGPUShaderFallback(variant, stages),
+	// which gets the GLSL of each stage as [{ stage, glsl }] and returns a
+	// promise of the finished shader, of the module's result, or of null.
 	$GodotWebGPUShaderFallback__deps: ['$GodotRuntime'],
 	$GodotWebGPUShaderFallback: {
+		LOAD_TIME_LIMIT: 60000,
+		COMPILE_TIME_LIMIT: 30000,
+		// The worker holds some 50 MB that a game rarely needs again.
+		IDLE_TIME: 30000,
+		STORED_LIMIT: 500,
+
+		engine: '',
 		answers: [],
-		request: function (p_id, p_file) {
-			const answer = function (data) {
-				GodotWebGPUShaderFallback.answers.push({ id: p_id, data: data });
+		jobs: [],
+		busy: false,
+		worker: null, // A promise of the worker once it can compile.
+		idle_timer: 0,
+		unavailable: false,
+		store: null, // A promise of the Cache, or of null.
+
+		request: function (p_id, p_variant, p_stages) {
+			const answer = function (p_kind, p_data) {
+				GodotWebGPUShaderFallback.answers.push({ id: p_id, kind: p_kind, data: p_data });
 			};
+			const page = window['__godotWebGPUShaderFallback'];
 			new Promise(function (resolve) {
-				resolve(window['__godotWebGPUShaderFallback'](p_file));
-			}).then(function (data) {
-				answer(data && data['byteLength'] ? new Uint8Array(data) : null);
+				if (page) {
+					resolve(page(p_variant, p_stages));
+					return;
+				}
+				resolve(GodotWebGPUShaderFallback.load(p_variant).then(function (data) {
+					return data || GodotWebGPUShaderFallback.compile(p_stages);
+				}));
+			}).then(function (result) {
+				if (Array.isArray(result)) {
+					answer(3, GodotWebGPUShaderFallback.pack(result));
+				} else if (result && result['byteLength']) {
+					answer(2, new Uint8Array(result));
+				} else {
+					answer(1, null);
+				}
 			}).catch(function (error) {
-				GodotRuntime.error(`WebGPU: no shader for ${p_file}: ${error}`);
-				answer(null);
+				GodotRuntime.error(`WebGPU: no shader for ${p_variant}: ${error}`);
+				answer(1, null);
+			});
+		},
+
+		pack: function (p_stages) {
+			const HEADER_SIZE = 12;
+			const size = p_stages.reduce((sum, stage) => sum + HEADER_SIZE + stage['spirv'].length + stage['wgsl'].length, 0);
+			const bytes = new Uint8Array(size);
+			const view = new DataView(bytes.buffer);
+			let at = 0;
+			p_stages.forEach(function (stage) {
+				[stage['stage'], stage['spirv'].length, stage['wgsl'].length].forEach(function (value, i) {
+					view.setUint32(at + i * 4, value, true);
+				});
+				bytes.set(stage['spirv'], at + HEADER_SIZE);
+				bytes.set(stage['wgsl'], at + HEADER_SIZE + stage['spirv'].length);
+				at += HEADER_SIZE + stage['spirv'].length + stage['wgsl'].length;
+			});
+			return bytes;
+		},
+
+		// One cache per game, engine and module, so an update starts anew.
+		open_store: function () {
+			if (!GodotWebGPUShaderFallback.store) {
+				const module = Module['shaderModule'];
+				const game = `godot-webgpu-shaders ${new URL(module['script'], window.location.href).pathname} `;
+				const name = `${game}${GodotWebGPUShaderFallback.engine}-${module['version']}`;
+				GodotWebGPUShaderFallback.store = Promise.resolve().then(function () {
+					return window.caches.keys();
+				}).then(function (names) {
+					return Promise.all(names.filter((other) => other.startsWith(game) && other !== name).map((other) => window.caches.delete(other)));
+				}).then(function () {
+					return window.caches.open(name);
+				}).catch(function () {
+					return null; // Storage is blocked: compile on every visit.
+				});
+			}
+			return GodotWebGPUShaderFallback.store;
+		},
+
+		store_url: function (p_variant) {
+			return new URL(`?shader=${encodeURIComponent(p_variant)}`, window.location.href).href;
+		},
+
+		load: function (p_variant) {
+			return GodotWebGPUShaderFallback.open_store().then(function (store) {
+				return store && store.match(GodotWebGPUShaderFallback.store_url(p_variant));
+			}).then(function (response) {
+				return response ? response.arrayBuffer() : null;
+			}).catch(function () {
+				return null;
+			});
+		},
+
+		save: function (p_variant, p_data) {
+			GodotWebGPUShaderFallback.open_store().then(function (store) {
+				return store && store.put(GodotWebGPUShaderFallback.store_url(p_variant), new Response(p_data)).then(function () {
+					return store.keys();
+				}).then(function (keys) { // The oldest first.
+					return Promise.all(keys.slice(0, Math.max(0, keys.length - GodotWebGPUShaderFallback.STORED_LIMIT)).map((key) => store.delete(key)));
+				});
+			}).catch(function () {
+				// Full or blocked: the next visit compiles it again.
+			});
+		},
+
+		// Sends the worker a message. Resolves with its reply, rejects when it
+		// fails or takes too long, and it is stopped then.
+		ask: function (p_worker, p_message, p_time_limit) {
+			return new Promise(function (resolve, reject) {
+				let timer = 0;
+				const finish = function (settle, value) {
+					clearTimeout(timer);
+					p_worker.onmessage = null;
+					p_worker.onerror = null;
+					if (settle === reject) {
+						p_worker.terminate();
+					}
+					settle(value);
+				};
+				timer = setTimeout(() => finish(reject, new Error('the shader module took too long')), p_time_limit);
+				p_worker.onmessage = (event) => (event.data['error'] ? finish(reject, new Error(event.data['error'])) : finish(resolve, event.data));
+				p_worker.onerror = (event) => finish(reject, new Error(event.message || 'the shader module did not load'));
+				p_worker.postMessage(p_message);
+			});
+		},
+
+		start_worker: function () {
+			if (!GodotWebGPUShaderFallback.worker) {
+				const module = Module['shaderModule'];
+				GodotWebGPUShaderFallback.worker = Promise.resolve().then(function () {
+					const worker = new Worker(module['script']);
+					return GodotWebGPUShaderFallback.ask(worker, {
+						'type': 'load',
+						'wasm': new URL(module['wasm'], window.location.href).href,
+						'gzip': !!module['gzip'],
+					}, GodotWebGPUShaderFallback.LOAD_TIME_LIMIT).then(() => worker);
+				});
+			}
+			return GodotWebGPUShaderFallback.worker;
+		},
+
+		compile: function (p_stages) {
+			return new Promise(function (resolve, reject) {
+				GodotWebGPUShaderFallback.jobs.push({ stages: p_stages, resolve: resolve, reject: reject });
+				GodotWebGPUShaderFallback.work();
+			});
+		},
+
+		// One job at a time, so that the time limit counts from its own start.
+		work: function () {
+			if (GodotWebGPUShaderFallback.busy) {
+				return;
+			}
+			clearTimeout(GodotWebGPUShaderFallback.idle_timer);
+			const job = GodotWebGPUShaderFallback.jobs.shift();
+			if (!job) {
+				if (GodotWebGPUShaderFallback.worker) {
+					GodotWebGPUShaderFallback.idle_timer = setTimeout(function () {
+						GodotWebGPUShaderFallback.worker.then((worker) => worker.terminate());
+						GodotWebGPUShaderFallback.worker = null;
+					}, GodotWebGPUShaderFallback.IDLE_TIME);
+				}
+				return;
+			}
+			if (GodotWebGPUShaderFallback.unavailable) {
+				job.resolve(null);
+				GodotWebGPUShaderFallback.work();
+				return;
+			}
+			GodotWebGPUShaderFallback.busy = true;
+			GodotWebGPUShaderFallback.start_worker().catch(function (error) {
+				// Not tried again, or every shader would wait for it.
+				GodotWebGPUShaderFallback.unavailable = true;
+				GodotWebGPUShaderFallback.worker = null;
+				GodotRuntime.error(`WebGPU: shaders that the export lacks cannot be compiled: ${error.message}`);
+				return null;
+			}).then(function (worker) {
+				return worker && GodotWebGPUShaderFallback.ask(worker, { 'type': 'compile', 'stages': job.stages }, GodotWebGPUShaderFallback.COMPILE_TIME_LIMIT).then(function (reply) {
+					if (reply['failed']) {
+						throw new Error(reply['failed']);
+					}
+					return reply['stages'];
+				}, function (error) {
+					GodotWebGPUShaderFallback.worker = null; // The next job gets a new one.
+					throw error;
+				});
+			}).then(job.resolve, job.reject).then(function () {
+				GodotWebGPUShaderFallback.busy = false;
+				GodotWebGPUShaderFallback.work();
 			});
 		},
 	},
 
-	godot_js_webgpu_has_shader_fallback__sig: 'i',
-	godot_js_webgpu_has_shader_fallback: function () {
-		return typeof window['__godotWebGPUShaderFallback'] === 'function' ? 1 : 0;
+	godot_js_webgpu_start_shader_fallback__deps: ['$GodotRuntime', '$GodotWebGPUShaderFallback'],
+	godot_js_webgpu_start_shader_fallback__sig: 'ii',
+	godot_js_webgpu_start_shader_fallback: function (p_engine) {
+		GodotWebGPUShaderFallback.engine = GodotRuntime.parseString(p_engine);
+		return typeof window['__godotWebGPUShaderFallback'] === 'function' || Module['shaderModule'] ? 1 : 0;
 	},
 
 	godot_js_webgpu_request_shader__deps: ['$GodotRuntime', '$GodotWebGPUShaderFallback'],
-	godot_js_webgpu_request_shader__sig: 'vii',
-	godot_js_webgpu_request_shader: function (p_id, p_file) {
-		GodotWebGPUShaderFallback.request(p_id, GodotRuntime.parseString(p_file));
+	godot_js_webgpu_request_shader__sig: 'viiii',
+	godot_js_webgpu_request_shader: function (p_id, p_variant, p_stage_sources, p_stage_count) {
+		const stages = [];
+		for (let i = 0; i < p_stage_count; i++) {
+			const source = GodotRuntime.getHeapValue(p_stage_sources + i * 4, '*');
+			if (source) {
+				stages.push({ 'stage': i, 'glsl': GodotRuntime.parseString(source) });
+			}
+		}
+		GodotWebGPUShaderFallback.request(p_id, GodotRuntime.parseString(p_variant), stages);
 	},
 
 	godot_js_webgpu_take_shader__deps: ['$GodotRuntime', '$GodotWebGPUShaderFallback'],
@@ -1049,7 +1241,15 @@ const GodotWebGPU = {
 		GodotRuntime.setHeapValue(r_id, answer.id, 'i32');
 		GodotRuntime.setHeapValue(r_data, data, '*');
 		GodotRuntime.setHeapValue(r_size, answer.data ? answer.data.length : 0, 'i32');
-		return 1;
+		return answer.kind;
+	},
+
+	godot_js_webgpu_store_shader__deps: ['$GodotRuntime', '$GodotWebGPUShaderFallback'],
+	godot_js_webgpu_store_shader__sig: 'viii',
+	godot_js_webgpu_store_shader: function (p_variant, p_data, p_size) {
+		if (!window['__godotWebGPUShaderFallback']) {
+			GodotWebGPUShaderFallback.save(GodotRuntime.parseString(p_variant), HEAPU8.slice(p_data, p_data + p_size));
+		}
 	},
 
 	godot_js_webgpu_use_fastpath__sig: 'i',

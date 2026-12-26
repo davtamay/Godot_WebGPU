@@ -32,42 +32,73 @@
 
 #ifdef WEBGPU_ENABLED
 
+#include "rendering_shader_container_webgpu.h"
+#include "shader_source_webgpu.h"
+
+#include "core/io/marshalls.h"
 #include "core/os/mutex.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/safe_refcount.h"
+#include "core/version.h"
+#include "servers/rendering/shader_include_db.h"
 
 #include <cstdlib>
 
 extern "C" {
-// Whether the page provides __godotWebGPUShaderFallback().
-int godot_js_webgpu_has_shader_fallback();
-// Asks the page for a file; the answer carries the id.
-void godot_js_webgpu_request_shader(int p_id, const char *p_file);
-// Takes one answer, if there is any. The bytes are the caller's to free();
-// null means that the page has no such file.
+// Whether the page can supply shaders. p_engine: what a stored shader depends
+// on besides its name, so that the page keeps those of other engines apart.
+int godot_js_webgpu_start_shader_fallback(const char *p_engine);
+// Asks the page for a variant; the answer carries the id. The GLSL of a stage
+// that the variant lacks is null.
+void godot_js_webgpu_request_shader(int p_id, const char *p_variant, const char *const *p_stage_sources, int p_stage_count);
+// Takes one answer, if there is any, and returns its Answer. The bytes are the
+// caller's to free().
 int godot_js_webgpu_take_shader(int *r_id, uint8_t **r_data, int *r_size);
+// Hands the page a finished shader to keep for the next visit.
+void godot_js_webgpu_store_shader(const char *p_variant, const uint8_t *p_data, int p_size);
 }
 
 namespace WebGPUShaderFallback {
+
+enum Answer {
+	ANSWER_NONE, // There is no further answer.
+	ANSWER_FAILED,
+	ANSWER_BINARY, // What store_shader() got.
+	// For each stage its number, the sizes of its SPIR-V and WGSL as 32-bit
+	// integers, and both.
+	ANSWER_STAGES,
+};
+
+struct Variant {
+	String key;
+	String name;
+	Vector<uint64_t> dynamic_buffers;
+	Vector<CharString> stage_sources; // Until the page has them.
+	State state = STATE_WAITING;
+	// Kept for the session, as a material made in code is often freed and made
+	// again.
+	Vector<uint8_t> binary;
+};
 
 static bool enabled = false;
 static thread_local RID current_shader;
 
 static Mutex mutex;
-// Files asked for and not answered. The index is the id the page knows.
-static LocalVector<String> requested;
+// Everything that was asked for. The index is the id the page knows.
+static LocalVector<Variant> variants;
+static HashMap<String, uint32_t> variant_ids;
 static uint32_t sent = 0;
-// Answered files. Empty: the page does not have it.
-static HashMap<String, Vector<uint8_t>> files;
+static uint32_t answered = 0;
 // What each waiting shader waits for.
-static HashMap<RID, HashSet<String>> waiting;
+static HashMap<RID, HashSet<uint32_t>> waiting;
 static LocalVector<RID> newly_waiting;
 // Whether update() has anything to do.
 static SafeFlag active;
 
 void initialize() {
-	enabled = godot_js_webgpu_has_shader_fallback() != 0;
+	const String engine = String(GODOT_VERSION_HASH) + "-" + itos(RenderingShaderContainerWebGPU::FORMAT_VERSION);
+	enabled = godot_js_webgpu_start_shader_fallback(engine.utf8().get_data()) != 0;
 }
 
 bool is_enabled() {
@@ -87,31 +118,48 @@ RID get_current_shader() {
 	return current_shader;
 }
 
-bool request(const String &p_file, RID p_shader) {
-	if (!enabled || p_shader.is_null()) {
-		return false;
-	}
-
-	MutexLock lock(mutex);
-	if (files.has(p_file)) {
-		return false;
-	}
-	if (!requested.has(p_file)) {
-		requested.push_back(p_file);
-	}
-	waiting[p_shader].insert(p_file);
+static void _wait(RID p_shader, uint32_t p_id) {
+	waiting[p_shader].insert(p_id);
 	newly_waiting.push_back(p_shader);
 	active.set();
-	return true;
 }
 
-Vector<uint8_t> get_file(const String &p_file) {
-	if (!enabled) {
-		return Vector<uint8_t>();
-	}
+State find(const String &p_variant, RID p_shader, Vector<uint8_t> &r_binary) {
 	MutexLock lock(mutex);
-	const Vector<uint8_t> *file = files.getptr(p_file);
-	return file != nullptr ? *file : Vector<uint8_t>();
+	const uint32_t *id = variant_ids.getptr(p_variant);
+	if (id == nullptr) {
+		return STATE_UNKNOWN;
+	}
+	const Variant &variant = variants[*id];
+	if (variant.state == STATE_WAITING) {
+		_wait(p_shader, *id);
+	}
+	r_binary = variant.binary;
+	return variant.state;
+}
+
+void request(const String &p_variant, RID p_shader, const String &p_name, const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers) {
+	Vector<String> sources = p_stage_sources;
+	WebGPUShaderSource::prepare(sources);
+
+	Variant variant;
+	variant.key = p_variant;
+	variant.name = p_name;
+	variant.dynamic_buffers = p_dynamic_buffers;
+	for (const String &source : sources) {
+		variant.stage_sources.push_back(source.is_empty() ? CharString() : ShaderIncludeDB::parse_include_files(source).utf8());
+	}
+
+	MutexLock lock(mutex);
+	uint32_t id = variants.size();
+	const uint32_t *known = variant_ids.getptr(p_variant);
+	if (known != nullptr) {
+		id = *known; // Another thread was faster.
+	} else {
+		variants.push_back(variant);
+		variant_ids.insert(p_variant, id);
+	}
+	_wait(p_shader, id);
 }
 
 void forget(RID p_shader) {
@@ -123,49 +171,99 @@ void forget(RID p_shader) {
 	newly_waiting.erase(p_shader);
 }
 
+bool is_waiting(RID p_shader) {
+	MutexLock lock(mutex);
+	return waiting.has(p_shader);
+}
+
+// The shader that an export would have baked, from the module's output.
+static Vector<uint8_t> _build_binary(const Variant &p_variant, const uint8_t *p_data, uint32_t p_size) {
+	constexpr uint32_t HEADER_SIZE = 12;
+	Ref<RenderingShaderContainerWebGPU> container;
+	container.instantiate();
+	Vector<RenderingDeviceCommons::ShaderStageSPIRVData> stages;
+	for (uint32_t at = 0; at < p_size;) {
+		ERR_FAIL_COND_V(p_size - at < HEADER_SIZE, Vector<uint8_t>());
+		const uint32_t stage = decode_uint32(p_data + at);
+		const uint32_t spirv_size = decode_uint32(p_data + at + 4);
+		const uint32_t wgsl_size = decode_uint32(p_data + at + 8);
+		at += HEADER_SIZE;
+		ERR_FAIL_COND_V(stage >= RenderingDeviceCommons::SHADER_STAGE_MAX, Vector<uint8_t>());
+		ERR_FAIL_COND_V(spirv_size > p_size - at || wgsl_size > p_size - at - spirv_size, Vector<uint8_t>());
+
+		RenderingDeviceCommons::ShaderStageSPIRVData data;
+		data.shader_stage = RenderingDeviceCommons::ShaderStage(stage);
+		data.dynamic_buffers = p_variant.dynamic_buffers;
+		data.spirv.resize(spirv_size);
+		memcpy(data.spirv.ptrw(), p_data + at, spirv_size);
+		stages.push_back(data);
+		at += spirv_size;
+
+		PackedByteArray wgsl;
+		wgsl.resize(wgsl_size);
+		memcpy(wgsl.ptrw(), p_data + at, wgsl_size);
+		container->translated_wgsl.push_back(wgsl);
+		at += wgsl_size;
+	}
+	ERR_FAIL_COND_V(stages.is_empty() || !container->set_code_from_spirv(p_variant.name, stages), Vector<uint8_t>());
+	return container->to_bytes();
+}
+
 bool update(LocalVector<RID> &r_waiting, LocalVector<RID> &r_answered) {
 	if (!active.is_set()) {
 		return false;
 	}
 
 	MutexLock lock(mutex);
-	for (; sent < requested.size(); sent++) {
-		godot_js_webgpu_request_shader(sent, requested[sent].utf8().get_data());
+	for (; sent < variants.size(); sent++) {
+		Variant &variant = variants[sent];
+		LocalVector<const char *> sources;
+		for (const CharString &source : variant.stage_sources) {
+			sources.push_back(source.length() ? source.get_data() : nullptr);
+		}
+		godot_js_webgpu_request_shader(sent, variant.key.utf8().get_data(), sources.ptr(), sources.size());
+		variant.stage_sources.clear();
 	}
 
 	int id = 0;
 	uint8_t *data = nullptr;
 	int size = 0;
-	while (godot_js_webgpu_take_shader(&id, &data, &size)) {
-		Vector<uint8_t> file;
-		if (data != nullptr) {
-			file.resize(size);
-			memcpy(file.ptrw(), data, size);
-			free(data);
-		}
-		const String &name = requested[id];
-		files.insert(name, file);
-
-		LocalVector<RID> done;
-		for (KeyValue<RID, HashSet<String>> &E : waiting) {
-			if (E.value.erase(name) && E.value.is_empty()) {
-				done.push_back(E.key);
+	for (int answer = 0; (answer = godot_js_webgpu_take_shader(&id, &data, &size)) != ANSWER_NONE;) {
+		Variant &variant = variants[id];
+		if (answer == ANSWER_BINARY) {
+			variant.binary.resize(size);
+			memcpy(variant.binary.ptrw(), data, size);
+		} else if (answer == ANSWER_STAGES) {
+			variant.binary = _build_binary(variant, data, size);
+			if (!variant.binary.is_empty()) {
+				godot_js_webgpu_store_shader(variant.key.utf8().get_data(), variant.binary.ptr(), variant.binary.size());
 			}
 		}
-		for (const RID &shader : done) {
+		free(data);
+		variant.state = variant.binary.is_empty() ? STATE_FAILED : STATE_READY;
+		answered++;
+
+		for (KeyValue<RID, HashSet<uint32_t>> &E : waiting) {
+			if (E.value.erase(id) && !r_answered.has(E.key)) {
+				r_answered.push_back(E.key);
+			}
+		}
+	}
+	for (const RID &shader : r_answered) {
+		if (waiting[shader].is_empty()) {
 			waiting.erase(shader);
-			newly_waiting.erase(shader);
-			r_answered.push_back(shader);
 		}
 	}
 
 	for (const RID &shader : newly_waiting) {
-		r_waiting.push_back(shader);
+		if (waiting.has(shader) && !r_waiting.has(shader)) {
+			r_waiting.push_back(shader);
+		}
 	}
 	newly_waiting.clear();
 
 	// Answers nobody waits for any more are still taken: they are kept.
-	if (files.size() == requested.size()) {
+	if (answered == variants.size()) {
 		active.clear();
 	}
 	return !waiting.is_empty();
