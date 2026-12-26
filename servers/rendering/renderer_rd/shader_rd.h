@@ -199,6 +199,33 @@ private:
 
 	StageTemplate stage_templates[STAGE_TYPE_MAX];
 
+#ifdef WEBGPU_ENABLED
+	// Exports contain the shaders already compiled, so the embedded code is
+	// only read to compile one after all. Finding a baked shader takes the hash
+	// of the code, which the export contains, too.
+	struct EmbeddedCode {
+		const uint8_t *compressed = nullptr;
+		int compressed_size = 0;
+		int size = 0;
+		const char *placeholder = nullptr; // What the stages passed to setup() point into.
+	};
+	static thread_local EmbeddedCode last_embedded_code;
+	static inline HashMap<String, String> exported_hashes;
+	static inline bool exported_hashes_read = false;
+	static inline Mutex exported_hashes_mutex;
+	EmbeddedCode embedded_code;
+	int embedded_stages[STAGE_TYPE_MAX] = {};
+	bool embedded_code_unread = false;
+	Mutex embedded_code_mutex;
+	static CharString _inflate_code(const EmbeddedCode &p_code);
+	bool _defer_embedded_code(const char *const (&p_stages)[STAGE_TYPE_MAX]);
+	void _read_embedded_code();
+#endif
+#ifdef TOOLS_ENABLED
+	static inline HashMap<String, String> base_hashes;
+	static inline Mutex base_hashes_mutex;
+#endif
+
 	void _build_variant_code(StringBuilder &p_builder, uint32_t p_variant, const Version *p_version, const StageTemplate &p_template);
 	Vector<String> _build_variant_stage_sources(uint32_t p_variant, CompileData p_data);
 
@@ -221,6 +248,12 @@ protected:
 	void setup_raytracing(const char *p_raygen_code, const char *p_any_hit_code, const char *p_closest_hit_code, const char *p_miss_code, const char *p_intersection_code, const char *p_name);
 
 public:
+	static constexpr const char *EXPORTED_HASHES_PATH = "res://.godot/webgpu/shader_hashes";
+#ifdef TOOLS_ENABLED
+	// The hashes of the embedded code of all shaders so far, for an export.
+	static String get_hashes_for_export();
+#endif
+
 	RID version_create(bool p_embedded = true);
 
 	void version_set_code(RID p_version, const HashMap<String, String> &p_code, const String &p_uniforms, const String &p_vertex_globals, const String &p_fragment_globals, const Vector<String> &p_custom_defines);

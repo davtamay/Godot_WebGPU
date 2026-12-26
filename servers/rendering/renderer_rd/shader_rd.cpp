@@ -156,6 +156,65 @@ void ShaderRD::_add_stage(const char *p_code, StageType p_stage_type) {
 	}
 }
 
+#ifdef WEBGPU_ENABLED
+thread_local ShaderRD::EmbeddedCode ShaderRD::last_embedded_code;
+
+CharString ShaderRD::_decompress_code(const uint8_t *p_compressed, int p_compressed_size, int p_size) {
+	CharString placeholder;
+	placeholder.resize_uninitialized(p_size);
+	last_embedded_code = { p_compressed, p_compressed_size, p_size, placeholder.get_data() };
+	return placeholder;
+}
+
+CharString ShaderRD::_inflate_code(const EmbeddedCode &p_code) {
+	CharString code;
+	code.resize_uninitialized(p_code.size);
+	const int64_t ret = Compression::decompress((uint8_t *)code.ptrw(), p_code.size, p_code.compressed, p_code.compressed_size, Compression::MODE_DEFLATE);
+	ERR_FAIL_COND_V_MSG(ret != p_code.size, CharString(), "Embedded shader code is corrupt.");
+	return code;
+}
+
+// Whether the export has the hash of this shader's code.
+bool ShaderRD::_defer_embedded_code(const char *const (&p_stages)[STAGE_TYPE_MAX]) {
+	embedded_code = last_embedded_code;
+	for (int i = 0; i < STAGE_TYPE_MAX; i++) {
+		embedded_stages[i] = p_stages[i] != nullptr ? int(p_stages[i] - embedded_code.placeholder) : -1;
+	}
+	MutexLock lock(exported_hashes_mutex);
+	if (!exported_hashes_read) {
+		exported_hashes_read = true;
+		const Vector<String> lines = FileAccess::exists(EXPORTED_HASHES_PATH) ? FileAccess::get_file_as_string(EXPORTED_HASHES_PATH).split("\n", false) : Vector<String>();
+		// Shaders baked by another build of the engine must not be found.
+		if (!lines.is_empty() && lines[0] == GODOT_VERSION_HASH) {
+			for (int i = 1; i < lines.size(); i++) {
+				exported_hashes.insert(lines[i].get_slicec(' ', 0), lines[i].get_slicec(' ', 1));
+			}
+		}
+	}
+	const String *hash = exported_hashes.getptr(name);
+	if (hash == nullptr) {
+		return false;
+	}
+	base_sha256 = *hash;
+	embedded_code_unread = true;
+	return true;
+}
+
+void ShaderRD::_read_embedded_code() {
+	MutexLock lock(embedded_code_mutex);
+	if (!embedded_code_unread) {
+		return;
+	}
+	embedded_code_unread = false;
+	const CharString code = _inflate_code(embedded_code);
+	ERR_FAIL_COND(code.is_empty());
+	for (int i = 0; i < STAGE_TYPE_MAX; i++) {
+		if (embedded_stages[i] >= 0) {
+			_add_stage(code.get_data() + embedded_stages[i], StageType(i));
+		}
+	}
+}
+#else
 CharString ShaderRD::_decompress_code(const uint8_t *p_compressed, int p_compressed_size, int p_size) {
 	CharString code;
 	code.resize_uninitialized(p_size);
@@ -163,15 +222,40 @@ CharString ShaderRD::_decompress_code(const uint8_t *p_compressed, int p_compres
 	ERR_FAIL_COND_V_MSG(ret != p_size, CharString(), "Embedded shader code is corrupt.");
 	return code;
 }
+#endif
+
+#ifdef TOOLS_ENABLED
+String ShaderRD::get_hashes_for_export() {
+	if (Engine::get_singleton()->is_generate_spirv_debug_info_enabled()) {
+		return String(); // Part of the hashes, and games never have it.
+	}
+	MutexLock lock(base_hashes_mutex);
+	String text = String(GODOT_VERSION_HASH) + "\n";
+	for (const KeyValue<String, String> &E : base_hashes) {
+		text += E.key + " " + E.value + "\n";
+	}
+	return text;
+}
+#endif
 
 void ShaderRD::setup(const char *p_vertex_code, const char *p_fragment_code, const char *p_compute_code, const char *p_name) {
 	name = p_name;
+	pipeline_type = p_compute_code ? RD::PIPELINE_TYPE_COMPUTE : RD::PIPELINE_TYPE_RASTERIZATION;
+#ifdef WEBGPU_ENABLED
+	const char *const stages[STAGE_TYPE_MAX] = { p_vertex_code, p_fragment_code, p_compute_code };
+	if (_defer_embedded_code(stages)) {
+		return;
+	}
+	const CharString code = _inflate_code(embedded_code);
+	ERR_FAIL_COND(code.is_empty());
+	for (const char **stage : { &p_vertex_code, &p_fragment_code, &p_compute_code }) {
+		*stage = *stage != nullptr ? code.get_data() + (*stage - embedded_code.placeholder) : nullptr;
+	}
+#endif
 
 	if (p_compute_code) {
 		_add_stage(p_compute_code, STAGE_TYPE_COMPUTE);
-		pipeline_type = RD::PIPELINE_TYPE_COMPUTE;
 	} else {
-		pipeline_type = RD::PIPELINE_TYPE_RASTERIZATION;
 		if (p_vertex_code) {
 			_add_stage(p_vertex_code, STAGE_TYPE_VERTEX);
 		}
@@ -195,12 +279,27 @@ void ShaderRD::setup(const char *p_vertex_code, const char *p_fragment_code, con
 	tohash.append(Engine::get_singleton()->is_generate_spirv_debug_info_enabled() ? "1" : "0");
 
 	base_sha256 = tohash.as_string().sha256_text();
+#ifdef TOOLS_ENABLED
+	MutexLock lock(base_hashes_mutex);
+	base_hashes[name] = base_sha256;
+#endif
 }
 
 void ShaderRD::setup_raytracing(const char *p_raygen_code, const char *p_any_hit_code, const char *p_closest_hit_code, const char *p_miss_code, const char *p_intersection_code, const char *p_name) {
 	name = p_name;
 
 	pipeline_type = RD::PIPELINE_TYPE_RAYTRACING;
+#ifdef WEBGPU_ENABLED
+	const char *const stages[STAGE_TYPE_MAX] = { nullptr, nullptr, nullptr, p_raygen_code, p_any_hit_code, p_closest_hit_code, p_miss_code, p_intersection_code };
+	if (_defer_embedded_code(stages)) {
+		return;
+	}
+	const CharString code = _inflate_code(embedded_code);
+	ERR_FAIL_COND(code.is_empty());
+	for (const char **stage : { &p_raygen_code, &p_any_hit_code, &p_closest_hit_code, &p_miss_code, &p_intersection_code }) {
+		*stage = *stage != nullptr ? code.get_data() + (*stage - embedded_code.placeholder) : nullptr;
+	}
+#endif
 	if (p_raygen_code) {
 		_add_stage(p_raygen_code, STAGE_TYPE_RAYGEN);
 	}
@@ -236,6 +335,10 @@ void ShaderRD::setup_raytracing(const char *p_raygen_code, const char *p_any_hit
 	tohash.append(Engine::get_singleton()->is_generate_spirv_debug_info_enabled() ? "1" : "0");
 
 	base_sha256 = tohash.as_string().sha256_text();
+#ifdef TOOLS_ENABLED
+	MutexLock lock(base_hashes_mutex);
+	base_hashes[name] = base_sha256;
+#endif
 }
 
 RID ShaderRD::version_create(bool p_embedded) {
@@ -357,6 +460,9 @@ void ShaderRD::_build_variant_code(StringBuilder &builder, uint32_t p_variant, c
 }
 
 Vector<String> ShaderRD::_build_variant_stage_sources(uint32_t p_variant, CompileData p_data) {
+#ifdef WEBGPU_ENABLED
+	_read_embedded_code();
+#endif
 	// Disabled variants are not skipped here: runtime compile paths already
 	// gate on enablement before building sources, and the shader baker needs
 	// sources for variants the HOST renderer disabled (the target device may
@@ -457,6 +563,9 @@ Vector<String> ShaderRD::version_build_variant_stage_sources(RID p_version, int 
 }
 
 RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source_code(RID p_version) {
+#ifdef WEBGPU_ENABLED
+	_read_embedded_code();
+#endif
 	Version *version = version_owner.get_or_null(p_version);
 	RenderingServerTypes::ShaderNativeSourceCode source_code;
 	ERR_FAIL_NULL_V(version, source_code);
@@ -1271,9 +1380,17 @@ void ShaderRD::initialize(const Vector<String> &p_variant_defines, const String 
 void ShaderRD::_initialize_cache() {
 	shader_cache_user_dir_valid = !shader_cache_user_dir.is_empty();
 	shader_cache_res_dir_valid = !shader_cache_res_dir.is_empty();
+#ifdef WEBGPU_ENABLED
+	// Nothing is compiled that could be saved.
+	shader_cache_user_dir_valid = false;
+	if (!shader_cache_res_dir_valid) {
+		return;
+	}
+#else
 	if (!shader_cache_user_dir_valid) {
 		return;
 	}
+#endif
 
 	for (const KeyValue<int, LocalVector<int>> &E : group_to_variant_map) {
 		StringBuilder hash_build;
@@ -1296,7 +1413,7 @@ void ShaderRD::_initialize_cache() {
 
 		group_sha256[E.key] = hash_build.as_string().sha256_text();
 
-		if (!shader_cache_user_dir.is_empty()) {
+		if (shader_cache_user_dir_valid) {
 			// Validate if it's possible to write to all the directories required by in the user directory.
 			Ref<DirAccess> d = DirAccess::open(shader_cache_user_dir);
 			if (d.is_null()) {
