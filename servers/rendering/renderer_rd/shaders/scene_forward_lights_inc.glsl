@@ -420,6 +420,46 @@ half sample_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec3 coord, flo
 							(tap2 * low_weight.x + tap3 * high_weight.x) * high_weight.y) *
 				(1.0 / 16.0));
 	}
+	// The same over 7x7 texels for the high quality, up to sixteen comparisons. Eight of
+	// them, the middle and the corners, tell first whether this is the edge of a shadow.
+	if (sc_soft_shadow_samples() == 16u && shadow_pixel_size.x < 3.01 * scene_data_block.data.shadow_atlas_pixel_size.x) {
+		vec2 texel = scene_data_block.data.shadow_atlas_pixel_size;
+		vec2 at = pos / texel;
+		vec2 corner = floor(at + 0.5);
+		vec2 part = at + 0.5 - corner;
+		corner -= 0.5;
+		vec4 across = vec4(6.0, 28.0, 17.0, 1.0) + vec4(-5.0, -11.0, 11.0, 5.0) * part.x;
+		vec4 down = vec4(6.0, 28.0, 17.0, 1.0) + vec4(-5.0, -11.0, 11.0, 5.0) * part.y;
+		vec4 x = (corner.x + (vec4(5.0, 16.0, 5.0, 0.0) + vec4(-4.0, -4.0, 7.0, 1.0) * part.x) / across + vec4(-3.0, -1.0, 1.0, 3.0)) * texel.x;
+		vec4 y = (corner.y + (vec4(5.0, 16.0, 5.0, 0.0) + vec4(-4.0, -4.0, 7.0, 1.0) * part.y) / down + vec4(-3.0, -1.0, 1.0, 3.0)) * texel.y;
+		vec4 middle = vec4(
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.y, y.y, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.z, y.y, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.y, y.z, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.z, y.z, depth, 1.0)));
+		vec4 corners = vec4(
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.x, y.x, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.w, y.x, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.x, y.w, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.w, y.w, depth, 1.0)));
+		float reached = dot(middle + corners, vec4(1.0));
+		if (reached < 0.001 || reached > 7.999) {
+			return half(reached * 0.125);
+		}
+		vec4 above_below = vec4(
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.y, y.x, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.z, y.x, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.y, y.w, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.z, y.w, depth, 1.0)));
+		vec4 sides = vec4(
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.x, y.y, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.w, y.y, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.x, y.z, depth, 1.0)),
+				textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(x.w, y.z, depth, 1.0)));
+		return half((dot(middle, across.yzyz * down.yyzz) + dot(corners, across.xwxw * down.xxww) +
+							dot(above_below, across.yzyz * down.xxww) + dot(sides, across.xwxw * down.yyzz)) *
+				(1.0 / 2704.0));
+	}
 	// The same with nine comparisons over 5x5 texels, for the medium quality.
 	if (sc_soft_shadow_samples() == 8u && smooth_filter) {
 		vec2 texel = scene_data_block.data.shadow_atlas_pixel_size;
