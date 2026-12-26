@@ -20,7 +20,7 @@ for m in j['meshes']:
         if 'COLOR_0' in p['attributes']:
             a = j['accessors'][p['attributes']['COLOR_0']]; v = j['bufferViews'][a['bufferView']]; c = acc(p['attributes']['COLOR_0'])
             assert c.dtype == np.uint8 and 'byteStride' not in v
-            c[:, 2] = np.round(255 * .45 + .55 * c[:, 2]); o = v.get('byteOffset', 0) + a.get('byteOffset', 0); blob[o:o + c.nbytes] = c.tobytes()
+            c[:, 2] = np.round(255 * .45 + .55 * c[:, 2]); c[:, 3] = 255; o = v.get('byteOffset', 0) + a.get('byteOffset', 0); blob[o:o + c.nbytes] = c.tobytes()
 an = j['animations'][0]; smooth = 0
 for ch in an['channels']:
     name = j['nodes'][ch['target']['node']]['name']
@@ -37,7 +37,7 @@ while len(blob) % 4: blob.append(0)
 j['buffers'][0]['byteLength'] = len(blob); h = json.dumps(j, separators=(',', ':')).encode(); h += b' ' * (-len(h) % 4)
 glb = struct.pack('<4sII', b'glTF', 2, 28 + len(h) + len(blob)) + struct.pack('<I4s', len(h), b'JSON') + h + struct.pack('<I4s', len(blob), b'BIN\0') + blob
 open(out + '/character.bin', 'wb').write(gzip.compress(glb, 9, mtime=0)); print('smooth tracks', smooth)
-for f, q in (('skin_color', 90), ('skin_rough', 88)): Image.open(f'{src}/tex/{f}.png').convert('RGB').save(f'{out}/{f}.webp', quality=q, method=6)
+for f, q in (('skin_color', 90), ('skin_rough', 88), ('skin_normal', 92)): Image.open(f'{src}/tex/{f}.png').convert('RGB').save(f'{out}/{f}.webp', quality=q, method=6)
 st = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
 lin = lambda c: np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4); enc = lambda c: np.where(c <= .0031308, c * 12.92, 1.055 * np.clip(c, 0, 1) ** (1 / 2.4) - .055)
 from scipy.ndimage import map_coordinates

@@ -74,6 +74,8 @@ const Engine = (function () {
 	const ENGINE_WEBXR_WEBGPU_SUPPORTED = true;
 	// Share of the loading bar the download fills in a WebGPU build.
 	const WEBGPU_DOWNLOAD_SHARE = 0.8;
+	// How long the start waits for a pipeline pack that is still under way.
+	const PIPELINE_PACK_WAIT_MS = 300;
 
 	// Resolves to the WebGPU device the engine will use, or nothing (WebGL).
 	function initWebGPUDevice(config) {
@@ -414,6 +416,8 @@ const Engine = (function () {
 					return me.rtenv && !me.rtenv['streamToFS'] ? preloader.whole : null;
 				}).then(function () {
 					return WebFirstImages.ready();
+				}).then(function () {
+					return WebGPUPipelinePack['ready'](PIPELINE_PACK_WAIT_MS);
 				}).then(function () {
 					if (!me.rtenv) {
 						return Promise.reject(new Error('The engine must be initialized before it can be started'));
