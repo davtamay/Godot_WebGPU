@@ -67,10 +67,9 @@ Error CompressedTexture2D::_load_data(const String &p_path, int &r_width, int &r
 
 	//skip reserved
 	mipmap_limit = int(f->get_32());
-	//reserved
-	f->get_32();
-	f->get_32();
-	f->get_32();
+	const bool has_large_sizes = f->get_32() > 0;
+	large_sizes_end = f->get_64();
+	large_sizes_missing = has_large_sizes && large_sizes_arrived && large_sizes_wanted && !large_sizes_arrived(large_sizes_end);
 
 #ifdef TOOLS_ENABLED
 
@@ -87,6 +86,9 @@ Error CompressedTexture2D::_load_data(const String &p_path, int &r_width, int &r
 #endif
 
 	image = unpacked_image ? unpacked_image(p_path) : Ref<Image>();
+	if (has_large_sizes && !large_sizes_missing) {
+		image = load_with_large_sizes(p_path);
+	}
 	if (image.is_null()) {
 		image = load_image_from_file(f);
 	}
@@ -170,6 +172,9 @@ Error CompressedTexture2D::load(const String &p_path) {
 	path_to_file = p_path;
 	format = image->get_format();
 	mipmaps = image->has_mipmaps();
+	if (large_sizes_missing) {
+		large_sizes_wanted(this, large_sizes_end);
+	}
 
 	if (get_path().is_empty()) {
 		//temporarily set path if no path set for resource, helps find errors
@@ -252,7 +257,41 @@ bool CompressedTexture2D::has_alpha() const {
 	return false;
 }
 
+Ref<Image> CompressedTexture2D::load_with_large_sizes(const String &p_path) {
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+	Ref<FileAccess> large = FileAccess::open(p_path + LARGE_SIZES_SUFFIX, FileAccess::READ);
+	ERR_FAIL_COND_V_MSG(f.is_null() || large.is_null(), Ref<Image>(), vformat("Unable to open all of the texture: %s.", p_path));
+	f->seek(IMAGE_OFFSET);
+	const Ref<Image> image = load_image_from_file(f);
+	ERR_FAIL_COND_V(image.is_null() || image->is_empty(), Ref<Image>());
+	const Vector<uint8_t> sizes = image->get_data();
+	const int width = large->get_32();
+	const int height = large->get_32();
+	const uint64_t length = large->get_length() - large->get_position();
+	Vector<uint8_t> data;
+	data.resize(length + sizes.size());
+	ERR_FAIL_COND_V(large->get_buffer(data.ptrw(), length) != length, Ref<Image>());
+	memcpy(data.ptrw() + length, sizes.ptr(), sizes.size());
+	return Image::create_from_data(width, height, true, image->get_format(), data);
+}
+
+void CompressedTexture2D::add_large_sizes(const Ref<Image> &p_image) {
+	if (!large_sizes_missing) {
+		return;
+	}
+	large_sizes_missing = false;
+	ERR_FAIL_COND(p_image.is_null() || p_image->is_empty() || texture.is_null());
+	RID larger = RS::get_singleton()->texture_2d_create(p_image);
+	ERR_FAIL_COND(larger.is_null());
+	RS::get_singleton()->texture_replace_compatible(texture, larger);
+	RS::get_singleton()->texture_set_size_override(texture, w, h);
+	RS::get_singleton()->texture_set_path(texture, get_path().is_empty() ? path_to_file : get_path());
+}
+
 Ref<Image> CompressedTexture2D::get_image() const {
+	if (large_sizes_missing) {
+		return load_with_large_sizes(path_to_file); // Waits until they are there.
+	}
 	if (texture.is_valid()) {
 		return RS::get_singleton()->texture_2d_get(texture);
 	} else {

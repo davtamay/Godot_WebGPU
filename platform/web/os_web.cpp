@@ -47,6 +47,7 @@
 #include "main/main.h"
 
 #ifdef WEBGPU_ENABLED
+#include "drivers/webgpu/large_textures_webgpu.h"
 #include "drivers/webgpu/rendering_device_driver_webgpu.h"
 #endif
 
@@ -100,6 +101,7 @@ bool OS_Web::main_loop_iterate() {
 	if (RenderingDeviceDriverWebGPU::wants_frame_hold()) {
 		return false; // Skip this iteration; see wants_frame_hold.
 	}
+	WebGPULargeTextures::update();
 #endif
 
 	return Main::iteration();
@@ -111,6 +113,9 @@ void OS_Web::delete_main_loop() {
 }
 
 void OS_Web::finalize() {
+#ifdef WEBGPU_ENABLED
+	WebGPULargeTextures::finish();
+#endif
 	delete_main_loop();
 	for (AudioDriverWeb *driver : audio_drivers) {
 		memdelete(driver);

@@ -13,7 +13,7 @@ import { gzipSync } from 'node:zlib';
 const { chromium } = createRequire(path.join(process.cwd(), 'package.json'))('playwright');
 const read = name => fs.readFileSync(new URL('../../platform/web/js/engine/' + name, import.meta.url), 'utf8');
 const script = `${read('startup.js')}\n${read('first_images.js')}\n${read('preloader.js')}\nwindow.Preloader = Preloader;`;
-const SIZE = 3000000, START = 400000, body = randomBytes(SIZE), packed = gzipSync(body);
+const SIZE = 3000000, START = 400000, SCENE = 1000000, body = randomBytes(SIZE), packed = gzipSync(body);
 let mode = '', requests = [];
 
 const server = http.createServer(async (request, response) => {
@@ -50,6 +50,11 @@ for (const [name, early, expected] of [
     ['gzip cut', true, [GZIP, '/game.pck.gz@resumed']],
     ['not isolated', false, [PLAIN]],
     ['worker forbidden', false, [PLAIN]],
+    // The game runs from its scene's part on; the worker gets the rest by itself.
+    ['plain scene', true, [PLAIN]],
+    ['plain scene cut', true, [PLAIN, '/game.pck@resumed']],
+    ['gzip scene', true, [GZIP]],
+    ['gzip scene cut', true, [GZIP, GZIP]],
     ['wrong size', true, null],
     ['missing', null, []],
 ]) {
@@ -57,21 +62,23 @@ for (const [name, early, expected] of [
     requests = [];
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    const result = await page.evaluate(async ([size, start, gzip]) => {
+    const result = await page.evaluate(async ([size, start, scene, gzip]) => {
         const loader = new window.Preloader();
         loader.setCompression(gzip ? 'gzip' : '');
         try {
-            await loader.preloadStreamed('game.pck', 'game.pck', size, start);
+            await loader.preloadStreamed('game.pck', 'game.pck', size, start, scene);
             const file = loader.preloadedFiles[0];
             const early = !!file.state;
             const arrived = early ? Atomics.load(file.state, 0) : size;
             if (early) await loader.streamed;
+            const played = early ? Atomics.load(file.state, 0) : size;
+            if (early) await loader.whole;
             const bytes = new Uint8Array(early ? file.bytes : file.buffer).slice();
-            return { early, arrived, files: loader.preloadedFiles.length, sum: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).join() };
+            return { early, arrived, played, files: loader.preloadedFiles.length, sum: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).join() };
         } catch (error) {
             return { error: String(error) };
         }
-    }, [name === 'wrong size' ? SIZE + 5 : SIZE, START, name.startsWith('gzip')]);
+    }, [name === 'wrong size' ? SIZE + 5 : SIZE, START, name.includes('scene') ? SCENE : 0, name.startsWith('gzip')]);
     if (early === null || expected === null) {
         assert.match(result.error ?? '', name === 'missing' ? /HTTP 404/ : /size the export recorded/, name);
     } else {
@@ -80,6 +87,7 @@ for (const [name, early, expected] of [
         assert.equal(result.early, early, `${name}: started early`);
         assert.equal(result.files, 1, name);
         if (early) assert.ok(result.arrived >= START && result.arrived < SIZE, `${name}: started with ${result.arrived} bytes`);
+        assert.ok(name.includes('scene') ? result.played >= SCENE && result.played < SIZE : result.played === SIZE, `${name}: scene with ${result.played} bytes`);
         assert.equal(result.sum, Array.from(createHash('sha256').update(body).digest()).join(), `${name}: content`);
         assert.deepEqual(requests, expected, name);
     }
