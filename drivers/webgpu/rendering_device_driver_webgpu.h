@@ -1049,6 +1049,50 @@ public:
 	// Creates the shader's modules if nothing has yet. False if that failed.
 	bool _ensure_shader_modules(const ShaderInfo *p_shader);
 	bool _get_wgsl(const ShaderInfo::StageCode &p_code, Vector<uint8_t> &r_wgsl);
+
+	// Layouts that several shaders use, with the number of uses. Only touched
+	// on the main thread.
+	struct LayoutKey {
+		LocalVector<uint32_t> words;
+		bool operator==(const LayoutKey &p_other) const { return words.size() == p_other.words.size() && memcmp(words.ptr(), p_other.words.ptr(), words.size() * sizeof(uint32_t)) == 0; }
+		static uint32_t hash(const LayoutKey &p_key) { return hash_murmur3_buffer(p_key.words.ptr(), p_key.words.size() * sizeof(uint32_t)); }
+	};
+	template <typename T>
+	struct LayoutCache {
+		struct Entry {
+			LayoutKey key;
+			uint32_t uses = 0;
+		};
+		HashMap<LayoutKey, T, LayoutKey> by_key;
+		HashMap<T, Entry> entries;
+
+		T acquire(const LayoutKey &p_key) {
+			T *layout = by_key.getptr(p_key);
+			if (layout == nullptr) {
+				return nullptr;
+			}
+			entries[*layout].uses++;
+			return *layout;
+		}
+		void add(const LayoutKey &p_key, T p_layout) {
+			by_key.insert(p_key, p_layout);
+			entries.insert(p_layout, Entry{ p_key, 1 });
+		}
+		// Returns whether that was the last use.
+		bool release(T p_layout) {
+			Entry &entry = entries[p_layout];
+			if (--entry.uses > 0) {
+				return false;
+			}
+			by_key.erase(entry.key);
+			entries.erase(p_layout);
+			return true;
+		}
+	};
+	LayoutCache<WGPUBindGroupLayout> bind_group_layout_cache;
+	LayoutCache<WGPUPipelineLayout> pipeline_layout_cache;
+	WGPUBindGroupLayout _acquire_bind_group_layout(const ShaderInfo *p_shader, uint32_t p_set_index, const LocalVector<WGPUBindGroupLayoutEntry> &p_entries);
+	WGPUPipelineLayout _acquire_pipeline_layout(const LocalVector<WGPUBindGroupLayout> &p_layouts);
 	bool use_lazy_modules = true;
 	// Opt-in: compile each scene pipeline's twin for the other MSAA sample
 	// count in the background once the game is idle, so a settings change

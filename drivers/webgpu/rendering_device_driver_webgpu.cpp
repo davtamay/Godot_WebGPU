@@ -5104,16 +5104,67 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 	return _shader_create_objects(shader, layouts, set0_only_push_constant, native_modules);
 }
 
+WGPUBindGroupLayout RenderingDeviceDriverWebGPU::_acquire_bind_group_layout(const ShaderInfo *p_shader, uint32_t p_set_index, const LocalVector<WGPUBindGroupLayoutEntry> &p_entries) {
+	// The variants of a shader mostly have the same layouts. Uniform sets keep
+	// one bind group per layout, and what goes into it also depends on how the
+	// shader uses each binding (see _uniform_set_build), so only shaders that
+	// agree on that share one. The name keeps the label right.
+	LayoutKey key;
+	key.words.push_back(hash_djb2_buffer((const uint8_t *)p_shader->name.get_data(), p_shader->name.length()));
+	key.words.push_back(p_set_index);
+	key.words.push_back(p_shader->combined_slots_read_depth ? 1 : 0);
+	for (const WGPUBindGroupLayoutEntry &entry : p_entries) {
+		const uint64_t slot = ((uint64_t)p_set_index << 32) | entry.binding;
+		uint32_t use = 0;
+		uint32_t bit = 1;
+		for (const HashSet<uint64_t> *slots : { &p_shader->nonfiltering_samplers, &p_shader->depth_declared_bindings, &p_shader->load_only_float_bindings, &p_shader->combined_depth_bindings, &p_shader->flattened_array_bindings, &p_shader->comparison_declared_bindings, &p_shader->dead_storage_bindings }) {
+			use |= slots->has(slot) ? bit : 0;
+			bit <<= 1;
+		}
+		for (const uint32_t &word : { entry.binding, (uint32_t)entry.visibility, use, (uint32_t)entry.buffer.type, (uint32_t)entry.buffer.hasDynamicOffset, (uint32_t)entry.buffer.minBindingSize, (uint32_t)entry.sampler.type, (uint32_t)entry.texture.sampleType, (uint32_t)entry.texture.viewDimension, (uint32_t)entry.texture.multisampled, (uint32_t)entry.storageTexture.access, (uint32_t)entry.storageTexture.format, (uint32_t)entry.storageTexture.viewDimension }) {
+			key.words.push_back(word);
+		}
+	}
+	WGPUBindGroupLayout layout = bind_group_layout_cache.acquire(key);
+	if (layout == nullptr) {
+		WGPUBindGroupLayoutDescriptor layout_desc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+		layout_desc.label = { p_shader->name.get_data(), WGPU_STRLEN };
+		layout_desc.entryCount = p_entries.size();
+		layout_desc.entries = p_entries.ptr();
+		layout = wgpuDeviceCreateBindGroupLayout(device, &layout_desc);
+		if (layout != nullptr) {
+			bind_group_layout_cache.add(key, layout);
+		}
+	}
+	return layout;
+}
+
+WGPUPipelineLayout RenderingDeviceDriverWebGPU::_acquire_pipeline_layout(const LocalVector<WGPUBindGroupLayout> &p_layouts) {
+	// Every shader using a pipeline layout also holds its bind group layouts,
+	// so none of these handles can be reused while the key is in the cache.
+	LayoutKey key;
+	for (const WGPUBindGroupLayout &layout : p_layouts) {
+		key.words.push_back((uint32_t)(uintptr_t)layout);
+	}
+	WGPUPipelineLayout pipeline_layout = pipeline_layout_cache.acquire(key);
+	if (pipeline_layout == nullptr) {
+		WGPUPipelineLayoutDescriptor pipeline_layout_desc = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+		pipeline_layout_desc.bindGroupLayoutCount = p_layouts.size();
+		pipeline_layout_desc.bindGroupLayouts = p_layouts.ptr();
+		pipeline_layout = wgpuDeviceCreatePipelineLayout(device, &pipeline_layout_desc);
+		if (pipeline_layout != nullptr) {
+			pipeline_layout_cache.add(key, pipeline_layout);
+		}
+	}
+	return pipeline_layout;
+}
+
 RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::_shader_create_objects(ShaderInfo *shader, const LocalVector<LocalVector<WGPUBindGroupLayoutEntry>> &p_layouts, bool p_set0_only_push_constant, uint32_t p_native_modules) {
 	WEBGPU_MAIN_THREAD_GUARD(_shader_create_objects(shader, p_layouts, p_set0_only_push_constant, p_native_modules));
 	perf.native_subgroup_modules += p_native_modules;
 	for (uint32_t set_index = 0; set_index < p_layouts.size(); set_index++) {
 		const LocalVector<WGPUBindGroupLayoutEntry> &entries = p_layouts[set_index];
-		WGPUBindGroupLayoutDescriptor layout_desc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-		layout_desc.label = { shader->name.get_data(), WGPU_STRLEN };
-		layout_desc.entryCount = entries.size();
-		layout_desc.entries = entries.ptr();
-		WGPUBindGroupLayout layout = wgpuDeviceCreateBindGroupLayout(device, &layout_desc);
+		WGPUBindGroupLayout layout = _acquire_bind_group_layout(shader, set_index, entries);
 		if (layout == nullptr) {
 			shader_free(ShaderID(shader));
 			ERR_FAIL_V_MSG(ShaderID(), vformat("Failed to create a bind group layout for set %d.", set_index));
@@ -5142,10 +5193,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::_shader_create_obje
 		}
 	}
 
-	WGPUPipelineLayoutDescriptor pipeline_layout_desc = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
-	pipeline_layout_desc.bindGroupLayoutCount = shader->bind_group_layouts.size();
-	pipeline_layout_desc.bindGroupLayouts = shader->bind_group_layouts.ptr();
-	shader->pipeline_layout = wgpuDeviceCreatePipelineLayout(device, &pipeline_layout_desc);
+	shader->pipeline_layout = _acquire_pipeline_layout(shader->bind_group_layouts);
 	if (shader->pipeline_layout == nullptr) {
 		shader_free(ShaderID(shader));
 		ERR_FAIL_V_MSG(ShaderID(), "Failed to create the pipeline layout.");
@@ -5172,12 +5220,14 @@ void RenderingDeviceDriverWebGPU::shader_free(ShaderID p_shader) {
 	}
 	g_precompiles_queued = precompile_queue.size();
 	shader_destroy_modules(p_shader);
-	for (WGPUBindGroupLayout layout : shader->bind_group_layouts) {
-		_uniform_sets_drop_layout(layout);
-		wgpuBindGroupLayoutRelease(layout);
-	}
-	if (shader->pipeline_layout != nullptr) {
+	if (shader->pipeline_layout != nullptr && pipeline_layout_cache.release(shader->pipeline_layout)) {
 		wgpuPipelineLayoutRelease(shader->pipeline_layout);
+	}
+	for (WGPUBindGroupLayout layout : shader->bind_group_layouts) {
+		if (bind_group_layout_cache.release(layout)) {
+			_uniform_sets_drop_layout(layout);
+			wgpuBindGroupLayoutRelease(layout);
+		}
 	}
 	if (shader->push_constant_bind_group != nullptr) {
 		wgpuBindGroupRelease(shader->push_constant_bind_group);
