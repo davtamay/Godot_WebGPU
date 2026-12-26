@@ -731,6 +731,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 503 | `[shared]` A game creates the scene shader variants its recorded pipelines use while it loads, and the others when something asks for one. A material has a variant for every pass and setting of the renderer: the chapel created 851 shaders and used 210, now 298. The header of a baked shader holds the hash the recording knows it by. Without a recording everything is created as before. S25, loads taking turns: loading, creating and waiting for shaders 331 to 225 ms. Workstation: page blocked 946 to 879 ms, scene shown 1849 to 1781 ms | Same 75 pipelines; fixed views equal |
 | 504 | `[shared]` While a pipeline compiles, only one that reads its instances the same way stands in for it. One made for plain meshes drew particles and multimeshes at the node itself, even particles that had not started |
 | 505 | A sky, fog, particle or 2D shader that arrives at run time waits until no pipeline compiles in the background. Its own pipelines compile synchronously, and both at once can lose the device on Adreno 830 |
+| 506 | `[shared]` Shaders that arrive at run time take less of a frame: about 2 ms of work per frame, at least one step, and the reserved words of WGSL are renamed in one pass instead of 25 searches |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

@@ -87,12 +87,14 @@ void request(const String &p_variant, RID p_shader, const String &p_name, const 
 void forget(RID p_shader);
 bool is_waiting(RID p_shader);
 
-// Render thread, once or more per frame. Exchanges requests and answers with
-// the page. r_waiting: shaders that asked for something since the last call.
-// r_answered: shaders that something they asked for is known of now, which
-// waits while the pipelines it leads to could not compile safely. Returns
-// whether any shader still waits.
-bool update(LocalVector<RID> &r_waiting, LocalVector<RID> &r_answered);
+// Render thread. Exchanges requests and answers with the page: at most one step
+// of each kind per call, which takes a few milliseconds. r_worked: there was
+// something to do, so there may be more. p_new_frame: the first call of a frame.
+// r_waiting: shaders that asked for something since the last call. r_answered:
+// shaders that something they asked for is known of now, which waits while the
+// pipelines it leads to could not compile safely. Returns whether any shader
+// still waits.
+bool update(bool p_new_frame, LocalVector<RID> &r_waiting, LocalVector<RID> &r_answered, bool &r_worked);
 
 } // namespace WebGPUShaderFallback
 

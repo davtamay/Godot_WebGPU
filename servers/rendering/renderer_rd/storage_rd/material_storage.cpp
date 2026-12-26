@@ -34,6 +34,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/resource_loader.h"
 #include "core/math/projection.h"
+#include "core/os/os.h"
 #include "core/templates/local_vector.h"
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
 #include "servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h"
@@ -2501,9 +2502,23 @@ void MaterialStorage::_material_queue_update(Material *material, bool p_uniform,
 
 #ifdef WEBGPU_ENABLED
 void MaterialStorage::_update_pending_shaders() {
+	// Several shaders are often ready at once, and each takes a few
+	// milliseconds. Every frame does at least one step, so nothing waits forever
+	// on a slow device.
+	constexpr uint64_t FRAME_BUDGET_USEC = 2000;
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	for (bool new_frame = true; _update_next_pending_shader(new_frame); new_frame = false) {
+		if (OS::get_singleton()->get_ticks_usec() - start >= FRAME_BUDGET_USEC) {
+			break;
+		}
+	}
+}
+
+bool MaterialStorage::_update_next_pending_shader(bool p_new_frame) {
 	LocalVector<RID> waiting;
 	LocalVector<RID> answered;
-	const bool still_waiting = WebGPUShaderFallback::update(waiting, answered);
+	bool worked = false;
+	const bool still_waiting = WebGPUShaderFallback::update(p_new_frame, waiting, answered, worked);
 
 	const auto notify_users = [](Shader *p_shader) {
 		MutexLock lock(*p_shader->mutex);
@@ -2542,6 +2557,7 @@ void MaterialStorage::_update_pending_shaders() {
 		// In low processor mode nothing else may ask for the next frame.
 		RenderingServerDefault::redraw_request();
 	}
+	return worked;
 }
 #endif
 
