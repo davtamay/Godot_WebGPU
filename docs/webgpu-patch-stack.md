@@ -705,6 +705,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 477 | glslang, the baker's SPIR-V passes and Tint as one WebAssembly module of 0.9 MB (Brotli) that runs in a worker, with a page that times it on a phone and `verify.mjs`, which compares it with a bake. Not used by the engine yet. Design: [webgpu-shader-fallback.md](webgpu-shader-fallback.md) |
 | 478 | `[shared]` A debug export writes down the code of every material shader it was asked for and does not contain. `serve.py` stores the list in the project, and the next export bakes it. Release builds contain none of this |
 | 479 | Times of the module of 477 on a Galaxy S25 Ultra: 0.75 s from start to first shader, against a limit of 3 s |
+| 480 | `[shared]` The SPIR-V passes that decide bindings move into files that the exporter and the module both compile, so that the two cannot differ. Baked shaders are the same as before |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

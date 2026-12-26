@@ -62,15 +62,8 @@ target_include_directories(glslang PUBLIC "${GODOT_DIR}/thirdparty/glslang" "${G
   PRIVATE "${GODOT_DIR}/thirdparty/spirv-headers/include/spirv/unified1")
 target_compile_definitions(glslang PUBLIC ENABLE_OPT=0)
 
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-set(passes "${CMAKE_BINARY_DIR}/bake_passes.gen.cpp")
-add_custom_command(OUTPUT "${passes}"
-  COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/extract_passes.py" "${GODOT_DIR}" "${passes}"
-  DEPENDS extract_passes.py "${GODOT_DIR}/drivers/webgpu/rendering_shader_container_webgpu.cpp"
-    "${GODOT_DIR}/drivers/webgpu/rendering_shader_container_webgpu.h")
-
-add_executable(godot_shader_module module.cpp "${passes}" "${GODOT_DIR}/drivers/webgpu/spirv_preprocess.cpp"
-  "${GODOT_DIR}/core/os/memory.cpp")
+add_executable(godot_shader_module module.cpp "${GODOT_DIR}/drivers/webgpu/shader_passes_webgpu.cpp"
+  "${GODOT_DIR}/drivers/webgpu/spirv_preprocess.cpp" "${GODOT_DIR}/core/os/memory.cpp")
 target_include_directories(godot_shader_module PRIVATE "${GODOT_DIR}" "${GODOT_DIR}/platform/web" "${CMAKE_BINARY_DIR}/gen")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/gen/core/profiling")
 file(WRITE "${CMAKE_BINARY_DIR}/gen/core/profiling/profiling.gen.h" "")

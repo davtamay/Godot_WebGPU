@@ -7,7 +7,8 @@
 // has to reproduce the SPIR-V byte for byte. Tint does not fix the order of
 // the functions it writes (two exports differ the same way), so the WGSL has
 // to be equal after canonical(), which follows the declarations from the entry
-// point and renames identifiers by first use. Exits 1 otherwise.
+// point and renames identifiers by first use. Exits 1 otherwise, and when there
+// is nothing to compare.
 
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -150,6 +151,9 @@ for (const entry of entries) {
 	if (!sameSpirv || !sameLayout || (!sameWgsl && !reordered)) {
 		problems.push(`${entry.shader}:${entry.variant} stage ${entry.stage}: ${sameSpirv ? '' : 'SPIR-V '}${sameLayout ? '' : 'bindings '}${sameWgsl || reordered ? '' : 'WGSL '}differs`);
 	}
+}
+if (!tally.stages) {
+	problems.push('No stages to compare: the corpus is empty.');
 }
 console.log(JSON.stringify(tally));
 for (const problem of problems.slice(0, 10)) {
