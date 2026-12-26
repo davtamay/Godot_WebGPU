@@ -71,9 +71,11 @@ function surface(color, normal, options) {
 	return m;
 }
 
-function hairCards(map, color, blended) {
+// White hair scatters light into its own shade: glow is a stand-in for that.
+function hairCards(map, color, blended, glow = 0) {
 	return surface(map, null, {
 		diffuse: new pc.Color(...color),
+		emissive: new pc.Color(glow * 0.95, glow, glow * 1.04), emissiveMap: glow ? map : null,
 		opacityMap: map, opacityMapChannel: 'a',
 		gloss: blended ? 0.55 : 0.42, specularityFactor: blended ? 0.3 : 0.36,
 		cull: pc.CULLFACE_NONE, twoSidedLighting: true,
@@ -84,15 +86,17 @@ function hairCards(map, color, blended) {
 	});
 }
 
-function spot(app, position, color, intensity, angle, shadow) {
+function spot(app, position, target, color, intensity, angle, shadow) {
 	const light = new pc.Entity();
 	light.addComponent('light', {
 		type: 'spot', color: new pc.Color(...color), intensity, range: 7,
 		innerConeAngle: angle * 0.35, outerConeAngle: angle, falloffMode: pc.LIGHTFALLOFF_INVERSESQUARED,
-		castShadows: shadow, shadowResolution: 1024, shadowType: pc.SHADOW_PCF3_32F, shadowBias: 0.05, normalOffsetBias: 0.02,
+		castShadows: shadow > 0, shadowResolution: shadow || 1024, shadowType: pc.SHADOW_PCF5_32F, 
+		// The light behind him skims the skin: an offset along the normal would let it reach his nose.
+		shadowBias: position[2] < 0 ? 0.2 : 0.05, normalOffsetBias: position[2] < 0 ? 0 : 0.02,
 	});
 	light.setPosition(...position);
-	light.lookAt(0, 1.6, 0);
+	light.lookAt(...target);
 	light.rotateLocal(90, 0, 0); // PlayCanvas spot lights shine along their own -Y axis.
 	app.root.addChild(light);
 }
@@ -138,15 +142,16 @@ async function main() {
 	const downloaded = performance.now();
 	let seen = 0;
 
-	const skin = surface(t.skin_color, t.skin_normal, { glossMap: t.skin_rough, glossMapChannel: 'r', gloss: 0.92, bumpiness: 0.9, specularityFactor: 0.84 });
+	const hollows = { aoVertexColor: true, aoVertexColorChannel: 'b', occludeDirect: true };
+	const skin = surface(t.skin_color, t.skin_normal, { glossMap: t.skin_rough, glossMapChannel: 'r', gloss: 0.92, bumpiness: 0.9, specularityFactor: 0.84, ...hollows });
 	const materials = {
 		Skin: skin, Cartilage: skin,
-		Body: surface(t.body_color, t.body_normal, { glossMap: t.body_rough, glossMapChannel: 'r', gloss: 0.95, bumpiness: 0.9, specularityFactor: 0.8 }),
+		Body: surface(t.body_color, t.body_normal, { glossMap: t.body_rough, glossMapChannel: 'r', gloss: 0.95, bumpiness: 0.9, specularityFactor: 0.8, ...hollows }),
 		Teeth: surface(t.teeth_color, t.teeth_normal, { gloss: 0.25, diffuse: new pc.Color(0.75, 0.72, 0.7) }),
 		EyeL: surface(t.eye_l, null, { gloss: 0.05 }), EyeR: surface(t.eye_r, null, { gloss: 0.05 }),
 		Shirt: surface(t.shirt_color, t.shirt_normal, { gloss: 0.92, specularityFactor: 0.25 }),
 		Shorts: surface(t.shorts_color, t.shorts_normal, { gloss: 0.92, specularityFactor: 0.25 }),
-		Hair: hairCards(t.hair, [0.86, 0.865, 0.87], false),
+		Hair: hairCards(t.hair, [0.86, 0.865, 0.87], false, 0.3),
 		Eyebrows: hairCards(t.eyebrows, [0.13, 0.09, 0.07], true),
 		Mustache: hairCards(t.mustache, [0.10, 0.065, 0.05], true),
 		Lashes: hairCards(t.lashes, [0.05, 0.04, 0.035], true),
@@ -168,20 +173,22 @@ async function main() {
 	floor.addComponent('render', { type: 'plane' });
 	floor.setLocalScale(14, 1, 14);
 	const ground = new pc.StandardMaterial();
-	Object.assign(ground, { useMetalness: true, metalness: 0, glossInvert: true, gloss: 0.35, diffuse: new pc.Color(0.18, 0.19, 0.2) });
+	Object.assign(ground, { useMetalness: true, metalness: 0, glossInvert: true, gloss: 0.35, diffuse: new pc.Color(0.18, 0.19, 0.2), emissive: new pc.Color(0.095, 0.11, 0.13) }); // its far end meets the background
 	ground.update();
 	floor.render.meshInstances[0].material = ground;
 	app.root.addChild(floor);
 
-	spot(app, [1.5, 2.65, 1.9], [1, 0.965, 0.93], 1.15, 26, true);
-	spot(app, [-1.9, 1.7, 1.8], [0.86, 0.91, 1], 0.27, 34, false);
-	spot(app, [-1.6, 2.3, -1.7], [0.42, 0.93, 1], 1.1, 30, true);
-	spot(app, [1.7, 2.1, -1.6], [1, 0.68, 0.54], 0.5, 30, true);
+	// Only the first light and the one behind him cast shadows. How deep a hollow lies is in
+	// the vertex colour: ears and nostrils get little of any light.
+	spot(app, [0.95, 2.65, 2.2], [0, 1.72, 0.05], [1, 0.965, 0.93], 1.15, 26, 2048);
+	spot(app, [-1.9, 1.7, 1.8], [0, 1.6, 0], [0.86, 0.91, 1], 0.42, 34, 0);
+	spot(app, [-1.6, 2.3, -1.7], [0, 1.6, 0], [0.42, 0.93, 1], 0.5, 30, 1024);
+	spot(app, [1.7, 2.1, -1.6], [0, 1.6, 0], [1, 0.68, 0.54], 0.3, 30, 0);
 	app.scene.envAtlas = studioSky(device);
 	app.scene.skyboxIntensity = 0.38;
 
 	const camera = new pc.Entity();
-	camera.addComponent('camera', { clearColor: new pc.Color(0.012, 0.014, 0.018), fov: 28, nearClip: 0.05, farClip: 40 });
+	camera.addComponent('camera', { clearColor: new pc.Color(0.0095, 0.012, 0.016), fov: 28, nearClip: 0.05, farClip: 40 });
 	camera.camera.layers = camera.camera.layers.filter((id) => id !== pc.LAYERID_SKYBOX);
 	app.root.addChild(camera);
 	const frame = new pc.CameraFrame(app, camera.camera);
@@ -230,6 +237,9 @@ async function main() {
 	let shown = 0;
 	let readouts = 0;
 	app.on('update', (dt) => {
+		if (view.time >= 0) {
+			guy.anim.baseLayer.activeStateCurrentTime = view.time;
+		}
 		view.idle += dt;
 		if (view.idle > 2) {
 			view.drift += dt * 0.12;
@@ -267,7 +277,7 @@ async function main() {
 	app.start();
 	const fixed = new URLSearchParams(location.search).get('view');
 	if (fixed) {
-		[view.yaw, view.pitch, view.distance] = fixed.split(',').map(Number);
+		[view.yaw, view.pitch, view.distance, view.time] = fixed.split(',').map(Number);
 		view.idle = -1e9;
 	}
 }
