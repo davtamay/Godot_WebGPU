@@ -137,6 +137,14 @@ jobs:
           path: bin/godot.web.template_release.wasm32${{ matrix.suffix }}.zip
           retention-days: 1
 
+      - name: Upload the template for the scoreboard
+        if: matrix.leg == 'rd-single'
+        uses: actions/upload-artifact@v7
+        with:
+          name: scoreboard-template-${{ github.sha }}
+          path: bin/godot.web.template_release.wasm32.nothreads.zip
+          retention-days: 1
+
   # Expensive (~1h cold). Disable this job if runner minutes matter; web-template is the required gate.
   linux-editor:
     runs-on: ubuntu-24.04
@@ -230,6 +238,20 @@ jobs:
           bash misc/webgpu_scripts/check-bake-census.sh "$RUNNER_TEMP/bake-fplus.log" \
             misc/webgpu_scripts/bake_fixture/expected-exclusions-forward-plus.txt
 
+      - name: Export the scoreboard scene
+        env:
+          GODOT_TINT_PATH: ${{ runner.temp }}/tint-linux-x86_64
+        run: |
+          EDITOR=$(ls bin/godot.linuxbsd.editor.* | grep -v '\.console' | head -1)
+          xvfb-run -a node misc/webgpu_scripts/scoreboard/work.mjs --editor "$EDITOR" --output "$RUNNER_TEMP/scoreboard"
+
+      - name: Upload the scoreboard packs
+        uses: actions/upload-artifact@v7
+        with:
+          name: scoreboard-packs-${{ github.sha }}
+          path: ${{ runner.temp }}/scoreboard/*.pck
+          retention-days: 1
+
       # No template is needed to pack, and the GL renderer means no bake.
       - name: Pack the WebXR glue fixture
         run: |
@@ -306,6 +328,52 @@ jobs:
           npm i --no-save playwright iwer@2.7.0
           npx playwright install --with-deps chromium
           node ../../misc/webgpu_scripts/glue-smoke.mjs "$RUNNER_TEMP/template" "$RUNNER_TEMP/artifacts/glue.pck"
+
+  # How much work a frame is, against misc/webgpu_scripts/scoreboard/work-baseline.json
+  # and beside PlayCanvas. Counts, not times: a runner without a GPU has the same.
+  scoreboard:
+    needs: [web-template, linux-editor]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download the template
+        uses: actions/download-artifact@v8
+        with:
+          name: scoreboard-template-${{ github.sha }}
+          path: ${{ runner.temp }}/artifacts
+
+      - name: Download the packs
+        uses: actions/download-artifact@v8
+        with:
+          name: scoreboard-packs-${{ github.sha }}
+          path: ${{ runner.temp }}/artifacts
+
+      - name: Count the work of a frame
+        run: |
+          node misc/webgpu_scripts/scoreboard/test-compare-work.mjs
+          cd platform/web
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+          node ../../misc/webgpu_scripts/scoreboard/work.mjs --packs "$RUNNER_TEMP/artifacts" \
+            --template "$RUNNER_TEMP/artifacts/godot.web.template_release.wasm32.nothreads.zip" \
+            --output "$RUNNER_TEMP/scoreboard"
+
+      - name: Show the table
+        if: always()
+        run: cat "$RUNNER_TEMP/scoreboard/work.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload counts and pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: scoreboard-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/scoreboard/work.*
+            ${{ runner.temp }}/scoreboard/*.png
+          if-no-files-found: ignore
 
   content-tooling:
     runs-on: ubuntu-24.04

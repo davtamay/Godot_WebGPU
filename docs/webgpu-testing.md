@@ -61,6 +61,13 @@ of JSON: whether it started and when, the renderer, errors, and the path of a
 screenshot. `--debug` needs the debug web template and is the one that reports
 errors in running scripts. The file's header lists the other options.
 
+## Work per frame
+
+    node misc/webgpu_scripts/scoreboard/work.mjs --editor <editor> --template <release_template.zip> [--dry]
+
+counts the calls, draws, uploads and memory of one scene, beside PlayCanvas, and
+fails when they grow ([scoreboard](webgpu-scoreboard.md)). CI runs it on every push.
+
 ## Shaders missed at run time
 
     node misc/webgpu_scripts/test-missed-shaders.mjs
