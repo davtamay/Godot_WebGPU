@@ -721,6 +721,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 493 | `retry.sh` repeats a CI command that uses the network. The first release of 489 was lost to one 503 for a licence text after all builds had passed |
 | 494 | Scoreboard: one scene with 500 to 4,000 objects in Godot and PlayCanvas, and the calls, draws, triangles, uploads and memory of a frame. CI fails when a count rises more than 2% over `work-baseline.json`; a change that means to raise one records it with `--update`. Counts need no GPU. See `webgpu-scoreboard.md` |
 | 495 | Baked shaders are read on the threads that load them, several at once; only their GPU objects are created on the main thread. The driver looks through the WGSL several times to type the bindings, and did all of it on the main thread while the loading threads waited: 0.4 to 1.1 s of a Galaxy S25's start-up. Chapel on a workstation: page blocked 1263 to 983 ms, scene shown after 2.51 to 2.17 s. Galaxy S25, four loads in each of two runs, medians: waiting for shaders 830 to 425 ms |
+| 496 | `[shared]` The exporter stores what the driver needs to know about each stage's WGSL (bindings, how textures are used, overrides, hash) with the shader, so the game no longer reads the text of every variant at start-up. Every layout and pipeline of the chapel stays identical. Workstation: scene set-up 694 to 619 ms |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

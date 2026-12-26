@@ -1917,20 +1917,6 @@ void RenderingDeviceDriverWebGPU::swap_chain_free(SwapChainID p_swap_chain) {
 #include <wasm_simd128.h>
 #endif
 
-
-static const char *memmem_compat(const char *p_haystack, size_t p_len, const char *p_needle, size_t p_needle_len) {
-	if (p_needle_len > p_len) {
-		return nullptr;
-	}
-	for (size_t i = 0; i + p_needle_len <= p_len; i++) {
-		if (memcmp(p_haystack + i, p_needle, p_needle_len) == 0) {
-			return p_haystack + i;
-		}
-	}
-	return nullptr;
-}
-
-
 static WGPUTextureViewDimension _texture_type_to_wgpu_view_dimension(RenderingDeviceCommons::TextureType p_type);
 static bool _is_depth_stencil_format(RenderingDeviceCommons::DataFormat p_format);
 
@@ -4550,9 +4536,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 	// samplers and depth textures need matching layout entry types.
 	HashSet<uint64_t> comparison_sampler_bindings;
 	HashSet<uint64_t> depth_texture_bindings;
-	HashMap<String, uint64_t> depth_texture_names;
-	HashMap<String, uint64_t> plain_sampler_names;
-	HashMap<String, uint64_t> texture_names;
+	LocalVector<uint64_t> shadow_atlases;
 	LocalVector<Pair<uint64_t, uint64_t>> static_texture_sampler_pairs;
 	// Storage texture <format, access> parsed from the WGSL declarations;
 	// reflection can lack the format (format-less writeonly GLSL images).
@@ -4574,301 +4558,37 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 	// read-write (invalid with Vertex visibility in WebGPU).
 	HashMap<uint64_t, bool> storage_buffer_read_write;
 
-	// Shader modules from the container's WGSL.
+	const RenderingShaderContainerWebGPU *webgpu_container = Object::cast_to<RenderingShaderContainerWebGPU>(p_shader_container.ptr());
 	for (int64_t i = 0; i < p_shader_container->shaders.size(); i++) {
 		const RenderingShaderContainer::Shader &stage = p_shader_container->shaders[i];
-		const uint8_t *code_ptr = stage.code_compressed_bytes.ptr();
-		uint32_t code_compressed_size = stage.code_compressed_bytes.size();
-		uint32_t code_decompressed_size = stage.code_decompressed_size;
-		uint32_t code_compression_flags = stage.code_compression_flags;
+		ShaderInfo::StageCode code;
+		code.bytes = stage.code_compressed_bytes;
+		code.size = stage.code_decompressed_size;
+		code.compression_flags = stage.code_compression_flags;
+		WebGPUShaderInterface facts;
 		// Devices with the subgroups feature take the stage's native wave-op
 		// translation when the bake produced one (same bindings, real wave
 		// coherence in the clustered light loop).
-		const RenderingShaderContainerWebGPU *webgpu_container = Object::cast_to<RenderingShaderContainerWebGPU>(p_shader_container.ptr());
 		if (device_has_subgroups && webgpu_container != nullptr && i < webgpu_container->native_shaders.size() && webgpu_container->native_shaders[i].code_decompressed_size > 0) {
 			const RenderingShaderContainerWebGPU::NativeShader &native = webgpu_container->native_shaders[i];
-			code_ptr = native.code_compressed_bytes.ptr();
-			code_compressed_size = native.code_compressed_bytes.size();
-			code_decompressed_size = native.code_decompressed_size;
-			code_compression_flags = native.code_compression_flags;
+			code.bytes = native.code_compressed_bytes;
+			code.size = native.code_decompressed_size;
+			code.compression_flags = native.code_compression_flags;
 			native_modules++;
+		} else if (native_modules == 0 && webgpu_container != nullptr && i < webgpu_container->interfaces.size()) {
+			// Not after a native translation, which its hash does not cover.
+			facts = webgpu_container->interfaces[i];
 		}
-		Vector<uint8_t> wgsl;
-		wgsl.resize(code_decompressed_size + 1);
-		if (!_decompress_wgsl(code_ptr, code_compressed_size, code_compression_flags, wgsl.ptrw(), code_decompressed_size)) {
-			shader_free(ShaderID(shader));
-			ERR_FAIL_V_MSG(ShaderID(), vformat("Failed to decompress WGSL for stage #%d.", i));
-		}
-		wgsl.ptrw()[code_decompressed_size] = 0;
-		if (stage.shader_stage == SHADER_STAGE_VERTEX || stage.shader_stage == SHADER_STAGE_FRAGMENT) {
-			const int values = RenderingShaderContainerWebGPU::count_inter_stage_values((const char *)wgsl.ptr());
-			shader->over_inter_stage_limit = shader->over_inter_stage_limit || values > (int)device_limits.maxInterStageShaderVariables;
-		}
-		{
-			// Attribute order varies (@group @binding or @binding @group);
-			// pair each @binding with the nearest @group either side.
-			const char *text = (const char *)wgsl.ptr();
-			const char *cursor = text;
-			while ((cursor = strstr(cursor, "@binding(")) != nullptr) {
-				const uint32_t binding = (uint32_t)atoi(cursor + 9);
-				const char *group_str = nullptr;
-				for (const char *back = cursor - 1; back >= text && cursor - back < 40; back--) {
-					if (strncmp(back, "@group(", 7) == 0) {
-						group_str = back;
-						break;
-					}
-				}
-				if (group_str == nullptr) {
-					const char *forward = strstr(cursor, "@group(");
-					if (forward != nullptr && forward - cursor < 40) {
-						group_str = forward;
-					}
-				}
-				if (group_str != nullptr) {
-					const uint32_t group = (uint32_t)atoi(group_str + 7);
-					const uint64_t key = ((uint64_t)group << 32) | binding;
-					stage_bindings[stage.shader_stage].insert(key);
-					const char *decl_end = strchr(cursor, ';');
-					if (decl_end != nullptr && decl_end - cursor < 200) {
-						const size_t decl_len = decl_end - cursor;
-						String var_name;
-						// Search only this declaration. A missing storage qualifier
-						// must not scan the rest of a large scene shader per binding.
-						const char *var_kw = memmem_compat(cursor, decl_len, "var", 3);
-						if (var_kw != nullptr && var_kw < decl_end) {
-							const char *name_start = var_kw + 3;
-							if (*name_start == '<') { // var<...> qualifier.
-								while (name_start < decl_end && *name_start != '>') {
-									name_start++;
-								}
-								name_start = name_start < decl_end ? name_start + 1 : decl_end;
-							}
-							while (name_start < decl_end && (*name_start == ' ' || *name_start == 9)) {
-								name_start++;
-							}
-							const char *name_end = name_start;
-							while (name_end < decl_end && (is_ascii_alphanumeric_char(*name_end) || *name_end == '_')) {
-								name_end++;
-							}
-							if (name_end > name_start) {
-								var_name = String::utf8(name_start, name_end - name_start);
-							}
-						}
-						if (memmem_compat(cursor, decl_len, "_multisampled_", 14)) {
-							multisampled_texture_bindings.insert(key);
-						}
-						const char *buffer_kw = memmem_compat(cursor, decl_len, "var<storage", 11);
-						if (buffer_kw != nullptr && buffer_kw < decl_end) {
-							const bool rw = memmem_compat(buffer_kw, decl_end - buffer_kw, "read_write", 10);
-							bool *existing = storage_buffer_read_write.getptr(key);
-							if (existing != nullptr) {
-								*existing = *existing || rw;
-							} else {
-								storage_buffer_read_write.insert(key, rw);
-							}
-						}
-						const char *storage_kw = memmem_compat(cursor, decl_len, "texture_storage_", 16);
-						if (storage_kw != nullptr && storage_kw < decl_end) {
-							const char *lt = strchr(storage_kw, '<');
-							const char *gt = lt != nullptr ? strchr(lt, '>') : nullptr;
-							if (gt != nullptr && gt < decl_end) {
-								const Vector<String> params = String::utf8(lt + 1, gt - lt - 1).split(",");
-								if (params.size() == 2) {
-									const WGPUTextureFormat decl_format = _wgsl_storage_format_to_wgpu(params[0].strip_edges());
-									const String access = params[1].strip_edges();
-									const WGPUStorageTextureAccess decl_access = access == "write" ? WGPUStorageTextureAccess_WriteOnly : (access == "read_write" ? WGPUStorageTextureAccess_ReadWrite : WGPUStorageTextureAccess_ReadOnly);
-									if (decl_format != WGPUTextureFormat_Undefined) {
-										storage_texture_decls.insert(key, Pair<WGPUTextureFormat, WGPUStorageTextureAccess>(decl_format, decl_access));
-										// Tier-gated declarations: the bake ships them for
-										// every device (valid WGSL text), but creating the
-										// module on a device without the format tier would
-										// print a Dawn validation error. Fail the variant
-										// cleanly instead - the engine treats a null variant
-										// exactly like a bake hole and takes the fallback
-										// path its capability probes select anyway.
-										if (!_wgpu_storage_decl_supported_by_device(decl_format, decl_access)) {
-											print_verbose(vformat("WebGPU: shader '%s' declares storage format/access beyond this device's texture format tiers; variant left empty.", String::utf8(shader->name.get_data())));
-											shader_free(ShaderID(shader));
-											return ShaderID();
-										}
-									}
-								}
-							}
-						}
-						if (memmem_compat(cursor, decl_len, "sampler_comparison", 18)) {
-							comparison_sampler_bindings.insert(key);
-						} else if (memmem_compat(cursor, decl_len, "texture_depth_", 14)) {
-							depth_texture_bindings.insert(key);
-							if (!var_name.is_empty()) {
-								depth_texture_names.insert(var_name, key);
-								texture_names.insert(var_name, key);
-							}
-						} else if (memmem_compat(cursor, decl_len, ": texture_", 10) && (storage_kw == nullptr || storage_kw >= decl_end)) {
-							if (!var_name.is_empty()) {
-								texture_names.insert(var_name, key);
-							}
-							// Component type: texture_2d<f32|u32|i32> etc.
-							const char *lt = (const char *)memchr(cursor, '<', decl_len);
-							if (lt != nullptr) {
-								if (strncmp(lt + 1, "u32", 3) == 0) {
-									sampled_texture_decls.insert(key, WGPUTextureSampleType_Uint);
-								} else if (strncmp(lt + 1, "i32", 3) == 0) {
-									sampled_texture_decls.insert(key, WGPUTextureSampleType_Sint);
-								} else if (strncmp(lt + 1, "f32", 3) == 0) {
-									sampled_texture_decls.insert(key, WGPUTextureSampleType_Float);
-								}
-							}
-						} else if (memmem_compat(cursor, decl_len, ": sampler", 9)) {
-							if (!var_name.is_empty()) {
-								plain_sampler_names.insert(var_name, key);
-							}
-						}
-					}
-				}
-				cursor += 9;
+		if (!facts.valid) {
+			Vector<uint8_t> wgsl;
+			if (!_get_wgsl(code, wgsl)) {
+				shader_free(ShaderID(shader));
+				ERR_FAIL_V_MSG(ShaderID(), vformat("Failed to decompress WGSL for stage #%d.", i));
 			}
+			facts = WebGPUShaderInterface::read(wgsl.ptr(), wgsl.size(), stage.shader_stage, shader->source_hash);
 		}
-		{
-			// Tint keeps an @id override only in stages that use it; record
-			// per module so pipeline constants can be filtered per stage.
-			shader->module_override_ids.resize(shader->module_override_ids.size() + 1);
-			HashSet<uint32_t> &module_ids = shader->module_override_ids[shader->module_override_ids.size() - 1];
-			const char *ov = (const char *)wgsl.ptr();
-			while ((ov = strstr(ov, "@id(")) != nullptr) {
-				module_ids.insert((uint32_t)atoi(ov + 4));
-				ov += 4;
-			}
-		}
-		{
-			// WebGPU cannot pair depth textures with filtering samplers.
-			// Find textureSample*/textureGather calls that statically pair a
-			// depth texture with a plain sampler; those sampler slots become
-			// NonFiltering and get a substitute nearest sampler at bind time.
-			// The texture can also be a parameter of the function around the
-			// call: its declared type tells then.
-			const char *scan_text = (const char *)wgsl.ptr();
-			const char *function = nullptr;
-			const char *next_function = strstr(scan_text, "\nfn ");
-			const char *call = strstr(scan_text, "textureSample");
-			while (call != nullptr) {
-				while (next_function != nullptr && next_function < call) {
-					function = next_function;
-					next_function = strstr(next_function + 4, "\nfn ");
-				}
-				const char *p = call + 13;
-				const bool is_compare = strncmp(p, "Compare", 7) == 0;
-				while (*p != 0 && *p != '(') {
-					p++;
-				}
-				if (*p != '(' || is_compare) {
-					call = strstr(p, "textureSample");
-					continue;
-				}
-				p++;
-				const char *a1_start = p;
-				while (*p != 0 && *p != ',' && *p != ')') {
-					p++;
-				}
-				if (*p != ',') {
-					call = strstr(p, "textureSample");
-					continue;
-				}
-				String a1 = String::utf8(a1_start, p - a1_start).strip_edges();
-				p++;
-				const char *a2_start = p;
-				while (*p != 0 && *p != ',' && *p != ')') {
-					p++;
-				}
-				String a2 = String::utf8(a2_start, p - a2_start).strip_edges();
-				if (texture_names.has(a1) && plain_sampler_names.has(a2)) {
-					static_texture_sampler_pairs.push_back(Pair<uint64_t, uint64_t>(texture_names[a1], plain_sampler_names[a2]));
-				} else if (function != nullptr && plain_sampler_names.has(a2)) {
-					const char *body = strchr(function, '{');
-					const CharString parameter = (a1 + " : texture_depth").utf8();
-					const char *declared = body != nullptr ? memmem_compat(function, body - function, parameter.get_data(), parameter.length()) : nullptr;
-					if (declared != nullptr && (declared[-1] == '(' || declared[-1] == ' ')) {
-						shader->nonfiltering_samplers.insert(plain_sampler_names[a2]);
-					}
-				}
-				call = strstr(p, "textureSample");
-			}
-			// A texture slot is load-only when every occurrence of its
-			// identifier is either the declaration or directly inside
-			// textureLoad(...). Anything else — a sample call, or being
-			// passed to a helper function that may sample it — disqualifies
-			// the slot (Dawn validates texture/sampler pairings statically
-			// through calls).
-			// One pass over the identifiers: a scene shader is hundreds of
-			// kilobytes with dozens of textures, and searching it once per
-			// name was a good part of the time to load a shader.
-			{
-				struct TextureName {
-					const char *text;
-					uint32_t length;
-					uint64_t key;
-				};
-				LocalVector<CharString> name_storage;
-				LocalVector<TextureName> names;
-				name_storage.resize(texture_names.size());
-				// Which lengths a name starting with this character can have
-				// (bit 63: 63 or longer).
-				uint64_t lengths_by_first[128] = {};
-				for (const KeyValue<String, uint64_t> &tn : texture_names) {
-					if (filter_used_texture_keys.has(tn.value)) {
-						continue;
-					}
-					CharString &name = name_storage[names.size()];
-					name = tn.key.utf8();
-					const uint32_t length = name.length();
-					names.push_back({ name.get_data(), length, tn.value });
-					lengths_by_first[(uint8_t)name[0] & 127] |= uint64_t(1) << MIN(length, 63u);
-				}
-				const char *p = scan_text;
-				while (*p != 0 && !names.is_empty()) {
-					if (!is_ascii_alphanumeric_char(*p) && *p != '_') {
-						p++;
-						continue;
-					}
-					const char *start = p;
-					while (is_ascii_alphanumeric_char(*p) || *p == '_') {
-						p++;
-					}
-					const uint32_t length = p - start;
-					if (!(lengths_by_first[(uint8_t)*start & 127] & (uint64_t(1) << MIN(length, 63u)))) {
-						continue;
-					}
-					for (uint32_t n = 0; n < names.size(); n++) {
-						if (names[n].length != length || memcmp(names[n].text, start, length) != 0) {
-							continue;
-						}
-						const char *colon = p;
-						while (*colon == ' ') {
-							colon++;
-						}
-						if (*colon == ':') {
-							break; // Declaration site.
-						}
-						const char *lp = start;
-						while (lp > scan_text && lp[-1] == ' ') {
-							lp--;
-						}
-						if (lp > scan_text && lp[-1] == '(') {
-							lp--;
-							while (lp > scan_text && lp[-1] == ' ') {
-								lp--;
-							}
-							if (lp - scan_text >= 11 && strncmp(lp - 11, "textureLoad", 11) == 0) {
-								break;
-							}
-						}
-						filter_used_texture_keys.insert(names[n].key);
-						names.remove_at_unordered(n);
-						break;
-					}
-				}
-			}
-		}
-		if (!device_has_shader_f16 && strstr((const char *)wgsl.ptr(), "enable f16;") != nullptr) {
+
+		if (facts.uses_f16 && !device_has_shader_f16) {
 			// Without the shader-f16 device feature, a module that enables
 			// it would be an error object that poisons every frame command
 			// buffer it touches. Fail cleanly instead. (Reachable only if
@@ -4876,24 +4596,88 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 			shader_free(ShaderID(shader));
 			ERR_FAIL_V_MSG(ShaderID(), "Shader requires f16, which the WebGPU device does not have enabled.");
 		}
+		if (stage.shader_stage == SHADER_STAGE_VERTEX || stage.shader_stage == SHADER_STAGE_FRAGMENT) {
+			shader->over_inter_stage_limit = shader->over_inter_stage_limit || facts.inter_stage_values > device_limits.maxInterStageShaderVariables;
+		}
+		const auto key_of = [&](uint32_t p_index) {
+			return ((uint64_t)facts.bindings[p_index].group << 32) | facts.bindings[p_index].binding;
+		};
+		for (uint32_t b = 0; b < facts.bindings.size(); b++) {
+			const WebGPUShaderInterface::Binding &declared = facts.bindings[b];
+			const uint32_t flags = declared.flags;
+			const uint64_t key = key_of(b);
+			stage_bindings[stage.shader_stage].insert(key);
+			if (flags & WebGPUShaderInterface::BINDING_MULTISAMPLED) {
+				multisampled_texture_bindings.insert(key);
+			}
+			if (flags & WebGPUShaderInterface::BINDING_STORAGE_BUFFER) {
+				const bool *existing = storage_buffer_read_write.getptr(key);
+				storage_buffer_read_write.insert(key, (existing != nullptr && *existing) || (flags & WebGPUShaderInterface::BINDING_READ_WRITE));
+			}
+			if (flags & WebGPUShaderInterface::BINDING_STORAGE_TEXTURE) {
+				const WGPUTextureFormat decl_format = _wgsl_storage_format_to_wgpu(declared.storage_format);
+				const WGPUStorageTextureAccess decl_access = (flags & WebGPUShaderInterface::BINDING_WRITE_ONLY) ? WGPUStorageTextureAccess_WriteOnly : ((flags & WebGPUShaderInterface::BINDING_READ_WRITE) ? WGPUStorageTextureAccess_ReadWrite : WGPUStorageTextureAccess_ReadOnly);
+				if (decl_format != WGPUTextureFormat_Undefined) {
+					storage_texture_decls.insert(key, Pair<WGPUTextureFormat, WGPUStorageTextureAccess>(decl_format, decl_access));
+					// Tier-gated declarations: the bake ships them for
+					// every device (valid WGSL text), but creating the
+					// module on a device without the format tier would
+					// print a Dawn validation error. Fail the variant
+					// cleanly instead - the engine treats a null variant
+					// exactly like a bake hole and takes the fallback
+					// path its capability probes select anyway.
+					if (!_wgpu_storage_decl_supported_by_device(decl_format, decl_access)) {
+						print_verbose(vformat("WebGPU: shader '%s' declares storage format/access beyond this device's texture format tiers; variant left empty.", String::utf8(shader->name.get_data())));
+						shader_free(ShaderID(shader));
+						return ShaderID();
+					}
+				}
+			}
+			if (flags & WebGPUShaderInterface::BINDING_COMPARISON_SAMPLER) {
+				comparison_sampler_bindings.insert(key);
+			}
+			if (flags & WebGPUShaderInterface::BINDING_DEPTH_TEXTURE) {
+				depth_texture_bindings.insert(key);
+			}
+			if (flags & WebGPUShaderInterface::BINDING_UINT_TEXTURE) {
+				sampled_texture_decls.insert(key, WGPUTextureSampleType_Uint);
+			} else if (flags & WebGPUShaderInterface::BINDING_SINT_TEXTURE) {
+				sampled_texture_decls.insert(key, WGPUTextureSampleType_Sint);
+			} else if (flags & WebGPUShaderInterface::BINDING_FLOAT_TEXTURE) {
+				sampled_texture_decls.insert(key, WGPUTextureSampleType_Float);
+			}
+			if (flags & WebGPUShaderInterface::BINDING_NOT_ONLY_LOADED) {
+				filter_used_texture_keys.insert(key);
+			}
+			if (flags & WebGPUShaderInterface::BINDING_SAMPLES_DEPTH) {
+				shader->nonfiltering_samplers.insert(key);
+			}
+			// The effects that sample the scene's depth buffer through a
+			// combined sampler (depth of field, subsurface scattering) call it
+			// source_depth.
+			if (flags & WebGPUShaderInterface::BINDING_SOURCE_DEPTH) {
+				shader->combined_depth_bindings.insert(key);
+			}
+			if (flags & WebGPUShaderInterface::BINDING_SHADOW_ATLAS) {
+				shadow_atlases.push_back(key);
+			}
+		}
+		for (const WebGPUShaderInterface::SampledPair &pair : facts.sampled_pairs) {
+			static_texture_sampler_pairs.push_back(Pair<uint64_t, uint64_t>(key_of(pair.texture), key_of(pair.sampler)));
+		}
+		shader->module_override_ids.resize(shader->module_override_ids.size() + 1);
+		for (const uint32_t &id : facts.override_ids) {
+			shader->module_override_ids[shader->module_override_ids.size() - 1].insert(id);
+		}
 
 		// The module is created the first time a pipeline needs it: each one
 		// costs the browser's GPU process about 3.4 MB (360 modules of
 		// Glowline's shaders: +1.2 GB), and the engine creates a shader for
 		// every variant whether or not anything draws with it.
-		wgsl.resize(code_decompressed_size);
-		shader->stage_wgsl.push_back(wgsl);
+		shader->stage_code.push_back(code);
 		shader->modules.push_back(nullptr);
 		shader->module_stages.push_back((ShaderStage)stage.shader_stage);
-		shader->source_hash = _fnv64_value(shader->source_hash == 0 ? 14695981039346656037ULL : shader->source_hash, (uint32_t)stage.shader_stage);
-		shader->source_hash = _fnv64(shader->source_hash, wgsl.ptr(), code_decompressed_size);
-	}
-
-	// The effects that sample the scene's depth buffer through a combined
-	// sampler (depth of field, subsurface scattering) call it source_depth;
-	// Tint names the texture half of the pair this way.
-	if (const uint64_t *source_depth = texture_names.getptr("source_depth_image")) {
-		shader->combined_depth_bindings.insert(*source_depth);
+		shader->source_hash = facts.source_hash;
 	}
 
 	// Float texture slots never used with a filtering call become
@@ -4928,11 +4712,10 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 		}
 		// Volumetric fog reads the shadow atlases without a comparison, so
 		// nothing in its WGSL says they are depth textures.
-		for (const char *atlas : { "shadow_atlas", "directional_shadow_atlas" }) {
-			const uint64_t *slot = texture_names.getptr(atlas);
-			if (slot != nullptr && !depth_texture_bindings.has(*slot)) {
-				depth_slots.insert(*slot);
-				shader->load_only_float_bindings.insert(*slot);
+		for (const uint64_t &slot : shadow_atlases) {
+			if (!depth_texture_bindings.has(slot)) {
+				depth_slots.insert(slot);
+				shader->load_only_float_bindings.insert(slot);
 			}
 		}
 		for (const Pair<uint64_t, uint64_t> &pair : static_texture_sampler_pairs) {
@@ -7481,6 +7264,15 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 	return hold;
 }
 
+bool RenderingDeviceDriverWebGPU::_get_wgsl(const ShaderInfo::StageCode &p_code, Vector<uint8_t> &r_wgsl) {
+	if (p_code.compression_flags == 0) {
+		r_wgsl = p_code.bytes; // As exports store it.
+		return (uint32_t)r_wgsl.size() == p_code.size;
+	}
+	r_wgsl.resize(p_code.size);
+	return _decompress_wgsl(p_code.bytes.ptr(), p_code.bytes.size(), p_code.compression_flags, r_wgsl.ptrw(), p_code.size);
+}
+
 bool RenderingDeviceDriverWebGPU::_ensure_shader_modules(const ShaderInfo *p_shader) {
 	if (p_shader->modules_created) {
 		return true;
@@ -7488,12 +7280,17 @@ bool RenderingDeviceDriverWebGPU::_ensure_shader_modules(const ShaderInfo *p_sha
 	if (p_shader->modules_failed) {
 		return false;
 	}
-	for (uint32_t i = 0; i < p_shader->stage_wgsl.size(); i++) {
+	for (uint32_t i = 0; i < p_shader->stage_code.size(); i++) {
 		if (p_shader->modules[i] != nullptr) {
 			continue;
 		}
+		Vector<uint8_t> wgsl;
+		if (!_get_wgsl(p_shader->stage_code[i], wgsl)) {
+			p_shader->modules_failed = true;
+			ERR_FAIL_V_MSG(false, vformat("Failed to decompress the WGSL of %s stage #%d.", p_shader->name.get_data(), i));
+		}
 		WGPUShaderSourceWGSL wgsl_source = WGPU_SHADER_SOURCE_WGSL_INIT;
-		wgsl_source.code = { (const char *)p_shader->stage_wgsl[i].ptr(), (size_t)p_shader->stage_wgsl[i].size() };
+		wgsl_source.code = { (const char *)wgsl.ptr(), (size_t)wgsl.size() };
 		WGPUShaderModuleDescriptor module_desc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
 		module_desc.nextInChain = &wgsl_source.chain;
 		p_shader->modules[i] = wgpuDeviceCreateShaderModule(device, &module_desc);

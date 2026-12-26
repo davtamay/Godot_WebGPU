@@ -154,7 +154,12 @@ private:
 		// them.
 		mutable LocalVector<WGPUShaderModule> modules;
 		// The WGSL of each stage, kept to create the modules from.
-		LocalVector<Vector<uint8_t>> stage_wgsl;
+		struct StageCode {
+			Vector<uint8_t> bytes;
+			uint32_t size = 0;
+			uint32_t compression_flags = 0;
+		};
+		LocalVector<StageCode> stage_code;
 		mutable bool modules_created = false;
 		mutable bool modules_failed = false;
 		LocalVector<ShaderStage> module_stages;
@@ -1043,6 +1048,7 @@ public:
 	bool _past_startup() const;
 	// Creates the shader's modules if nothing has yet. False if that failed.
 	bool _ensure_shader_modules(const ShaderInfo *p_shader);
+	bool _get_wgsl(const ShaderInfo::StageCode &p_code, Vector<uint8_t> &r_wgsl);
 	bool use_lazy_modules = true;
 	// Opt-in: compile each scene pipeline's twin for the other MSAA sample
 	// count in the background once the game is idle, so a settings change

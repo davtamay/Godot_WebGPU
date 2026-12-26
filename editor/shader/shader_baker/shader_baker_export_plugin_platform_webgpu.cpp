@@ -99,13 +99,6 @@ RenderingShaderContainerFormat *ShaderBakerExportPluginPlatformWebGPU::create_sh
 // The WebGPU driver keys a recorded pipeline (res://webgpu_pipelines.keys) on
 // a hash of its shader's WGSL, computed the same way here (see
 // RenderingDeviceDriverWebGPU::shader_create_from_container).
-static uint64_t _fnv64(uint64_t p_hash, const uint8_t *p_bytes, size_t p_size) {
-	for (size_t i = 0; i < p_size; i++) {
-		p_hash = (p_hash ^ p_bytes[i]) * 1099511628211ULL;
-	}
-	return p_hash;
-}
-
 static bool _parse_hex64(const String &p_text, uint64_t &r_value) {
 	if (p_text.is_empty() || p_text.length() > 16) {
 		return false;
@@ -568,17 +561,10 @@ void ShaderBakerExportPluginPlatformWebGPU::finish_bake(const Vector<PackedByteA
 			container.instantiate();
 			if (container->from_bytes(file.slice(offset, offset + variant_size))) {
 				uint64_t hash = 0;
-				Vector<uint8_t> wgsl;
 				bool ok = true;
-				for (const RenderingShaderContainer::Shader &stage : container->shaders) {
-					wgsl.resize(stage.code_decompressed_size);
-					if (!container->decompress_code(stage.code_compressed_bytes.ptr(), stage.code_compressed_bytes.size(), stage.code_compression_flags, wgsl.ptrw(), stage.code_decompressed_size)) {
-						ok = false;
-						break;
-					}
-					const uint32_t stage_value = stage.shader_stage;
-					hash = _fnv64(hash == 0 ? 14695981039346656037ULL : hash, (const uint8_t *)&stage_value, sizeof(stage_value));
-					hash = _fnv64(hash, wgsl.ptr(), wgsl.size());
+				for (int64_t i = 0; i < container->shaders.size(); i++) {
+					ok = ok && container->interfaces[i].valid;
+					hash = container->interfaces[i].source_hash;
 				}
 				if (ok) {
 					baked.insert(hash);
