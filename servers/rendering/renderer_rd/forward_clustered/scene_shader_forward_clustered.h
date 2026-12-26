@@ -162,6 +162,11 @@ public:
 		};
 
 		uint32_t packed_2;
+
+		// How vertex() finds an instance's transform and data.
+		uint32_t get_instance_layout() const {
+			return multimesh | multimesh_format_2d << 1 | multimesh_has_color << 2 | multimesh_has_custom_data << 3;
+		}
 	};
 
 	struct UbershaderConstants {

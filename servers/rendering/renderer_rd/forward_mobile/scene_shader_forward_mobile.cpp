@@ -470,7 +470,7 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 	surface_key.cull_mode = RD::POLYGON_CULL_MAX;
 	surface_key.shader_specialization = {};
 	surface_key.ubershader = false;
-	RD::get_singleton()->render_pipeline_set_surface_key(pipeline, (version.get_id() << 32) ^ surface_key.hash());
+	RD::get_singleton()->render_pipeline_set_surface_key(pipeline, (version.get_id() << 32) ^ surface_key.hash(), p_pipeline_key.shader_specialization.get_instance_layout());
 
 	pipeline_hash_map.add_compiled_pipeline(p_pipeline_key.hash(), pipeline);
 }

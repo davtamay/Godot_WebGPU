@@ -1319,10 +1319,10 @@ public:
 		const RenderPipeline *pipeline = render_pipeline_owner.get_or_null(p_pipeline);
 		return pipeline == nullptr || driver->render_pipeline_is_ready(pipeline->driver_id);
 	}
-	void render_pipeline_set_surface_key(RID p_pipeline, uint64_t p_key) {
+	void render_pipeline_set_surface_key(RID p_pipeline, uint64_t p_key, uint32_t p_instance_layout) {
 		const RenderPipeline *pipeline = render_pipeline_owner.get_or_null(p_pipeline);
 		if (pipeline != nullptr) {
-			driver->render_pipeline_set_surface_key(pipeline->driver_id, p_key);
+			driver->render_pipeline_set_surface_key(pipeline->driver_id, p_key, p_instance_layout);
 		}
 	}
 	// True when the driver would rather resolve multisampled images inside the

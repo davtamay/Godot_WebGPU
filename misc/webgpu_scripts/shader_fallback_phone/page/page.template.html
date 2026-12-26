@@ -41,9 +41,10 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 	const TOLERANCE = 45;
 	const DARK = 60; // The board behind the objects is black.
 	const GIVE_UP_MS = 60000;
+	const SETTLE_MS = 1500;
 	const $ = (id) => document.getElementById(id);
 
-	const run = { plan: null, steps: [], frames: [], errors: [], module: null, baseline: 0, last: 0, done: false, adapter: '', limit: 0 };
+	const run = { plan: null, places: [], steps: [], frames: [], errors: [], module: null, baseline: 0, last: 0, done: false, adapter: '', limit: 0 };
 
 	for (const level of ['error', 'warn']) {
 		const print = console[level].bind(console);
@@ -133,13 +134,21 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 
 	const distance = (a, b) => Math.max(...a.map((value, i) => Math.abs(value - b[i])));
 	function judge(step, color, time) {
-		if (step.appeared) {
-			step.color = color; // The last look, once it stands still.
+		if (!step.name) { // A place before its object: the board, or the old sky.
+			const dark = color[0] + color[1] + color[2] < DARK;
+			step.before = dark !== (step.index === run.places.length - 1) ? color : null;
 			return;
 		}
 		const dark = color[0] + color[1] + color[2] < DARK;
+		if (step.appeared) {
+			// Shown with something that was not its own, then taken away again.
+			step.vanished = step.vanished || (dark ? Math.round(time - step.appeared) : 0);
+			if (time - step.appeared < SETTLE_MS) {
+				step.color = color; // The last look before the next step changes the light.
+			}
+			return;
+		}
 		if (step.sky) {
-			step.before = step.before || color;
 			if (dark) {
 				step.black = step.black || time;
 			}
@@ -147,9 +156,7 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 				return;
 			}
 			step.blackMs = step.black ? Math.round(time - step.black) : 0;
-		} else if (dark || !step.board) {
-			// Only what replaces the black board is the object.
-			step.board = step.board || dark;
+		} else if (dark) {
 			return;
 		}
 		step.appeared = time;
@@ -165,7 +172,9 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 			return;
 		}
 		run.frames.push(performance.now());
-		const waiting = run.steps.filter((step) => !step.appeared || performance.now() - step.appeared < 1500);
+		const waiting = window.phoneTest.ready()
+			? run.steps
+			: run.places.filter((place) => !place.before);
 		if (frame && device && !reading && waiting.length) {
 			readPixels(waiting);
 		}
@@ -173,16 +182,18 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 
 	window.phoneTest = {
 		run,
+		ready: () => run.places.length > 0 && run.places.every((place) => place.before),
 		tell(message) {
 			if (message.event === 'plan') {
 				run.plan = message;
+				run.places = message.places.map((at, index) => ({ at, index }));
 				$('progress').hidden = true;
 				$('verdict').textContent = 'Measuring';
 				$('note').textContent = 'First the scene alone, then nine materials the export never saw.';
 			} else if (message.event === 'baseline') {
 				run.baseline = performance.now();
 			} else if (message.event === 'step') {
-				run.steps.push({ ...message, name: run.plan.steps[message.index], started: performance.now() });
+				run.steps.push({ ...run.places[message.index], ...message, name: run.plan.steps[message.index], started: performance.now() });
 			} else if (message.event === 'last') {
 				run.last = performance.now();
 			}
@@ -196,7 +207,7 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 	}
 	const longest = (values) => Math.round(Math.max(0, ...values));
 	const colorOf = (step) => COLORS[step.index];
-	const right = (step) => step.appeared && (!colorOf(step) || distance(step.color, colorOf(step)) <= TOLERANCE);
+	const right = (step) => step.appeared && !step.vanished && (!colorOf(step) || distance(step.color, colorOf(step)) <= TOLERANCE);
 
 	function render() {
 		$('steps').replaceChildren(...run.steps.map((step) => {
@@ -208,7 +219,7 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 			if (!step.appeared) {
 				result.textContent = run.done ? 'never appeared' : 'compiling';
 			} else if (run.done && !right(step)) {
-				result.textContent = `${wait}, wrong color`;
+				result.textContent = `${wait}, ${step.vanished ? 'then vanished' : 'wrong color'}`;
 			} else {
 				result.textContent = wait + (step.sky ? `, black for ${(step.blackMs / 1000).toFixed(2)} s` : '');
 			}
@@ -230,14 +241,14 @@ textarea { width: 100%; height: 120px; font: 13px/1.4 monospace; }
 		$('verdict').textContent = passed ? 'Passed' : 'Something is wrong';
 		$('verdict').className = passed ? 'good' : 'bad';
 		const source = run.module ? 'compiler downloaded (first visit)' : 'shaders came from the browser (repeat visit)';
-		$('note').textContent = `${passed ? 'Every material appeared with the right color and without an error' : `${wrong.length} of ${run.steps.length} materials wrong, ${run.errors.length} errors`}; ${source}. Longest pause ${longest(busy)} ms while shaders arrived, ${longest(calm)} ms before.`;
+		$('note').textContent = `${passed ? 'Every material appeared once, with the right color and without an error' : `${wrong.length} of ${run.steps.length} materials wrong, ${run.errors.length} errors`}; ${source}. Longest pause ${longest(busy)} ms while shaders arrived, ${longest(calm)} ms before.`;
 		const lines = [
 			`Shader fallback phone test: ${passed ? 'PASSED' : 'FAILED'}`,
 			`engine ENGINE_COMMIT, renderer ${run.plan.renderer}, ${source}${run.module ? `, ${run.module.ms} ms, HTTP ${run.module.status}` : ''}`,
 			navigator.userAgent,
 			`adapter ${run.adapter}, varyings ${run.limit}, canvas ${$('canvas').width}x${$('canvas').height}`,
 			`frame ${median.toFixed(1)} ms median, longest ${longest(calm)} ms before, ${longest(busy)} ms during; frames over 50 ms: ${calm.filter((gap) => gap > 50).length} before, ${busy.filter((gap) => gap > 50).length} during`,
-			...run.steps.map((step) => `${step.index + 1}. ${step.name}: ${step.appeared ? `${Math.round(step.appeared - step.started)} ms` : 'NEVER'}, color ${step.color || '-'}${right(step) ? '' : ` (expected ${colorOf(step)})`}, longest pause ${longest(gaps(step.started - 50, (step.appeared || end) + 500))} ms${step.sky ? `, black ${step.blackMs} ms` : ''}`),
+			...run.steps.map((step) => `${step.index + 1}. ${step.name}: ${step.appeared ? `${Math.round(step.appeared - step.started)} ms` : 'NEVER'}, color ${step.color || '-'}${step.vanished ? `, VANISHED after ${step.vanished} ms` : right(step) ? '' : ` (expected ${colorOf(step)})`}, longest pause ${longest(gaps(step.started - 50, (step.appeared || end) + 500))} ms${step.sky ? `, black ${step.blackMs} ms` : ''}`),
 			`errors: ${run.errors.length}`, ...run.errors.slice(0, 20),
 		];
 		$('text').value = lines.join('\n');

@@ -34,9 +34,12 @@
 
 #ifdef WEBGPU_ENABLED
 
+#include "rendering_device_driver_webgpu.h"
 #include "runtime_shaders_webgpu.h"
 #include "shader_sources_webgpu.h"
 
+#include "core/os/os.h"
+#include "core/templates/local_vector.h"
 #include "core/templates/safe_refcount.h"
 #include "servers/rendering/renderer_rd/shader_rd.h"
 #include "servers/rendering/shader_include_db.h"
@@ -47,7 +50,15 @@ struct LateRequest {
 	RID version;
 	int variant = 0;
 };
+
+struct HeldResult {
+	WebGPURuntimeShaders::Result result;
+	uint64_t since_usec = 0;
+};
 } // namespace
+
+// How long a finished shader waits for background compiles to end.
+static constexpr uint64_t MAX_HOLD_USEC = 10000000;
 
 // The variants being compiled at run time, by the number they were asked for.
 static HashMap<uint64_t, LateRequest> late_requests;
@@ -225,21 +236,46 @@ bool ShaderRD::has_late_requests() {
 }
 
 HashMap<ShaderRD::ShaderVersionPair, bool> ShaderRD::take_late_variants() {
+	// The pipelines of a sky, fog or particle shader compile synchronously
+	// when they are first bound. Next to background compiles that can lose the
+	// device on some phones (see RenderingDeviceDriverWebGPU::
+	// _request_background_compile), and here it is this code that picks the
+	// moment. So these wait until no background compile runs. Other materials'
+	// pipelines compile in the background themselves. Only the render thread
+	// comes here.
+	static LocalVector<HeldResult> held;
+
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	WebGPURuntimeShaders::Result taken;
+	while (WebGPURuntimeShaders::take_result(taken)) {
+		held.push_back({ taken, now });
+	}
+
+	const bool compiling = RenderingDeviceDriverWebGPU::has_background_compiles();
 	HashMap<ShaderVersionPair, bool> changed;
-	WebGPURuntimeShaders::Result result;
-	while (WebGPURuntimeShaders::take_result(result)) {
+	for (uint32_t i = 0; i < held.size();) {
 		LateRequest request;
 		{
 			MutexLock lock(late_requests_mutex);
-			HashMap<uint64_t, LateRequest>::Iterator found = late_requests.find(result.id);
+			HashMap<uint64_t, LateRequest>::Iterator found = late_requests.find(held[i].result.id);
 			if (!found) {
-				continue; // The version was freed or changed meanwhile.
+				held.remove_at(i); // The version was freed or changed meanwhile.
+				continue;
 			}
 			request = found->value;
-			late_requests.remove(found);
-			late_request_count.set(late_requests.size());
 		}
 		Version *version = request.shader->version_owner.get_or_null(request.version);
+		if (version != nullptr && version->embedded && compiling && now - held[i].since_usec < MAX_HOLD_USEC) {
+			i++;
+			continue;
+		}
+		const WebGPURuntimeShaders::Result result = held[i].result;
+		held.remove_at(i);
+		{
+			MutexLock lock(late_requests_mutex);
+			late_requests.erase(result.id);
+			late_request_count.set(late_requests.size());
+		}
 		ERR_CONTINUE(version == nullptr);
 
 		MutexLock lock(*version->mutex);

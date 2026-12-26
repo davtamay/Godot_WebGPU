@@ -226,6 +226,8 @@ static const uint64_t TRANSFER_QUEUE_TOKEN_ID = 2;
 // Warm compiles handed to createRenderPipelineAsync/createComputePipelineAsync
 // whose callbacks have not fired yet (main-thread only - no atomics needed).
 static uint32_t g_warm_inflight = 0;
+// The same at the end of the last frame, for the render thread.
+static std::atomic<bool> g_has_background_compiles = false;
 // The subset of those started from the recorded pipeline list.
 static uint32_t g_replay_inflight = 0;
 // Frame hold (see wants_frame_hold): on when the recorded list loaded.
@@ -667,6 +669,7 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 	// browser for background compilation (runs on the main thread, where
 	// the spontaneous completion callbacks also fire).
 	_pump_pipeline_warm_queue();
+	g_has_background_compiles = g_warm_inflight > 0;
 #ifdef WEBGPU_MISSED_SHADERS_ENABLED
 	WebGPUMissedShaders::flush();
 #endif
@@ -7014,6 +7017,7 @@ bool RenderingDeviceDriverWebGPU::_pipeline_family(PipelineInfo *p_pipeline) {
 				VectorView<int32_t>(p_pipeline->render_color_attachments.ptr(), p_pipeline->render_color_attachments.size()),
 				p_pipeline->render_dynamic_state, p_pipeline->render_pass, p_pipeline->render_subpass,
 				VectorView<PipelineSpecializationConstant>((const PipelineSpecializationConstant *)nullptr, 0), nullptr, &p_pipeline->family, nullptr, &p_pipeline->targets);
+		p_pipeline->family = _fnv64_value(p_pipeline->family, p_pipeline->instance_layout.load());
 		p_pipeline->family_valid = true;
 	}
 	return true;
@@ -7058,8 +7062,9 @@ bool RenderingDeviceDriverWebGPU::render_pipeline_is_ready(PipelineID p_pipeline
 	return !g_compile_skip_enabled || pipeline->render_pipeline != nullptr || pipeline->render_failed || !pipeline->render_pending;
 }
 
-void RenderingDeviceDriverWebGPU::render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {
+void RenderingDeviceDriverWebGPU::render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key, uint32_t p_instance_layout) {
 	((PipelineInfo *)p_pipeline.id)->surface_key = p_key;
+	((PipelineInfo *)p_pipeline.id)->instance_layout = p_instance_layout;
 }
 
 bool RenderingDeviceDriverWebGPU::_defers_fallbacks() const {
@@ -7353,6 +7358,10 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 		last_reported_pending = pending;
 		godot_js_webgpu_report_warm_pending(pending);
 	}
+}
+
+bool RenderingDeviceDriverWebGPU::has_background_compiles() {
+	return g_has_background_compiles;
 }
 
 bool RenderingDeviceDriverWebGPU::wants_frame_hold() {

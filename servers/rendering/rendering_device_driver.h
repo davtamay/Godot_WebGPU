@@ -757,7 +757,10 @@ public:
 
 	// Pipelines with the same key draw the same surfaces: the ones with the
 	// scene's settings compiled in, and the ubershader that stands in for them.
-	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {}
+	// Only pipelines with the same instance layout can stand in for each other:
+	// one made for plain meshes draws every instance of a multimesh or particle
+	// system at the node itself.
+	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key, uint32_t p_instance_layout) {}
 
 	/*****************/
 	/**** COMPUTE ****/
