@@ -12,6 +12,8 @@ is for, how to run it, results and lessons: `docs/webgpu-metahuman-benchmark.md`
 | `curvature.py` | Adds the vertex color `skin.gdshader` needs |
 | `rim_shadow.py` | Then puts the shadow of the light behind him into its green |
 | `hollows.py` | Then puts how open the skin is into its blue. Without it the skin stays dark |
+| `neck_inset.py` | Then marks jaw and neck in its alpha, which lie under the skin in the shadow map. Without it strips of shadow slide over the neck |
+| `neck_smooth.py` | Smooths the normal map on the neck, where it is stretched |
 | `playcanvas_model.py` | Makes PlayCanvas's `character.bin`, skin and eyes from the finished Godot project |
 | `results.json` | Every published number, with what was in the browser's cache |
 

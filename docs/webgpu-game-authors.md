@@ -277,8 +277,15 @@ Shadows that still come and go while a face moves, at any resolution, have other
   leaves ragged holes where a chin nears the neck. Too little draws stripes where the
   light grazes the skin, since a wide filter compares with the slope beside the point: at
   0.12 the MetaHuman grew gills below the ear when he turned away. No value cures both.
-  Fade the light out where it grazes, in the material's `light()`, and take a middle one
-  (0.3 there): both flaws sit where that light should hardly reach.
+  Take a middle one (0.3 there), fade the light out where it grazes, in the material's
+  `light()`, and see the next point.
+- Two parts of one body nearly touch, as a jaw and a neck do. Thin strips then lie on the
+  neck and slide as the head turns, like fish scales, and they come from the jaw. Move the
+  caster, not the light: in `vertex()`, with `IN_SHADOW_PASS`, push the vertices of both
+  parts a few millimetres in along the normal (`shadow_inset` in the benchmark's
+  `skin.gdshader`, 6 mm). `neck_inset.py` marks them in the alpha of the vertex color, so
+  ears, lids and nose keep their shadows. To find the part that casts a flaw, switch
+  `cast_shadow` off for one mesh at a time, then inset one part at a time.
 - The depth is too coarse. A spotlight's map starts 2.5 cm from the lamp, so 16 bits leave
   steps of 4 mm at 2.6 m. Turn `atlas_16_bits` off and halve the `shadow_bias`.
 - The animation jerks. A clip with 15 poses a second, blended in straight lines, changes the
@@ -302,6 +309,7 @@ Skin that looks like ridges or scales along the edge of the light has other caus
   the smooth normal and takes none of the values a phone can pass between the stages.
 - Detail painted at one size on a map that is stretched in places, such as on a neck. Size
   and point it by the surface instead (`stubble.py`).
+- The normal map itself, where it is stretched. Smooth it there (`neck_smooth.py`).
 
 A light from behind that only draws a rim can have its shadow baked into a vertex color
 (`misc/webgpu_scripts/metahuman_benchmark/rim_shadow.py`).
