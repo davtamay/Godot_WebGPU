@@ -631,7 +631,8 @@ void LightStorage::_update_positional_shadow_types() {
 		few_omni_lights.in_scene += light_instance->light_type == RSE::LIGHT_OMNI;
 		few_spot_lights.in_scene += light_instance->light_type == RSE::LIGHT_SPOT;
 		if (light != nullptr && (light_instance->light_type == RSE::LIGHT_OMNI || light_instance->light_type == RSE::LIGHT_SPOT)) {
-			scene_has_only_plain_lights &= light->param[RSE::LIGHT_PARAM_ATTENUATION] == 1.0f && light->cull_mask == 0xFFFFFFFF && light->bake_mode != RSE::LIGHT_BAKE_STATIC;
+			const float attenuation = light->param[RSE::LIGHT_PARAM_ATTENUATION];
+			scene_has_only_plain_lights &= (attenuation == 1.0f || attenuation == 2.0f) && light->cull_mask == 0xFFFFFFFF && light->bake_mode != RSE::LIGHT_BAKE_STATIC;
 		}
 		if (light == nullptr || !light->shadow) {
 			continue;

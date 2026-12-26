@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, depth_draw_never, diffuse_burley, specular_schlick_ggx;
+render_mode cull_disabled, depth_draw_never, diffuse_burley, specular_schlick_ggx, vertex_lighting;
 
 // Fine hair (brows, lashes, moustache), blended so single hairs stay soft. The map holds red = strand coverage, green = per-strand seed, blue = depth.
 uniform sampler2D strands : filter_linear_mipmap_anisotropic, repeat_disable;
@@ -26,6 +26,5 @@ void fragment() {
 	NORMAL = normalize(NORMAL * (FRONT_FACING ? 1.0 : -1.0));
 	ROUGHNESS = gloss;
 	SPECULAR = 0.15;
-	ANISOTROPY = 0.7;
 	BACKLIGHT = color * backlight;
 }

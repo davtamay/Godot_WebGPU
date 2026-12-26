@@ -45,6 +45,9 @@ func _run() -> void:
 	view.hold(VIEW_YAW, VIEW_DISTANCE)
 	viewport.scaling_3d_scale = SCALE
 	var changes := _changes()
+	# A phone starts fast and settles once it is warm.
+	_say("Warming up")
+	await get_tree().create_timer(10.0).timeout
 	var before := await _measure("")
 	for i in changes.size():
 		_say("Testing %d of %d" % [i + 1, changes.size()])
@@ -100,22 +103,24 @@ func _changes() -> Array[Array]:
 	var teal: Light3D = view.get_node("RimTeal")
 	var fine: Array[MeshInstance3D] = [brows, lashes, mustache]
 	return [
-		_swap("old hair", [hair], "old"),
+		_swap("hair edges lit per pixel", [hair], "pixel"),
 		_swap("hair without soft edges", [hair], "bare"),
-		_swap("old fine hair", fine, "old"),
-		_swap("fine hair lit per corner", fine, "vertex"),
+		_swap("fine hair lit per pixel", fine, "pixel"),
 		_toggle("no hair", [hair]),
 		_toggle("no fine hair", fine),
 		_toggle("no skin", [skin]),
 		_toggle("no teal light", [teal]),
-		["no teal shadow", func() -> void: teal.shadow_enabled = false, func() -> void: teal.shadow_enabled = true],
-		["no shadows", func() -> void:
-			teal.shadow_enabled = false
-			key.shadow_enabled = false, func() -> void:
-			teal.shadow_enabled = true
-			key.shadow_enabled = true],
-		["simple shadow edges", func() -> void: RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW),
-			func() -> void: RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)],
+		["no shadow", func() -> void: key.shadow_enabled = false, func() -> void: key.shadow_enabled = true],
+		["teal shadow computed", func() -> void: teal.shadow_enabled = true, func() -> void: teal.shadow_enabled = false],
+		["flickering shadow edges", func() -> void: RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW),
+			func() -> void: RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)],
+		["softer shadow edges", func() -> void: RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM),
+			func() -> void: RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)],
+		["small shadow map", func() -> void:
+			viewport.positional_shadow_atlas_size = 2048
+			viewport.set_positional_shadow_atlas_quadrant_subdiv(0, Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_4), func() -> void:
+			viewport.positional_shadow_atlas_size = 4096
+			viewport.set_positional_shadow_atlas_quadrant_subdiv(0, Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_1)],
 		["2 samples", func() -> void: viewport.msaa_3d = Viewport.MSAA_2X, func() -> void: viewport.msaa_3d = Viewport.MSAA_4X],
 		["1 sample", func() -> void: viewport.msaa_3d = Viewport.MSAA_DISABLED, func() -> void: viewport.msaa_3d = Viewport.MSAA_4X],
 	]

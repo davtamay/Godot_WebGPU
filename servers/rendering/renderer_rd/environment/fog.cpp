@@ -1083,7 +1083,7 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 	params.fog_frustum_size_end[1] = fog_far_size.y;
 
 	params.ambient_inject = RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_ambient_inject(p_settings.env) * RendererSceneRenderRD::get_singleton()->environment_get_ambient_light_energy(p_settings.env);
-	params.z_far = z_far;
+	params.z_far = p_settings.cluster_builder->get_cluster_z_far(); // Only used to find the depth slice.
 
 	params.fog_frustum_end = fog_end;
 

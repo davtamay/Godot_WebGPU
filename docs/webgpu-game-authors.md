@@ -137,6 +137,16 @@ that recorded it; a list from another build is missing every pipeline whose
 shader changed. When start-up ends, the console says how many scene pipelines
 the list was missing.
 
+Record every way the game draws its materials. The renderer prepares spare
+shaders for each material, for example one for the material without its
+lightmap. For materials the recording drew, the list marks the spares as
+`standby:` and the engine leaves them out, because each one compiled during
+play costs a phone a few frames. If the game then does something the
+recording did not show (it switches a `LightmapGI` off, or a moving object
+uses a material only seen on baked walls), that object is invisible until its
+shaders are ready, two seconds or more, and the console asks for a new
+recording. Deleting the `standby:` lines from the file brings the spares back.
+
 ### Graphics settings changed while shaders compile
 
 On some Android phones (seen on a Galaxy S25 Ultra, Adreno 830, Chrome 158)
@@ -221,6 +231,33 @@ Draw it in two passes instead:
 A blended material of mostly empty cards (brows, lashes) should `discard` below an alpha of
 0.04 as well: an invisible pixel costs as much light as a visible one. Both shaders are in
 `misc/webgpu_scripts/metahuman_benchmark/godot/mat`.
+
+## A sharp shadow for the one light that matters
+
+A spot or omni light gets a tile of the positional shadow atlas, not all of it. With the
+default settings the largest tile is a quarter of its width: 512 texels of a 2048 atlas,
+which is what phones get when asked for 2048. One spotlight on a whole person then spends
+6 mm per texel, and the shadow of a nose is smaller than that: it comes and goes in blobs as
+the head moves, which looks like flickering. More filtering does not help.
+
+For one or a few close-up lights set `atlas_quadrant_0_subdiv` to "1 Shadow" (half the
+atlas width for the most important light) and, if that is not enough, `atlas_size` to 4096,
+for phones too (`.web_android`, `.web_ios`). Keep the spot's angle as narrow as it can be.
+Shadows that still come and go while a face moves, at any resolution, have other causes:
+
+- The light only skims the skin. Where it is nearly parallel to a cheek, a turn of one
+  degree moves the shadow by centimetres. Turn the light 10 to 15 degrees towards the front.
+- The edge is too narrow. Take the medium `soft_shadow_filter_quality` with the light's
+  `shadow_blur` at 2: nine comparisons in a smooth filter, no noise.
+- The animation jerks. A clip with 15 poses a second, blended in straight lines, changes the
+  speed of the head at every pose. Set its tracks to cubic interpolation. On the MetaHuman
+  that made the largest jump in speed four times smaller.
+
+A light from behind that only draws a rim can have its shadow baked into a vertex color
+(`misc/webgpu_scripts/metahuman_benchmark/rim_shadow.py`).
+
+Hair edges and other fine blended strands can use `vertex_lighting`: up close, together with
+a cheaper shadow filter, it took the MetaHuman from 60-115 to 120 fps on a phone.
 
 ## Touch and mouse together
 

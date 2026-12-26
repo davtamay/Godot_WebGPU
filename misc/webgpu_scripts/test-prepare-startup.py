@@ -19,7 +19,7 @@ def recording(swap=False):
             'pls': [[{'g': 0}]], 'pipelines': [{'kind': 'compute', 'desc': {
                 'layout': {'p': 0}, 'compute': {'module': {'m': int(swap)}, 'constants': {'m': 7, 'p': 3, 'g': 8}}}}]}
     header = {'version': 1, 'engine': ENGINE, 'features': ['shader-f16'], 'canvas': 'bgra8unorm'}
-    return {'pack': json.dumps(header) + '\n' + json.dumps(body), 'keys': '# engine ' + ENGINE + '\n0123 abcd 00000001\n'}
+    return {'pack': json.dumps(header) + '\n' + json.dumps(body), 'keys': '# engine ' + ENGINE + '\n0123 abcd 00000001\nstandby:4567\n'}
 
 
 class Workflow(unittest.TestCase):
@@ -53,6 +53,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(len(body['pipelines']), 1)
         self.assertEqual(body['pipelines'][0]['desc']['compute']['constants'], {'m': 7, 'p': 3, 'g': 8})
         self.assertEqual(merged['keys'].count('0123'), 1)
+        self.assertEqual(merged['keys'].count('standby:4567'), 1)
         self.assertEqual(startup.merge_recordings([merged, merged], ENGINE), merged)
 
     def test_reject_incompatible_and_broken(self):

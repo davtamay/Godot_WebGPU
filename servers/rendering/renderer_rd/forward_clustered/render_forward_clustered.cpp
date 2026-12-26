@@ -856,6 +856,7 @@ uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render
 	// now do implementation UBO
 
 	scene_state.ubo.cluster_shift = Math::get_shift_from_power_of_2(p_render_data->cluster_size);
+	scene_state.ubo.cluster_z_far = current_cluster_builder ? current_cluster_builder->get_cluster_z_far() : p_render_data->scene_data->z_far;
 	scene_state.ubo.max_cluster_element_count_div_32 = p_render_data->cluster_max_elements / 32;
 	{
 		uint32_t cluster_screen_width = Math::division_round_up((uint32_t)p_screen_size.width, p_render_data->cluster_size);

@@ -757,6 +757,7 @@ public:
 
 	// Pipelines with the same key draw the same surfaces: the ones with the
 	// scene's settings compiled in, and the ubershader that stands in for them.
+	// The upper 32 bits name the material.
 	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {}
 
 	/*****************/

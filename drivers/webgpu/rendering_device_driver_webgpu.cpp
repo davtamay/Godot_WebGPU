@@ -6406,6 +6406,9 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 	}
 	if (record_pipelines && !pipeline->key_recorded) {
 		_record_pipeline_key(pipeline);
+		if (pipeline->shader->draws_skippable_while_compiling && !_is_scene_fallback(pipeline->shader)) {
+			_record_material(pipeline);
+		}
 	}
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
 	if (pipeline->render_depth_stencil.enable_stencil && cb_info->bound_stencil_reference != pipeline->render_depth_stencil.front_op.reference) {
@@ -7040,6 +7043,10 @@ void RenderingDeviceDriverWebGPU::_release_held_fallback(PipelineInfo *p_wanted)
 	for (uint32_t i = 0; surface != 0 && i < fallbacks_held.size(); i++) {
 		if (_pipeline_surface(fallbacks_held[i]) == surface) {
 			fallbacks_held[i]->fallback_released = true;
+			if (fallbacks_held[i]->fallback_standby && !fallback_standby_reported) {
+				fallback_standby_reported = true;
+				print_line("WebGPU: something is drawn in a way res://webgpu_pipelines.keys does not have (a recorded material without its lightmap, for example) and stays invisible until its shaders are compiled. Record a session that shows it (?recordpipelines).");
+			}
 			fallback_queue.push_back(fallbacks_held[i]);
 			fallbacks_held.remove_at(i--);
 		}
@@ -7058,7 +7065,40 @@ bool RenderingDeviceDriverWebGPU::render_pipeline_is_ready(PipelineID p_pipeline
 }
 
 void RenderingDeviceDriverWebGPU::render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {
-	((PipelineInfo *)p_pipeline.id)->surface_key = p_key;
+	PipelineInfo *pipeline = (PipelineInfo *)p_pipeline.id;
+	pipeline->surface_key = p_key;
+	if (record_pipelines && _is_scene_fallback(pipeline->shader)) {
+		_record_material(pipeline);
+	}
+}
+
+void RenderingDeviceDriverWebGPU::_record_material(PipelineInfo *p_pipeline) {
+	WEBGPU_MAIN_THREAD_GUARD(_record_material(p_pipeline));
+	const uint32_t material = uint32_t(p_pipeline->surface_key >> 32);
+	if (material == 0) {
+		return;
+	}
+	if (_is_scene_fallback(p_pipeline->shader)) {
+		if (!_pipeline_key(p_pipeline)) {
+			return;
+		}
+		if (recorded_materials.has(material)) {
+			recorded_standby_keys.insert(p_pipeline->key);
+			pipeline_recorded_keys_dirty = true;
+		} else {
+			recorded_fallbacks[material].push_back(p_pipeline->key);
+		}
+		return;
+	}
+	recorded_materials.insert(material);
+	const LocalVector<uint64_t> *fallbacks = recorded_fallbacks.getptr(material);
+	if (fallbacks != nullptr) {
+		for (const uint64_t key : *fallbacks) {
+			recorded_standby_keys.insert(key);
+		}
+		recorded_fallbacks.erase(material);
+		pipeline_recorded_keys_dirty = true;
+	}
 }
 
 bool RenderingDeviceDriverWebGPU::_defers_fallbacks() const {
@@ -7248,7 +7288,9 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 		PipelineInfo *pipeline = fallback_queue[0];
 		bool compiling = false;
 		PipelineInfo **own = use_held_fallbacks && pipeline->render_pipeline == nullptr && !pipeline->fallback_released ? pipelines_by_surface.getptr(_pipeline_surface(pipeline)) : nullptr;
-		if (own != nullptr) {
+		const bool standby = use_held_fallbacks && pipeline->render_pipeline == nullptr && !pipeline->fallback_released && !fallback_standby_keys.is_empty() && _pipeline_key(pipeline) && fallback_standby_keys.has(pipeline->key);
+		if (own != nullptr || standby) {
+			pipeline->fallback_standby = own == nullptr;
 			fallbacks_held.push_back(pipeline);
 			fallback_queue.remove_at(0);
 		} else if (pipeline->render_pipeline != nullptr || _share_identical_pipeline(pipeline, compiling) || (!compiling && !_request_background_compile(pipeline))) {
@@ -8032,6 +8074,8 @@ static const char *PIPELINE_KEYS_HEADER_V1 = "# Godot WebGPU pipeline keys v1";
 // Comment line naming the engine build that recorded the list. Keys hash each
 // pipeline's WGSL, so a list from another build misses changed shaders.
 static const char *PIPELINE_KEYS_ENGINE = "# engine ";
+// Prefix of the key of a fallback the recording had no use for.
+static const char *PIPELINE_KEYS_STANDBY = "standby:";
 
 void RenderingDeviceDriverWebGPU::_load_pipeline_keys() {
 	// The startup probe initializes a driver before the engine has set up
@@ -8062,6 +8106,15 @@ void RenderingDeviceDriverWebGPU::_load_pipeline_keys() {
 		}
 		const Vector<String> fields = line.split(" ", false);
 		uint64_t key = 0;
+		if (fields[0].begins_with(PIPELINE_KEYS_STANDBY)) {
+			if (_parse_hex64(fields[0].trim_prefix(PIPELINE_KEYS_STANDBY), key)) {
+				fallback_standby_keys.insert(key);
+				if (seed_recording) {
+					recorded_standby_keys.insert(key);
+				}
+			}
+			continue;
+		}
 		if (!_parse_hex64(fields[0], key)) {
 			continue;
 		}
@@ -8112,6 +8165,9 @@ void RenderingDeviceDriverWebGPU::_publish_pipeline_keys() {
 			}
 		}
 		text += "\n";
+	}
+	for (const uint64_t key : recorded_standby_keys) {
+		text += PIPELINE_KEYS_STANDBY + String::num_uint64(key, 16) + "\n";
 	}
 	godot_js_webgpu_publish_pipeline_keys(text.utf8().get_data());
 }
