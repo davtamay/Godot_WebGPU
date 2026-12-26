@@ -4,6 +4,10 @@ What a game needs to know to ship on this renderer. Most of it came from
 building Dino Pals, a mobile game made on this stack to find exactly these
 problems.
 
+On Windows, the
+[ready-made editor](https://github.com/davtamay/Godot_WebGPU/releases/download/webgpu-windows/godot-webgpu-windows.zip)
+has all an export needs. Unpack it and start `godot-webgpu.exe`.
+
 ## Project settings
 
 Set both lines, or a web export silently boots the OpenGL renderer:
