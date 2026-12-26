@@ -401,8 +401,8 @@ void EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPreset
 	HashMap<String, uint32_t> indices;
 	RBMap<uint64_t, uint64_t> ends; // By offset. As stored, which encryption makes larger than the size.
 	uint64_t at = directory + 4;
-	const uint32_t count = decode_uint32(data + directory);
-	for (uint32_t i = 0; i < count; i++) {
+	const uint32_t entry_count = decode_uint32(data + directory);
+	for (uint32_t i = 0; i < entry_count; i++) {
 		ERR_FAIL_COND(at + 4 > size);
 		const uint32_t length = decode_uint32(data + at);
 		at += 4;
@@ -418,8 +418,12 @@ void EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPreset
 		file.flags = decode_uint32(data + at + 32);
 		at += 36;
 		ERR_FAIL_COND(file_base + file.offset + file.size > directory);
-		indices.insert(file.path, files.size());
 		ends.insert(file.offset, 0);
+		if (indices.has(file.path)) {
+			// An export plugin added a file that was in the export already. The game reads the first one of a main pack.
+			continue;
+		}
+		indices.insert(file.path, files.size());
 		files.push_back(file);
 	}
 	ERR_FAIL_COND(at != size);
@@ -427,6 +431,7 @@ void EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPreset
 		E->value() = E->next() ? E->next()->key() : directory - file_base;
 	}
 
+	const uint32_t count = files.size(); // Without the ones added below.
 	const bool compress_plain = (int)p_preset->get_or_env("compression/mode", ENV_COMPRESSION_MODE) == COMPRESSION_DISABLED;
 	const int first_texture_size = p_streamed ? (int)p_preset->get("textures/size_at_start") : 0;
 	HashMap<uint64_t, int64_t> replaced; // By offset: files with the same content share it.
