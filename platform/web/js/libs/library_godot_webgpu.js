@@ -1126,9 +1126,9 @@ const GodotWebGPU = {
 		open_store: async function () {
 			const prefix = `godot-webgpu-shaders ${new URL('.', window.location.href).pathname} `;
 			const name = prefix + GodotWebGPULateShaders.config()['version'];
-			const others = (await caches.keys()).filter((key) => key.startsWith(prefix) && key !== name);
-			await Promise.all(others.map((key) => caches.delete(key)));
-			return caches.open(name);
+			const others = (await window['caches'].keys()).filter((key) => key.startsWith(prefix) && key !== name);
+			await Promise.all(others.map((key) => window['caches'].delete(key)));
+			return window['caches'].open(name);
 		},
 
 		store: null,

@@ -358,6 +358,6 @@ needed for all of them there. Baking both renderers is the better cure.
   about a phone.
 - What a renderer draws once and keeps (SDFGI, a one-shot reflection probe) is
   marked for drawing again when a shader arrives, but no gate looks at it.
-- XR, and threaded templates, which the gate can run with `THREADS=1`.
+- XR.
 - Shaders that a project makes on the RenderingDevice itself still need the
   exporter.

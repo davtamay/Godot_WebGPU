@@ -86,7 +86,11 @@ template. It holds the module back to see the objects absent and the console
 clean, fails on any request for the module without a miss, and breaks the module
 in five ways, each of which has to look like an export without it. It takes about
 15 minutes on 4 cores and needs what `missed-shaders-smoke.mjs` needs.
-`RENDERERS=mobile` runs half of it.
+`RENDERERS=mobile` runs half of it. Set `THREADS=1` for threaded templates. Run it
+with both kinds, and with templates built like the shipped ones
+(`use_closure_compiler=yes`): Closure rejects or renames browser APIs it does not
+know, which a plain build does not show. `run-local-gates.sh` does not run this
+gate, because it builds no debug template and no shader module.
 
 The plays use `?nowarm`, because SwiftShader compiles the pipelines in the
 background for more than a minute behind the loading screen; the release play does
