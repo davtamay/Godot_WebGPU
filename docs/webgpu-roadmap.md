@@ -26,7 +26,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 |---|---|---|---|---|
 | 0 | Scoreboard and Safari test | Small | - | Not started |
 | 1 | One-command shipping | Medium | - | Parts exist |
-| 2 | Run-time shader fallback | Medium to large | - | Miss list done; module passed on the S25, engine work next |
+| 2 | Run-time shader fallback | Medium to large | - | Miss list and shared shader files done; module passed on the S25; pending state next |
 | 3 | Persistent instance data | Medium to large | 0 | Not started |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
@@ -87,7 +87,7 @@ instead of never. An export with no misses downloads nothing extra.
 **How.** `ShaderRD::_compile_version_start` (`shader_rd.cpp`) reports the miss
 and returns. The stage GLSL can still be built there with
 `_build_variant_stage_sources`. On a miss, load a separate module with glslang,
-the SPIR-V passes of `spirv_preprocess.cpp` and Tint. Compile in a worker, cache
+the SPIR-V passes of `shader_passes_webgpu.cpp` and Tint. Compile in a worker, cache
 the WGSL by hash, and skip the draws until it is ready.
 
 **Start with** the module alone. Report its Brotli size and its compile time on

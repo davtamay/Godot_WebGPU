@@ -30,49 +30,31 @@
 
 #pragma once
 
+#include "shader_passes_webgpu.h"
+
 #include "servers/rendering/rendering_shader_container.h"
 
 // Serializes shaders as WGSL translated from SPIR-V by an external Tint
 // binary at bake time (see docs/webgpu-testing.md). No webgpu.h dependency:
 // this compiles into editor builds on every platform so any editor can bake
 // web exports, mirroring the Metal/D3D12 shader containers. At runtime only
-// the deserialization path is used; translating on the web platform itself
-// is not possible.
+// the deserialization path is used, except for shaders the export lacks, whose
+// WGSL the page's shader module supplies.
 class RenderingShaderContainerWebGPU : public RenderingShaderContainer {
 	GDSOFTCLASS(RenderingShaderContainerWebGPU, RenderingShaderContainer);
 
 public:
 	static const uint32_t FORMAT_VERSION;
 
-	// Fixed binding remaps agreed between the SPIR-V pre-transform applied
-	// before translation and the runtime driver's bind group layouts:
-	// - Push constants become a read-only storage buffer at this group and
-	//   binding (Tint rejects the PushConstant storage class, and their std430
-	//   packing is not legal in a uniform buffer).
-	// - Combined image samplers are split by Tint: within each group, a
-	//   binding moves up by the number of combined samplers at lower
-	//   bindings, and each synthesized sampler lands right after its texture.
-	static const uint32_t PUSH_CONSTANT_GROUP = 0;
-	static const uint32_t PUSH_CONSTANT_BINDING = 510;
-	// WebGPU samplers have no mip bias. Fragment stages that sample through a
-	// standalone sampler of this set (the scene renderers' material, decal and
-	// projector samplers, the only ones the engine biases) read it from a
-	// uniform buffer at this binding: one float per sampler binding below
-	// SAMPLER_BIAS_COUNT. The driver fills it from the samplers it binds.
-	static const uint32_t SAMPLER_BIAS_GROUP = 1;
-	static const uint32_t SAMPLER_BIAS_BINDING = 511;
-	static const uint32_t SAMPLER_BIAS_COUNT = 64;
-	// Arrays of textures/samplers cannot be expressed in WGSL; each element
-	// becomes its own binding in a reserved high range (Godot's binding
-	// numbering is dense, so consecutive slots after the array's binding
-	// would collide with its neighbors). The stride bounds the largest
-	// supported array; the scene shader's lightmap_textures spans
-	// MAX_LIGHTMAP_TEXTURES * 2 = 32 elements.
-	static const uint32_t ARRAY_BINDING_BASE = 512;
-	static const uint32_t ARRAY_BINDING_STRIDE = 32;
-	// WebGPU's default maxBindingsPerBindGroup; fan-outs that would land a
-	// binding number at or above this stay on the truncation fallback.
-	static const uint32_t MAX_FANNED_BINDING = 1000;
+	// The bindings the passes give a shader (see WebGPUShaderPasses).
+	static const uint32_t PUSH_CONSTANT_GROUP = WebGPUShaderPasses::PUSH_CONSTANT_GROUP;
+	static const uint32_t PUSH_CONSTANT_BINDING = WebGPUShaderPasses::PUSH_CONSTANT_BINDING;
+	static const uint32_t SAMPLER_BIAS_GROUP = WebGPUShaderPasses::SAMPLER_BIAS_GROUP;
+	static const uint32_t SAMPLER_BIAS_BINDING = WebGPUShaderPasses::SAMPLER_BIAS_BINDING;
+	static const uint32_t SAMPLER_BIAS_COUNT = WebGPUShaderPasses::SAMPLER_BIAS_COUNT;
+	static const uint32_t ARRAY_BINDING_BASE = WebGPUShaderPasses::ARRAY_BINDING_BASE;
+	static const uint32_t ARRAY_BINDING_STRIDE = WebGPUShaderPasses::ARRAY_BINDING_STRIDE;
+	static const uint32_t MAX_FANNED_BINDING = WebGPUShaderPasses::MAX_FANNED_BINDING;
 
 	// Bake-time only; when empty (runtime), only from_bytes() works.
 	String tint_path;
@@ -107,7 +89,6 @@ protected:
 
 private:
 	bool _compress_wgsl(const uint8_t *p_code, uint32_t p_size, uint8_t *r_bytes, uint32_t *r_size, uint32_t *r_flags) const;
-	bool _transform_spirv(Vector<uint8_t> &r_spirv) const;
 	bool _finalize_wgsl(PackedByteArray &r_wgsl) const;
 	bool _bake_native_subgroups(const Vector<uint8_t> &p_spirv, uint32_t p_stage, NativeShader &r_native) const;
 };

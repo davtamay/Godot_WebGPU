@@ -89,15 +89,13 @@ empty for its version are forgotten, so that they are tried again.
 
 ### Matching the baked output
 
-- The module compiles the same files as the exporter: the vendored glslang and
-  `spirv_preprocess.cpp` directly, and the passes and their order lifted out of
-  `rendering_shader_container_webgpu.cpp` by `extract_passes.py`, which stops
-  the build when a boundary moves. The engine patch should move them to a file
-  of their own that both compile.
-- `prepare_stage_sources`, which edits the GLSL before a bake, is editor-only
-  code today. It has to move to `drivers/webgpu/` so that a run-time compile
-  gets the same edits. Without it a scene shader is compiled without
-  `WEBGPU_SCENE_BAKE`.
+- The module compiles the same files as the exporter: the vendored glslang,
+  `spirv_preprocess.cpp`, and `shader_passes_webgpu.cpp`, which holds the passes,
+  their order and the binding numbers. A pass added there reaches both.
+- `shader_source_webgpu.cpp` holds what happens to the GLSL before that: which
+  variants the WebGPU runtime can select, and the edits a bake makes. The
+  exporter uses it; a run-time compile has to go through it as well, or a scene
+  shader is compiled without `WEBGPU_SCENE_BAKE`.
 - The module's version is a hash of its file. It is part of the cache key, and
   the exporter refuses a module that does not belong to the engine build.
 
@@ -245,6 +243,18 @@ a shadow, a sky and a label; particles were left out because they move. An
 earlier small build made that WGSL; the final build's differs from it only in
 the order of functions.
 
+### After merging patches 450 to 458
+
+The stack had gained a pass (`apply_sampler_lod_bias`). The script
+that copied the passes into the module picked it up but not its constants, so the
+module would not have built. Shared files have replaced the script since.
+Repeated on the merged tree with the small build (`.wasm` 875,404 bytes with
+Brotli), against a fresh bake: SPIR-V and layouts equal for all 588 Mobile and
+720 Forward+ stages (5,333 and 7,933 entries), WGSL equal except for the order
+of functions in 42 of them, no differing pixel on either renderer. The module
+from before the merge fails the same check on its bindings. Times were not
+measured again.
+
 ### Not measured
 
 - Chrome itself on the S25, slower phones, and a phone that is busy with a game.
@@ -298,8 +308,10 @@ needed for all of them there. Baking both renderers is the better cure.
 ## Order of the engine work
 
 1. Miss log and `webgpu_shaders.missed` (E). **Done.**
-2. Shared pass and source-preparation files. No behaviour change; the bake
-   census and `verify.mjs` prove it.
+2. Shared pass and source-preparation files. **Done.** The exporter hands Tint
+   the same 1,501 modules as before the move, 114 of them for native subgroups,
+   and the same 430 with the FP16 variants off. The module still matches all
+   1,308 stages, with no differing pixel on either renderer.
 3. Pending state, with a stub that never finishes: the object is absent, the
    console clean.
 4. Glue, worker, cache and export option.
