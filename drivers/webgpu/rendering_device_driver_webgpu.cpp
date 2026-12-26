@@ -4514,7 +4514,7 @@ RenderingDeviceDriver::ShaderID RenderingDeviceDriverWebGPU::shader_create_from_
 
 	ShaderInfo *shader = memnew(ShaderInfo);
 	shader->name = p_shader_container->shader_name;
-	shader->draws_skippable_while_compiling = strncmp(p_shader_container->shader_name.get_data(), "SceneForward", 12) == 0;
+	shader->draws_skippable_while_compiling = compiles_in_background(p_shader_container->shader_name.get_data());
 	shader->draws_skippable_during_startup = shader->draws_skippable_while_compiling || strncmp(p_shader_container->shader_name.get_data(), "Blit", 4) == 0 || strncmp(p_shader_container->shader_name.get_data(), "Tonemap", 7) == 0;
 	// These read a depth attachment through a combined sampler, which WebGPU
 	// only admits as an unfilterable binding with a non-filtering sampler.
@@ -7362,6 +7362,10 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 
 bool RenderingDeviceDriverWebGPU::has_background_compiles() {
 	return g_has_background_compiles;
+}
+
+bool RenderingDeviceDriverWebGPU::compiles_in_background(const String &p_shader_name) {
+	return p_shader_name.begins_with("SceneForward");
 }
 
 bool RenderingDeviceDriverWebGPU::wants_frame_hold() {

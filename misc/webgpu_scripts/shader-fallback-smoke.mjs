@@ -283,6 +283,10 @@ async function testRenderer(renderer) {
 			response.writeHead(status).end(body);
 			return true;
 		};
+		// Shaders that the fixture drops at once are left out: a compile that
+		// fails after that has nothing to report any more.
+		const lasting = (run) => run.missed().filter((line) => !line.includes('diffuse_lambert')).toSorted();
+		is('off: the fixture drops two shaders', off.missed().length - lasting(off).length === 2, off.missed());
 		const failures = {
 			'missing module': (file, response) => file.endsWith('.wasm') && answer(404, 'text/plain', '')(response),
 			'missing worker': (file, response) => file.endsWith('.js') && answer(404, 'text/plain', '')(response),
@@ -294,9 +298,9 @@ async function testRenderer(renderer) {
 		};
 		for (const [name, serve] of Object.entries(failures)) {
 			const run = await player.open(name.replace(' ', '-'), automaticDirectory, { serve });
-			const settled = await run.settle(async (shot) => run.missed().length >= off.missed().length && equals(off.picture)(shot));
+			const settled = await run.settle(async (shot) => lasting(run).length >= lasting(off).length && equals(off.picture)(shot));
 			is(`${name}: the picture is the one of "off"`, settled, run.picture && await player.difference(run.picture, off.picture));
-			is(`${name}: the errors are the ones of "off"`, run.missed().toSorted().join('\n') === off.missed().toSorted().join('\n'), run.missed());
+			is(`${name}: the errors are the ones of "off"`, lasting(run).join('\n') === lasting(off).join('\n'), run.missed());
 			// Where an error was found can differ, but not what it is.
 			const known = new Set(off.problems());
 			const other = run.problems().filter((line) => !known.has(line) && !/^error: {3,}/.test(line));

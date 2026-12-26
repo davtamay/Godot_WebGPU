@@ -114,15 +114,21 @@ func _ready() -> void:
 	rect.visible = not absent
 	add_child(rect)
 
-	# Gone before its shader can be ready, and one that changes its mind.
-	var short_lived := _add(BoxMesh.new(), Vector3(0, 0, -1), _material(LIT % "1.0, 0.0, 1.0"))
-	var changed := _material(LIT % "0.0, 1.0, 1.0")
+	# Gone before its shader can be ready, and one that changes its mind. Only
+	# these two shaders have this render mode: whether their compiles still fail
+	# in time to be reported depends on the speed of the machine.
+	var short_lived := _add(BoxMesh.new(), Vector3(0, 0, -1), _material(_gone("1.0, 0.0, 1.0")))
+	var changed := _material(_gone("0.0, 1.0, 1.0"))
 	_add(PrismMesh.new(), Vector3(-1.4, 1.3, 0), changed)
 	for i in 3:
 		await get_tree().process_frame
 	short_lived.queue_free()
 	changed.shader.code = LIT % "0.9, 0.6, 0.1"
 	print("FIXTURE READY")
+
+
+func _gone(color: String) -> String:
+	return (LIT % color).insert(LIT.find("uniform"), "render_mode diffuse_lambert;\n")
 
 
 # A texture with one color per mip level.

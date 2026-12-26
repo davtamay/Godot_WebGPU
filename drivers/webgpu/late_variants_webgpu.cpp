@@ -161,6 +161,10 @@ bool ShaderRD::_finish_late_variant(Version *p_version, int p_variant, const Vec
 	late[p_variant].state = p_failed ? LateVariant::STATE_FAILED : LateVariant::STATE_NONE;
 
 	if (p_version->valid) {
+		if (p_failed) {
+			// Its draws are left out for good, which nothing else would tell.
+			_report_missing(p_version);
+		}
 		return shader.is_valid();
 	}
 
@@ -226,12 +230,12 @@ bool ShaderRD::has_late_requests() {
 }
 
 HashMap<ShaderRD::ShaderVersionPair, bool> ShaderRD::take_late_variants() {
-	// The pipelines of a sky, fog or particle shader compile synchronously
-	// when they are first bound. Next to background compiles that can lose the
-	// device on some phones (see RenderingDeviceDriverWebGPU::
+	// The pipelines of a sky, fog, particle or canvas item shader compile
+	// synchronously when they are first bound. Next to background compiles that
+	// can lose the device on some phones (see RenderingDeviceDriverWebGPU::
 	// _request_background_compile), and here it is this code that picks the
-	// moment. So these wait until no background compile runs. Other materials'
-	// pipelines compile in the background themselves. Only the render thread
+	// moment. So these wait until no background compile runs, and no shader that
+	// would start one is handed out in the same frame. Only the render thread
 	// comes here.
 	static LocalVector<HeldResult> held;
 
@@ -255,7 +259,8 @@ HashMap<ShaderRD::ShaderVersionPair, bool> ShaderRD::take_late_variants() {
 		}
 	}
 
-	const bool compiling = RenderingDeviceDriverWebGPU::has_background_compiles();
+	bool compiling = RenderingDeviceDriverWebGPU::has_background_compiles();
+	bool hands_out_sync = false;
 	HashMap<ShaderVersionPair, bool> changed;
 	for (uint32_t i = 0; i < held.size();) {
 		LateRequest request;
@@ -269,9 +274,15 @@ HashMap<ShaderRD::ShaderVersionPair, bool> ShaderRD::take_late_variants() {
 			request = found->value;
 		}
 		Version *version = request.shader->version_owner.get_or_null(request.version);
-		if (version != nullptr && version->embedded && compiling && now - held[i].since_usec < MAX_HOLD_USEC) {
+		const bool is_sync = !RenderingDeviceDriverWebGPU::compiles_in_background(request.shader->name);
+		if ((is_sync ? compiling : hands_out_sync) && now - held[i].since_usec < MAX_HOLD_USEC) {
 			i++;
 			continue;
+		}
+		if (is_sync) {
+			hands_out_sync = true;
+		} else {
+			compiling = true;
 		}
 		const WebGPURuntimeShaders::Result result = held[i].result;
 		held.remove_at(i);

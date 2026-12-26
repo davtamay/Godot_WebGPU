@@ -98,11 +98,15 @@ pipeline is asked for before its variant is there, so the pipeline cache never
 stores an empty one. Skies, fog, particles and blits create all their pipelines
 at once, so they wait for all their variants.
 
-The pipelines of a sky, fog or particle shader compile synchronously when they
-are first bound. Next to a background compile that can lose the device on some
-phones (Adreno 830), so `take_late_variants` holds such a result back until no
-background compile runs, for at most 10 s. Other materials' pipelines compile in
-the background and are taken at once.
+The pipelines of a sky, fog, particle or canvas item shader compile
+synchronously when they are first bound. Next to a background compile that can
+lose the device on some phones (Adreno 830), so `take_late_variants` holds such a
+result back until no background compile runs, for at most 10 s, and hands out no
+scene shader in the same frame. Scene shaders compile in the background and are
+otherwise taken at once. The driver tells which kind a shader is
+(`compiles_in_background`), so there is one list. Canvas items were missing from
+the first version of this rule; the gate found it by the engine's own warning
+when the arrivals were spread over more frames.
 
 A sky that waits keeps the look and the light of the one before it
 (`SkyRD::_keeps_last_sky`). The old material cannot draw it, because usually
