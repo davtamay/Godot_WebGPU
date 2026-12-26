@@ -44,7 +44,9 @@
 #include "platform/web/api/javascript_bridge_singleton.h"
 
 #ifdef WEBGPU_ENABLED
+#include "drivers/webgpu/file_access_streamed_webgpu.h"
 #include "drivers/webgpu/first_images_webgpu.h"
+#include "drivers/webgpu/large_textures_webgpu.h"
 #include "servers/rendering/rendering_device.h"
 
 extern "C" {
@@ -524,6 +526,12 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 
 #ifdef WEBGPU_ENABLED
 	if (godot_js_webgpu_is_streaming_pack()) {
+		for (int i = 1; i + 1 < argc; i++) {
+			if (String(argv[i]) == "--main-pack") {
+				FileAccessStreamedWebGPU::start(argv[i + 1]);
+				WebGPULargeTextures::start();
+			}
+		}
 		emscripten_set_main_loop(wait_for_pack_callback, -1, false);
 		return EXIT_SUCCESS;
 	}

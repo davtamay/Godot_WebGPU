@@ -387,7 +387,7 @@ const Engine = (function () {
 			 */
 			preloadMainPack: function (pack) {
 				preloader.setCompression(this.config.compression);
-				return preloader.preloadStreamed(pack, pack, this.config.fileSizes[pack], this.config.mainPackStart);
+				return preloader.preloadStreamed(pack, pack, this.config.fileSizes[pack], this.config.mainPackStart, this.config.mainPackScene);
 			},
 
 			/**
@@ -411,7 +411,7 @@ const Engine = (function () {
 						WebSplitEngine.prepare(me.config);
 					}
 					// A build without WebGPU needs the whole pack.
-					return me.rtenv && !me.rtenv['streamToFS'] ? preloader.streamed : null;
+					return me.rtenv && !me.rtenv['streamToFS'] ? preloader.whole : null;
 				}).then(function () {
 					return WebFirstImages.ready();
 				}).then(function () {
@@ -458,11 +458,14 @@ const Engine = (function () {
 						me.rtenv['callMain'](me.config.args);
 						WebGPUStartup['mark']('main_returned');
 						const streamed = preloader.streamed;
+						const whole = preloader.whole;
 						preloader.streamed = null;
-						// The engine loads the project once its pack and the engine are whole.
+						preloader.whole = null;
+						// The engine loads the project once it is whole itself and
+						// the main scene's part of the pack is there.
 						Promise.all([streamed, rest]).then(function () {
 							if (streamed) {
-								WebGPUStartup['mark']('main_pack_complete');
+								WebGPUStartup['mark']('main_pack_scene');
 							}
 							if ((streamed || rest) && me.rtenv && me.rtenv['streamedToFS']) {
 								me.rtenv['streamedToFS']();
@@ -479,9 +482,15 @@ const Engine = (function () {
 								removeFullscreenListeners = me.config.installFullscreenOnInteraction();
 							}
 							initPromise = null;
+							resolve();
+							// These download the pack again, for later visits.
+							return whole;
+						}).then(function () {
+							if (whole) {
+								WebGPUStartup['mark']('main_pack_complete');
+							}
 							me.installServiceWorker();
 							GodotBackgroundDownload.finish(me.config);
-							resolve();
 						}).catch(reject);
 					});
 				}).catch(function (error) {

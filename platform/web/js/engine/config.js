@@ -217,6 +217,15 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		mainPackStart: 0,
 		/**
+		 * How much of the main pack the main scene needs. The engine loads the
+		 * project once that much has arrived. 0 waits for the whole pack.
+		 *
+		 * @ignore
+		 * @export
+		 * @type {number}
+		 */
+		mainPackScene: 0,
+		/**
 		 * Format of the precompressed copies the export wrote next to the
 		 * payloads, if any: the loader asks for those instead when the browser
 		 * can decode them itself.

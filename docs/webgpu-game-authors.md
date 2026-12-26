@@ -253,5 +253,11 @@ skip events whose `device` is `InputEvent.DEVICE_ID_EMULATION`, or every drag co
   recorder.
 - Build an engine for your game: `misc/webgpu_scripts/build-web-profiled.sh`.
 - Without threads, opaque WebP images are unpacked by the browser while the game downloads.
+- An export with thread support starts before its download is complete: once the main scene
+  and everything it refers to has arrived. Put into the main scene what the player sees
+  first. Other scenes follow, and the larger sizes of the textures come last (above 512
+  pixels; see the export option **Textures > Size at Start**). What the game loads before it has
+  arrived is waited for: use `ResourceLoader.load_threaded_request()` for the next scene, since
+  `load()` makes the game stand still meanwhile.
 - Browsers may not keep very large files. See `webgpu-metahuman-benchmark.md` for a page
   that keeps them itself and for splitting the engine.

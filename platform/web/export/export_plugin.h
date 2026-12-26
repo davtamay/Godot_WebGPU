@@ -107,7 +107,7 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 	Error _add_manifest_icon(const Ref<EditorExportPreset> &p_preset, const String &p_path, const String &p_icon, int p_size, Array &r_arr);
 	Error _build_pwa(const Ref<EditorExportPreset> &p_preset, const String p_path, const Vector<SharedObject> &p_shared_objects, bool p_has_pipeline_pack);
 	Error _write_or_error(const uint8_t *p_content, int p_len, String p_path);
-	uint64_t _order_pack_for_start(const Ref<EditorExportPreset> &p_preset, const String &p_path);
+	void _order_pack_for_start(const Ref<EditorExportPreset> &p_preset, const String &p_path, bool p_streamed, uint64_t &r_start, uint64_t &r_scene);
 	Error _precompress_file(const String &p_path, int p_mode, uint64_t &r_raw, uint64_t &r_compressed);
 
 	Error _export_project(const Ref<EditorExportPreset> &p_preset, int p_debug_flags);

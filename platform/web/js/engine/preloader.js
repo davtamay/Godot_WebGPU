@@ -606,96 +606,137 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 
 	// Runs as a worker: while the engine starts, the page's own thread is busy
 	// and would leave a download waiting. Writes the file into shared memory,
-	// state = [bytes written, 0 loading / 1 complete / 2 failed].
+	// state = [bytes written, 0 loading / 1 complete / 2 failed]. Past `scene`
+	// the game runs and may wait for a byte, page included, so from there the
+	// worker resumes a broken download by itself.
 	const STREAM_WORKER = `
 onmessage = async function (event) {
-	const { file, extension, bytes, state, start, stall, keep } = event.data;
+	const { file, extension, bytes, state, start, scene, stall, keep } = event.data;
 	const kept = [];
 	let keptLength = 0;
 	let validator = '';
 	let decode = false;
 	let at = 0;
-	let timer = 0;
-	const controller = new AbortController();
-	const touch = function () {
-		clearTimeout(timer);
-		timer = setTimeout(function () {
-			controller.abort(new Error('Download stalled'));
-		}, stall);
-	};
-	try {
-		touch();
-		const init = { signal: controller.signal };
-		let response = null;
-		if (extension) {
-			response = await fetch(file + extension, init);
-			decode = response.ok && !response.headers.get('content-encoding');
-			if (!response.ok) {
-				response.body && response.body.cancel().catch(function () {});
-				response = null;
-			}
-		}
-		response = response || await fetch(file, init);
-		if (response.status !== 200) {
-			throw new Error('HTTP ' + response.status);
-		}
-		if (!response.headers.get('content-encoding')) {
-			const etag = response.headers.get('etag') || '';
-			validator = etag && !etag.startsWith('W/') ? etag : response.headers.get('last-modified') || '';
-		}
-		let body = response.body;
-		if (decode) {
-			body = body.pipeThrough(new TransformStream({
-				transform: function (chunk, output) {
-					touch();
-					keptLength += chunk.length;
-					if (keptLength <= keep) {
-						kept.push(chunk);
-					} else {
-						kept.length = 0;
-					}
-					output.enqueue(chunk);
-				},
-			})).pipeThrough(new DecompressionStream('gzip'));
-		}
-		const reader = body.getReader();
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) {
-				break;
-			}
+	const download = async function () {
+		const controller = new AbortController();
+		let timer = 0;
+		const touch = function () {
+			clearTimeout(timer);
+			timer = setTimeout(function () {
+				controller.abort(new Error('Download stalled'));
+			}, stall);
+		};
+		try {
 			touch();
-			if (at + value.length > bytes.length) {
+			const init = { signal: controller.signal };
+			let skip = at;
+			let response = null;
+			if (extension) {
+				response = await fetch(file + extension, init);
+				decode = response.ok && !response.headers.get('content-encoding');
+				if (!response.ok) {
+					response.body && response.body.cancel().catch(function () {});
+					response = null;
+				}
+			}
+			if (!response) {
+				if (at > 0 && validator && !decode) {
+					init.headers = { 'Range': 'bytes=' + at + '-', 'If-Range': validator };
+				}
+				response = await fetch(file, init);
+			}
+			if (response.status === 206 && (response.headers.get('content-range') || '').startsWith('bytes ' + at + '-')) {
+				skip = 0;
+			} else if (response.status !== 200) {
+				throw new Error('HTTP ' + response.status);
+			}
+			validator = '';
+			if (!response.headers.get('content-encoding')) {
+				const etag = response.headers.get('etag') || '';
+				validator = etag && !etag.startsWith('W/') ? etag : response.headers.get('last-modified') || '';
+			}
+			let body = response.body;
+			if (decode) {
+				body = body.pipeThrough(new TransformStream({
+					transform: function (chunk, output) {
+						touch();
+						keptLength += chunk.length;
+						if (keptLength <= keep) {
+							kept.push(chunk);
+						} else {
+							kept.length = 0;
+						}
+						output.enqueue(chunk);
+					},
+				})).pipeThrough(new DecompressionStream('gzip'));
+			}
+			const reader = body.getReader();
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) {
+					break;
+				}
+				touch();
+				if (skip >= value.length) {
+					skip -= value.length;
+					continue;
+				}
+				const chunk = value.subarray(skip);
+				skip = 0;
+				if (at + chunk.length > bytes.length) {
+					throw new Error('Not the size the export recorded');
+				}
+				bytes.set(chunk, at);
+				const before = at;
+				at += chunk.length;
+				Atomics.store(state, 0, at);
+				if (before < start && at >= start) {
+					postMessage({ status: 'start' });
+				}
+				if (before < scene && at >= scene && at < bytes.length) {
+					postMessage({ status: 'scene' });
+				}
+			}
+			if (at !== bytes.length) {
 				throw new Error('Not the size the export recorded');
 			}
-			bytes.set(value, at);
-			const before = at;
-			at += value.length;
-			Atomics.store(state, 0, at);
-			if (before < start && at >= start) {
-				postMessage({ status: 'start' });
+		} finally {
+			clearTimeout(timer);
+		}
+	};
+	for (let idle = 0; ;) {
+		const before = at;
+		try {
+			await download();
+			Atomics.store(state, 1, 1);
+			postMessage({ status: 'complete' });
+			return;
+		} catch (error) {
+			idle = at > before ? 0 : idle + 1;
+			if (at < scene || idle >= 8) {
+				Atomics.store(state, 1, 2);
+				postMessage({ status: 'failed', lost: at >= scene, validator: validator, gzip: decode, kept: kept, length: decode ? (kept.length ? keptLength : 0) : at });
+				return;
 			}
+			const pause = Math.min(1000 * Math.pow(2, idle), 30000);
+			await new Promise(function (resolve) {
+				setTimeout(resolve, pause);
+			});
 		}
-		if (at !== bytes.length) {
-			throw new Error('Not the size the export recorded');
-		}
-		Atomics.store(state, 1, 1);
-		postMessage({ status: 'complete' });
-	} catch (error) {
-		Atomics.store(state, 1, 2);
-		postMessage({ status: 'failed', validator: validator, gzip: decode, kept: kept, length: decode ? (kept.length ? keptLength : 0) : at });
 	}
-	clearTimeout(timer);
 };`;
 
-	// Resolves once a file preloadStreamed let the engine start with is whole.
+	// For a file preloadStreamed let the engine start with: resolves once the
+	// main scene's part of it is there, and once all of it is.
 	this.streamed = null;
+	this.whole = null;
 
 	// Preloads a file into shared memory and resolves when its first `start`
 	// bytes are there; the engine's file system waits for the others if they are
 	// read before they arrive. Anything that prevents this preloads as usual.
-	this.preloadStreamed = function (file, path, fileSize, start) {
+	this.preloadStreamed = function (file, path, fileSize, start, scene) {
 		const me = this;
+		const sceneSize = scene > start && scene < fileSize ? scene : fileSize;
 		let bytes = new Uint8Array(0);
 		let state = new Int32Array(2);
 		let worker = null;
@@ -716,13 +757,14 @@ onmessage = async function (event) {
 		}
 		const timing = WebGPUStartup['download'](file);
 		const status = {
-			total: fileSize,
+			total: sceneSize,
 			loaded: 0,
 			done: false,
 			poll: function () {
-				status.loaded = Atomics.load(state, 0);
+				const arrived = Atomics.load(state, 0);
+				status.loaded = Math.min(arrived, sceneSize);
 				if (timing) {
-					timing['decoded_bytes'] = status.loaded;
+					timing['decoded_bytes'] = arrived;
 				}
 			},
 		};
@@ -730,12 +772,17 @@ onmessage = async function (event) {
 		queueProgress();
 		return new Promise(function (resolve, reject) {
 			let started = false;
+			let sceneArrived = noop;
 			let finish = noop;
 			let fail = noop;
-			function complete() {
-				worker.terminate();
+			function playable() {
 				status.poll();
 				status.done = true;
+				sceneArrived();
+			}
+			function complete() {
+				worker.terminate();
+				playable();
 				if (timing) {
 					timing['body_end_ms'] = performance.now();
 				}
@@ -743,6 +790,12 @@ onmessage = async function (event) {
 			}
 			function failed(message) {
 				worker.terminate();
+				if (message['lost']) {
+					// The game goes on without what is missing.
+					console.error(`Failed loading the rest of file '${file}'`);
+					fail(new Error(`Failed loading the rest of file '${file}'`));
+					return;
+				}
 				const seed = { enabled: false, gzip: !!message['gzip'], chunks: message['kept'] || [], length: message['length'] || 0, validator: message['validator'] || '' };
 				seed.enabled = !!seed.validator && seed.length > 0;
 				if (seed.enabled && !seed.gzip) {
@@ -763,6 +816,7 @@ onmessage = async function (event) {
 					bytes.set(new Uint8Array(buffer));
 					Atomics.store(state, 0, fileSize);
 					Atomics.store(state, 1, 1);
+					sceneArrived();
 					finish();
 				}).catch(fail);
 			}
@@ -770,13 +824,20 @@ onmessage = async function (event) {
 				const message = event.data;
 				if (message['status'] === 'start') {
 					started = true;
-					me.streamed = new Promise(function (done, error) {
+					me.whole = new Promise(function (done, error) {
 						finish = done;
 						fail = error;
 					});
-					me.streamed.catch(noop); // Reported by whoever waits for it.
+					me.streamed = Promise.race([new Promise(function (done) {
+						sceneArrived = done;
+					}), me.whole]);
+					// Reported by whoever waits for them.
+					me.whole.catch(noop);
+					me.streamed.catch(noop);
 					me.preloadedFiles.push({ path: path, bytes: bytes, state: state });
 					resolve();
+				} else if (message['status'] === 'scene') {
+					playable();
 				} else if (message['status'] === 'complete') {
 					complete();
 				} else {
@@ -793,6 +854,7 @@ onmessage = async function (event) {
 				'bytes': bytes,
 				'state': state,
 				'start': start,
+				'scene': sceneSize,
 				'stall': STALL_MS,
 				'keep': STREAM_KEEP_MAX,
 			});

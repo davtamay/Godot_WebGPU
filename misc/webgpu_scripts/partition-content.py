@@ -198,6 +198,7 @@ def main():
     config = json.loads(match[1])
     config['fileSizes']['game.pck'] = len(boot)
     config.pop('mainPackStart', None)  # Written anew, in another order.
+    config.pop('mainPackScene', None)
     # The engine loader hands the large files to Background Fetch on a first
     # visit; this export's worker answers from it (see background_download.js).
     config['backgroundDownload'] = True

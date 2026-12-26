@@ -282,7 +282,10 @@ const GodotWebGPU = {
 	$GodotWebGPUStream: {
 		// What waits for all of it; null when nothing is streaming.
 		waiting: null,
+		// Of the pack's download (see preloadStreamed); null without one.
+		state: null,
 		open: function (path, bytes, state) {
+			GodotWebGPUStream.state = state;
 			GodotFS.copy_to_fs(path, new ArrayBuffer(0));
 			const node = FS.lookupPath(path).node;
 			const ops = node.stream_ops;
@@ -290,13 +293,16 @@ const GodotWebGPU = {
 			node.usedBytes = bytes.length;
 			node.stream_ops = Object.assign({}, ops, {
 				read: function (stream, buffer, offset, length, position) {
-					const end = Math.min(position + length, bytes.length);
-					while (Atomics.load(state, 0) < end) {
+					// As usual, returns less than asked when no more is there.
+					const last = Math.min(position + 1, bytes.length);
+					let arrived = Atomics.load(state, 0);
+					while (arrived < last) {
 						if (Atomics.load(state, 1) === 2) {
 							throw new FS.ErrnoError(29); // EIO
 						}
+						arrived = Atomics.load(state, 0);
 					}
-					return ops.read(stream, buffer, offset, length, position);
+					return ops.read(stream, buffer, offset, Math.max(0, Math.min(length, arrived - position)), position);
 				},
 			});
 			GodotWebGPUStream.hold();
@@ -330,6 +336,19 @@ const GodotWebGPU = {
 	godot_js_webgpu_is_streaming_pack__sig: 'i',
 	godot_js_webgpu_is_streaming_pack: function () {
 		return GodotWebGPUStream.waiting ? 1 : 0;
+	},
+
+	// Whether the pack is there up to this byte: 1, or 2 when all of it is (or
+	// no more will come).
+	godot_js_webgpu_pack_arrived__deps: ['$GodotWebGPUStream'],
+	godot_js_webgpu_pack_arrived__proxy: 'sync',
+	godot_js_webgpu_pack_arrived__sig: 'id',
+	godot_js_webgpu_pack_arrived: function (p_position) {
+		const state = GodotWebGPUStream.state;
+		if (!state || Atomics.load(state, 1) !== 0) {
+			return 2;
+		}
+		return Atomics.load(state, 0) >= p_position ? 1 : 0;
 	},
 
 	godot_js_webgpu_use_first_images__deps: ['$GodotWebGPUStream'],
