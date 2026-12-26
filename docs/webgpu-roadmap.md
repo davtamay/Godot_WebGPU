@@ -26,7 +26,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 |---|---|---|---|---|
 | 0 | Scoreboard and Safari test | Small | - | Not started |
 | 1 | One-command shipping | Medium | - | Parts exist |
-| 2 | Run-time shader fallback | Medium to large | - | Not started |
+| 2 | Run-time shader fallback | Medium to large | - | Prototype done; S25 run and approval open |
 | 3 | Persistent instance data | Medium to large | 0 | Not started |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
@@ -106,6 +106,15 @@ bake.
 
 **Drop if** the module's size or compile time on a phone makes the wait worse
 than the present explicit error.
+
+**Result, 2026-12-25.** The standalone module is 0.88 MB with Brotli. On a
+desktop CPU it compiles the first lit Mobile material in 794 ms and a later one
+in about 200 ms, without the download. Its SPIR-V and binding layout equal the
+baked ones for all 1,308 stages tested, its WGSL differs only in the order of
+functions, and the fixture's picture has no differing pixel on either renderer.
+The Galaxy S25 has not been measured. No engine code has changed. Design,
+alternatives, phone steps and proposed limits:
+[webgpu-shader-fallback.md](webgpu-shader-fallback.md).
 
 ## 3. Persistent instance data
 

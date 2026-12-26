@@ -1,0 +1,66 @@
+diff -ru a/drivers/webgpu/rendering_shader_container_webgpu.cpp b/drivers/webgpu/rendering_shader_container_webgpu.cpp
+--- a/drivers/webgpu/rendering_shader_container_webgpu.cpp	2026-12-25 16:55:44.816345167 +0000
++++ b/drivers/webgpu/rendering_shader_container_webgpu.cpp	2026-12-25 16:56:20.576995406 +0000
+@@ -1543,6 +1543,7 @@
+ 	native_shaders.resize(spirv_stages.size());
+ 	for (uint32_t i = 0; i < spirv_stages.size(); i++) {
+ 		Vector<uint8_t> spirv = spirv_stages[i].spirv_data();
++		const String corpus_key = String::hex_encode_buffer(spirv.ptr(), 0) + itos(hash_murmur3_buffer(spirv.ptr(), spirv.size())) + "_" + itos(spirv.size());
+ 		ERR_FAIL_COND_V_MSG(!_transform_spirv(spirv), false, "Malformed SPIR-V module.");
+ 		// Tint rejects arrays of handle types. Fan them out into one binding
+ 		// per element at the layout the driver builds for arrayed uniforms
+@@ -1741,6 +1742,19 @@
+ 		DirAccess::remove_absolute(wgsl_path);
+ 		ERR_FAIL_COND_V_MSG(wgsl.is_empty(), false, "Tint produced no WGSL output.");
+ 
++		if (OS::get_singleton()->has_environment("DUMP_CORPUS")) {
++			const String base = OS::get_singleton()->get_environment("DUMP_CORPUS").path_join(corpus_key);
++			Ref<FileAccess> w = FileAccess::open(base + ".wgsl", FileAccess::WRITE);
++			w->store_buffer(wgsl.ptr(), wgsl.size());
++			Ref<FileAccess> r = FileAccess::open(base + ".raw.spv", FileAccess::WRITE);
++			const Vector<uint8_t> raw = spirv_stages[i].spirv_data();
++			r->store_buffer(raw.ptr(), raw.size());
++		}
++		if (OS::get_singleton()->has_environment("MODULE_WGSL")) {
++			// Take the shader module's WGSL in place of what Tint just wrote.
++			wgsl = FileAccess::get_file_as_bytes(OS::get_singleton()->get_environment("MODULE_WGSL").path_join(corpus_key + ".wgsl"));
++			CRASH_COND_MSG(wgsl.is_empty(), "The shader module's output is incomplete: " + corpus_key);
++		}
+ 		RenderingShaderContainer::Shader &shader = shaders.ptrw()[i];
+ 		shader.shader_stage = spirv_stages[i].shader_stage;
+ 		if (!_finalize_wgsl(wgsl)) {
+diff -ru a/editor/export/shader_baker/shader_baker_export_plugin.cpp b/editor/export/shader_baker/shader_baker_export_plugin.cpp
+--- a/editor/export/shader_baker/shader_baker_export_plugin.cpp	2026-12-25 16:55:44.801810341 +0000
++++ b/editor/export/shader_baker/shader_baker_export_plugin.cpp	2026-12-25 16:55:44.803978302 +0000
+@@ -29,6 +29,9 @@
+ /**************************************************************************/
+ 
+ #include "shader_baker_export_plugin.h"
++#include "core/io/file_access.h"
++#include "core/os/os.h"
++#include "servers/rendering/shader_include_db.h"
+ #include "servers/rendering/renderer_rd/shaders/effects/bokeh_dof_raster.glsl.gen.h"
+ 
+ #include "core/config/engine.h"
+@@ -546,6 +549,21 @@
+ 			Ref<RenderingShaderContainer> shader_container = shader_container_format->create_container();
+ 
+ 			// Compile shader binary from SPIR-V.
++			if (OS::get_singleton()->has_environment("DUMP_CORPUS")) {
++				const String dir = OS::get_singleton()->get_environment("DUMP_CORPUS");
++				for (int si = 0; si < spirv_data.size(); si++) {
++					const RD::ShaderStageSPIRVData &sd = spirv_data[si];
++					const String src = ShaderIncludeDB::parse_include_files(p_work_item.stage_sources[sd.shader_stage]);
++					const String key = src.md5_text();
++					Ref<FileAccess> g = FileAccess::open(dir.path_join(key + "." + itos(sd.shader_stage) + ".glsl"), FileAccess::WRITE);
++					g->store_string(src);
++					Ref<FileAccess> sp = FileAccess::open(dir.path_join(key + ".spv"), FileAccess::WRITE);
++					sp->store_buffer(sd.spirv);
++					const uint64_t uid = Math::abs((int64_t)hash_murmur3_one_64(p_work_item.cache_path.hash64(), p_work_item.variant));
++					Ref<FileAccess> m = FileAccess::open(dir.path_join(vformat("%d_%d.meta", uid, si)), FileAccess::WRITE);
++					m->store_line(vformat("%s|%d|%d|%s|%s|%s", p_work_item.shader_name, p_work_item.variant, sd.shader_stage, key, p_work_item.cache_path, String::hex_encode_buffer((const uint8_t *)sd.spirv.ptr(), 16)));
++				}
++			}
+ 			bool code_compiled = shader_container->set_code_from_spirv(p_work_item.shader_name, spirv_data);
+ 			if (unlikely(!code_compiled)) {
+ 				ERR_PRINT("Failed to compile code to native for SPIR-V.");
