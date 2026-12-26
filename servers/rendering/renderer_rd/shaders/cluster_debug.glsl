@@ -51,7 +51,7 @@ layout(push_constant, std430) uniform Params {
 
 	bool orthogonal;
 	uint max_cluster_element_count_div_32;
-	uint pad1;
+	float cluster_z_far;
 	uint pad2;
 }
 params;
@@ -78,14 +78,14 @@ void main() {
 	offset *= (params.max_cluster_element_count_div_32 + 32);
 
 	//depth buffers generally can't be accessed via image API
-	float depth = texelFetch(sampler2D(depth_buffer, depth_buffer_sampler), ivec2(screen_pos), 0).r * 2.0 - 1.0;
+	float depth = 1.0 - texelFetch(sampler2D(depth_buffer, depth_buffer_sampler), ivec2(screen_pos), 0).r * 2.0; // Reversed Z: 1 is near.
 
 	if (params.orthogonal) {
 		depth = ((depth + (params.z_far + params.z_near) / (params.z_far - params.z_near)) * (params.z_far - params.z_near)) / 2.0;
 	} else {
 		depth = 2.0 * params.z_near * params.z_far / (params.z_far + params.z_near - depth * (params.z_far - params.z_near));
 	}
-	depth /= params.z_far;
+	depth /= params.cluster_z_far;
 
 	uint slice = uint(clamp(floor(depth * 32.0), 0.0, 31.0));
 	uint slice_minmax = cluster_data.data[offset + params.max_cluster_element_count_div_32 + slice];

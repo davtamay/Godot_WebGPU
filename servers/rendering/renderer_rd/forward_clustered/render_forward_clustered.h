@@ -336,7 +336,7 @@ private:
 			float sdf_to_bounds[16];
 
 			int32_t sdf_offset[3];
-			uint32_t pad2;
+			float cluster_z_far;
 
 			int32_t sdf_size[3];
 			uint32_t gi_upscale_for_msaa;

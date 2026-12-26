@@ -455,6 +455,8 @@ void ClusterBuilderRD::begin(const Transform3D &p_view_transform, const Projecti
 	projection = p_cam_projection;
 	z_near = projection.get_z_near();
 	z_far = projection.get_z_far();
+	cluster_z_far = z_far;
+	farthest_element = 0;
 	camera_orthogonal = p_cam_projection.is_orthogonal();
 	adjusted_projection = projection;
 	if (!camera_orthogonal) {
@@ -484,7 +486,7 @@ void ClusterBuilderRD::_store_direct() {
 	push_constant.max_cluster_element_count_div_32 = max_elements_by_type / 32;
 	push_constant.render_element_count = render_element_count;
 	push_constant.orthogonal = camera_orthogonal;
-	push_constant.inv_z_far = 1.0 / z_far;
+	push_constant.inv_z_far = 1.0 / cluster_z_far;
 	for (int i = 0; i < 2; i++) {
 		// The screen goes from -1 to 1. The third column only counts with
 		// perspective, the fourth only without.
@@ -510,6 +512,15 @@ void ClusterBuilderRD::bake_cluster() {
 
 	// Clear cluster buffer.
 	RD::get_singleton()->buffer_clear(cluster_buffer, 0, cluster_buffer_size);
+
+	if (render_element_count > 0 && shared->cluster_store.use_direct) {
+		// The slices would otherwise divide the view distance: with the
+		// default of 4000 m everything up to 125 m is in the first one, and
+		// a pixel goes through lights far behind or before it. Behind the
+		// last element there is nothing to find; pixels there use the last
+		// slice. The margin is that of get_element_slices().
+		cluster_z_far = CLAMP(farthest_element * 1.03f, z_near + 0.001f, z_far);
+	}
 
 	if (render_element_count > 0 && shared->cluster_store.use_direct) {
 		_store_direct();
@@ -631,6 +642,7 @@ void ClusterBuilderRD::debug(ElementType p_element) {
 	push_constant.orthogonal = camera_orthogonal;
 	push_constant.z_far = z_far;
 	push_constant.z_near = z_near;
+	push_constant.cluster_z_far = cluster_z_far;
 	push_constant.max_cluster_element_count_div_32 = max_elements_by_type / 32;
 
 	RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ClusterBuilderSharedDataRD::ClusterDebug::PushConstant));
