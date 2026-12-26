@@ -85,7 +85,7 @@ register the instance as a user of the material. That registration is what
 brings the object back when the shader is ready.
 
 Users that cannot leave a draw out need a decision each: canvas items are
-skipped, a sky is drawn by the engine's default one (black), fog volumes are
+skipped, a sky goes on showing the last one, fog volumes are
 skipped and particles wait to start. A screen texture's blit shader is left out. What the renderer draws once and keeps (SDFGI, one-shot
 reflection probes) must be drawn again, as in patch 431.
 
@@ -103,6 +103,14 @@ are first bound. Next to a background compile that can lose the device on some
 phones (Adreno 830), so `take_late_variants` holds such a result back until no
 background compile runs, for at most 10 s. Other materials' pipelines compile in
 the background and are taken at once.
+
+A sky that waits keeps the look and the light of the one before it
+(`SkyRD::_keeps_last_sky`). The old material cannot draw it, because usually
+nothing refers to it any more, or because it is the same one with new code. So a
+small shader of the engine draws the background from the radiance, the map of the
+sky that lights the scene, and the map itself is not redrawn. It is
+`radiance_size` texels wide (256 by default), so small details are blurred for
+that moment. The first sky of a scene has nothing before it and stays black.
 
 A variant that WebGPU cannot express is a hole here too: when the passes or Tint
 refuse it, the version becomes ready without it, as after a bake. An error in the
@@ -185,7 +193,7 @@ does not load, versions fail with the present error.
 
 ### The phone test
 
-`misc/webgpu_scripts/shader_fallback_phone` is a scene that runs and gets nine
+`misc/webgpu_scripts/shader_fallback_phone` is a scene that runs and gets ten
 materials one after another that the export never saw. The page around it times
 each one, checks its color, watches that it does not vanish again, counts long
 frames and errors, and gives a verdict and a text to copy. Open it once for the
@@ -211,20 +219,35 @@ start-up scene cannot show:
 - A late particle shader compiled synchronously next to background compiles (see
   "Only the variants that are needed").
 
-**First phone result, 2026-12-26** (Galaxy S25 Ultra, Adreno 8xx, Mobile, first
-visit): no errors and no lost device. The seven 3D materials had the right colors
-0.3 to 2.6 s after they were added, and the particles showed after 1.1 s. The
-verdict was "failed" for the particle's and the sky's color, both faults of the
-page: it looked at a place where, on that screen's shape, boxes stood before the
-sky, and it still read the particle's color when the sky's light had gone. Both
-are fixed, and `play.mjs` now plays two screen shapes. The sky's time from that
-run means nothing. Frames took 8.3 ms, but 19 were longer than 50 ms and the
-longest 111 ms while shaders arrived, against 11 ms before. Open:
+**Phone result, 2026-12-26** (Galaxy S25 Ultra, Adreno 8xx, Mobile, engine
+`fd9364492`): both visits passed, without errors and without a lost device.
 
-- What those frames spend their time on. Not profiled.
-- A sky that waits for its shader takes its light with it, so the whole scene
-  gets darker until it arrives.
-- The second visit.
+| | First visit | Second visit |
+|---|---|---|
+| The seven 3D materials after | 0.23 to 1.6 s | 0.14 to 0.53 s |
+| Particles, sky after | 0.75 s, 0.13 s | 0.68 s, 0.14 s |
+| Frames longer than 50 ms (none before) | 13 | 4 |
+| Longest frame (13 ms before) | 88 ms | 84 ms |
+
+It showed two problems. Both were fixed after that run, and the phone has not
+seen the fixes yet:
+
+- **Long frames**, on the second visit too, so neither the download nor the
+  compiler was the cause. A CPU profile with function names (see below) showed
+  that a third of their time went to `_rename_reserved_words`, which searched the
+  text of a shader once for each of 25 words, and that a frame took in every
+  shader that was ready. The text is now read once, and a frame works on such
+  shaders for about 2 ms (`FRAME_BUDGET_USEC`), but at least one step. On a
+  desktop CPU the time in frames with more than 20 ms of work fell from 421 to
+  181 ms, and the longest from 74 to 50 ms. The rest is one step for one shader:
+  reading its SPIR-V, and the browser's `createShaderModule`.
+- **The sky was black and its light missing** while its shader compiled, so the
+  whole scene got darker. A sky now goes on showing the last one (see "Only the
+  variants that are needed"). The page fails if a sky place is black or the light
+  on the other objects changes too early. The engine without the fix fails it.
+
+To profile, link a template without `-Wl,-s` in `SConstruct` and with
+`--profiling-funcs`; otherwise functions have only numbers.
 
 ### Trying a game on a phone
 
@@ -406,8 +429,9 @@ needed for all of them there. Baking both renderers is the better cure.
 5. Gates (`shader-fallback-smoke.mjs`): zero requests without a miss; a miss
    becomes visible and matches the baked picture; module missing or crashing gives
    the present error. **Done**, for Mobile and Forward+.
-6. The phone test on a phone, a real game on a phone, then Automatic as the
-   default. **Open.** The phone test passes on SwiftShader; see "The phone test" for the phone.
+6. The phone test on a phone: **done**, passed. The two problems it showed are
+   fixed, but not yet tried on the phone. A real game on a phone, then Automatic
+   as the default: **open.**
 
 ### Not covered
 

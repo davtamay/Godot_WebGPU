@@ -98,10 +98,11 @@ gate, because it builds no debug template and no shader module.
     python3 misc/webgpu_scripts/shader_fallback_phone/pack.py <editor> <release_template.zip> <packed_dir>
     node misc/webgpu_scripts/shader_fallback_phone/play.mjs <packed_dir> [output_dir]
 
-In the scene above everything is there from the start. This one adds nine
-materials, a particle system and a sky among them, to a game that already runs,
-and fails if one shows the wrong color, shows and vanishes, or leaves anything in
-the console. It plays two screen shapes, takes about eight minutes
+In the scene above everything is there from the start. This one adds ten
+materials, a particle system and two skies among them, to a game that already
+runs, and fails if one shows the wrong color, shows and vanishes, or leaves
+anything in the console, or if the old sky or its light goes before the new one
+is there. It plays two screen shapes, takes about eight minutes
 (`HEIGHTS=458` plays one, in half the time), and needs a
 single-threaded release template. The same folder is the test for a phone (see
 [webgpu-shader-fallback.md](webgpu-shader-fallback.md)). Expected colors are in
