@@ -248,11 +248,15 @@ Shadows that still come and go while a face moves, at any resolution, have other
 
 - The light only skims the skin. Where it is nearly parallel to a cheek, a turn of one
   degree moves the shadow by centimetres. Turn the light 10 to 15 degrees towards the front.
-- The edge is too narrow. Take the medium `soft_shadow_filter_quality` and leave the
-  light's `shadow_blur` at 1: nine comparisons in a smooth filter five texels wide, no noise.
-  For a softer edge make the shadow map smaller, not the blur larger: past 1 the shader has
-  to go back to scattered points, which are noisy. For the MetaHuman 1024 texels for the
-  light, an edge of about 12 mm, look better than 2048 and cost less.
+- The edge is too narrow, or hops. An edge moves in steps of one texel of the shadow map,
+  and shows it when the filter is not much wider than that. The medium
+  `soft_shadow_filter_quality` is a smooth filter five texels wide, the high one seven, at
+  about the cost of the medium one away from edges. Leave the light's `shadow_blur` at 1:
+  past that the shader goes back to scattered points, which are noisy. For the MetaHuman
+  2048 texels for the light with the high quality made the hops under the chin less than
+  half of what 1024 with the medium one gave, with an edge of about 9 mm.
+- The bias eats the shadow. `shadow_normal_bias` grows with the size of a texel. Too much
+  leaves ragged holes where a chin nears the neck: try 0.1 to 0.2 first.
 - The depth is too coarse. A spotlight's map starts 2.5 cm from the lamp, so 16 bits leave
   steps of 4 mm at 2.6 m. Turn `atlas_16_bits` off and halve the `shadow_bias`.
 - The animation jerks. A clip with 15 poses a second, blended in straight lines, changes the
