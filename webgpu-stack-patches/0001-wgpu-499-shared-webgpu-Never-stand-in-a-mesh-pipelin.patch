@@ -1,0 +1,194 @@
+From 009d2284c9f4089c108336f79aaf9b7bcf60e9d0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 16:48:40 +0000
+Subject: [PATCH 1/4] [wgpu 499] [shared] webgpu: Never stand in a mesh
+ pipeline for particles
+
+While a pipeline compiled, the driver could draw with any ready pipeline of the
+same shader and state. One made for plain meshes ignores the transforms of a
+multimesh or particle system, so it drew every instance at the node itself,
+even for particles that had not started. The renderer now tells the driver how
+a pipeline reads its instances, and only equal ones stand in.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HTtFq7DMHwdUUT3u8i8Kfs
+---
+ docs/webgpu-patch-stack.md                           |  1 +
+ drivers/webgpu/rendering_device_driver_webgpu.cpp    |  4 +++-
+ drivers/webgpu/rendering_device_driver_webgpu.h      | 12 +++++++-----
+ .../scene_shader_forward_clustered.cpp               |  2 +-
+ .../scene_shader_forward_clustered.h                 |  5 +++++
+ .../forward_mobile/scene_shader_forward_mobile.cpp   |  2 +-
+ .../forward_mobile/scene_shader_forward_mobile.h     |  5 +++++
+ servers/rendering/rendering_device.h                 |  4 ++--
+ servers/rendering/rendering_device_driver.h          |  6 ++++--
+ 9 files changed, 29 insertions(+), 12 deletions(-)
+
+diff --git a/docs/webgpu-patch-stack.md b/docs/webgpu-patch-stack.md
+index 6368164b..8c150a17 100644
+--- a/docs/webgpu-patch-stack.md
++++ b/docs/webgpu-patch-stack.md
+@@ -724,6 +724,7 @@ for physical evidence, limitations, source identity and continuation workflow.
+ | 496 | `[shared]` The exporter stores what the driver needs to know about each stage's WGSL (bindings, how textures are used, overrides, hash) with the shader, so the game no longer reads the text of every variant at start-up. Every layout and pipeline of the chapel stays identical. Workstation: scene set-up 694 to 619 ms |
+ | 497 | Shaders share bind group and pipeline layouts: the chapel's 2865 bind group layouts have 271 kinds, and each was created again for every variant. Shared only between shaders that also use the bindings alike, because uniform sets keep a bind group per layout. Workstation with the CPU slowed 4x: page blocked 4484 to 4277 ms, scene shown after 5.81 to 5.41 s. Patches 495 to 497 together on a Galaxy S25, four loads in each of two runs, medians: waiting for shaders 830 to 170 ms, page blocked 1.69 to 1.29 s |
+ | 498 | `[shared]` The editor crashed at the end of a web export whose pack has a file twice (since 472; Glowline with the `godot_webgpu` add-on's pipeline list). The first entry is kept, which is the one the game reads. The phone check that the Windows package exports before each release packs a file twice |
++| 499 | `[shared]` While a pipeline compiles, only one that reads its instances the same way stands in for it. One made for plain meshes drew particles and multimeshes at the node itself, even particles that had not started |
+ 
+ The fullscreen helper is larger than the usual shared-file guideline because it
+ owns trusted-activation filtering and engine-exit cleanup in the existing loader.
+diff --git a/drivers/webgpu/rendering_device_driver_webgpu.cpp b/drivers/webgpu/rendering_device_driver_webgpu.cpp
+index da3438e4..379ec0b0 100644
+--- a/drivers/webgpu/rendering_device_driver_webgpu.cpp
++++ b/drivers/webgpu/rendering_device_driver_webgpu.cpp
+@@ -6864,6 +6864,7 @@ bool RenderingDeviceDriverWebGPU::_pipeline_family(PipelineInfo *p_pipeline) {
+ 				VectorView<int32_t>(p_pipeline->render_color_attachments.ptr(), p_pipeline->render_color_attachments.size()),
+ 				p_pipeline->render_dynamic_state, p_pipeline->render_pass, p_pipeline->render_subpass,
+ 				VectorView<PipelineSpecializationConstant>((const PipelineSpecializationConstant *)nullptr, 0), nullptr, &p_pipeline->family, nullptr, &p_pipeline->targets);
++		p_pipeline->family = _fnv64_value(p_pipeline->family, p_pipeline->instance_layout.load());
+ 		p_pipeline->family_valid = true;
+ 	}
+ 	return true;
+@@ -6912,9 +6913,10 @@ bool RenderingDeviceDriverWebGPU::render_pipeline_is_ready(PipelineID p_pipeline
+ 	return !g_compile_skip_enabled || pipeline->render_pipeline != nullptr || pipeline->render_failed || !pipeline->render_pending;
+ }
+ 
+-void RenderingDeviceDriverWebGPU::render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {
++void RenderingDeviceDriverWebGPU::render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key, uint32_t p_instance_layout) {
+ 	PipelineInfo *pipeline = (PipelineInfo *)p_pipeline.id;
+ 	pipeline->surface_key = p_key;
++	pipeline->instance_layout = p_instance_layout;
+ 	if (record_pipelines && _is_scene_fallback(pipeline->shader)) {
+ 		_record_material(pipeline);
+ 	}
+diff --git a/drivers/webgpu/rendering_device_driver_webgpu.h b/drivers/webgpu/rendering_device_driver_webgpu.h
+index e141251b..f6e784ef 100644
+--- a/drivers/webgpu/rendering_device_driver_webgpu.h
++++ b/drivers/webgpu/rendering_device_driver_webgpu.h
+@@ -667,6 +667,7 @@ private:
+ 		// Set by the renderer from its own thread (see
+ 		// render_pipeline_set_surface_key).
+ 		std::atomic<uint64_t> surface_key = 0;
++		std::atomic<uint32_t> instance_layout = 0;
+ 		uint64_t targets = 0; // Hash of the attachment formats, with family.
+ 		bool fallback_released = false; // Was in fallbacks_held; not to be held again.
+ 		bool fallback_standby = false; // Held because of the recorded list.
+@@ -976,10 +977,11 @@ public:
+ 	static constexpr uint32_t FALLBACK_SKIP_BINDS = 4;
+ 	bool _is_scene_fallback(const ShaderInfo *p_shader) const;
+ 	bool _defers_fallbacks() const;
+-	// The scene pipeline last drawn with for each shader and state, whatever
+-	// settings it has compiled in. While the fallbacks are not ready yet it
+-	// stands in for a new one of its family: a light added meanwhile shows
+-	// up late instead of the objects going missing until the compile ends.
++	// The scene pipeline last drawn with for each shader, state and instance
++	// layout, whatever other settings it has compiled in. While the fallbacks
++	// are not ready yet it stands in for a new one of its family: a light added
++	// meanwhile shows up late instead of the objects going missing until the
++	// compile ends.
+ 	HashMap<uint64_t, PipelineInfo *> pipelines_by_family;
+ 	bool _pipeline_family(PipelineInfo *p_pipeline);
+ 	PipelineInfo *_ready_relative(PipelineInfo *p_pipeline);
+@@ -1370,7 +1372,7 @@ public:
+ 	virtual bool render_pipeline_is_compiled(PipelineID p_pipeline) override;
+ 	virtual void one_time_work_done() override;
+ 	virtual bool render_pipeline_is_ready(PipelineID p_pipeline) override;
+-	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) override;
++	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key, uint32_t p_instance_layout) override;
+ 	virtual void scene_material_noted(uint32_t p_material, bool p_used) override final;
+ 	virtual void command_bind_compute_pipeline(CommandBufferID p_cmd_buffer, PipelineID p_pipeline) override;
+ 	virtual void command_bind_compute_uniform_sets(CommandBufferID p_cmd_buffer, VectorView<UniformSetID> p_uniform_sets, ShaderID p_shader, uint32_t p_first_set_index, uint32_t p_set_count, uint32_t p_dynamic_offsets) override;
+diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
+index 3e9991b5..f9cafc7c 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
+@@ -531,7 +531,7 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
+ 	surface_key.cull_mode = RD::POLYGON_CULL_MAX;
+ 	surface_key.shader_specialization = {};
+ 	surface_key.ubershader = false;
+-	RD::get_singleton()->render_pipeline_set_surface_key(pipeline, (version.get_id() << 32) ^ surface_key.hash());
++	RD::get_singleton()->render_pipeline_set_surface_key(pipeline, (version.get_id() << 32) ^ surface_key.hash(), p_pipeline_key.shader_specialization.get_instance_layout());
+ 
+ 	pipeline_hash_map.add_compiled_pipeline(p_pipeline_key.hash(), pipeline);
+ }
+diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
+index 7c6a4983..f5e53e23 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
++++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
+@@ -162,6 +162,11 @@ public:
+ 		};
+ 
+ 		uint32_t packed_2;
++
++		// How vertex() finds an instance's transform and data.
++		uint32_t get_instance_layout() const {
++			return multimesh | multimesh_format_2d << 1 | multimesh_has_color << 2 | multimesh_has_custom_data << 3;
++		}
+ 	};
+ 
+ 	struct UbershaderConstants {
+diff --git a/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.cpp b/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.cpp
+index c186bced..573ea41c 100644
+--- a/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.cpp
++++ b/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.cpp
+@@ -473,7 +473,7 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
+ 	surface_key.cull_mode = RD::POLYGON_CULL_MAX;
+ 	surface_key.shader_specialization = {};
+ 	surface_key.ubershader = false;
+-	RD::get_singleton()->render_pipeline_set_surface_key(pipeline, (version.get_id() << 32) ^ surface_key.hash());
++	RD::get_singleton()->render_pipeline_set_surface_key(pipeline, (version.get_id() << 32) ^ surface_key.hash(), p_pipeline_key.shader_specialization.get_instance_layout());
+ 
+ 	pipeline_hash_map.add_compiled_pipeline(p_pipeline_key.hash(), pipeline);
+ }
+diff --git a/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h b/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h
+index 7625cde2..7539eb15 100644
+--- a/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h
++++ b/servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h
+@@ -166,6 +166,11 @@ public:
+ 				uint32_t material_feedback : 1;
+ 			};
+ 		};
++
++		// How vertex() finds an instance's transform and data.
++		uint32_t get_instance_layout() const {
++			return multimesh | multimesh_format_2d << 1 | multimesh_has_color << 2 | multimesh_has_custom_data << 3;
++		}
+ 	};
+ 
+ 	struct UbershaderConstants {
+diff --git a/servers/rendering/rendering_device.h b/servers/rendering/rendering_device.h
+index 8f1eebdb..75798ac7 100644
+--- a/servers/rendering/rendering_device.h
++++ b/servers/rendering/rendering_device.h
+@@ -1319,10 +1319,10 @@ public:
+ 		const RenderPipeline *pipeline = render_pipeline_owner.get_or_null(p_pipeline);
+ 		return pipeline == nullptr || driver->render_pipeline_is_ready(pipeline->driver_id);
+ 	}
+-	void render_pipeline_set_surface_key(RID p_pipeline, uint64_t p_key) {
++	void render_pipeline_set_surface_key(RID p_pipeline, uint64_t p_key, uint32_t p_instance_layout) {
+ 		const RenderPipeline *pipeline = render_pipeline_owner.get_or_null(p_pipeline);
+ 		if (pipeline != nullptr) {
+-			driver->render_pipeline_set_surface_key(pipeline->driver_id, p_key);
++			driver->render_pipeline_set_surface_key(pipeline->driver_id, p_key, p_instance_layout);
+ 		}
+ 	}
+ 	void scene_material_noted(uint32_t p_material, bool p_used) { driver->scene_material_noted(p_material, p_used); }
+diff --git a/servers/rendering/rendering_device_driver.h b/servers/rendering/rendering_device_driver.h
+index caa5c599..a7d117db 100644
+--- a/servers/rendering/rendering_device_driver.h
++++ b/servers/rendering/rendering_device_driver.h
+@@ -757,8 +757,10 @@ public:
+ 
+ 	// Pipelines with the same key draw the same surfaces: the ones with the
+ 	// scene's settings compiled in, and the ubershader that stands in for them.
+-	// The upper 32 bits name the material.
+-	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key) {}
++	// The upper 32 bits name the material. Only pipelines with the same instance
++	// layout can stand in for each other: one made for plain meshes draws every
++	// instance of a multimesh or particle system at the node itself.
++	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key, uint32_t p_instance_layout) {}
+ 	// Called once for a material (as in the key above) when an object uses it,
+ 	// and once when an object covers it: a mesh's own material under another
+ 	// one the object has. A covered one nothing uses is not drawn.
+-- 
+2.43.0
+
