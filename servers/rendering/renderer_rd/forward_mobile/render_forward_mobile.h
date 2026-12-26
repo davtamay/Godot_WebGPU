@@ -581,6 +581,8 @@ protected:
 		RendererRD::ForwardID decals[MAX_RDL_CULL];
 
 		GeometryInstanceSurfaceDataCache *surface_caches = nullptr;
+		// Part of it is left out until its shader is there.
+		bool has_pending_surfaces = false;
 
 		// do we use this?
 		SelfList<GeometryInstanceForwardMobile> dirty_list_element;

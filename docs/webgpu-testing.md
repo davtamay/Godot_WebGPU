@@ -72,6 +72,15 @@ made at run time, plays it, saves the list, exports again and checks the colour
 of every material. It needs single-threaded templates (`THREADS=1` for threaded ones),
 Tint and a display with Vulkan; SwiftShader draws the pictures.
 
+The same for shaders the page supplies while the game runs
+([design](webgpu-shader-fallback.md)), once per renderer:
+
+    node misc/webgpu_scripts/shader-fallback-smoke.mjs <mobile|forward_plus> <editor> <debug_template.zip> [output_dir] [release_template.zip]
+
+The page of the test has the shaders from an export that bakes them all, and
+hands them out late, never, or not at all. Forward+ takes about ten minutes on
+SwiftShader.
+
 ## Baked shader cache
 
 The editor keeps the WebGPU shaders it bakes (`webgpu_baked_shaders` in its

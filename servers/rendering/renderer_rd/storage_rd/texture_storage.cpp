@@ -1772,6 +1772,10 @@ void TextureStorage::texture_drawable_blit_rect(const TypedArray<RID> &p_texture
 	RendererRD::MaterialStorage::TexBlitShaderData *shader_data = m->shader_data;
 	ERR_FAIL_NULL(shader_data);
 	material_storage->_update_queued_materials();
+	if (shader_data->is_pending()) {
+		WARN_PRINT("A blit was left out: the export lacks its shader, which the page is still supplying.");
+		return;
+	}
 	RID shaderRD = tex_blit_shader.shader.version_get_shader(shader_data->version, p_source_textures.size() - 1);
 
 	RID tar_textures[4];

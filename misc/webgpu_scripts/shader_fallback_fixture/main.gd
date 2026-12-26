@@ -1,0 +1,133 @@
+# Two rows of four cells, 100 pixels to the unit; shader-fallback-smoke.mjs
+# looks at the middle of each. The mirror between them shows what a reflection
+# probe recorded once. Only the grey material of the lower left two and the
+# mirror's are resources, so they are the only ones the exporter knows.
+extends Node3D
+
+const SPATIAL := "shader_type spatial;\nrender_mode unshaded%s;\nvoid fragment() { ALBEDO = vec3(%s); }\n"
+const CANVAS := "shader_type canvas_item;\nuniform vec4 tint : source_color;\nvoid fragment() { COLOR = tint; }\n"
+const PARTICLES := "shader_type particles;\nvoid start() { TRANSFORM = EMISSION_TRANSFORM; }\n"
+const SKY := "shader_type sky;\nvoid sky() { COLOR = vec3(0.0, 0.0, 0.1); }\n"
+const FOG := "shader_type fog;\nvoid fog() { DENSITY = 4.0; ALBEDO = vec3(0.0); EMISSION = vec3(0.5, 0.0, 0.5); }\n"
+
+
+func _ready() -> void:
+	var forward_plus := RenderingServer.get_current_rendering_method() == "forward_plus"
+
+	var camera := Camera3D.new()
+	camera.position = Vector3(0, 0, 10)
+	camera.fov = rad_to_deg(2.0 * atan(0.18))
+	add_child(camera)
+
+	var sky := Sky.new()
+	sky.sky_material = _shader_material(SKY)
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_SKY
+	environment.sky = sky
+	if forward_plus:
+		environment.volumetric_fog_enabled = true
+		environment.volumetric_fog_density = 0.0
+		environment.volumetric_fog_length = 20.0
+		environment.volumetric_fog_temporal_reprojection_enabled = false
+	var world := WorldEnvironment.new()
+	world.environment = environment
+	add_child(world)
+
+	# Lights the default material, which stands in for a shader that is missing.
+	# The mirror has a layer of its own, or it would show the light's glare.
+	var light := DirectionalLight3D.new()
+	light.light_cull_mask = 1
+	add_child(light)
+	$Mirror.layers = 4
+
+	# Behind the camera, on a layer that only the probe sees.
+	camera.cull_mask = 1 | 4
+	var reflected := MeshInstance3D.new()
+	reflected.mesh = QuadMesh.new()
+	reflected.mesh.size = Vector2(8, 8)
+	reflected.material_override = _shader_material(SPATIAL % [", cull_disabled", "1.0, 0.5, 0.0"])
+	reflected.position.z = 3
+	reflected.layers = 2
+	add_child(reflected)
+	var probe := ReflectionProbe.new()
+	probe.size = Vector3(10, 10, 8)
+	probe.interior = true
+	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+	probe.cull_mask = 2
+	probe.position.z = 0.5
+	add_child(probe)
+
+	var standard := StandardMaterial3D.new()
+	standard.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	standard.cull_mode = BaseMaterial3D.CULL_DISABLED
+	standard.grow = true
+	standard.albedo_color = Color(1, 0, 0)
+	_add_square(Vector3(-2.4, 0.9, 0), standard)
+
+	_add_square(Vector3(-0.8, 0.9, 0), _shader_material(SPATIAL % ["", "0.0, 1.0, 0.0"]))
+
+	# New code for a shader that is in use.
+	var changed := _shader_material(SPATIAL % ["", "0.0, 1.0, 0.0"])
+	_add_square(Vector3(0.8, 0.9, 0), changed)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	changed.shader.code = SPATIAL % ["", "0.0, 0.0, 1.0"]
+
+	# A parameter set while the shader is not there has to count later.
+	var rect := ColorRect.new()
+	var canvas := _shader_material(CANVAS)
+	rect.material = canvas
+	rect.position = Vector2(510, 40)
+	rect.size = Vector2(100, 100)
+	add_child(rect)
+	await get_tree().process_frame
+	canvas.set_shader_parameter("tint", Color(1, 1, 0))
+
+	var square: QuadMesh = $NextPass.mesh
+	var with_next_pass: StandardMaterial3D = square.material.duplicate()
+	with_next_pass.next_pass = _shader_material(SPATIAL % [", blend_add", "0.0, 1.0, 1.0"])
+	$NextPass.material_override = with_next_pass
+	$Overlay.material_overlay = _shader_material(SPATIAL % [", blend_sub", "0.0, 1.0, 1.0"])
+
+	var particles := GPUParticles3D.new()
+	particles.amount = 1
+	particles.lifetime = 600.0
+	particles.explosiveness = 1.0
+	particles.process_material = _shader_material(PARTICLES)
+	particles.draw_pass_1 = square
+	particles.position = Vector3(0.8, -0.9, 0)
+	add_child(particles)
+
+	if forward_plus:
+		var fog := FogVolume.new()
+		fog.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
+		fog.size = Vector3(1, 1, 2)
+		fog.material = _shader_material(FOG)
+		fog.position = Vector3(2.4, -0.9, 0)
+		add_child(fog)
+
+	if JavaScriptBridge.eval("location.search.includes('lowpower')", true):
+		# From here on a frame is drawn only when something asks for it.
+		OS.low_processor_usage_mode = true
+	if JavaScriptBridge.eval("location.search.includes('taa')", true):
+		# A renderer feature that needs a further group of shader variants.
+		await get_tree().create_timer(4.0).timeout
+		get_viewport().use_taa = true
+		print("TAA ON")
+	print("FIXTURE READY")
+
+
+func _shader_material(code: String) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = Shader.new()
+	material.shader.code = code
+	return material
+
+
+func _add_square(at: Vector3, material: Material) -> void:
+	var square := MeshInstance3D.new()
+	square.mesh = QuadMesh.new()
+	square.material_override = material
+	square.position = at
+	add_child(square)

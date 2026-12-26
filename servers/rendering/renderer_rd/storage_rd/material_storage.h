@@ -84,6 +84,10 @@ public:
 		virtual RenderingServerTypes::ShaderNativeSourceCode get_native_source_code() const = 0;
 		virtual Pair<ShaderRD *, RID> get_native_shader_and_version() const = 0;
 
+		// The export lacks the shader and the page is supplying it: leave out
+		// what it draws, instead of drawing it with a default material.
+		bool is_pending() const;
+
 		virtual ~ShaderData() {}
 
 		static RD::PipelineColorBlendState::Attachment blend_mode_to_blend_attachment(BlendMode p_mode);
@@ -487,6 +491,9 @@ public:
 
 	void _material_queue_update(Material *material, bool p_uniform, bool p_texture);
 	void _update_queued_materials();
+#ifdef WEBGPU_ENABLED
+	void _update_pending_shaders();
+#endif
 
 	virtual RID material_allocate() override;
 	virtual void material_initialize(RID p_material) override;

@@ -40,6 +40,11 @@
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/storage/variant_converters.h"
 
+#ifdef WEBGPU_ENABLED
+#include "drivers/webgpu/shader_fallback_webgpu.h"
+#include "servers/rendering/rendering_server_default.h"
+#endif
+
 #include "modules/modules_enabled.gen.h" // For texture_streaming.
 
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
@@ -1171,6 +1176,16 @@ RID MaterialStorage::MaterialData::get_default_texture_id(ShaderLanguage::DataTy
 	return rd_texture;
 }
 
+bool MaterialStorage::ShaderData::is_pending() const {
+#ifdef WEBGPU_ENABLED
+	if (WebGPUShaderFallback::is_enabled()) {
+		const Pair<ShaderRD *, RID> native = get_native_shader_and_version();
+		return native.first != nullptr && native.first->version_is_pending(native.second);
+	}
+#endif
+	return false;
+}
+
 void MaterialStorage::MaterialData::free_parameters_uniform_set(RID p_uniform_set) {
 	if (p_uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(p_uniform_set)) {
 		RD::get_singleton()->uniform_set_set_invalidation_callback(p_uniform_set, nullptr, nullptr);
@@ -1339,7 +1354,10 @@ void MaterialStorage::TexBlitShaderData::set_code(const String &p_code) {
 #endif
 
 	texture_storage->tex_blit_shader.shader.version_set_code(version, gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX], gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines);
-	ERR_FAIL_COND(!texture_storage->tex_blit_shader.shader.version_is_valid(version));
+	if (!texture_storage->tex_blit_shader.shader.version_is_valid(version)) {
+		ERR_FAIL_COND(!is_pending());
+		return;
+	}
 
 	ubo_size = gen_code.uniform_total_size;
 	ubo_offsets = gen_code.uniform_offsets;
@@ -2312,6 +2330,11 @@ void MaterialStorage::shader_set_code(RID p_shader, const String &p_code) {
 #ifdef WEBGPU_MISSED_SHADERS_ENABLED
 		const WebGPUMissedShaders::SourceScope source_scope(p_code, shader->path_hint);
 #endif
+#ifdef WEBGPU_ENABLED
+		// The renderer needs its own shaders from the start.
+		WebGPUShaderFallback::forget(p_shader);
+		const WebGPUShaderFallback::MaterialScope material_scope(shader->embedded ? RID() : p_shader);
+#endif
 		shader->data->set_path_hint(shader->path_hint);
 		shader->data->set_code(p_code);
 	}
@@ -2457,7 +2480,45 @@ void MaterialStorage::_material_queue_update(Material *material, bool p_uniform,
 	material_update_list.add(&material->update_element);
 }
 
+#ifdef WEBGPU_ENABLED
+void MaterialStorage::_update_pending_shaders() {
+	LocalVector<RID> waiting;
+	LocalVector<RID> answered;
+	const bool still_waiting = WebGPUShaderFallback::update(waiting, answered);
+
+	for (const RID &rid : waiting) {
+		// Also a shader that was in use: a further group of its variants is
+		// missing. The instances have to leave it out from now on.
+		Shader *shader = shader_owner.get_or_null(rid);
+		if (shader != nullptr) {
+			MutexLock lock(*shader->mutex);
+			for (Material *material : shader->owners) {
+				material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
+			}
+		}
+	}
+	for (const RID &rid : answered) {
+		const Shader *shader = shader_owner.get_or_null(rid);
+		if (shader != nullptr) {
+			// The same as when a running game changes the code. The version
+			// finds the file now, or reports that there is none.
+			const String code = shader->code;
+			shader_set_code(rid, code);
+		}
+	}
+
+	if (still_waiting || !answered.is_empty()) {
+		// In low processor mode nothing else may ask for the next frame.
+		RenderingServerDefault::redraw_request();
+	}
+}
+#endif
+
 void MaterialStorage::_update_queued_materials() {
+#ifdef WEBGPU_ENABLED
+	_update_pending_shaders();
+#endif
+
 	SelfList<Material>::List copy;
 	{
 		MutexLock lock(material_update_list_mutex);
@@ -2473,7 +2534,9 @@ void MaterialStorage::_update_queued_materials() {
 		copy.remove(E);
 		bool uniforms_changed = false;
 
-		if (material->data) {
+		// A pending shader has no layout to make the uniform set for. Setting it
+		// up later queues its materials again, with everything dirty.
+		if (material->data && !(material->shader && material->shader->data && material->shader->data->is_pending())) {
 			uniforms_changed = material->data->update_parameters(material->params, material->uniform_dirty, material->texture_dirty);
 		}
 		material->texture_dirty = false;

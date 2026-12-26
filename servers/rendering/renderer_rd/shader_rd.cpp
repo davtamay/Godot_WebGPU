@@ -43,6 +43,7 @@
 #ifdef WEBGPU_ENABLED
 #include "core/io/file_access_memory.h"
 #include "drivers/webgpu/shader_cache_pack_webgpu.h"
+#include "drivers/webgpu/shader_fallback_webgpu.h"
 #endif
 
 #define ENABLE_SHADER_CACHE 1
@@ -268,6 +269,9 @@ void ShaderRD::_initialize_version(Version *p_version) {
 
 	p_version->valid = false;
 	p_version->dirty = false;
+#ifdef WEBGPU_ENABLED
+	p_version->pending = false;
+#endif
 
 	p_version->variants.resize_initialized(variant_defines.size());
 	p_version->variant_data.resize(variant_defines.size());
@@ -663,6 +667,19 @@ bool ShaderRD::_load_from_cache(Version *p_version, int p_group) {
 		f = FileAccess::open(_get_cache_file_path(p_version, p_group, api_safe_name, false), FileAccess::READ);
 	}
 
+#ifdef WEBGPU_ENABLED
+	PackedByteArray plain_file; // What a file in memory reads from.
+	if (f.is_null()) {
+		plain_file = WebGPUShaderFallback::get_file(_get_cache_file_relative_path(p_version, p_group, api_safe_name));
+		if (!plain_file.is_empty()) {
+			Ref<FileAccessMemory> supplied_file;
+			supplied_file.instantiate();
+			ERR_FAIL_COND_V(supplied_file->open_custom(plain_file.ptr(), plain_file.size()) != OK, false);
+			f = supplied_file;
+		}
+	}
+#endif
+
 	if (f.is_null()) {
 		const String &sha1 = _version_get_sha1(p_version);
 		print_verbose(vformat("Shader cache miss for %s", name.path_join(group_sha256[p_group]).path_join(sha1)));
@@ -672,7 +689,6 @@ bool ShaderRD::_load_from_cache(Version *p_version, int p_group) {
 	char header[5] = { 0, 0, 0, 0, 0 };
 	f->get_buffer((uint8_t *)header, 4);
 #ifdef WEBGPU_ENABLED
-	PackedByteArray plain_file;
 	if (header == String(WebGPUShaderCachePack::MAGIC)) {
 		f->seek(0);
 		const PackedByteArray packed_file = f->get_buffer(f->get_length());
@@ -780,10 +796,17 @@ void ShaderRD::_compile_version_start(Version *p_version, int p_group) {
 	}
 #endif
 
+#ifdef WEBGPU_ENABLED
+	const String api_safe_name = String(RD::get_singleton()->get_device_api_name()).validate_filename().to_lower();
+	p_version->pending = WebGPUShaderFallback::request(_get_cache_file_relative_path(p_version, p_group, api_safe_name), p_version->material_shader) || p_version->pending;
+#endif
 #if defined(WEBGPU_MISSED_SHADERS_ENABLED)
-	WebGPUMissedShaders::report(name, p_version->material_source);
+	WebGPUMissedShaders::report(name, p_version->material_source, p_version->pending);
 	return;
 #elif defined(WEBGPU_ENABLED)
+	if (p_version->pending) {
+		return;
+	}
 	// This platform cannot compile shaders at runtime, so a version that
 	// missed the baked cache stays unavailable (version_get_shader returns
 	// a null RID); report the actionable cause once instead of letting
@@ -889,6 +912,10 @@ void ShaderRD::_version_set(Version *p_version, const HashMap<String, String> &p
 	p_version->material_source = WebGPUMissedShaders::get_current_source();
 #endif
 
+#ifdef WEBGPU_ENABLED
+	p_version->material_shader = WebGPUShaderFallback::get_current_shader();
+#endif
+
 	p_version->dirty = true;
 	if (p_version->initialize_needed) {
 		_initialize_version(p_version);
@@ -971,7 +998,26 @@ bool ShaderRD::version_is_valid(RID p_version) {
 
 	_compile_ensure_finished(version);
 
+#ifdef WEBGPU_ENABLED
+	if (version->pending) {
+		return false;
+	}
+#endif
 	return version->valid;
+}
+
+bool ShaderRD::version_is_pending(RID p_version) {
+#ifdef WEBGPU_ENABLED
+	Version *version = version_owner.get_or_null(p_version);
+	if (version == nullptr) {
+		return false;
+	}
+
+	MutexLock lock(*version->mutex);
+	return !version_is_valid(p_version) && version->pending;
+#else
+	return false;
+#endif
 }
 
 bool ShaderRD::version_free(RID p_version) {

@@ -132,7 +132,10 @@ void SkyRD::SkyShaderData::set_code(const String &p_code) {
 #endif
 
 	scene_singleton->sky.sky_shader.shader.version_set_code(version, gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX], gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines);
-	ERR_FAIL_COND(!scene_singleton->sky.sky_shader.shader.version_is_valid(version));
+	if (!scene_singleton->sky.sky_shader.shader.version_is_valid(version)) {
+		ERR_FAIL_COND(!is_pending()); // The default sky is drawn meanwhile.
+		return;
+	}
 
 	ubo_size = gen_code.uniform_total_size;
 	ubo_offsets = gen_code.uniform_offsets;
