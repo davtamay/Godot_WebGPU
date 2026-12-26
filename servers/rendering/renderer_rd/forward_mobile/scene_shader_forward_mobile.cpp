@@ -451,11 +451,8 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 	specialization_constants.push_back(sc);
 
 	RID shader_rid = get_shader_variant(p_pipeline_key.version, p_pipeline_key.ubershader);
-	if (is_pending()) {
-		// A group of variants was just enabled and this shader's is missing: it
-		// has placeholders. Its instances leave it out from the next frame on,
-		// and the empty pipeline stored for this key is cleared with the rest.
-		return;
+	if (shader_rid.is_null() && (is_pending() || is_variant_late(get_variant_index(p_pipeline_key.version, p_pipeline_key.ubershader)))) {
+		return; // Whoever draws with it leaves it out until it is there.
 	}
 	ERR_FAIL_COND(shader_rid.is_null());
 
@@ -497,10 +494,14 @@ void SceneShaderForwardMobile::ShaderData::_clear_vertex_input_mask_cache() {
 	}
 }
 
+int SceneShaderForwardMobile::ShaderData::get_variant_index(ShaderVersion p_shader_version, bool p_ubershader) {
+	return p_shader_version + SceneShaderForwardMobile::singleton->variant_block_offset(p_shader_version) + (SceneShaderForwardMobile::singleton->use_fp16 ? SHADER_VERSION_MAX * 2 : 0) + (p_ubershader ? SHADER_VERSION_MAX : 0);
+}
+
 RID SceneShaderForwardMobile::ShaderData::get_shader_variant(ShaderVersion p_shader_version, bool p_ubershader) const {
 	if (version.is_valid()) {
 		ERR_FAIL_NULL_V(SceneShaderForwardMobile::singleton, RID());
-		return SceneShaderForwardMobile::singleton->shader.version_get_shader(version, p_shader_version + SceneShaderForwardMobile::singleton->variant_block_offset(p_shader_version) + (SceneShaderForwardMobile::singleton->use_fp16 ? SHADER_VERSION_MAX * 2 : 0) + (p_ubershader ? SHADER_VERSION_MAX : 0));
+		return SceneShaderForwardMobile::singleton->shader.version_get_shader(version, get_variant_index(p_shader_version, p_ubershader));
 	} else {
 		return RID();
 	}
@@ -513,7 +514,7 @@ uint64_t SceneShaderForwardMobile::ShaderData::get_vertex_input_mask(ShaderVersi
 	uint64_t input_mask = vertex_input_masks[input_mask_index].load(std::memory_order_relaxed);
 	if (input_mask == 0) {
 		RID shader_rid = get_shader_variant(p_shader_version, p_ubershader);
-		if (shader_rid.is_null() && is_pending()) {
+		if (shader_rid.is_null() && (is_pending() || is_variant_late(get_variant_index(p_shader_version, p_ubershader)))) {
 			return 0;
 		}
 		ERR_FAIL_COND_V(shader_rid.is_null(), 0);
@@ -566,7 +567,7 @@ void SceneShaderForwardMobile::MaterialData::set_next_pass(RID p_pass) {
 
 bool SceneShaderForwardMobile::MaterialData::update_parameters(const HashMap<StringName, Variant> &p_parameters, bool p_uniform_dirty, bool p_textures_dirty) {
 	if (shader_data->version.is_valid()) {
-		RID base_shader = SceneShaderForwardMobile::singleton->shader.version_get_shader(shader_data->version, SceneShaderForwardMobile::singleton->variant_block_offset(SHADER_VERSION_COLOR_PASS) + (SceneShaderForwardMobile::singleton->use_fp16 ? SHADER_VERSION_MAX * 2 : 0));
+		RID base_shader = SceneShaderForwardMobile::singleton->shader.version_get_shader(shader_data->version, ShaderData::get_variant_index(SHADER_VERSION_COLOR_PASS, false));
 		MutexLock lock(SceneShaderForwardMobile::singleton_mutex);
 		return update_parameters_uniform_set(p_parameters, p_uniform_dirty, p_textures_dirty, shader_data->uniforms, shader_data->ubo_offsets.ptr(), shader_data->texture_uniforms, shader_data->default_texture_params, shader_data->ubo_size, uniform_set, base_shader, RenderForwardMobile::MATERIAL_UNIFORM_SET, true, true);
 	} else {
@@ -705,6 +706,9 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		for (const int64_t &variant : disabled_compact_lightmap_variants) {
 			shader.set_variant_enabled(variant, false);
 		}
+#ifdef WEBGPU_ENABLED
+		shader.set_late_base_variant(ShaderData::get_variant_index(SHADER_VERSION_COLOR_PASS, false)); // See update_parameters().
+#endif
 
 		if (RendererCompositorRD::get_singleton()->is_xr_enabled()) {
 			enable_multiview_shader_group();

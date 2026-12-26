@@ -1186,6 +1186,25 @@ bool MaterialStorage::ShaderData::is_pending() const {
 	return false;
 }
 
+bool MaterialStorage::ShaderData::is_variant_late(int p_variant) const {
+#ifdef WEBGPU_ENABLED
+	if (WebGPUShaderFallback::is_enabled()) {
+		const Pair<ShaderRD *, RID> native = get_native_shader_and_version();
+		return native.first != nullptr && native.second.is_valid() && native.first->version_is_variant_late(native.second, p_variant);
+	}
+#endif
+	return false;
+}
+
+bool MaterialStorage::ShaderData::request_variant(int p_variant) const {
+#ifdef WEBGPU_ENABLED
+	const Pair<ShaderRD *, RID> native = get_native_shader_and_version();
+	return native.first != nullptr && native.first->version_request_variant(native.second, p_variant);
+#else
+	return false;
+#endif
+}
+
 void MaterialStorage::MaterialData::free_parameters_uniform_set(RID p_uniform_set) {
 	if (p_uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(p_uniform_set)) {
 		RD::get_singleton()->uniform_set_set_invalidation_callback(p_uniform_set, nullptr, nullptr);
@@ -2486,22 +2505,34 @@ void MaterialStorage::_update_pending_shaders() {
 	LocalVector<RID> answered;
 	const bool still_waiting = WebGPUShaderFallback::update(waiting, answered);
 
+	const auto notify_users = [](Shader *p_shader) {
+		MutexLock lock(*p_shader->mutex);
+		for (Material *material : p_shader->owners) {
+			material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
+		}
+	};
 	for (const RID &rid : waiting) {
 		// Also a shader that was in use: a further group of its variants is
 		// missing. The instances have to leave it out from now on.
 		Shader *shader = shader_owner.get_or_null(rid);
-		if (shader != nullptr) {
-			MutexLock lock(*shader->mutex);
-			for (Material *material : shader->owners) {
-				material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
-			}
+		if (shader != nullptr && shader->data != nullptr && shader->data->is_pending()) {
+			notify_users(shader);
 		}
 	}
 	for (const RID &rid : answered) {
-		const Shader *shader = shader_owner.get_or_null(rid);
-		if (shader != nullptr) {
+		Shader *shader = shader_owner.get_or_null(rid);
+		if (shader == nullptr || shader->data == nullptr) {
+			continue;
+		}
+		if (!shader->data->is_pending()) {
+			// It is in use and gains a variant. What is only drawn when
+			// something changes, such as a shadow map, has to be drawn again.
+			const Pair<ShaderRD *, RID> native = shader->data->get_native_shader_and_version();
+			native.first->version_update_late_variants(native.second);
+			notify_users(shader);
+		} else if (!WebGPUShaderFallback::is_waiting(rid)) {
 			// The same as when a running game changes the code. The version
-			// finds the file now, or reports that there is none.
+			// finds its variants now, or reports that there are none.
 			const String code = shader->code;
 			shader_set_code(rid, code);
 		}

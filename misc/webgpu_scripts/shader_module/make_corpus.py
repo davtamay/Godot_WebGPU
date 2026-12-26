@@ -19,36 +19,36 @@ def sha256(data):
 
 
 def corpus(dump, out):
-    wgsl = {sha256(p.read_bytes()): p.with_name(p.name[: -len(".raw.spv")] + ".wgsl") for p in dump.glob("*.raw.spv")}
-    stages, untranslated, stage_count = {}, 0, 0
+    variants, untranslated, count = {}, 0, 0
     versions = {}
     for meta in sorted(dump.glob("*.meta")):
-        shader, variant, stage, key, cache_path = meta.read_text().strip().split("|")[:5]
-        spirv = (dump / f"{key}.spv").read_bytes()
-        reference = wgsl.get(sha256(spirv))
-        if reference is None:
+        shader, variant, stages, key, cache_path = meta.read_text().strip().split("|")
+        entry = {"shader": shader, "variant": int(variant), "stages": []}
+        for stage in stages.split(","):
+            file = (dump / f"{key}.{stage}").resolve()
+            wgsl = Path(f"{file}.wgsl")
+            if wgsl.exists():
+                entry["stages"].append({
+                    "stage": int(stage),
+                    "glsl": f"{file}.glsl",
+                    "wgsl": str(wgsl),
+                    "spirv_sha256": sha256(Path(f"{file}.spv").read_bytes()),
+                    "wgsl_sha256": sha256(wgsl.read_bytes()),
+                })
+        if len(entry["stages"]) != len(stages.split(",")):
             untranslated += 1
             continue
-        stage_count += 1
-        glsl = (dump / f"{key}.{stage}.glsl").resolve()
-        entry = {
-            "shader": shader,
-            "variant": int(variant),
-            "stage": int(stage),
-            "glsl": str(glsl),
-            "wgsl": str(reference.resolve()),
-            "spirv_version": spirv[5] << 8 | spirv[6] << 16,
-            "spirv_sha256": sha256(spirv),
-            "wgsl_sha256": sha256(reference.read_bytes()),
-        }
-        stages.setdefault(str(glsl), entry)
+        count += 1
+        variants.setdefault(key, entry)
         versions.setdefault((shader, cache_path.split("/")[-1]), []).append(entry)
-    if not stages:
-        sys.exit("No stage has a WGSL reference: was the editor built with corpus-dump.patch?")
+    if not variants:
+        sys.exit("No variant has a WGSL reference: was the editor built with corpus-dump.patch?")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "corpus.json").write_text(json.dumps(list(stages.values())))
-    (out / "versions.json").write_text(json.dumps([{"shader": s, "version": v, "stages": e} for (s, v), e in versions.items()]))
-    print(f"{stage_count} stages, {len(stages)} distinct, {untranslated} without WGSL, {len(versions)} shader versions")
+    (out / "corpus.json").write_text(json.dumps(list(variants.values())))
+    (out / "versions.json").write_text(
+        json.dumps([{"shader": s, "version": v, "variants": e} for (s, v), e in versions.items()])
+    )
+    print(f"{count} variants, {len(variants)} distinct, {untranslated} without WGSL, {len(versions)} shader versions")
 
 
 # The variants of one scene material that has to be compiled (indices from the
@@ -63,13 +63,18 @@ def bench(mobile, forward_plus, out):
         # The material with the most code, a lit one, rather than the engine's
         # own unshaded ones: this is the wait to plan for.
         candidates = [v for v in json.loads((folder / "versions.json").read_text()) if v["shader"] == shader]
-        version = max(candidates, key=lambda v: sum(Path(e["wgsl"]).stat().st_size for e in v["stages"]))
-        order = {v: i for i, v in enumerate(variants or sorted({e["variant"] for e in version["stages"]}))}
-        chosen = sorted((e for e in version["stages"] if e["variant"] in order), key=lambda e: (order[e["variant"]], e["stage"]))
-        if len({e["variant"] for e in chosen}) != len(order):
+
+        def size(version):
+            return sum(Path(s["wgsl"]).stat().st_size for v in version["variants"] for s in v["stages"])
+
+        version = {v["variant"]: v for v in max(candidates, key=size)["variants"]}
+        order = variants or sorted(version)
+        if any(v not in version for v in order):
             sys.exit(f"{name}: not every variant is in the corpus")
-        fields = ("stage", "variant", "spirv_version")
-        sets.append({"name": name, "stages": [{k: e[k] for k in fields} | {"glsl": Path(e["glsl"]).read_text()} for e in chosen]})
+        chosen = [
+            [{"stage": s["stage"], "glsl": Path(s["glsl"]).read_text()} for s in version[v]["stages"]] for v in order
+        ]
+        sets.append({"name": name, "variants": chosen})
 
     # f16 blocks where the device has shader-f16, as the Galaxy S25 does.
     add("Mobile: color, shadow", mobile, MOBILE, [60, 62])
@@ -78,7 +83,7 @@ def bench(mobile, forward_plus, out):
     add("Mobile: all variants", mobile, MOBILE, None)
     out.write_text(json.dumps(sets))
     for entry in sets:
-        print(entry["name"], len(entry["stages"]), "stages")
+        print(entry["name"], len(entry["variants"]), "variants")
 
 
 if __name__ == "__main__":

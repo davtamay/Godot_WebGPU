@@ -207,6 +207,17 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		engineRest: '',
 		/**
+		 * The compiler for shaders the export lacks, as its ``script`` and
+		 * ``wasm`` files, its ``version`` and whether to fetch the ``gzip``
+		 * copy. The engine downloads it when it misses the first one (see
+		 * ``GodotWebGPUShaderFallback``). Null without it.
+		 *
+		 * @ignore
+		 * @export
+		 * @type {?Object}
+		 */
+		shaderModule: null,
+		/**
 		 * How much of the main pack the engine reads before it loads the scene
 		 * (the export puts it first). The loader starts the engine once that
 		 * much has arrived. 0 waits for the whole pack.
@@ -446,6 +457,7 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 			'noExitRuntime': false,
 			'dynamicLibraries': [`${loadPath}.side.wasm`].concat(this.gdextensionLibs),
 			'emscriptenPoolSize': this.emscriptenPoolSize,
+			'shaderModule': this.shaderModule,
 			'instantiateWasm': function (imports, onSuccess) {
 				function done(result) {
 					onSuccess(result['instance'], result['module']);

@@ -30,6 +30,8 @@
 
 #include "shader_baker_export_plugin_platform_webgpu.h"
 
+#include "shader_module_version_webgpu.gen.h"
+
 #include "core/config/project_settings.h"
 #include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
@@ -202,6 +204,25 @@ void ShaderBakerExportPluginPlatformWebGPU::TrimBatch::run(uint32_t p_index, voi
 			DirAccess::remove_absolute(path);
 		}
 	}
+}
+
+String ShaderBakerExportPluginPlatformWebGPU::find_shader_module(String &r_version, String &r_error) {
+	String path = OS::get_singleton()->get_environment("GODOT_SHADER_MODULE_PATH");
+	if (path.is_empty()) {
+		path = OS::get_singleton()->get_executable_path().get_base_dir().path_join("godot.shader_module.js");
+	}
+	Ref<FileAccess> f = FileAccess::open(path, FileAccess::READ);
+	if (f.is_null() || !FileAccess::exists(path.get_basename() + ".wasm")) {
+		r_error = vformat(TTR("There is no shader module at \"%s\". Build it with misc/webgpu_scripts/shader_module/build.sh and put godot.shader_module.js and .wasm next to the editor, or set GODOT_SHADER_MODULE_PATH."), path);
+		return String();
+	}
+	r_version = WEBGPU_SHADER_MODULE_VERSION;
+	if (f->get_line() != "/* godot-shader-module " + r_version + " */") {
+		// Its shaders could have other bindings than the engine expects.
+		r_error = vformat(TTR("The shader module at \"%s\" was built from other sources than this editor. Build it again."), path);
+		return String();
+	}
+	return path;
 }
 
 bool ShaderBakerExportPluginPlatformWebGPU::trim_pipeline_pack(const String &p_source, const String &p_target, String &r_report) {

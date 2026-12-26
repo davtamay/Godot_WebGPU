@@ -342,11 +342,23 @@ public:
 		virtual Pair<ShaderRD *, RID> get_native_shader_and_version() const;
 		uint16_t _get_shader_version(PipelineVersion p_pipeline_version, uint32_t p_color_pass_flags, bool p_ubershader) const;
 		RID _get_shader_variant(uint16_t p_shader_version) const;
+		int get_variant_index(PipelineVersion p_pipeline_version, uint32_t p_color_pass_flags, bool p_ubershader) const;
 		void _clear_vertex_input_mask_cache();
 		RID get_shader_variant(PipelineVersion p_pipeline_version, uint32_t p_color_pass_flags, bool p_ubershader) const;
 		uint64_t get_vertex_input_mask(PipelineVersion p_pipeline_version, uint32_t p_color_pass_flags, bool p_ubershader);
 		RD::PolygonCullMode get_cull_mode_from_cull_variant(CullVariant p_cull_variant);
 		bool is_valid() const;
+
+#ifdef WEBGPU_ENABLED
+		// COLOR_LATE: nothing was drawn in color yet with a shader the export
+		// lacks. Its depth alone would leave a dark hole.
+		enum ColorState {
+			COLOR_UNKNOWN,
+			COLOR_LATE,
+			COLOR_READY,
+		};
+		ColorState color_state = COLOR_UNKNOWN;
+#endif
 
 		SelfList<ShaderData> shader_list_element;
 		ShaderData();

@@ -579,13 +579,29 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		RID vertex_array_rd;
 		RID index_array_rd;
 		RID pipeline_rd;
-		const uint32_t ubershader_iterations = 2;
+		uint32_t ubershader_iterations = 2;
 		bool pipeline_valid = false;
 		while (pipeline_key.ubershader < ubershader_iterations) {
 			// Skeleton and blend shape.
 			RD::VertexFormatID vertex_format = -1;
 			bool pipeline_motion_vectors = pipeline_key.color_pass_flags & SceneShaderForwardClustered::PIPELINE_COLOR_PASS_FLAG_MOTION_VECTORS;
 			uint64_t input_mask = shader->get_vertex_input_mask(pipeline_key.version, pipeline_key.color_pass_flags, pipeline_key.ubershader);
+#ifdef WEBGPU_ENABLED
+			if (unlikely(input_mask == 0)) {
+				const int variant = shader->get_variant_index(pipeline_key.version, pipeline_key.color_pass_flags, pipeline_key.ubershader);
+				if (shader->is_variant_late(variant)) {
+					if (pipeline_key.ubershader) {
+						// Not worth asking for, only to bridge the time until the
+						// browser has compiled the specialized pipeline.
+						pipeline_key.ubershader = 0;
+						ubershader_iterations = 1;
+						continue;
+					}
+					draws_incomplete = shader->request_variant(variant) || draws_incomplete;
+					break;
+				}
+			}
+#endif
 			if (surf->owner->mesh_instance.is_valid()) {
 				mesh_storage->mesh_instance_surface_get_vertex_arrays_and_format(surf->owner->mesh_instance, surf->surface_index, input_mask, pipeline_motion_vectors, emulate_point_size, vertex_array_rd, vertex_format);
 			} else {
@@ -613,7 +629,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 
 			if (shader != prev_shader || pipeline_hash != prev_pipeline_hash) {
 				RSE::PipelineSource pipeline_source = pipeline_key.ubershader ? RSE::PIPELINE_SOURCE_DRAW : RSE::PIPELINE_SOURCE_SPECIALIZATION;
-				pipeline_rd = shader->pipeline_hash_map.get_pipeline(pipeline_key, pipeline_hash, pipeline_key.ubershader, pipeline_source);
+				pipeline_rd = shader->pipeline_hash_map.get_pipeline(pipeline_key, pipeline_hash, pipeline_key.ubershader == (ubershader_iterations - 1), pipeline_source);
 
 				if (pipeline_rd.is_valid()) {
 #ifdef WEBGPU_ENABLED
@@ -638,7 +654,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		bool skip_draw = false;
 		if constexpr (p_pass_mode == PASS_MODE_COLOR) {
 			if (pipeline_rd.is_valid()) {
-				prev_pipeline_ready = !pipeline_key.ubershader || RD::get_singleton()->render_pipeline_is_compiled(pipeline_rd);
+				prev_pipeline_ready = pipeline_key.ubershader != (ubershader_iterations - 1) || RD::get_singleton()->render_pipeline_is_compiled(pipeline_rd);
 			}
 			// The color pass does not write depth, so a surface whose depth
 			// was left out waits for the next frame even when it is ready.
@@ -646,6 +662,9 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			draws_incomplete = draws_incomplete || skip_draw;
 			const bool pending = !pipeline_valid || !prev_pipeline_ready;
 			if (pending || skip_draw) {
+				if (!pending) {
+					surf->shader->color_state = SceneShaderForwardClustered::ShaderData::COLOR_READY;
+				}
 				for (uint32_t j = i; j < MIN(i + element_info.repeat, p_to_element); j++) {
 					p_params->elements[j]->color_pending = pending;
 				}
@@ -4693,6 +4712,13 @@ void RenderForwardClustered::_geometry_instance_add_surface_with_material(Geomet
 
 	sdcache->shader = p_material->shader_data;
 	sdcache->material = p_material;
+#ifdef WEBGPU_ENABLED
+	if (p_material->shader_data->color_state == SceneShaderForwardClustered::ShaderData::COLOR_UNKNOWN) {
+		const int color_variant = p_material->shader_data->get_variant_index(SceneShaderForwardClustered::PIPELINE_VERSION_COLOR_PASS, 0, false);
+		p_material->shader_data->color_state = p_material->shader_data->is_variant_late(color_variant) ? SceneShaderForwardClustered::ShaderData::COLOR_LATE : SceneShaderForwardClustered::ShaderData::COLOR_READY;
+	}
+	sdcache->color_pending = p_material->shader_data->color_state == SceneShaderForwardClustered::ShaderData::COLOR_LATE;
+#endif
 	sdcache->material_uniform_set = p_material->uniform_set;
 	sdcache->surface = mesh_storage->mesh_get_surface(p_mesh, p_surface);
 	sdcache->primitive = mesh_storage->mesh_surface_get_primitive(sdcache->surface);
@@ -5132,6 +5158,9 @@ static RD::FramebufferFormatID _get_reflection_probe_depth_framebuffer_format_fo
 void RenderForwardClustered::_mesh_compile_pipeline_for_surface(SceneShaderForwardClustered::ShaderData *p_shader, void *p_mesh_surface, bool p_ubershader, bool p_instanced_surface, RSE::PipelineSource p_source, SceneShaderForwardClustered::ShaderData::PipelineKey &r_pipeline_key, Vector<ShaderPipelinePair> *r_pipeline_pairs) {
 	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
 	uint64_t input_mask = p_shader->get_vertex_input_mask(r_pipeline_key.version, r_pipeline_key.color_pass_flags, p_ubershader);
+	if (unlikely(input_mask == 0) && p_shader->is_variant_late(p_shader->get_variant_index(r_pipeline_key.version, r_pipeline_key.color_pass_flags, p_ubershader))) {
+		return;
+	}
 	bool pipeline_motion_vectors = r_pipeline_key.color_pass_flags & SceneShaderForwardClustered::PIPELINE_COLOR_PASS_FLAG_MOTION_VECTORS;
 	bool emulate_point_size = p_shader->uses_point_size && scene_shader.emulate_point_size;
 	r_pipeline_key.vertex_format_id = mesh_storage->mesh_surface_get_vertex_format(p_mesh_surface, input_mask, p_instanced_surface, pipeline_motion_vectors, emulate_point_size);

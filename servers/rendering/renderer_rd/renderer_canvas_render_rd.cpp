@@ -1760,6 +1760,9 @@ RendererCanvasRenderRD::RendererCanvasRenderRD() {
 		}
 
 		shader.canvas_shader.initialize(variants, global_defines, {}, {});
+#ifdef WEBGPU_ENABLED
+		shader.canvas_shader.set_late_base_variant(SHADER_VARIANT_QUAD); // See update_parameters().
+#endif
 
 		shader.default_version_data = memnew(CanvasShaderData);
 		shader.default_version_data->version = shader.canvas_shader.version_create();
@@ -3059,6 +3062,14 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list, CanvasSha
 	pipeline_key.shader_specialization.use_lcd = p_batch->use_lcd;
 	pipeline_key.lcd_blend = p_batch->has_blend;
 
+#ifdef WEBGPU_ENABLED
+	const bool is_mesh = p_batch->command_type == Item::Command::TYPE_MESH || p_batch->command_type == Item::Command::TYPE_MULTIMESH || p_batch->command_type == Item::Command::TYPE_PARTICLES;
+	if (!is_mesh && unlikely(p_shader_data->is_variant_late(pipeline_key.variant))) {
+		p_shader_data->request_variant(pipeline_key.variant);
+		return;
+	}
+#endif
+
 	switch (p_batch->command_type) {
 		case Item::Command::TYPE_RECT:
 		case Item::Command::TYPE_NINEPATCH: {
@@ -3201,6 +3212,13 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list, CanvasSha
 				pipeline_key.variant = primitive == RSE::PRIMITIVE_POINTS ? SHADER_VARIANT_ATTRIBUTES_POINTS : SHADER_VARIANT_ATTRIBUTES;
 				pipeline_key.render_primitive = _primitive_type_to_render_primitive(primitive);
 				pipeline_key.vertex_format_id = RD::INVALID_FORMAT_ID;
+
+#ifdef WEBGPU_ENABLED
+				if (unlikely(p_shader_data->is_variant_late(pipeline_key.variant))) {
+					p_shader_data->request_variant(pipeline_key.variant);
+					continue;
+				}
+#endif
 
 				pipeline = _get_pipeline_specialization_or_ubershader(p_shader_data, pipeline_key, push_constant, mesh_instance, surface, j, &vertex_array);
 				RD::get_singleton()->draw_list_bind_render_pipeline(p_draw_list, pipeline);
