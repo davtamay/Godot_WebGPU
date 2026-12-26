@@ -248,10 +248,18 @@ Shadows that still come and go while a face moves, at any resolution, have other
 
 - The light only skims the skin. Where it is nearly parallel to a cheek, a turn of one
   degree moves the shadow by centimetres. Turn the light 10 to 15 degrees towards the front.
-- The edge is too narrow. Take the medium `soft_shadow_filter_quality` with the light's
-  `shadow_blur` at 2: nine comparisons in a smooth filter, no noise.
+- The edge is too narrow. Take the medium `soft_shadow_filter_quality` and leave the
+  light's `shadow_blur` at 1: nine comparisons in a smooth filter five texels wide, no noise.
+  For a softer edge make the shadow map smaller, not the blur larger: past 1 the shader has
+  to go back to scattered points, which are noisy. For the MetaHuman 1024 texels for the
+  light, an edge of about 12 mm, look better than 2048 and cost less.
+- The depth is too coarse. A spotlight's map starts 2.5 cm from the lamp, so 16 bits leave
+  steps of 4 mm at 2.6 m. Turn `atlas_16_bits` off and halve the `shadow_bias`.
 - The animation jerks. A clip with 15 poses a second, blended in straight lines, changes the
-  speed of the head at every pose. Set its tracks to cubic interpolation. On the MetaHuman
+  speed of the head at every pose. Set the tracks of the
+  spine, neck and head to cubic interpolation. Not those of the face: where an import left
+  out keys that did not change, a curve swings far past the next one, and a blink turns
+  the eyelid inside out. On the MetaHuman
   that made the largest jump in speed four times smaller.
 
 A light from behind that only draws a rim can have its shadow baked into a vertex color
