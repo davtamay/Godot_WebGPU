@@ -43,9 +43,11 @@
 #include "core/io/file_access_pack.h"
 #include "core/io/json.h"
 #include "core/io/marshalls.h"
+#include "core/io/resource_format_binary.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
 #include "core/io/zip_io.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/version.h"
 #include "editor/editor_string_names.h"
@@ -139,6 +141,156 @@ static constexpr const char *MAIN_PACK_SCENE = "main pack scene";
 
 static uint64_t _align(uint64_t p_value, uint64_t p_alignment) {
 	return (p_value + p_alignment - 1) / p_alignment * p_alignment;
+}
+
+struct ResourceBlocks {
+	static constexpr uint32_t SIZE = 4 * 1024 * 1024;
+	const uint8_t *data = nullptr;
+	uint32_t size = 0;
+	LocalVector<Vector<uint8_t>> blocks;
+
+	void compress(uint32_t p_index, void *p_userdata) {
+		const uint32_t from = p_index * SIZE;
+		const uint32_t length = MIN(SIZE, size - from);
+		Vector<uint8_t> &block = blocks[p_index];
+		block.resize(Compression::get_max_compressed_buffer_size(length, Compression::MODE_ZSTD));
+		block.resize(MAX(0, Compression::compress(block.ptrw(), data + from, length, Compression::MODE_ZSTD)));
+	}
+};
+
+// A binary resource (without its mark) lists where in the file each resource it
+// contains starts. Makes those places p_by bytes earlier; false when the file
+// is not laid out as ResourceLoaderBinary::open() expects.
+static bool _move_resource_offsets(Vector<uint8_t> &r_resource, uint64_t p_by) {
+	constexpr uint32_t KNOWN_FORMAT = 6; // FORMAT_VERSION in resource_format_binary.cpp.
+	uint8_t *data = r_resource.ptrw();
+	const uint64_t size = r_resource.size();
+	uint64_t at = 0;
+	bool valid = true;
+	auto skip = [&](uint64_t p_bytes) {
+		valid = valid && p_bytes <= size - at;
+		at += valid ? p_bytes : 0;
+	};
+	auto get_32 = [&]() -> uint32_t {
+		const uint64_t from = at;
+		skip(4);
+		return valid ? decode_uint32(data + from) : 0;
+	};
+	if (get_32() != 0) {
+		return false; // Big endian.
+	}
+	skip(4 + 4 + 4); // Size of a real, version.
+	if (get_32() > KNOWN_FORMAT) {
+		return false;
+	}
+	skip(get_32()); // Type.
+	if (get_32() != 0 || get_32() != 0) {
+		return false; // Import metadata, from old versions.
+	}
+	const uint32_t flags = get_32();
+	skip(8); // UID.
+	if (flags & ResourceFormatSaverBinaryInstance::FORMAT_FLAG_HAS_SCRIPT_CLASS) {
+		skip(get_32());
+	}
+	skip(4 * ResourceFormatSaverBinaryInstance::RESERVED_FIELDS);
+	for (uint32_t count = get_32(); valid && count > 0; count--) {
+		skip(get_32()); // Names.
+	}
+	for (uint32_t count = get_32(); valid && count > 0; count--) {
+		skip(get_32()); // Type and path of what it refers to.
+		skip(get_32());
+		if (flags & ResourceFormatSaverBinaryInstance::FORMAT_FLAG_UIDS) {
+			skip(8);
+		}
+	}
+	const uint32_t resources = get_32();
+	for (uint32_t i = 0; valid && i < resources; i++) {
+		skip(get_32()); // Path.
+		const uint64_t from = at;
+		skip(8);
+		if (!valid) {
+			break;
+		}
+		const uint64_t offset = decode_uint64(data + from);
+		if (offset < p_by || offset - p_by >= size) {
+			return false;
+		}
+		encode_uint64(offset - p_by, data + from);
+	}
+	return valid && resources > 0;
+}
+
+// Compressed resources are saved in blocks of 4 KB, each compressed by itself,
+// which leaves them a third larger than they need to be. Returns the resource
+// in large blocks, which any version reads, or nothing if that does not help.
+static Vector<uint8_t> _compress_resource(const uint8_t *p_data, uint64_t p_size, bool p_compress_plain) {
+	constexpr uint32_t HEADER_SIZE = 16;
+	constexpr uint64_t WORTH_IT = 64 * 1024;
+	if (p_size < WORTH_IT || p_size > UINT32_MAX) {
+		return Vector<uint8_t>();
+	}
+	Vector<uint8_t> plain;
+	if (memcmp(p_data, "RSCC", 4) == 0) {
+		const Compression::Mode mode = (Compression::Mode)decode_uint32(p_data + 4);
+		const uint32_t block_size = decode_uint32(p_data + 8);
+		const uint32_t total = decode_uint32(p_data + 12);
+		ERR_FAIL_COND_V(block_size == 0, Vector<uint8_t>());
+		const uint32_t count = total / block_size + 1;
+		uint64_t at = HEADER_SIZE + (uint64_t)count * 4;
+		plain.resize(total);
+		for (uint32_t i = 0; i < count; i++) {
+			const uint32_t stored = decode_uint32(p_data + HEADER_SIZE + i * 4);
+			const uint32_t length = i == count - 1 ? total % block_size : block_size;
+			ERR_FAIL_COND_V(at + stored > p_size, Vector<uint8_t>());
+			if (length > 0) {
+				ERR_FAIL_COND_V(Compression::decompress(plain.ptrw() + (uint64_t)i * block_size, length, p_data + at, stored, mode) != length, Vector<uint8_t>());
+			}
+			at += stored;
+		}
+	} else if (p_compress_plain && memcmp(p_data, "RSRC", 4) == 0) {
+		plain.resize(p_size - 4); // The compressed form leaves this mark out.
+		memcpy(plain.ptrw(), p_data + 4, p_size - 4);
+		if (!_move_resource_offsets(plain, 4)) {
+			return Vector<uint8_t>();
+		}
+	} else {
+		return Vector<uint8_t>();
+	}
+
+	ResourceBlocks blocks;
+	blocks.data = plain.ptr();
+	blocks.size = plain.size();
+	blocks.blocks.resize(blocks.size / ResourceBlocks::SIZE + 1);
+	// An export is a release step, so trade time for bytes (see _precompress_file).
+	const int previous_level = Compression::zstd_level;
+	Compression::zstd_level = 19;
+	const WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_template_group_task(&blocks, &ResourceBlocks::compress, (void *)nullptr, blocks.blocks.size(), -1, true, "WebExportCompressResource");
+	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
+	Compression::zstd_level = previous_level;
+
+	uint64_t stored = HEADER_SIZE + blocks.blocks.size() * 4 + 4;
+	for (const Vector<uint8_t> &block : blocks.blocks) {
+		ERR_FAIL_COND_V(block.is_empty(), Vector<uint8_t>());
+		stored += block.size();
+	}
+	if (stored >= p_size) {
+		return Vector<uint8_t>();
+	}
+	Vector<uint8_t> result;
+	result.resize(stored);
+	uint8_t *out = result.ptrw();
+	memcpy(out, "RSCC", 4);
+	encode_uint32(Compression::MODE_ZSTD, out + 4);
+	encode_uint32(ResourceBlocks::SIZE, out + 8);
+	encode_uint32(blocks.size, out + 12);
+	uint64_t at = HEADER_SIZE + blocks.blocks.size() * 4;
+	for (uint32_t i = 0; i < blocks.blocks.size(); i++) {
+		encode_uint32(blocks.blocks[i].size(), out + HEADER_SIZE + i * 4);
+		memcpy(out + at, blocks.blocks[i].ptr(), blocks.blocks[i].size());
+		at += blocks.blocks[i].size();
+	}
+	memcpy(out + at, "RSCC", 4);
+	return result;
 }
 
 // Takes the sizes above p_limit out of a texture for the graphics card, if it
@@ -265,6 +417,7 @@ void EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPreset
 		E->value() = E->next() ? E->next()->key() : directory - file_base;
 	}
 
+	const bool compress_plain = (int)p_preset->get_or_env("compression/mode", ENV_COMPRESSION_MODE) == COMPRESSION_DISABLED;
 	const int first_texture_size = p_streamed ? (int)p_preset->get("textures/size_at_start") : 0;
 	HashMap<uint64_t, int64_t> replaced; // By offset: files with the same content share it.
 	for (uint32_t i = 0; i < count; i++) {
@@ -279,7 +432,9 @@ void EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPreset
 		Content content;
 		Vector<uint8_t> large;
 		content.bytes = _split_texture(bytes, files[i].size, first_texture_size, large);
-		if (!content.bytes.is_empty()) {
+		if (content.bytes.is_empty()) {
+			content.bytes = _compress_resource(bytes, files[i].size, compress_plain);
+		} else {
 			PackedFile file;
 			file.path = files[i].path + CompressedTexture2D::LARGE_SIZES_SUFFIX;
 			file.name = (String::utf8(files[i].name.get_data()) + CompressedTexture2D::LARGE_SIZES_SUFFIX).utf8();
