@@ -138,7 +138,7 @@ class ClusterBuilderSharedDataRD {
 			uint32_t orthogonal;
 			uint32_t max_cluster_element_count_div_32;
 
-			uint32_t pad1;
+			float cluster_z_far;
 			uint32_t pad2;
 		};
 
@@ -201,6 +201,8 @@ private:
 	Projection adjusted_projection;
 	Projection projection;
 	float z_far = 0;
+	float farthest_element = 0; // Where the last element of this frame ends.
+	float cluster_z_far = 0; // What the 32 depth slices divide.
 	float z_near = 0;
 	bool camera_orthogonal = false;
 
@@ -294,6 +296,7 @@ public:
 			}
 
 			e.touches_far = (depth + radius) > z_far;
+			farthest_element = MAX(farthest_element, depth + radius);
 			e.scale[0] = radius;
 			e.scale[1] = radius;
 			e.scale[2] = radius;
@@ -344,6 +347,7 @@ public:
 			}
 
 			e.touches_far = max_d > z_far;
+			farthest_element = MAX(farthest_element, MAX(max_d, -xform.origin.z)); // The tip may be the far end.
 			e.scale[0] = len * shared->cone_overfit;
 			e.scale[1] = len * shared->cone_overfit;
 			e.scale[2] = radius;
@@ -376,6 +380,7 @@ public:
 			}
 
 			e.touches_far = depth + box_depth > z_far;
+			farthest_element = MAX(farthest_element, depth + box_depth);
 
 			e.scale[0] = scale.x;
 			e.scale[1] = scale.y;
@@ -437,6 +442,7 @@ public:
 		}
 
 		e.touches_far = depth + box_depth > z_far;
+		farthest_element = MAX(farthest_element, depth + box_depth);
 
 		e.scale[0] = scale.x;
 		e.scale[1] = scale.y;
@@ -462,6 +468,8 @@ public:
 	RID get_cluster_buffer() const;
 	uint32_t get_cluster_size() const;
 	uint32_t get_max_cluster_elements() const;
+	// Valid after bake_cluster(). Shaders find the depth slice of a pixel with it.
+	float get_cluster_z_far() const { return cluster_z_far; }
 
 	void set_shared(ClusterBuilderSharedDataRD *p_shared);
 
