@@ -89,7 +89,7 @@
 		<member name="shader_baker/missing_shaders" type="int" setter="" getter="">
 			What happens to a material whose shader is not in the export, for example one that a script makes from data the exporter cannot see. For the WebGPU driver only.
 			- [b]Report an Error:[/b] The browser cannot compile it. The default material is drawn instead, and the browser's console shows an error.
-			- [b]Compile in the Browser:[/b] The export contains a shader compiler, which the page downloads (about 1 MB) when the first shader is missing and not before. The object is not drawn until its shader is compiled. The result is kept for the next visit. The export needs [code]godot.shader_module.js[/code] and [code]godot.shader_module.wasm[/code] next to the editor.
+			- [b]Compile in the Browser:[/b] The export contains a shader compiler, which the page downloads (about 1 MB) when the first shader is missing and not before. The object is not drawn until its shader is compiled. The result is kept for the next visit. This is the default. The export needs [code]godot.shader_module.js[/code] and [code]godot.shader_module.wasm[/code] next to the editor, and warns if they are not there. It does nothing in an export without baked shaders.
 			A shader in the export has no wait, so bake what you can and use this for the rest.
 		</member>
 		<member name="textures/size_at_start" type="int" setter="" getter="">

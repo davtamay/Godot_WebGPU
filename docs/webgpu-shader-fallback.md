@@ -1,11 +1,10 @@
 # Run-time shader fallback (roadmap item 2)
 
-Status: in the engine and off by default. An export with the setting contains
-the shader module, and a material whose shader was not baked appears after a
+Status: in the engine and on by default. An export contains the shader module if
+it is next to the editor, and a material whose shader was not baked appears after a
 short wait: 1.9 s for the first and 0.7 s for later ones in a busy scene on a
-Galaxy S25, against a limit of 3 s. It can become the default once releases
-contain the module. None does yet: build it with
-`misc/webgpu_scripts/shader_module/build.sh`.
+Galaxy S25, against a limit of 3 s. `shader-module.yml` builds, tests and
+releases the module that belongs to each state of `webgpu-stack`.
 
 ## The problem
 
@@ -165,15 +164,18 @@ report can also give the wait a miss caused.
 
 ### The export setting
 
-**Shader Baker > Missing Shaders** (`shader_baker/missing_shaders`): *Report an
-Error*, the default, or *Compile in the Browser*. The export takes
+**Shader Baker > Missing Shaders** (`shader_baker/missing_shaders`): *Compile
+in the Browser*, the default, or *Report an Error*. The export takes
 `godot.shader_module.js` and `.wasm` from beside the editor, or from where
-`GODOT_SHADER_MODULE_PATH` points; without them it warns and goes on without.
-It compresses them like the engine's files.
+`GODOT_SHADER_MODULE_PATH` points; without them it names the release that has
+them in a warning and goes on without. It compresses them like the engine's
+files. An export that does not bake shaders does not take them.
 
-*Compile in the Browser* can become the default once the module comes with a
-release; the S25 met the limit of 3 s after the download. A
-third value that fetches the module in the background after the game has
+It is the default because a game with no missing shader downloads nothing more
+for it, and one that has some shows them instead of a grey object. The cost is
+3.4 MB more in the exported folder, 0.9 MB compressed. A preset saved before
+the option existed gets the default too. The test projects set *Report an
+Error*, so that a shader missing from a bake stays a failure there. A third value that fetches the module in the background after the game has
 started, for games built on player content, is left for when one asks for it.
 
 ### Security
@@ -392,14 +394,14 @@ needed for all of them there. Baking both renderers is the better cure.
 3. Pending state. **Done.** `shader-fallback-smoke.mjs` has a page that holds back
    the shaders of a complete export. Before they arrive the objects are absent and
    the console is clean. Afterwards every pixel is that of the complete export.
-4. Glue, worker, cache and export option. **Done**, off by default. The same test
+4. Glue, worker, cache and export option. **Done**, off by default at first. The same test
    now plays the real module: the picture of a complete export on the first
    visit, and on the second without the module; a lit object with its shadow; no
    request without a miss; and the present error for a module that is absent,
    damaged, never loads or crashes.
 5. Before it can be the default: a running scene with missing shaders on the S25
    (**done**, within the limit), and the module in the releases, built by CI
-   (open). `shader_fallback_phone/build.sh`
+   (**done**: `shader-module.yml`, once it runs on `webgpu-stack`). `shader_fallback_phone/build.sh`
    exports a page for the first. A crowd of 300 lit objects moves while three
    materials are made that the export lacks, and the page times when the colour
    of each is on the screen and how long the frames took meanwhile.

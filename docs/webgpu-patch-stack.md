@@ -710,6 +710,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 482 | `[shared]` The page answers those requests: it looks in Cache Storage, else starts a worker with the module of 477, and keeps the result for the next visit. **Shader Baker > Missing Shaders** puts the module in an export (off at first). A game with no missing shader downloads nothing more. Also asks for a redraw while pipelines compile in low-processor mode, where the picture stayed black |
 | 483 | `shader_fallback_phone`: 300 moving lit objects, and three materials the export lacks. S25, first visit: visible after 1.85, 0.75 and 0.68 s, worst frame 67 ms, median 8.3 ms throughout. Second visit: 0.59, 0.39 and 0.38 s |
 | 484 | `shader-module.yml` looks after each push whether the module of these sources is released. If not, it builds and tests it, and on `webgpu-stack` releases it as `shader-module-<version>` |
+| 485 | `[shared]` **Shader Baker > Missing Shaders** is *Compile in the Browser* unless changed. Needs `godot.shader_module.js` and `.wasm` next to the editor; without them the export warns and names the release. Exports without baked shaders are as before. The test projects keep *Report an Error* |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

@@ -26,7 +26,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 |---|---|---|---|---|
 | 0 | Scoreboard and Safari test | Small | - | Not started |
 | 1 | One-command shipping | Medium | - | Parts exist |
-| 2 | Run-time shader fallback | Medium to large | - | Works, off by default; 1.9 s for a first missing shader in a busy scene on the S25 (limit 3 s); next: the module in releases |
+| 2 | Run-time shader fallback | Medium to large | - | Works, on by default; 1.9 s for a first missing shader in a busy scene on the S25 (limit 3 s); a workflow releases the module |
 | 3 | Persistent instance data | Medium to large | 0 | Not started |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
@@ -113,7 +113,7 @@ in about 200 ms, without the download. Its SPIR-V and binding layout equal the
 baked ones for all 1,308 stages tested, its WGSL differs only in the order of
 functions, and the fixture's picture has no differing pixel on either renderer.
 A Galaxy S25 Ultra needs 0.75 s after the download, against a limit of 3 s. An
-export can contain it since (**Shader Baker > Missing Shaders**, off by default).
+export can contain it since (**Shader Baker > Missing Shaders**, on by default).
 Design, alternatives, phone steps and proposed limits:
 [webgpu-shader-fallback.md](webgpu-shader-fallback.md).
 

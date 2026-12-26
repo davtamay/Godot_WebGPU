@@ -1105,7 +1105,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_desktop"), true)); // S3TC
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_mobile"), false)); // ETC or ETC2, depending on renderer
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false)); // Bake shaders (required by the WebGPU driver).
-	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "shader_baker/missing_shaders", PROPERTY_HINT_ENUM, "Report an Error,Compile in the Browser"), MISSING_SHADERS_ERROR)); // WebGPU only.
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "shader_baker/missing_shaders", PROPERTY_HINT_ENUM, "Report an Error,Compile in the Browser"), MISSING_SHADERS_COMPILE)); // WebGPU only.
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webxr/uses_webxr"), false)); // Keep a WebXR-capable driver on browsers where WebGPU cannot render immersive sessions.
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "fast_start/enabled"), false)); // Start with the part of the engine a recorded run used.
@@ -1346,12 +1346,13 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 			}
 		}
 	}
-	if (int(p_preset->get("shader_baker/missing_shaders")) == MISSING_SHADERS_COMPILE && get_project_setting(p_preset, "rendering/rendering_device/driver.web") == "webgpu") {
+	// Without baking, all shaders are missing, the ones needed for a first picture too.
+	if (p_preset->get("shader_baker/enabled") && int(p_preset->get("shader_baker/missing_shaders")) == MISSING_SHADERS_COMPILE && get_project_setting(p_preset, "rendering/rendering_device/driver.web") == "webgpu") {
 		String version;
 		String problem;
 		const String module = ShaderBakerExportPluginPlatformWebGPU::find_shader_module(version, problem);
 		if (module.is_empty()) {
-			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), problem + " " + TTR("Shaders that are missing from this export will not be compiled in the browser."));
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), problem + " " + TTR("Shaders that are missing from this export will not be compiled in the browser. To export without this warning, set Shader Baker > Missing Shaders to Report an Error."));
 		} else {
 			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 			for (const char *extension : { ".js", ".wasm" }) {
