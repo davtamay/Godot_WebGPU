@@ -1,0 +1,302 @@
+# Fork-local workflow for the WebGPU patch stack; not intended for upstream.
+#
+# Releases a Windows editor that can export WebGPU games as it is: one zip with
+# the editor, the web export templates, and the tools an export runs. All of it
+# comes from one commit, because an editor and a template of different commits
+# do not find each other's shaders. The release "webgpu-windows" always holds
+# the newest one, at
+#   releases/download/webgpu-windows/godot-webgpu-windows.zip
+#
+# A zip is only released after it was unpacked on Windows, exported a game, and
+# that game ran in a browser.
+
+name: WebGPU stack - Windows package
+
+on:
+  push:
+    branches:
+      - webgpu-stack
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!misc/**"
+      - "!.github/**"
+      - misc/webgpu_scripts/shader_module/**
+      - misc/webgpu_scripts/shader_fallback_phone/**
+      - .github/workflows/windows-package.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time. A push meanwhile waits, and a newer one takes its place.
+concurrency:
+  group: windows-package-${{ github.ref }}
+
+env:
+  SCONS_CACHE: .scons_cache
+  EM_VERSION: 6.0.12
+  # Pinned like in web-baseline.yml.
+  TINT_TAG: tint-v20261113.214538
+  TINT_SHA256: 983ae10faea4461c757c394597fd03a7c04c6394d0651c7d8125fecfaa6e13f2
+  TRIM_TAG: webgpu-trim-v20260831.205016
+  TRIM_SHA256: f6cccf49711914ebcacdd80154a916b8dc8c86a83ad418e5320ff707d224a3b8
+
+jobs:
+  templates:
+    name: Web template (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        include:
+          - { name: web_release, target: template_release, threads: "yes", suffix: "" }
+          - { name: web_debug, target: template_debug, threads: "yes", suffix: "" }
+          - { name: web_nothreads_release, target: template_release, threads: "no", suffix: .nothreads }
+          - { name: web_nothreads_debug, target: template_debug, threads: "no", suffix: .nothreads }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Emscripten
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: ${{ env.EM_VERSION }}
+          no-cache: true
+
+      - name: Restore SCons cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.SCONS_CACHE }}
+          key: package-${{ matrix.name }}-${{ github.sha }}
+          restore-keys: package-${{ matrix.name }}-
+
+      # The flags of run-local-gates.sh.
+      - name: Build
+        run: |
+          python -m pip install scons zstandard
+          scons platform=web target=${{ matrix.target }} threads=${{ matrix.threads }} webgpu=yes use_closure_compiler=yes production=yes optimize=size_extra lto=none "cache_path=$SCONS_CACHE" cache_limit=1 redirect_build_objects=no
+          cp "bin/godot.web.${{ matrix.target }}.wasm32${{ matrix.suffix }}.zip" "${{ matrix.name }}.zip"
+
+      - name: Save SCons cache
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.SCONS_CACHE }}
+          key: package-${{ matrix.name }}-${{ github.sha }}
+        continue-on-error: true
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-template-${{ matrix.name }}
+          path: ${{ matrix.name }}.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  editor:
+    name: Windows editor
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Restore SCons cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.SCONS_CACHE }}
+          key: package-windows-editor-${{ github.sha }}
+          restore-keys: package-windows-editor-
+
+      - name: Build
+        run: |
+          python -m pip install scons zstandard
+          python misc/scripts/install_angle.py
+          scons platform=windows target=editor arch=x86_64 accesskit=no d3d12=no "cache_path=$env:SCONS_CACHE" cache_limit=2 redirect_build_objects=no
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Save SCons cache
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.SCONS_CACHE }}
+          key: package-windows-editor-${{ github.sha }}
+        continue-on-error: true
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-windows-editor
+          path: |
+            bin/godot.windows.editor.x86_64.exe
+            bin/godot.windows.editor.x86_64.console.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    name: Package and export with it
+    needs: [templates, editor]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download the templates
+        uses: actions/download-artifact@v8
+        with:
+          pattern: package-template-*
+          path: templates
+          merge-multiple: true
+
+      - name: Download the editor
+        uses: actions/download-artifact@v8
+        with:
+          name: package-windows-editor
+          path: editor
+
+      - name: Put the package together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          P=godot-webgpu
+          mkdir -p "$P" tools
+          cp editor/godot.windows.editor.x86_64.exe "$P/godot-webgpu.exe"
+          cp editor/godot.windows.editor.x86_64.console.exe "$P/godot-webgpu.console.exe"
+
+          gh release download "$TINT_TAG" -R "$GITHUB_REPOSITORY" -p tint-windows-x86_64.exe -D tools
+          gh release download "$TRIM_TAG" -R "$GITHUB_REPOSITORY" -p webgpu-trim-windows-x86_64.zip -D tools
+          echo "$TINT_SHA256 *tools/tint-windows-x86_64.exe" | sha256sum --check
+          echo "$TRIM_SHA256 *tools/webgpu-trim-windows-x86_64.zip" | sha256sum --check
+          cp tools/tint-windows-x86_64.exe "$P/tint.exe"
+          7z e -y -o"$P" tools/webgpu-trim-windows-x86_64.zip tint-trim.exe spirv-opt.exe
+
+          # shader-module.yml may still build it for the same push.
+          MODULE="shader-module-$(python drivers/webgpu/shader_module_version.py | tr -d '\r')"
+          for attempt in $(seq 40); do
+            gh release download "$MODULE" -R "$GITHUB_REPOSITORY" -p 'godot.shader_module.*' -D "$P" --clobber && break
+            [ "$attempt" = 40 ] && { echo "::error::no release $MODULE"; exit 1; }
+            sleep 60
+          done
+
+          # The file _sc_ makes the editor keep its templates and settings in
+          # editor_data beside it, so nothing has to be installed.
+          touch "$P/_sc_"
+          VERSION=$("$P/godot-webgpu.console.exe" --version | tr -d '\r' | tail -1 | sed 's/\.custom_build.*//')
+          echo "version: $VERSION"
+          rm -rf "$P/editor_data"
+          mkdir -p "$P/editor_data/export_templates/$VERSION"
+          cp templates/web_*.zip "$P/editor_data/export_templates/$VERSION/"
+          printf '%s' "$VERSION" > "$P/editor_data/export_templates/$VERSION/version.txt"
+
+          cp LICENSE.txt COPYRIGHT.txt "$P/"
+          DAWN=${TINT_TAG#tint-}
+          curl -sSfL "https://raw.githubusercontent.com/google/dawn/$DAWN/LICENSE" -o "$P/LICENSE-tint.txt"
+          curl -sSfL "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Tools/main/LICENSE" -o "$P/LICENSE-spirv-tools.txt"
+          sed 's/$/\r/' misc/webgpu_scripts/windows-package-readme.txt > "$P/READ ME.txt"
+          printf 'commit %s\r\n%s\r\n' "$GITHUB_SHA" "$(git log -1 --format='%cI %s')" > "$P/BUILD.txt"
+
+          ls -la "$P" "$P/editor_data/export_templates/$VERSION"
+          for file in godot-webgpu.exe tint.exe tint-trim.exe spirv-opt.exe godot.shader_module.js godot.shader_module.wasm; do
+            test -s "$P/$file" || { echo "::error::$file is missing"; exit 1; }
+          done
+          7z a -tzip -mx=9 godot-webgpu-windows.zip "$P"
+          rm -rf "$P"
+
+      # The baker needs a real renderer. The machine has no graphics card, so
+      # Mesa's software Vulkan stands in for it.
+      - name: Install software Vulkan
+        run: |
+          "$CONDA/Scripts/conda.exe" create -y -q -p "$RUNNER_TEMP/vulkan" --override-channels -c conda-forge mesa-lavapipe=26.3 libvulkan-loader=1.4
+          ICD=$(find "$(cygpath "$RUNNER_TEMP")/vulkan" -name 'lvp_icd*.json' | head -1)
+          test -n "$ICD"
+          # Steps run as administrator, for whom the Vulkan loader ignores
+          # VK_DRIVER_FILES. It always reads the registry.
+          powershell -NoProfile -Command "New-Item -Force HKLM:\\SOFTWARE\\Khronos\\Vulkan\\Drivers | New-ItemProperty -Force -PropertyType DWord -Value 0 -Name '$(cygpath -w "$ICD")'"
+          echo "VULKAN_BIN=$(cygpath "$RUNNER_TEMP")/vulkan/Library/bin" >> "$GITHUB_ENV"
+
+      - name: Unpack it and export a game
+        run: |
+          export PATH="$PATH:$VULKAN_BIN"
+          mkdir -p "$RUNNER_TEMP/un packed"
+          7z x -y -o"$RUNNER_TEMP/un packed" godot-webgpu-windows.zip > /dev/null
+          EDITOR="$RUNNER_TEMP/un packed/godot-webgpu/godot-webgpu.console.exe"
+          for threads in false true; do
+            for build in release debug; do
+              THREADS=$threads BUILD=$build bash misc/webgpu_scripts/shader_fallback_phone/build.sh "$EDITOR" installed "exports/$build-$threads" 2>&1 | tee "export-$build-$threads.log"
+              [ "${PIPESTATUS[0]}" = 0 ]
+              # On another renderer, the editor exports without baking and does not say so.
+              grep -E "^Vulkan .*Using Device" "export-$build-$threads.log" || { echo "::error::the editor did not use Vulkan"; exit 1; }
+              if grep -E "shader module|Tint translator|excluded" "export-$build-$threads.log"; then exit 1; fi
+            done
+          done
+
+      - name: Upload the exports
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-exports
+          path: exports/release-*
+          retention-days: 1
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: godot-webgpu-windows
+          path: godot-webgpu-windows.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  play:
+    name: Play the exports
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download the exports
+        uses: actions/download-artifact@v8
+        with:
+          name: package-exports
+          path: exports
+
+      - name: Play
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          for export in exports/release-false exports/release-true; do
+            node misc/webgpu_scripts/shader_fallback_phone/play.mjs "$export"
+          done
+
+  release:
+    name: Release
+    needs: [package, play]
+    if: ${{ github.ref == 'refs/heads/webgpu-stack' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Download the package
+        uses: actions/download-artifact@v8
+        with:
+          name: godot-webgpu-windows
+
+      - name: Replace the release's package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: webgpu-windows
+        run: |
+          cat > notes.md <<NOTES
+          Windows editor with the web export templates and every tool a WebGPU export uses. Unpack it and start \`godot-webgpu.exe\`; "READ ME.txt" in it says how to update.
+
+          Built from $GITHUB_SHA. This release is replaced by each newer build that passes its tests, so the source archives below are not its source.
+          NOTES
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "Godot WebGPU for Windows" --notes-file notes.md
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" godot-webgpu-windows.zip --clobber
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes.md

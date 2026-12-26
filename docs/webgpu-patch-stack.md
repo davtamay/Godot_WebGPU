@@ -714,6 +714,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 486 | `[shared]` MetaHuman benchmark: PlayCanvas shows the same light, skin, eyes, ear depth and motion as Godot again, made from the Godot project by `playcanvas_model.py` |
 | 487 | `[shared]` A recorded pipeline list also names the fallback shaders of materials that every object covers with another one, as imported meshes often have, so they wait until something needs them (extends 468). The browser stops for 50 ms on a workstation and 100 to 150 ms on a Galaxy S25 while it reads each of those 205 KB. Chapel: 3 to 0 after the loading screen, late compiling 9 to 0.3 s. Without a recording nothing changes |
 | 488 | `[shared]` MetaHuman benchmark: pores even out where light only skims the skin, stubble is drawn in millimetres on the skin and ends at the jaw. The guide has both lessons |
+| 489 | `windows-package.yml` releases `godot-webgpu-windows.zip`: the editor, the web templates of the same commit, Tint, the trimmer, spirv-opt and the shader module, ready to unpack and start. It is released only after it exported a game on Windows, with and without threads, and that game ran in a browser and compiled the shaders its export lacked |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
