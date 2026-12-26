@@ -1,0 +1,30 @@
+name: Scoreboard - try the timing command on Windows
+on:
+  push:
+    branches: [claude/webgpu-scoreboard]
+    paths: [.github/workflows/scoreboard-windows-test.yml]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the package and software Vulkan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash misc/webgpu_scripts/retry.sh gh release download webgpu-windows -R "$GITHUB_REPOSITORY" -p godot-webgpu-windows.zip -D "$RUNNER_TEMP"
+          7z x -y -o"$RUNNER_TEMP/un packed" "$RUNNER_TEMP/godot-webgpu-windows.zip" > /dev/null
+          bash misc/webgpu_scripts/retry.sh "$CONDA/Scripts/conda.exe" create -y -q -p "$RUNNER_TEMP/vulkan" --override-channels -c conda-forge mesa-lavapipe=26.3 libvulkan-loader=1.4 > /dev/null
+          ICD=$(find "$(cygpath "$RUNNER_TEMP")/vulkan" -name 'lvp_icd*.json' | head -1)
+          powershell -NoProfile -Command "New-Item -Force HKLM:\\SOFTWARE\\Khronos\\Vulkan\\Drivers | New-ItemProperty -Force -PropertyType DWord -Value 0 -Name '$(cygpath -w "$ICD")'"
+          cygpath -w "$(cygpath "$RUNNER_TEMP")/vulkan/Library/bin" >> "$GITHUB_PATH"
+      - name: Time, without a GPU
+        shell: pwsh
+        run: |
+          node misc/webgpu_scripts/scoreboard/time.mjs --editor "$env:RUNNER_TEMP\un packed\godot-webgpu\godot-webgpu.exe" --dry --only 500 --rounds 2 --frames 20 --output "$env:RUNNER_TEMP\out put" "--browser-args=--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --disable-dawn-features=tiered_adapter_limits"

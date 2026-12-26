@@ -4,9 +4,9 @@ One scene in this engine and in PlayCanvas, and what a frame of it asks of the
 GPU: calls, draws, triangles, uploads and memory. It answers two questions: did a
 change make the renderer do more work, and where does the other engine do less.
 
-It counts, it does not time. Counts are the same on a runner without a GPU, so CI
-can hold every push to them. They do not say which engine is faster. That needs a
-real GPU, and is the next part (roadmap item 0).
+`work.mjs` counts. Counts are the same on a runner without a GPU, so CI can hold
+every push to them. They do not say which engine is faster: `time.mjs` does, on a
+real computer or phone.
 
 Files: `misc/webgpu_scripts/scoreboard/`.
 
@@ -17,8 +17,12 @@ Files: `misc/webgpu_scripts/scoreboard/`.
 | `work.mjs` | Exports, plays every case, compares |
 | `compare-work.mjs` | The rules, tested by `test-compare-work.mjs` |
 | `work-baseline.json` | What a frame needs today |
+| `time.mjs` | Exports, plays the cases in turn on a computer or phone, compares |
+| `timer.js` | Times a page's frames, the same way for both |
+| `compare-time.mjs` | What the times say, tested by `test-compare-time.mjs` |
+| `kit.mjs` | What both commands share |
 
-## Running it
+## Counting
 
     cd <a directory whose node_modules has playwright>
     xvfb-run -a node <repo>/misc/webgpu_scripts/scoreboard/work.mjs --editor <editor> --template <release_template.zip>
@@ -29,6 +33,43 @@ earlier export again. When a change is meant to alter the counts, record them wi
 `--update` and say why in the patch.
 
 CI runs it in the `scoreboard` job of "WebGPU stack - baseline".
+
+## Timing
+
+    node misc/webgpu_scripts/scoreboard/time.mjs --editor <editor> --on both
+
+The editor is `godot-webgpu.exe` of the unpacked
+[Windows package](https://github.com/davtamay/Godot_WebGPU/releases/tag/webgpu-windows),
+or another one with its export templates installed. It needs Node and Chrome, and
+npm once to fetch PlayCanvas. `--on` is `pc` (the default), `phone` or `both`. The
+phone is connected through adb with USB debugging allowed, and stays unlocked and
+untouched. `--against <editor>` plays a second build in turn with the first,
+which is how to measure a change. `time.md` and `time.json` hold the result.
+
+Each page reports to the command and goes on to the next case, so nothing drives
+the browser from outside.
+
+| | |
+|---|---|
+| Frame | From one frame to the next. On a computer without the display's limit; a phone shows no more than its screen can |
+| CPU | In the engine's frame callback, on the main thread |
+| GPU | First pass to last, by the GPU's clock |
+| Finished | From the start of the frame until the GPU is done. It includes the browser's own work on every call |
+
+How to read it:
+
+- A number is the middle of three rounds, each the median of 240 frames, once
+  around the scene. Behind it is the range of the rounds.
+- "Not clear" means that the ranges overlap: do not claim a difference.
+- PlayCanvas never changes. If its times move by over 10% during the run, the
+  device did, mostly by heat, and the report says so.
+- When both engines reach the limit of a phone's screen, compare CPU and GPU. A
+  phone lowers its clocks when it has little to do, so times far below the limit
+  look longer than they need to be.
+- Cases only count if both engines drew the same objects at the same size on the
+  same GPU. A renderer that fell back to another is a failure.
+- `timer.js` replaces `probe.js`: hooks on 30,000 calls a frame would be a good part
+  of what is measured.
 
 ## The scene
 

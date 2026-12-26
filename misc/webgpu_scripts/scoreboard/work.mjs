@@ -16,16 +16,13 @@
 // whose node_modules provides `playwright`. The pictures are drawn in software:
 // how long it takes says nothing about the engines.
 
-import { spawn } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
-import http from 'node:http';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { compareScenes, compareWork, metricsOf } from './compare-work.mjs';
+import { ENGINES, METHODS, PLAYCANVAS, addressOf, exportPack, fetchPlayCanvas, here, sceneName, serve, unpackTemplate } from './kit.mjs';
 
 const { values: options } = parseArgs({ options: {
 	template: { type: 'string' }, editor: { type: 'string' }, packs: { type: 'string' }, output: { type: 'string' },
@@ -39,13 +36,10 @@ if (options.update && options.only) {
 	console.error('--update needs every case');
 	process.exit(2);
 }
-const here = path.dirname(fileURLToPath(import.meta.url));
 const output = path.resolve(options.output ?? fs.mkdtempSync(path.join(os.tmpdir(), 'scoreboard-')));
 fs.mkdirSync(output, { recursive: true });
 const baselineFile = path.join(here, 'work-baseline.json');
 
-const PLAYCANVAS = '2.25.0';
-const PLAYCANVAS_INTEGRITY = 'sha512-NTZk9uXrWul3pWalhOMMtjHAAFYiRh87Wu0pDnHJa6Q0K6RfhFD4ApZZ6IahXbqVRot2tijA3kEr0MfYmulfZg==';
 const VIEWPORT = { width: 320, height: 180 };
 const CASE_TIMEOUT_MS = 240000;
 // Pictures differ in lighting model, shadow filter and tone curve. A missing
@@ -88,55 +82,8 @@ const SCENES = [
 	{ n: 4000, unique: 1, moving: 0 },
 	{ n: 4000, unique: 1, moving: 1 },
 ];
-const ENGINES = ['mobile', 'forward_plus', 'playcanvas'];
-const sceneName = (s) => `${s.n}-${s.unique ? 'unique' : 'shared'}-${s.moving ? 'moving' : 'still'}`;
-
-function run(command, args, settings) {
-	return new Promise((resolve, reject) => {
-		const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], ...settings });
-		let log = '';
-		child.stdout.on('data', (data) => { log += data; });
-		child.stderr.on('data', (data) => { log += data; });
-		child.on('error', reject);
-		child.on('close', (code) => (code === 0 ? resolve(log) : reject(new Error(`${command} ${args.join(' ')} failed (${code}): ${log.slice(-3000)}`))));
-	});
-}
-
-async function fetchPlayCanvas() {
-	const directory = path.join(output, `playcanvas-${PLAYCANVAS}`);
-	const file = path.join(directory, 'package', 'build', 'playcanvas.min.mjs');
-	if (!fs.existsSync(file)) {
-		fs.mkdirSync(directory, { recursive: true });
-		await run('npm', ['pack', `playcanvas@${PLAYCANVAS}`, '--silent'], { cwd: directory, shell: process.platform === 'win32' });
-		const archive = `playcanvas-${PLAYCANVAS}.tgz`;
-		const integrity = 'sha512-' + crypto.createHash('sha512').update(fs.readFileSync(path.join(directory, archive))).digest('base64');
-		if (integrity !== PLAYCANVAS_INTEGRITY) {
-			throw new Error(`playcanvas ${PLAYCANVAS} has the hash ${integrity}`);
-		}
-		await run('tar', ['-xzf', archive, 'package/build/playcanvas.min.mjs'], { cwd: directory });
-	}
-	return file;
-}
-
-async function exportPack(method) {
-	const project = path.join(output, `project-${method}`);
-	fs.rmSync(project, { recursive: true, force: true });
-	fs.cpSync(path.join(here, 'godot'), project, { recursive: true, filter: (file) => path.basename(file) !== '.godot' });
-	const settings = path.join(project, 'project.godot');
-	fs.writeFileSync(settings, fs.readFileSync(settings, 'utf8').replaceAll('"mobile"', `"${method}"`));
-	const pack = path.join(output, `${method}.pck`);
-	fs.rmSync(pack, { force: true });
-	await run(path.resolve(options.editor), ['--headless', '--path', project, '--import']);
-	const log = await run(path.resolve(options.editor), ['--path', project, '--export-pack', 'Web', pack,
-		'--rendering-method', method, '--rendering-driver', 'vulkan', '--verbose']);
-	fs.writeFileSync(path.join(output, `${method}-export.log`), log);
-	if (!fs.existsSync(pack)) {
-		throw new Error(`The ${method} export made no pack: ${log.slice(-3000)}`);
-	}
-}
-
 if (options.editor) {
-	await Promise.all(ENGINES.slice(0, 2).map(exportPack));
+	await Promise.all(METHODS.map((method) => exportPack(path.resolve(options.editor), method, output)));
 }
 if (!options.template) {
 	console.log(`The packs are in ${output}`);
@@ -144,64 +91,9 @@ if (!options.template) {
 }
 const { chromium } = createRequire(path.join(process.cwd(), 'x.js'))('playwright');
 const packs = path.resolve(options.packs ?? output);
-const template = path.join(output, 'template');
-fs.rmSync(template, { recursive: true, force: true });
-fs.mkdirSync(template);
-await (process.platform === 'win32' ? run('tar', ['-xf', path.resolve(options.template), '-C', template])
-	: run('unzip', ['-q', path.resolve(options.template), '-d', template]));
-
-const godotPage = (method) => `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>Scoreboard: Godot</title>
-<style>html, body { margin: 0; height: 100%; overflow: hidden; background: #000 } canvas { display: block; outline: none }</style>
-<script src="/probe.js"></script>
-</head>
-<body>
-<canvas id="canvas"></canvas>
-<script src="/template/godot.js"></script>
-<script>
-new Engine({ canvasResizePolicy: 2, experimentalWebGPU: true, fileSizes: ${JSON.stringify({ '/template/godot.wasm': fs.statSync(path.join(template, 'godot.wasm')).size, [`/packs/${method}.pck`]: fs.statSync(path.join(packs, `${method}.pck`)).size })} })
-	.startGame({ executable: '/template/godot', mainPack: '/packs/${method}.pck', onExit: (code) => scoreboard.errors.push('The engine quit with ' + code) })
-	.catch((e) => scoreboard.errors.push('startGame failed: ' + e));
-</script>
-</body>
-</html>`;
-
-const playcanvas = await fetchPlayCanvas();
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm' };
-const FILES = {
-	'/probe.js': path.join(here, 'probe.js'),
-	'/scene.json': path.join(here, 'godot', 'scene.json'),
-	'/playcanvas/index.html': path.join(here, 'playcanvas', 'index.html'),
-	'/playcanvas/scene.js': path.join(here, 'playcanvas', 'scene.js'),
-	'/playcanvas/playcanvas.mjs': playcanvas,
-};
-for (const file of fs.readdirSync(template)) {
-	FILES[`/template/${file}`] = path.join(template, file);
-}
-for (const method of ENGINES.slice(0, 2)) {
-	FILES[`/packs/${method}.pck`] = path.join(packs, `${method}.pck`);
-}
-const server = http.createServer((request, response) => {
-	const name = new URL(request.url, 'http://x').pathname;
-	const method = name.match(/^\/godot\/(mobile|forward_plus)\/index\.html$/)?.[1];
-	response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-	response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
-	if (method) {
-		response.writeHead(200, { 'Content-Type': 'text/html' }).end(godotPage(method));
-	} else if (name === '/favicon.ico') {
-		response.writeHead(204).end();
-	} else if (FILES[name]) {
-		response.writeHead(200, { 'Content-Type': TYPES[path.extname(name)] ?? 'application/octet-stream' });
-		fs.createReadStream(FILES[name]).pipe(response);
-	} else {
-		response.writeHead(404).end();
-	}
-});
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const base = `http://127.0.0.1:${server.address().port}`;
+const template = await unpackTemplate(path.resolve(options.template), output);
+const { server, port } = await serve({ builds: { current: { template, packs } }, playcanvas: await fetchPlayCanvas(output), instrument: 'probe.js' });
+const base = `http://127.0.0.1:${port}`;
 
 async function play(engine, scene) {
 	const name = `${engine}/${sceneName(scene)}`;
@@ -226,8 +118,7 @@ async function play(engine, scene) {
 				setTimeout(resolve, 2000);
 			}
 		}));
-		const address = engine === 'playcanvas' ? '/playcanvas/index.html' : `/godot/${engine}/index.html`;
-		await page.goto(`${base}${address}?n=${scene.n}&unique=${scene.unique}&moving=${scene.moving}${QUERY[engine]}${drawn ? '' : '&dry'}`);
+		await page.goto(`${base}${addressOf(engine)}?n=${scene.n}&unique=${scene.unique}&moving=${scene.moving}${QUERY[engine]}${drawn ? '' : '&dry'}`);
 		await Promise.race([failed, page.waitForFunction(() => window.scoreboard.done || window.scoreboard.errors.length, null, { timeout: CASE_TIMEOUT_MS, polling: 200 })
 			.catch(() => problems.push(`not done after ${CASE_TIMEOUT_MS / 1000} s`))]);
 		state = await page.evaluate(() => ({ info: scoreboard.info, result: scoreboard.result, errors: scoreboard.errors }));

@@ -8,6 +8,8 @@ const objectCount = Number(query.get('n') ?? 500);
 const unique = query.get('unique') === '1';
 const moving = query.get('moving') === '1';
 const spec = await (await fetch('/scene.json')).json();
+const countedFrames = Number(query.get('frames') ?? spec.frames);
+const warmRounds = Number(query.get('warm_rounds') ?? spec.warm_rounds);
 
 function mulberry32(a) {
 	return () => {
@@ -147,8 +149,8 @@ app.on('update', () => {
 		}
 		return;
 	}
-	if (counting && frame === 2 * spec.frames) {
-		board.end(spec.frames);
+	if (counting && frame === spec.frames + countedFrames) {
+		board.end(countedFrames);
 		return;
 	}
 	if (!counting && frame === spec.frames) {
@@ -156,7 +158,7 @@ app.on('update', () => {
 		if (board.settled()) {
 			counting = true;
 			board.begin({ engine: `PlayCanvas ${pc.version}`, objects: objectCount, random: nextRandom, warm_rounds: round, width: device.width, height: device.height });
-		} else if (round === spec.warm_rounds) {
+		} else if (round === warmRounds) {
 			throw new Error('The engine does not settle');
 		} else {
 			frame = 0;

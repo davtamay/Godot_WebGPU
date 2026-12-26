@@ -19,6 +19,8 @@ var frame := 0
 # an engine keeps from frame to frame would look better than it is.
 var warm_round := 0
 var counting := false
+var counted_frames: int = int(spec.frames)
+var warm_rounds: int = int(spec.warm_rounds)
 var frames_after := 0
 
 
@@ -26,6 +28,8 @@ func _ready() -> void:
 	object_count = int(_query("n", "500"))
 	unique = _query("unique", "0") == "1"
 	moving = _query("moving", "0") == "1"
+	counted_frames = int(_query("frames", str(counted_frames)))
+	warm_rounds = int(_query("warm_rounds", str(warm_rounds)))
 	_build()
 
 
@@ -42,8 +46,8 @@ func _process(_delta: float) -> void:
 		if frames_after == 5:
 			_tell("scoreboard.finish()")
 		return
-	if counting and frame == 2 * int(spec.frames):
-		_tell("scoreboard.end(%d)" % int(spec.frames))
+	if counting and frame == int(spec.frames) + counted_frames:
+		_tell("scoreboard.end(%d)" % counted_frames)
 		frames_after = 1
 		return
 	if not counting and frame == int(spec.frames):
@@ -51,7 +55,7 @@ func _process(_delta: float) -> void:
 		if _tell("scoreboard.settled()"):
 			counting = true
 			_begin()
-		elif warm_round == int(spec.warm_rounds):
+		elif warm_round == warm_rounds:
 			_tell("scoreboard.errors.push('The engine does not settle')")
 			frame = 0
 		else:
