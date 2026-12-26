@@ -538,7 +538,7 @@ half get_omni_attenuation(float distance, float inv_range, float decay) {
 }
 
 #ifdef FEW_LIGHTS
-// For omni and spot lights, whose decay is 1 when all of them are plain.
+// For omni and spot lights, whose decay is 1 or 2 when all of them are plain.
 half get_positional_attenuation(float distance, float inv_range, float decay) {
 	if (sc_plain_positional_lights()) {
 		float nd = distance * inv_range;
@@ -546,7 +546,8 @@ half get_positional_attenuation(float distance, float inv_range, float decay) {
 		nd *= nd; // nd^4
 		nd = max(1.0 - nd, 0.0);
 		nd *= nd; // nd^2
-		return half(nd / max(distance, 0.0001));
+		float falloff = 1.0 / max(distance, 0.0001);
+		return half(nd * falloff * (decay == 2.0 ? falloff : 1.0));
 	}
 	return get_omni_attenuation(distance, inv_range, decay);
 }
