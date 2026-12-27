@@ -46,6 +46,10 @@
 
 set -uo pipefail
 
+# Bash reads a script while it runs it. In braces, it has all of it first, and a
+# checkout updated during the build does not change what is left to do.
+{
+
 PRESET="Web"
 METHOD="mobile"
 THREADS="yes"
@@ -75,7 +79,7 @@ while [ $# -gt 0 ]; do
 			grep -oE 'EM_VERSION: *[0-9.]+' "$HERE/../../.github/workflows/web-baseline.yml" | tr -d ' '
 			echo "$SCONS_FLAGS"
 			exit 0 ;;
-		-h|--help) sed -n '2,54p' "$0"; exit 0 ;;
+		-h|--help) sed -n '2,/^$/p' "$0"; exit 0 ;;
 		-*) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
 		*) [ -z "$PROJECT" ] || { echo "only one project may be given" >&2; exit 2; }; PROJECT=$1; shift ;;
 	esac
@@ -84,7 +88,7 @@ if [ -n "$GIVEN_PROFILE" ]; then
 	[ -z "$PROJECT" ] && [ -n "$OUT" ] || { echo "--profile takes --out and no project" >&2; exit 2; }
 	SKIP_VERIFY=1
 elif [ -z "$PROJECT" ]; then
-	sed -n '2,54p' "$0"
+	sed -n '2,/^$/p' "$0"
 	exit 2
 fi
 
@@ -296,7 +300,8 @@ cp "$PROFILE" "$TEMPLATE.build"
 # Put the shared template back. A stripped template left in bin/ would be
 # picked up by every later export and gate run, and only fits this project.
 if [ -f "$ZIP.previous" ]; then
-	"$PYTHON" "$HERE/profile_helper.py" size "$ZIP.previous" "$TEMPLATE"
+	# Compressing both takes minutes, so not where another program asked.
+	[ -n "$GIVEN_PROFILE" ] || "$PYTHON" "$HERE/profile_helper.py" size "$ZIP.previous" "$TEMPLATE"
 	mv -f "$ZIP.previous" "$ZIP"
 else
 	rm -f "$ZIP"
@@ -386,3 +391,4 @@ if [ "$FAILED" = 0 ]; then
 	printf '  The boot check covers what %s ms of the game exercises; --boot-query can drive it further.\n' "$BOOT_WAIT"
 fi
 exit $FAILED
+}
