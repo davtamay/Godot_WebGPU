@@ -12,7 +12,7 @@
 
 Only a release that passed all of it is at <new dir>/export. report.md says what it weighs and
 what was not tested; report.json has every number. The project itself is not changed. Needs
-Chrome, Node with Playwright (--playwright-root), and the Python packages brotli and pillow.
+Chrome, Node with Playwright (--playwright-root), and the Python packages in PACKAGES.
 docs/webgpu-shipping.md explains the routes file and each reason to refuse.
 """
 import argparse
@@ -30,6 +30,7 @@ import time
 import zipfile
 
 HERE = Path(__file__).resolve().parent
+PACKAGES = {'PIL': 'pillow', 'brotli': 'brotli', 'zstandard': 'zstandard'}  # Module and what pip calls it, for every script this one runs.
 
 
 def load(name, file):
@@ -213,9 +214,8 @@ class Release:
             raise Refused('No route takes a screenshot, so nothing could be compared')
         if missing := trim_tools(self.editor):
             raise Refused(f"{' and '.join(missing)} must be beside the editor or in GODOT_WEBGPU_TRIM_TOOLS (see docs/webgpu-testing.md)")
-        for name in ('brotli', 'PIL'):
-            if not importlib.util.find_spec(name):
-                raise Refused('Install the Python packages: pip install brotli pillow')
+        if missing := [package for module, package in PACKAGES.items() if not importlib.util.find_spec(module)]:
+            raise Refused(f"This Python lacks packages. Install them with: {sys.executable} -m pip install {' '.join(missing)}")
         presets = (self.project / 'export_presets.cfg').read_text(encoding='utf-8')
         startup.preset_options(presets, args.preset, {})
         self.threads = 'yes' if preset_setting(presets, args.preset, 'variant/thread_support') == 'true' else 'no'
