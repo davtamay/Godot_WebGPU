@@ -50,6 +50,16 @@ indirect ones: the driver chooses by the GPU.
 
 Doing less than the baseline never fails; it is printed, to be recorded.
 
+**Not judged for now:** calls, encoded and indirect draws, uploads, bind groups and
+buffers of the Forward+ scenes with 2,000 and 4,000 unique materials that stand
+still. They are printed. The driver records a pass for reuse when a cache slot is
+free or was idle, and which ones are depends on the frames drawn while shaders were
+compiling. The same engine then uploads 1.1 to 1.9 MB a frame at 4,000. Since patch 512
+CI met two of these states: 1.63 and 1.91 MB. Tried without success: 40 to 320 more
+new views before counting, `?alwayscapture`, and new render targets after the shaders
+are ready. The last makes the 500-object scenes repeat, so what is left may be outside the
+cache of each render target.
+
 ## First counts, 2026-12-26
 
 Per frame, patch 487 against PlayCanvas 2.25.0.
