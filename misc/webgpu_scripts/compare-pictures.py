@@ -30,20 +30,45 @@ def share(mask):
     return mask.histogram()[255] / (mask.width * mask.height)
 
 
-def compare(first, second, candidate):
-    pictures = [Image.open(path).convert('RGB') for path in (first, second, candidate)]
-    if len({p.size for p in pictures}) != 1:
+def opened(path):
+    with Image.open(path) as picture:
+        return picture.convert('RGB')
+
+
+def reference(one, two):
+    """What two runs of the full build prove: where it moves, and a reason if that is nothing."""
+    if one.size != two.size:
         return {'passed': False, 'reason': 'the pictures have different sizes'}, None
-    one, two, other = pictures
     noise = difference(one, two)
     moving = noise.filter(ImageFilter.MaxFilter(BORDER))
-    changed = ImageChops.subtract(difference(one, other), moving)
-    result = {'noise': share(noise), 'moving': share(moving), 'different': share(changed), 'passed': False}
-    if all(low == high for low, high in one.getextrema()):
-        result['reason'] = 'the full build shows one colour only'
+    result = {'noise': share(noise), 'moving': share(moving), 'passed': True}
+    if any(all(low == high for low, high in picture.getextrema()) for picture in (one, two)):
+        result.update(passed=False, reason='the full build shows one colour only')
     elif result['moving'] > MOVING_LIMIT:
-        result['reason'] = 'the full build differs from itself in too much of the picture; take it at a calmer moment'
-    elif result['different'] > DIFFERENT_LIMIT:
+        result.update(passed=False, reason='the full build differs from itself in too much of the picture; take it at a calmer moment')
+    return result, moving
+
+
+def check_reference(first, second):
+    names = [sorted(p.name for p in Path(folder).glob('*.png')) for folder in (first, second)]
+    if not names[0] or names[1] != names[0]:
+        raise ValueError(f'The runs have different screenshots, or none: {names}')
+    return {name.removesuffix('.png'): reference(*(opened(Path(folder) / name) for folder in (first, second)))[0] for name in names[0]}
+
+
+def compare(first, second, candidate):
+    one, two, other = map(opened, (first, second, candidate))
+    result, moving = reference(one, two)
+    if one.size != other.size:
+        return {'passed': False, 'reason': 'the pictures have different sizes'}, None
+    if moving is None:
+        return result, None
+    changed = ImageChops.subtract(difference(one, other), moving)
+    result['different'] = share(changed)
+    if not result['passed']:
+        return result, changed
+    result['passed'] = False
+    if result['different'] > DIFFERENT_LIMIT:
         result['reason'] = 'it does not look like the full build'
     else:
         result['passed'] = True

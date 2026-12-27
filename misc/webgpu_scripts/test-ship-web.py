@@ -142,12 +142,23 @@ class Ship(unittest.TestCase):
                 release.check_coverage()
             self.assertEqual(str(error.exception).count('\n- '), expected)
 
+    def test_refuses_pictures_that_prove_nothing(self):
+        from PIL import Image
+        release = self.release()
+        for name, colour in (('first', (0, 0, 0)), ('second', (0, 0, 0))):
+            (release.output / 'reference' / name).mkdir(parents=True)
+            Image.new('RGB', (64, 36), colour).save(release.output / 'reference' / name / 'menu.png')
+        with self.assertRaisesRegex(ship.Refused, 'prove nothing:\n- menu: the full build shows one colour only'):
+            release.check_reference()
+        ship.write_report(self.root / 'report.md', {'project': '/x/game', 'status': 'failed', 'reason': 'why', 'seconds': {}, 'pictures': release.report['pictures']})
+        self.assertIn('| menu | - | 0.0% | the full build shows one colour only |', (self.root / 'report.md').read_text())
+
     def shipped(self, **replaced):
         """A release whose long steps are replaced; each one that ran is listed."""
         ran = []
         release = self.release(template=template(self.root / 'full.zip'))
         release.report['coverage'] = {'scenes': {'shown': 1, 'exported': 1, 'unvisited': {}}, 'creates': {}, 'warnings': []}
-        for name in ('export_full', 'play_full', 'check_coverage', 'detect', 'template', 'prepare_startup', 'compare', 'measure'):
+        for name in ('export_full', 'play_full', 'check_reference', 'check_coverage', 'detect', 'template', 'prepare_startup', 'compare', 'measure'):
             def step(*_, name=name):
                 ran.append(name)
                 if name == 'prepare_startup':
@@ -196,11 +207,11 @@ ship.main()
         release, ran = self.shipped()
         release.ship()
         self.assertTrue((release.output / 'export').is_dir())
-        self.assertEqual((release.report['status'], len(ran)), ('passed', 8))
+        self.assertEqual((release.report['status'], len(ran)), ('passed', 9))
 
         def refuse():
             raise ship.Refused('no')
-        for name, steps in (('check_coverage', 3), ('compare', 7)):
+        for name, steps in (('check_reference', 3), ('check_coverage', 4), ('compare', 8)):
             ship.shutil.rmtree(self.root / 'out')
             release, ran = self.shipped(**{name: refuse})
             with self.assertRaises(ship.Refused):

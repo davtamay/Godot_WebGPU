@@ -53,6 +53,21 @@ class Compare(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_all(scene(), scene(), None)
 
+    def test_the_full_build_alone(self):
+        blank = Image.new('RGB', (640, 360))
+        for pair, reason in (((scene(100), scene(112)), None), ((scene(), scene(sky=(0, 0, 0))), 'calmer'), ((scene(), blank), 'one colour'),
+                             ((blank, scene()), 'one colour'), ((scene(), scene(size=(320, 180))), 'sizes')):
+            with tempfile.TemporaryDirectory() as folder:
+                for name, image in zip('ab', pair):
+                    (Path(folder) / name).mkdir()
+                    image.save(Path(folder) / name / 'shot.png')
+                result = pictures.check_reference(Path(folder) / 'a', Path(folder) / 'b')['shot']
+                self.assertEqual(result['passed'], reason is None)
+                self.assertIn(reason or '', result.get('reason', ''))
+                (Path(folder) / 'b/shot.png').unlink()
+                with self.assertRaises(ValueError):
+                    pictures.check_reference(Path(folder) / 'a', Path(folder) / 'b')
+
 
 if __name__ == '__main__':
     unittest.main()
