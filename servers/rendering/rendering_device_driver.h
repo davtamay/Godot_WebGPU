@@ -221,11 +221,10 @@ public:
 	// range was written since the map. Drivers that gain nothing from the
 	// range keep the whole flush.
 	virtual void buffer_flush_range(BufferID p_buffer, uint64_t p_offset, uint64_t p_size) { buffer_flush(p_buffer); }
-	// A persistently mapped buffer is compared with what it held in the frame
-	// before, and only the differences are uploaded. Data that stays in place
-	// then costs less than data written in a new order. The mapped memory can
-	// also be read.
-	virtual bool uploads_only_changes() const { return false; }
+	// A persistently mapped buffer has one memory for all frames, which can be
+	// read and still holds what was written before. What did not change needs no
+	// writing. A flush of nothing is needed when that is all of it.
+	virtual bool keeps_mapped_contents() const { return false; }
 	// Only for a buffer with BUFFER_USAGE_DEVICE_ADDRESS_BIT.
 	virtual uint64_t buffer_get_device_address(BufferID p_buffer) = 0;
 

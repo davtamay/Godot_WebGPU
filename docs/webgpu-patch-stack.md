@@ -741,6 +741,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 513 | Docs: the shader fallback on a Galaxy S25 Ultra with ten kinds of shader, and roadmap item 2 closed |
 | 515 | The scoreboard no longer judges seven counts of two Forward+ scenes that differ from run to run with the same engine; it prints them. All other counts and scenes still fail CI |
 | 516 | `[shared]` In Mobile a surface keeps its place in the instance buffer, so a new draw order uploads no records. Only with drivers that keep what was mapped; the others keep the draw order. Alone it saves uploads and no CPU time: it is the ground for 517 |
+| 517 | `[shared]` Mobile writes an instance record only when something it is made from changed (transform, lights, layers, material). 4,000 objects that stand still: 8.24 to 7.44 ms of CPU time a frame, faster in 8 of 8 pairs of runs, and 1.7 to 0.2 MB of uploads (0.4 MB over 40 frames). 500 objects: 1.70 to 1.64 ms, 6 of 8. Debug builds build one in 64 records all the same and report one that is out of date |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
