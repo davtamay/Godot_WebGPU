@@ -751,6 +751,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 524 | `ship_fixture`: a menu, a level behind a key press, and a class created under a name put together at run time. With its `routes.json` it is what the checks of 517 to 519 were tried on |
 | 525 | `prepare-startup.py` no longer refuses an export because the machine has no D-Bus, which a Linux editor asks for the color theme and reports as an error. Every other error still stops it |
 | 526 | `partition-content.py`, and with it the last step of `prepare-startup.py`, reads packs with the directory before the files. The exporter orders them so since a page can start during the download, and `prepare-startup.py` ended with "Invalid PCK bounds" for each of them |
+| 527 | `profiled-template.py` gets the web template of a build profile and builds it only once: the hash of the profile, engine commit, threads, compiler and flags names it. In order, it comes from a cache, this machine's Emscripten, or GitHub Actions. It is checked for its hash and commit each time. Only one build runs in a checkout at a time, because they share `bin/`, and `build-web-profiled.sh` may be updated while it runs. Test in `test-profiled-template.py` |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
