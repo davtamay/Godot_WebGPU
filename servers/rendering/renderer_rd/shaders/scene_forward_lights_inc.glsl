@@ -317,6 +317,17 @@ float quick_hash(vec2 pos) {
 	return fract(magic.z * fract(dot(pos, magic.xy)));
 }
 
+#if defined(WEBGPU_SCENE_BAKE) && !defined(USING_MOBILE_RENDERER)
+// How the depth of the surface changes across the sun's shadow map. A read that
+// lies nearer to the light on the surface is compared with that depth. The others
+// keep the depth of the pixel, else the ground in front of a wall would darken
+// the foot of the wall.
+vec2 directional_shadow_slope = vec2(0.0);
+#define DIRECTIONAL_SHADOW_DEPTH(m_offset) (depth + max(dot(m_offset, directional_shadow_slope), 0.0))
+#else
+#define DIRECTIONAL_SHADOW_DEPTH(m_offset) depth
+#endif
+
 half sample_directional_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec4 coord, float taa_frame_count) {
 	vec2 pos = coord.xy;
 	float depth = coord.z;
@@ -345,11 +356,14 @@ half sample_directional_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec
 	if (sc_directional_soft_shadow_samples() == 8u && shadow_pixel_size.x <= scene_data_block.data.directional_shadow_pixel_size.x * 3.001) {
 		vec2 along = shadow_pixel_size * disk_rotation[0] * 0.612372;
 		vec2 across = shadow_pixel_size * disk_rotation[1] * 0.612372;
+		float depth_along = dot(along, directional_shadow_slope);
+		float depth_across = dot(across, directional_shadow_slope);
 		for (int i = -1; i <= 1; i++) {
 			vec2 row = pos + across * float(i);
-			avg += textureLod(sampler2DShadow(shadow, shadow_sampler), vec3(row - along, depth), 0.0);
-			avg += textureLod(sampler2DShadow(shadow, shadow_sampler), vec3(row, depth), 0.0);
-			avg += textureLod(sampler2DShadow(shadow, shadow_sampler), vec3(row + along, depth), 0.0);
+			vec3 row_depth = depth + max(depth_across * float(i) + vec3(-depth_along, 0.0, depth_along), 0.0);
+			avg += textureLod(sampler2DShadow(shadow, shadow_sampler), vec3(row - along, row_depth.x), 0.0);
+			avg += textureLod(sampler2DShadow(shadow, shadow_sampler), vec3(row, row_depth.y), 0.0);
+			avg += textureLod(sampler2DShadow(shadow, shadow_sampler), vec3(row + along, row_depth.z), 0.0);
 		}
 		return half(avg * (1.0 / 9.0));
 	}
@@ -359,7 +373,7 @@ half sample_directional_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec
 	// Keep the four comparisons independent so the GPU can overlap texture
 	// fetches. Preserve the kernel, projected coordinates and accumulation order.
 	if (sc_directional_soft_shadow_samples() == 4u) {
-#define DIRECTIONAL_PCF_TAP(i) textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(pos + shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy), depth, 1.0))
+#define DIRECTIONAL_PCF_TAP(i) textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(pos + shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy), DIRECTIONAL_SHADOW_DEPTH(shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy)), 1.0))
 		float tap0 = DIRECTIONAL_PCF_TAP(0);
 		float tap1 = DIRECTIONAL_PCF_TAP(1);
 		float tap2 = DIRECTIONAL_PCF_TAP(2);
@@ -375,7 +389,7 @@ half sample_directional_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec
 
 	SPEC_CONSTANT_LOOP_ANNOTATION
 	for (uint i = 0; i < sc_directional_soft_shadow_samples(); i++) {
-		avg += textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(pos + shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy), depth, 1.0));
+		avg += textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(pos + shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy), DIRECTIONAL_SHADOW_DEPTH(shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy)), 1.0));
 	}
 
 	return half(avg * (1.0 / float(sc_directional_soft_shadow_samples())));
