@@ -15,7 +15,7 @@
 
 layout(push_constant, std430) uniform DrawCall {
 	uint uv_offset;
-	uint instance_index;
+	uint instance_index; // The first of the draw, in instance_slots.
 	uint multimesh_motion_vectors_current_offset;
 	uint multimesh_motion_vectors_previous_offset;
 #ifdef UBERSHADER
@@ -427,6 +427,11 @@ layout(set = 1, binding = 1, std430) buffer restrict readonly InstanceDataBuffer
 	InstanceData data[];
 }
 instances;
+
+layout(set = 1, binding = 26, std430) buffer restrict readonly InstanceSlotBuffer {
+	uint data[];
+}
+instance_slots;
 
 #ifdef USE_RADIANCE_OCTMAP_ARRAY
 

@@ -302,6 +302,10 @@ private:
 		// time, or in slots that the surfaces keep (see InstanceSlots).
 		bool use_instance_slots = false;
 		InstanceSlots instance_slots[RENDER_LIST_MAX];
+		// The slot of each element, in draw order, so that one draw can have
+		// several elements wherever their records are.
+		LocalVector<uint32_t> slot_list[RENDER_LIST_MAX];
+		MultiUmaBuffer<1u> slot_list_buffer[RENDER_LIST_MAX] = { MultiUmaBuffer<1u>("SLOT_LIST_OPAQUE"), MultiUmaBuffer<1u>("SLOT_LIST_ALPHA"), MultiUmaBuffer<1u>("SLOT_LIST_SECONDARY") };
 
 		// !BAS! We need to change lightmaps, we're not going to do this with a buffer but pushing the used lightmap in
 		LightmapData lightmaps[MAX_LIGHTMAPS];
@@ -338,6 +342,7 @@ private:
 
 		LocalVector<ShadowPass> shadow_passes;
 
+		void upload_slot_list(RenderListType p_render_list);
 		void grow_instance_buffer(RenderListType p_render_list, uint32_t p_req_element_count, bool p_append);
 	} scene_state;
 
@@ -417,20 +422,28 @@ private:
 	};
 
 	struct RenderElementInfo {
+		enum { MAX_REPEATS = (1 << 14) - 1 };
 		union {
 			struct {
 				uint32_t lod_index : 8;
 				uint32_t uses_lightmap : 1;
 				uint32_t uses_lightmap_specular : 1;
-				uint32_t reserved : 22;
+				uint32_t repeat : 14; // How many elements one draw can have from this one on.
+				// A ShaderCount each, the largest among them.
+				uint32_t omni_lights : 2;
+				uint32_t spot_lights : 2;
+				uint32_t area_lights : 2;
+				uint32_t reflection_probes : 2;
 			};
 			uint32_t value;
 		};
-		uint32_t instance_index; // Of its record in the instance buffer.
+		uint32_t instance_index; // In the slot list.
 	};
 
 	static_assert(std::is_trivially_destructible_v<RenderElementInfo>);
 	static_assert(std::is_trivially_constructible_v<RenderElementInfo>);
+
+	static uint32_t _merge_elements(RenderList *p_list, uint32_t p_offset, uint32_t p_element_count, bool p_reads_lights);
 
 	template <PassMode p_pass_mode>
 	_FORCE_INLINE_ void _render_list_template(RenderingDevice::DrawListID p_draw_list, RenderingDevice::FramebufferFormatID p_framebuffer_Format, RenderListParameters *p_params, uint32_t p_from_element, uint32_t p_to_element);
