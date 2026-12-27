@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT / 'drivers/webgpu/rendering_device_driver_webgpu.cpp').read_text()
 header = (ROOT / 'drivers/webgpu/rendering_device_driver_webgpu.h').read_text()
 records = header[header.index('\tstruct RenderCommandRecord {'):header.index('\tstruct RenderPassInfo;', header.index('\tstruct RenderCommandRecord {'))]
-replay = source[source.index('void RenderingDeviceDriverWebGPU::_replay_render_records('):source.index('// Defined with the dynamic-slice upload below.')]
+replay = source[source.index('void RenderingDeviceDriverWebGPU::_replay_render_records('):source.index('// Defined with the dynamic-buffer upload below.')]
 invalidate = source[source.index('void RenderingDeviceDriverWebGPU::_invalidate_buffer_bundles('):source.index('void RenderingDeviceDriverWebGPU::buffer_free(')]
 fixture = r'''
 #include <cassert>

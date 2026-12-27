@@ -88,6 +88,11 @@ views, and there a bundle is built once more to get slots of its own. Over 40
 frames, 4,000 objects need the same calls as before, and 500 objects 2 to 3%
 fewer once the bundles have settled (after about 300 frames).
 
+Patch 512 keeps one copy of a mapped buffer rather than one for each frame in
+flight. Buffers take about 2 MB less in every scene, and a repeated pass finds its
+bundle twice as often: over 40 frames, 500 unique objects in Forward+ need 21 to 22%
+fewer calls.
+
 ## What made the counts wrong at first
 
 - **A camera that repeats its views.** Everything was in the bundle cache, and

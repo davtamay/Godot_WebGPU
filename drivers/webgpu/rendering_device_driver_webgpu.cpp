@@ -156,7 +156,7 @@ int godot_js_webgpu_use_fastpath();
 // (indirect draw parameters in cached bundles).
 int godot_js_webgpu_use_indirect();
 // 0 when the page URL carries ?nodiff (benchmark A/B switch for the
-// range-diffed dynamic slice flush).
+// flush of a dynamic buffer that uploads only what changed).
 int godot_js_webgpu_use_diff_flush();
 // 0 when the page URL carries ?nozeroskip (uploads zeros into new buffers
 // like any other data).
@@ -177,7 +177,7 @@ int godot_js_webgpu_bundle_slots();
 // each render-pass command through its own binding call).
 int godot_js_webgpu_use_js_ops();
 // 0 when the page URL carries ?noflushrange (benchmark A/B switch for
-// diffing only the range a flush names instead of the whole slice).
+// diffing only the range a flush names instead of the whole buffer).
 int godot_js_webgpu_use_flush_range();
 // 0 when the page URL carries ?nopasselide (benchmark A/B switch for opening
 // load-only render passes at begin even when they draw nothing).
@@ -527,7 +527,7 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	}
 	use_flush_range = godot_js_webgpu_use_flush_range() != 0;
 	if (!use_flush_range) {
-		print_line("WebGPU: ranged flushes diff the whole slice (?noflushrange).");
+		print_line("WebGPU: ranged flushes diff the whole buffer (?noflushrange).");
 	}
 	use_pass_elide = godot_js_webgpu_use_pass_elide() != 0;
 	use_shadow_pass_merge = godot_js_webgpu_use_shadow_pass_merge() != 0;
@@ -593,8 +593,6 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	device_has_texture_compression_astc = use_etc && wgpuDeviceHasFeature(device, WGPUFeatureName_TextureCompressionASTC);
 	device_has_indirect_first_instance = wgpuDeviceHasFeature(device, WGPUFeatureName_IndirectFirstInstance);
 
-	frame_count = MAX(1u, p_frame_count);
-
 	ERR_FAIL_COND_V(!_push_constant_ring_allocate(PUSH_CONSTANT_RING_SIZE), ERR_CANT_CREATE);
 
 	capabilities.device_family = DEVICE_UNKNOWN;
@@ -634,10 +632,10 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 			_counted_write_buffer(push_constant_buffer, begin, push_constant_slots.get_shadow() + begin, push_constant_spans[i + 1] - begin);
 		}
 		// Persistent-map writes have no flush on coherent-memory platforms;
-		// push dirty slices before their commands execute.
+		// push dirty buffers before their commands execute.
 		for (BufferInfo *dynamic_buffer : dynamic_buffers_all) {
 			if (dynamic_buffer->dirty) {
-				_flush_dynamic_slice(dynamic_buffer);
+				_flush_dynamic_buffer(dynamic_buffer);
 			}
 		}
 		wgpuQueueSubmit(queue, wgpu_buffers.size(), wgpu_buffers.ptr());
@@ -922,7 +920,7 @@ void RenderingDeviceDriverWebGPU::command_timestamp_write(CommandBufferID p_cmd_
 // before has been submitted: the engine submits several command buffers per
 // frame, and resolving after any one of them captured queries not yet written.
 // There is no synchronous map on the web, so results land a frame or two
-// later; the engine reads a pool only frame_count frames after writing it.
+// later; the engine reads a pool only once its frame comes round again.
 void RenderingDeviceDriverWebGPU::_resolve_timestamp_pools() {
 	WGPUCommandEncoder enc = nullptr;
 	LocalVector<TimestampPoolInfo::Readback *> started;
@@ -1608,7 +1606,7 @@ void RenderingDeviceDriverWebGPU::_replay_render_records(const CommandBufferInfo
 	}
 }
 
-// Defined with the dynamic-slice upload below.
+// Defined with the dynamic-buffer upload below.
 static uint64_t _first_difference(const uint8_t *p_a, const uint8_t *p_b, uint64_t p_size);
 
 // WebGPU supports 1 and 4 samples per texture only.
@@ -2561,13 +2559,7 @@ RenderingDeviceDriver::BufferID RenderingDeviceDriverWebGPU::buffer_create(uint6
 	// allocations (16-bit index buffers with an odd index count, e.g. glTF
 	// models loaded mid-session) rendered invisible without this.
 	uint64_t alloc_size = (p_size + 3ull) & ~3ull;
-	uint64_t slice_stride = 0;
 	if (dynamic) {
-		// One slice per frame in flight; dynamic offsets must be multiples of
-		// the offset alignment, so the stride is padded.
-		const uint64_t alignment = MAX(device_limits.minUniformBufferOffsetAlignment, device_limits.minStorageBufferOffsetAlignment);
-		slice_stride = (p_size + alignment - 1) & ~(alignment - 1);
-		alloc_size = slice_stride * frame_count;
 		usage |= WGPUBufferUsage_CopyDst; // The shadow flush uses wgpuQueueWriteBuffer.
 	}
 
@@ -2616,9 +2608,6 @@ RenderingDeviceDriver::BufferID RenderingDeviceDriverWebGPU::buffer_create(uint6
 	buffer->creation_epoch = xr_import_epoch;
 	if (dynamic) {
 		buffer->dynamic = true;
-		buffer->slice_size = p_size;
-		buffer->slice_stride = slice_stride;
-		buffer->slice_count = frame_count;
 		buffer->shadow = (uint8_t *)memalloc(alloc_size);
 		memset(buffer->shadow, 0, alloc_size);
 		dynamic_buffers_all.push_back(buffer);
@@ -2797,9 +2786,12 @@ uint8_t *RenderingDeviceDriverWebGPU::buffer_persistent_map_advance(BufferID p_b
 	WEBGPU_MAIN_THREAD_GUARD(buffer_persistent_map_advance(p_buffer, p_frames_drawn));
 	BufferInfo *buffer = (BufferInfo *)p_buffer.id;
 	ERR_FAIL_COND_V_MSG(!buffer->dynamic, nullptr, "Buffer must have BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT. Use buffer_map() instead.");
-	buffer->frame_idx = (buffer->frame_idx + 1u) % buffer->slice_count;
+#ifdef DEBUG_ENABLED
+	ERR_FAIL_COND_V_MSG(buffer->last_frame_mapped == p_frames_drawn, nullptr, "Buffers with BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT must only be mapped once per frame. The second map would replace what the frame's earlier draws read.");
+	buffer->last_frame_mapped = p_frames_drawn;
+#endif
 	buffer->dirty = true;
-	return buffer->shadow + buffer->frame_idx * buffer->slice_stride;
+	return buffer->shadow;
 }
 
 // True when the 64 bytes at p_a and p_b differ anywhere.
@@ -2824,7 +2816,7 @@ static inline bool _block64_differs(const uint8_t *p_a, const uint8_t *p_b) {
 
 // First and last differing 8-byte words of two equally sized ranges. memcmp
 // here is a byte loop; whole 64-byte blocks are compared first (four 16-byte
-// SIMD compares, since an unchanged slice is the common case), then 8-byte
+// SIMD compares, since an unchanged buffer is the common case), then 8-byte
 // words locate the difference inside the first block that has one.
 static uint64_t _first_difference(const uint8_t *p_a, const uint8_t *p_b, uint64_t p_size) {
 	uint64_t i = 0;
@@ -2847,35 +2839,6 @@ static uint64_t _first_difference(const uint8_t *p_a, const uint8_t *p_b, uint64
 	return p_size;
 }
 
-static uint64_t _last_difference_end(const uint8_t *p_a, const uint8_t *p_b, uint64_t p_from, uint64_t p_size) {
-	uint64_t end = p_size;
-	while (end > p_from && (end & 7u) != 0) {
-		if (p_a[end - 1] != p_b[end - 1]) {
-			return end;
-		}
-		end--;
-	}
-	while (end >= p_from + 64 && !_block64_differs(p_a + end - 64, p_b + end - 64)) {
-		end -= 64;
-	}
-	while (end >= p_from + 8) {
-		uint64_t a, b;
-		memcpy(&a, p_a + end - 8, 8);
-		memcpy(&b, p_b + end - 8, 8);
-		if (a != b) {
-			return end;
-		}
-		end -= 8;
-	}
-	while (end > p_from) {
-		if (p_a[end - 1] != p_b[end - 1]) {
-			return end;
-		}
-		end--;
-	}
-	return p_from;
-}
-
 // Whether every byte is zero (scanned a word at a time).
 static bool _bytes_are_zero(const uint8_t *p_data, uint64_t p_size) {
 	uint64_t i = 0;
@@ -2894,58 +2857,54 @@ static bool _bytes_are_zero(const uint8_t *p_data, uint64_t p_size) {
 	return true;
 }
 
-void RenderingDeviceDriverWebGPU::_flush_dynamic_slice(BufferInfo *p_buffer, uint64_t p_offset, uint64_t p_size) {
-	// The engine writes through the persistent map, so the flush API carries
-	// no range: diff the slice against the bytes last uploaded and write only
-	// the changed span. An unchanged slice costs one vectorized scan instead
-	// of a multi-megabyte queue write; a canvas-style buffer that fills only
-	// the head of its slice uploads only that head.
-	const uint64_t offset = p_buffer->frame_idx * p_buffer->slice_stride;
-	const uint8_t *src = p_buffer->shadow + offset;
-	const uint64_t stride = p_buffer->slice_stride;
+void RenderingDeviceDriverWebGPU::_flush_dynamic_buffer(BufferInfo *p_buffer, uint64_t p_offset, uint64_t p_size) {
+	const uint8_t *src = p_buffer->shadow;
+	const uint64_t size = p_buffer->size;
+	p_buffer->dirty = false;
 	if (!use_diff_flush) {
-		_counted_write_buffer(p_buffer->buffer, offset, src, stride);
-		p_buffer->dirty = false;
+		_counted_write_buffer(p_buffer->buffer, 0, src, size);
 		return;
 	}
 	if (p_buffer->last_upload == nullptr) {
-		p_buffer->last_upload = (uint8_t *)memalloc(p_buffer->size);
-	}
-	uint8_t *last = p_buffer->last_upload + offset;
-	const uint32_t slice_bit = 1u << (p_buffer->frame_idx & 31u);
-	if ((p_buffer->slice_inited_mask & slice_bit) == 0) {
-		p_buffer->slice_inited_mask |= slice_bit;
+		p_buffer->last_upload = (uint8_t *)memalloc(size);
 		if (!use_zero_skip) {
-			_counted_write_buffer(p_buffer->buffer, offset, src, stride);
-			memcpy(last, src, stride);
-			p_buffer->dirty = false;
+			_counted_write_buffer(p_buffer->buffer, 0, src, size);
+			memcpy(p_buffer->last_upload, src, size);
 			return;
 		}
-		// A WebGPU buffer starts out zeroed and nothing has written this
-		// slice yet, so it is diffed against zeros: only the span holding
-		// data is uploaded (a Forward+ game's first frames uploaded 24 MB of
-		// mostly-zero slices whole).
-		memset(last, 0, stride);
+		// A WebGPU buffer starts out zeroed and nothing has written this one
+		// yet, so it is compared with zeros: only what holds data is uploaded
+		// (a Forward+ game's first frames uploaded 24 MB of mostly zeros).
+		memset(p_buffer->last_upload, 0, size);
 		p_offset = 0;
-		p_size = stride;
+		p_size = size;
 	}
-	// Trim the unchanged head and tail, then widen to 64-byte boundaries
-	// (wgpuQueueWriteBuffer needs 4-byte alignment; 64 keeps writes whole).
-	// A ranged flush names the only bytes written since the map; the rest of
-	// the slice matches what was uploaded, so the scan stays inside it.
-	const uint64_t window_begin = MIN(p_offset, stride);
-	const uint64_t window_end = p_size >= stride - window_begin ? stride : window_begin + p_size;
-	const uint64_t first = window_begin + _first_difference(last + window_begin, src + window_begin, window_end - window_begin);
-	if (first >= window_end) {
-		p_buffer->dirty = false;
-		return; // Identical - nothing to upload.
+	uint8_t *last = p_buffer->last_upload;
+	// Whole blocks of 64 bytes are compared and written. A ranged flush names
+	// the only bytes written since the map, so the scan stays in its blocks.
+	// Changes this close together share a write: a call of
+	// wgpuQueueWriteBuffer costs about as much as copying 3 KB more.
+	static constexpr uint64_t BLOCK = 64;
+	static constexpr uint64_t MAX_GAP = 2048;
+	uint64_t at = MIN(p_offset, size) & ~(BLOCK - 1);
+	const uint64_t range_end = p_size >= size - MIN(p_offset, size) ? size : MIN(size, (p_offset + p_size + BLOCK - 1) & ~(BLOCK - 1));
+	while (at < range_end) {
+		const uint64_t first = at + _first_difference(last + at, src + at, range_end - at);
+		if (first >= range_end) {
+			break;
+		}
+		const uint64_t begin = first & ~(BLOCK - 1);
+		uint64_t end = begin + BLOCK;
+		for (at = end; at < range_end && at - end < MAX_GAP; at += BLOCK) {
+			const uint64_t block_size = MIN(BLOCK, range_end - at);
+			if (block_size == BLOCK ? _block64_differs(last + at, src + at) : _first_difference(last + at, src + at, block_size) < block_size) {
+				end = at + BLOCK;
+			}
+		}
+		end = MIN(end, range_end);
+		_counted_write_buffer(p_buffer->buffer, begin, src + begin, end - begin);
+		memcpy(last + begin, src + begin, end - begin);
 	}
-	const uint64_t lo = first & ~uint64_t(63);
-	const uint64_t end = _last_difference_end(last, src, first, window_end);
-	const uint64_t hi = MIN(stride, (end + 63) & ~uint64_t(63));
-	_counted_write_buffer(p_buffer->buffer, offset + lo, src + lo, hi - lo);
-	memcpy(last + lo, src + lo, hi - lo);
-	p_buffer->dirty = false;
 }
 
 void RenderingDeviceDriverWebGPU::buffer_flush(BufferID p_buffer) {
@@ -2954,7 +2913,7 @@ void RenderingDeviceDriverWebGPU::buffer_flush(BufferID p_buffer) {
 	ERR_FAIL_COND(!buffer->dynamic);
 	// Executes before any subsequently submitted command buffer, matching the
 	// staging shadow semantics in buffer_unmap().
-	_flush_dynamic_slice(buffer);
+	_flush_dynamic_buffer(buffer);
 }
 
 void RenderingDeviceDriverWebGPU::buffer_flush_range(BufferID p_buffer, uint64_t p_offset, uint64_t p_size) {
@@ -2962,39 +2921,18 @@ void RenderingDeviceDriverWebGPU::buffer_flush_range(BufferID p_buffer, uint64_t
 	BufferInfo *buffer = (BufferInfo *)p_buffer.id;
 	ERR_FAIL_COND(!buffer->dynamic);
 	if (!use_flush_range) {
-		_flush_dynamic_slice(buffer);
+		_flush_dynamic_buffer(buffer);
 		return;
 	}
-	_flush_dynamic_slice(buffer, p_offset, p_size);
+	_flush_dynamic_buffer(buffer, p_offset, p_size);
 }
 
 uint64_t RenderingDeviceDriverWebGPU::buffer_get_dynamic_offsets(Span<BufferID> p_buffers) {
-	uint64_t mask = 0u;
-	uint64_t shift = 0u;
-	for (const BufferID &buffer_id : p_buffers) {
-		const BufferInfo *buffer = (const BufferInfo *)buffer_id.id;
-		if (!buffer->dynamic) {
-			continue;
-		}
-		// Two bits per buffer: the frame count never exceeds 4.
-		mask |= uint64_t(buffer->frame_idx) << shift;
-		shift += 2UL;
-	}
-	return mask;
+	return 0; // See BufferInfo::dynamic.
 }
 
 uint32_t RenderingDeviceDriverWebGPU::uniform_sets_get_dynamic_offsets(VectorView<UniformSetID> p_uniform_sets, ShaderID p_shader, uint32_t p_first_set_index, uint32_t p_set_count) const {
-	uint32_t mask = 0u;
-	uint32_t shift = 0u;
-	for (uint32_t i = 0; i < p_set_count; i++) {
-		const UniformSetInfo *uniform_set = (const UniformSetInfo *)p_uniform_sets[i].id;
-		for (const BufferInfo *dynamic_buffer : uniform_set->dynamic_buffers) {
-			// Four bits per buffer, decoded in command_bind_*_uniform_sets.
-			mask |= dynamic_buffer->frame_idx << shift;
-			shift += 4u;
-		}
-	}
-	return mask;
+	return 0; // See BufferInfo::dynamic.
 }
 
 uint8_t *RenderingDeviceDriverWebGPU::buffer_map(BufferID p_buffer) {
@@ -5966,9 +5904,8 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 				BufferInfo *buffer = (BufferInfo *)uniform.ids[0].id;
 				ERR_FAIL_COND_V_MSG(!buffer->dynamic, nullptr, "Dynamic uniforms require buffers created with BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT.");
 				entry.buffer = buffer->buffer;
-				entry.size = buffer->slice_size;
+				entry.size = buffer->requested_size;
 				if (p_bookkeeping != nullptr) {
-					p_bookkeeping->dynamic_buffers.push_back(buffer);
 					p_bookkeeping->dynamic_bindings.push_back(remapped_binding);
 				}
 			} break;
@@ -6440,7 +6377,6 @@ void RenderingDeviceDriverWebGPU::command_bind_render_pipeline(CommandBufferID p
 
 void RenderingDeviceDriverWebGPU::command_bind_render_uniform_sets(CommandBufferID p_cmd_buffer, VectorView<UniformSetID> p_uniform_sets, ShaderID p_shader, uint32_t p_first_set_index, uint32_t p_set_count, uint32_t p_dynamic_offsets) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
-	uint32_t shift = 0;
 	for (uint32_t i = 0; i < p_set_count; i++) {
 		const uint32_t set_index = p_first_set_index + i;
 		ERR_FAIL_COND(set_index >= MAX_BIND_GROUPS);
@@ -6448,12 +6384,10 @@ void RenderingDeviceDriverWebGPU::command_bind_render_uniform_sets(CommandBuffer
 		cb_info->pending_bind_groups[set_index] = uniform_set;
 		cb_info->bind_group_dirty_mask |= uint8_t(1u << set_index);
 		cb_info->pending_dynamic_offsets[set_index].clear();
-		for (uint32_t j = 0; j < uniform_set->dynamic_buffers.size(); j++) {
-			const uint32_t frame_idx = (p_dynamic_offsets >> shift) & 0xFu;
-			shift += 4u;
+		for (uint32_t j = 0; j < uniform_set->dynamic_bindings.size(); j++) {
 			CommandBufferInfo::DynamicOffset dynamic_offset;
 			dynamic_offset.binding = uniform_set->dynamic_bindings[j];
-			dynamic_offset.offset = uint32_t(frame_idx * uniform_set->dynamic_buffers[j]->slice_stride);
+			dynamic_offset.offset = 0;
 			cb_info->pending_dynamic_offsets[set_index].push_back(dynamic_offset);
 		}
 	}
@@ -6540,16 +6474,9 @@ void RenderingDeviceDriverWebGPU::command_render_draw_indirect(CommandBufferID p
 void RenderingDeviceDriverWebGPU::command_render_bind_vertex_buffers(CommandBufferID p_cmd_buffer, uint32_t p_binding_count, const BufferID *p_buffers, const uint64_t *p_offsets, uint64_t p_dynamic_offsets) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
-	uint32_t shift = 0;
 	for (uint32_t i = 0; i < p_binding_count; i++) {
 		const BufferInfo *buffer = (const BufferInfo *)p_buffers[i].id;
-		uint64_t offset = p_offsets[i];
-		if (buffer->dynamic) {
-			// Two bits per dynamic buffer (see buffer_get_dynamic_offsets).
-			const uint32_t frame_idx = (p_dynamic_offsets >> shift) & 0x3u;
-			shift += 2u;
-			offset += frame_idx * buffer->slice_stride;
-		}
+		const uint64_t offset = p_offsets[i];
 		if (i < CommandBufferInfo::TRACKED_VERTEX_SLOTS) {
 			if (buffer->arena_chunk >= 0) {
 				// Bound at the next draw, when the pipeline's vertex format

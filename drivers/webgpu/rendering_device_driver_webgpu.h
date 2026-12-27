@@ -61,32 +61,28 @@ private:
 		// synchronous map (WebGPU only maps asynchronously). See
 		// _mirror_buffer_copy.
 		uint8_t *mirror = nullptr;
-		// Dynamic (persistently mapped) buffers hold one slice per frame in
-		// flight; binds select the slice with a dynamic offset of
-		// frame_idx * slice_stride (stride is alignment-padded, the binding
-		// window keeps the requested size).
+		// Dynamic (persistently mapped) buffers need no copy for each frame in
+		// flight: the GPU never reads the shadow, and the queue writes that
+		// update the buffer land after the frames submitted before. Their
+		// dynamic offsets are always 0.
 		bool dynamic = false;
 		// Set by buffer_persistent_map_advance; the CPU writes that follow
 		// have no flush call on coherent-memory platforms, so the driver
-		// flushes dirty slices itself at submission.
+		// flushes dirty buffers itself at submission.
 		bool dirty = false;
-		uint64_t slice_size = 0;
-		uint64_t slice_stride = 0;
-		uint32_t slice_count = 1;
-		uint32_t frame_idx = 0;
+#ifdef DEBUG_ENABLED
+		uint64_t last_frame_mapped = UINT64_MAX;
+#endif
 		// CPU-visible buffers keep a malloc'd shadow: WebGPU has no
 		// synchronous map, so buffer_map() returns the shadow and
 		// buffer_unmap() flushes it with wgpuQueueWriteBuffer (which executes
 		// before any subsequently submitted command buffer, matching the
 		// engine's staging semantics). Async downloads use owned GPU snapshots.
 		uint8_t *shadow = nullptr;
-		// Dynamic-slice flushes are range-diffed against the bytes last
-		// uploaded (the engine writes through the persistent map, so the
-		// driver cannot see WHICH bytes changed - the flush API carries no
-		// range). Allocated lazily at first flush; slices upload whole once
-		// (bit per slice), then only their changed span.
+		// What the GPU buffer of a dynamic one holds. The engine writes through
+		// the persistent map, so the driver cannot see which bytes changed: a
+		// flush compares, and uploads only those. Allocated at the first flush.
 		uint8_t *last_upload = nullptr;
-		uint32_t slice_inited_mask = 0;
 		// xr_import_epoch at creation time. Only buffers created while XR
 		// layer textures have been imported (epoch > 0, the class whose
 		// encoded copies never land on Galaxy XR's Chrome) take the
@@ -527,10 +523,8 @@ private:
 		// RenderPassInfo::attachment_less).
 		WGPUTexture dummy_texture = nullptr;
 		WGPUTextureView dummy_view = nullptr;
-		// Frame-sliced dynamic buffers give a static scene a small cycle of
-		// distinct command streams, and scenes alternate a few stream shapes
-		// on top of it. A framebuffer can also repeat many passes a frame: an
-		// atlas with 4 cascades per eye is 16 streams across two frame slices,
+		// Scenes alternate a few stream shapes, and a framebuffer can repeat
+		// many passes a frame: an atlas with 4 cascades per eye is 8 streams,
 		// and a ring smaller than the cycle evicts each one before it returns,
 		// so nothing is ever cached.
 		static constexpr uint32_t BUNDLE_SLOTS = 32;
@@ -575,10 +569,8 @@ private:
 		LocalVector<BoundUniform> uniforms;
 		uint32_t set_index = 0;
 		HashMap<WGPUBindGroupLayout, WGPUBindGroup> layout_groups;
-		// Dynamic buffers in binding order; their offsets are decoded from
-		// the packed mask at bind time. The parallel binding list lets the
-		// flush drop offsets a different shader's layout does not declare.
-		LocalVector<BufferInfo *> dynamic_buffers;
+		// The bindings of dynamic buffers, in order. Lets the flush drop the
+		// offsets a different shader's layout does not declare.
 		LocalVector<uint32_t> dynamic_bindings;
 		// True when the group carries the push-constant ring buffer entry and
 		// therefore needs the current dynamic offset when bound.
@@ -778,7 +770,6 @@ private:
 	};
 	LocalVector<TimestampPoolInfo *> timestamp_pools;
 	void _resolve_timestamp_pools();
-	uint32_t frame_count = 1;
 	WGPUSampler nonfiltering_substitute_sampler = nullptr;
 	HashSet<uint64_t> comparison_samplers;
 	WGPUSampler _get_nonfiltering_sampler();
@@ -1350,7 +1341,7 @@ public:
 		wgpuQueueWriteBuffer(queue, p_buffer, p_offset, p_data, p_size);
 	}
 
-	void _flush_dynamic_slice(BufferInfo *p_buffer, uint64_t p_offset = 0, uint64_t p_size = UINT64_MAX);
+	void _flush_dynamic_buffer(BufferInfo *p_buffer, uint64_t p_offset = 0, uint64_t p_size = UINT64_MAX);
 
 	// Staging bytes a recorded copy reads, uploaded at the next submission in
 	// as few calls as possible (see _flush_pending_shadow_writes).
