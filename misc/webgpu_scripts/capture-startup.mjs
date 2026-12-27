@@ -84,9 +84,9 @@ try {
         const url = `${origin}/game.html?${query}`;
         const result = { name: scenario.name, mode, query: query.toString() };
         results.push(result);
-        let timer;
+        let timer, step = 'the start';
         try {
-            await Promise.race([new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Scenario timed out: ${scenario.name}`)), timeout); }), (async () => {
+            await Promise.race([new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Route "${scenario.name}" took longer than ${timeout / 1000} s; it was at ${step}`)), timeout); }), (async () => {
                 await page.goto(url);
                 await page.waitForFunction(shown, null, POLL);
                 result.shown_ms = await clock.now();
@@ -94,7 +94,8 @@ try {
                 result.ready_ms = await clock.now();
                 if (mode !== 'prepare') {
                     await clock.begin();
-                    for (const action of scenario.actions || []) {
+                    for (const [index, action] of (scenario.actions || []).entries()) {
+                        step = `action ${index + 1}, ${action.type} ${action.name ?? action.key ?? action.ms ?? ''}`.trim();
                         switch (action.type) {
                         case 'wait': assert.ok(action.ms >= 0); await clock.wait(action.ms); break;
                         case 'key': await clock.press(action.key, action.ms ?? 0); break;
@@ -110,6 +111,7 @@ try {
                         default: throw new Error(`Unsupported coverage action: ${action.type}`);
                         }
                     }
+                    step = 'the end of the route';
                     await clock.wait(scenario.duration_ms ?? 1000);
                     await page.waitForFunction(ready, null, POLL);
                 }
@@ -143,6 +145,7 @@ try {
                 if (mode === 'record' || mode === 'prepare') {
                     result.recording = await page.evaluate(() => window.__godotWebGPUGetPipelineRecording());
                 } else if (mode === 'verify' && config.serviceWorker) {
+                    step = 'the check that it starts without a network';
                     await page.evaluate(() => navigator.serviceWorker.ready);
                     const worker = fs.readFileSync(path.join(root, config.serviceWorker), 'utf8');
                     const files = [...JSON.parse(worker.match(/const CACHEABLE_FILES = (\[[^\n]+\]);/)[1]),

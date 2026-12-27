@@ -114,6 +114,16 @@ class Ship(unittest.TestCase):
         self.assertIn('memory', ship.last_error('', -9))
         self.assertEqual(ship.last_error('', 1), 'no output')
 
+    def test_error_of_a_step(self):
+        for number, (name, text) in enumerate({'record': 'PASS: record', 'verify': 'Error: Route "race" took longer than 9 s\n    at x.mjs:1\n'}.items()):
+            (self.root / f'{name}.log').write_text(text)
+            ship.os.utime(self.root / f'{name}.log', (number, number))
+        failed = "    raise CalledProcessError(retcode)\nsubprocess.CalledProcessError: Command '['node']' "
+        self.assertEqual(ship.step_error(self.root, failed + 'returned non-zero exit status 1.'), 'verify: Error: Route "race" took longer than 9 s')
+        self.assertIn('memory', ship.step_error(self.root, failed + 'died with <Signals.SIGKILL: 9>.'))
+        problem = 'ValueError: Export diagnostics failed, prepare-export.log: ERROR: Condition "_ptr != nullptr" is true.'
+        self.assertEqual(ship.step_error(self.root, 'Traceback:\n' + problem + '\n'), problem)
+
     def test_keep_file(self):
         self.assertEqual(ship.keep_file('# ours\nDecal # for the floor', ['Decal', 'FogVolume']), '# ours\nDecal # for the floor\nFogVolume\n')
         self.assertEqual(ship.keep_file('', ['Decal']), '\nDecal\n')

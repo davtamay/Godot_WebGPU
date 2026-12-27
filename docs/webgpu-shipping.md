@@ -95,6 +95,7 @@ from outside the export uses belongs in `res://build_profile_keep.txt`, one clas
 | `The game needs X, which the scan did not find` | Add X to `res://build_profile_keep.txt` |
 | `The page reported ... errors, first:` | Fix that error in the game. Warnings are allowed, and listed in the report |
 | `it does not look like the full build` | Look at `difference/`, white where the pictures differ, and at the two folders of screenshots |
+| `Route ... took longer than` | It says what it was doing. On a slow computer raise `--timeout`, or draw fewer frames with `--fps` |
 | `take it at a calmer moment` | Two runs of the full engine differ there: compare `reference/first` and `reference/second`. What moves by the network or by threads has to be off or out of view |
 | `The recorded shaders were not trimmed` | `tint-trim` and `spirv-opt` have to be of the same release as the editor |
 

@@ -324,8 +324,8 @@ def main():
             run(base + ['--verbose', '--rendering-method', renderer, '--rendering-driver', 'vulkan',
                         '--export-release', args.preset, str(target / 'game.html')], label, args.export_timeout)
             log = (output / (label + '.log')).read_text(encoding='utf-8', errors='replace')
-            if export_problem(log):
-                raise ValueError(f'Export diagnostics failed: {label}.log')
+            if problem := export_problem(log):
+                raise ValueError(f'Export diagnostics failed, {label}.log: {problem.strip()}')
             if (stage / 'webgpu_pipelines.keys').exists():
                 if packed_file(target / 'game.pck', 'webgpu_pipelines.keys') != (stage / 'webgpu_pipelines.keys').read_bytes():
                     raise ValueError('Exported pipeline keys differ from the recording')

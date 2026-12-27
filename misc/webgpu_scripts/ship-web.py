@@ -332,7 +332,7 @@ class Release:
                 p.read_text(encoding='utf-8', errors='replace') for p in (self.output / 'prepare').glob('*.json')))))
             if stripped:
                 raise Refused(f"The game needs {', '.join(stripped)}, which the scan did not find. List them in res://build_profile_keep.txt")
-            raise Refused(f'The release build did not play the routes: {last_error(log)}\nSee prepare.log and the logs in prepare/')
+            raise Refused(f'The release build failed: {step_error(self.output / "prepare", log)}\nSee prepare.log and the logs in prepare/')
         self.report['trimmed'] = check_trimmed((self.output / 'prepare/export.log').read_text(encoding='utf-8', errors='replace'))
         self.replay = json.loads((self.output / 'prepare/verify.json').read_text(encoding='utf-8'))
 
@@ -373,6 +373,16 @@ class Release:
             raise Refused('The project changed meanwhile. This release is of neither state')
         (self.output / 'prepare/export').rename(self.output / 'export')
         self.report['status'] = 'passed'
+
+
+def step_error(folder, log):
+    """prepare-startup.py only says which command failed. The reason is in that step's own log, the newest."""
+    logs = sorted(folder.glob('*.log'), key=lambda path: path.stat().st_mtime_ns)
+    if logs and 'CalledProcessError' in last_error(log):
+        if killed := re.search(r'died with <Signals\.\w+: (\d+)>', log):
+            return f'{logs[-1].stem}: {last_error("", -int(killed[1]))}'
+        return f"{logs[-1].stem}: {last_error(logs[-1].read_text(encoding='utf-8', errors='replace'))}"
+    return last_error(log)
 
 
 def last_error(log, code=0):
