@@ -22,7 +22,7 @@ Upload it to a host that serves the `.br` files with `Content-Encoding: br`.
   [ready-made Windows editor](https://github.com/davtamay/Godot_WebGPU/releases/download/webgpu-windows/godot-webgpu-windows.zip)
   has them, with `tint`, `tint-trim` and `spirv-opt` (see webgpu-testing.md for other systems).
 - This repository, for the scripts. `git` has to be installed (on Windows its bash is used).
-- Python with `pip install brotli pillow`.
+- Python with `pip install brotli pillow zstandard`.
 - Node, Chrome, and a folder in which `npm install playwright` was run: `--playwright-root`.
 - A computer with a graphics card. Recorded pipelines are only good for devices with the same
   WebGPU features, so a recording made without one is refused by the players' browsers.

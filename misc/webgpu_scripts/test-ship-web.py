@@ -1,7 +1,10 @@
 import argparse
+import ast
 import importlib.util
 import json
 from pathlib import Path
+import re
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -69,6 +72,34 @@ class Ship(unittest.TestCase):
         (self.root / 'routes.json').write_text('[{"name": "all"}]')
         with self.assertRaisesRegex(ship.Refused, 'screenshot'):
             self.release(template=full).prepare()
+
+    def test_names_every_missing_package(self):
+        with mock.patch.object(ship.importlib.util, 'find_spec', lambda name: None), self.assertRaisesRegex(ship.Refused, 'pip install pillow brotli zstandard'):
+            self.release(template=template(self.root / 'full.zip')).prepare()
+
+    def test_knows_the_packages_its_scripts_import(self):
+        # Follows the scripts by the names of their files, as they start and load each other.
+        waiting, seen, packages = ['ship-web.py'], set(), set()
+        while waiting:
+            name = waiting.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            source = (ship.HERE / name).read_text(encoding='utf-8')
+            waiting += [f for f in re.findall(r'[\w-]+\.(?:py|sh)\b', source) if (ship.HERE / f).is_file() and not f.startswith(('test-', 'ship-web-smoke'))]
+            if not name.endswith('.py'):
+                continue
+            for node in ast.walk(ast.parse(source)):
+                modules = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module] if isinstance(node, ast.ImportFrom) and node.module else []
+                for module in (m.partition('.')[0] for m in modules):
+                    if (ship.HERE / (module + '.py')).is_file():
+                        waiting.append(module + '.py')
+                    elif module not in sys.stdlib_module_names:
+                        packages.add(module)
+        self.assertLessEqual({'prepare-startup.py', 'shader_dictionary.py', 'profile_helper.py', 'compare-pictures.py'}, seen)
+        self.assertEqual(packages, set(ship.PACKAGES))
+        guide = (ship.HERE.parents[1] / 'docs/webgpu-shipping.md').read_text(encoding='utf-8')
+        self.assertEqual(set(re.search(r'`pip install ([^`]+)`', guide)[1].split()), set(ship.PACKAGES.values()))
 
     def test_untrimmed_shaders_are_refused(self):
         self.assertIn('8 of 9', ship.check_trimmed('x\nWebGPU: trimmed 8 of 9 recorded shaders to what the game uses, 361 to 56 KB.\n'))

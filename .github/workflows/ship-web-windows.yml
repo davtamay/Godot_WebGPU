@@ -66,7 +66,7 @@ jobs:
         run: |
           bash misc/webgpu_scripts/retry.sh gh release download webgpu-windows -R "$GITHUB_REPOSITORY" -p godot-webgpu-windows.zip --clobber
           7z x -y -o"$RUNNER_TEMP/editor" godot-webgpu-windows.zip > /dev/null
-          python -m pip install brotli pillow
+          python -m pip install brotli pillow zstandard
           mkdir "$RUNNER_TEMP/browser"
           cd "$RUNNER_TEMP/browser"
           npm init -y > /dev/null
