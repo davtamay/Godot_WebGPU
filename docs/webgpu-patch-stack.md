@@ -746,6 +746,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 519 | `[shared]` `?recordclasses` also lists the scene files a session put into the scene tree, in `window.__godotRecordedScenes`. A release can then name the scenes its test routes never reached. A scene that was only loaded is not listed |
 | 520 | `build-web-profiled.sh` also runs on Linux, and `--profile FILE` builds from a profile that was detected elsewhere, with neither project nor editor. Detection now fails, naming the file, when a script does not load (it counted as a script that uses no class) and when `build_profile_keep.txt` has a name that is no class (it was passed over) |
 | 521 | The browser half of `prepare-startup.py` has a mode `reference`: it plays the routes on an export without a recording and notes the classes, scenes and resources the game used. Routes can take screenshots and hold keys. `CHROME_CHANNEL` and `BOOT_ARGS` choose browser and flags, so that it runs on a software GPU |
+| 522 | `route-coverage.py` compares a pack with what its routes reached. It fails for a scene no route showed, unless the routes file gives a reason, and for a line in a script that can create a class the project does not name, unless the file lists the classes. A build profile keeps every class the project names, so these are the ones it can strip by mistake |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
