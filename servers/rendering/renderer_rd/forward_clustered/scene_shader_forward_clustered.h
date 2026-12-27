@@ -165,7 +165,15 @@ public:
 			};
 		};
 
-		uint32_t packed_2;
+		union {
+			uint32_t packed_2;
+
+			struct {
+				uint32_t skip_sky_reflections : 1;
+				uint32_t skip_sky_ambient : 1;
+				uint32_t skip_lightmap_shadowmasks : 1;
+			};
+		};
 
 		// How vertex() finds an instance's transform and data.
 		uint32_t get_instance_layout() const {

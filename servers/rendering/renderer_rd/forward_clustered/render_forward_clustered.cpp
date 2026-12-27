@@ -940,6 +940,19 @@ void RenderForwardClustered::_skip_unused_features(const RenderDataRD *p_render_
 	// moving the camera does not switch pipelines.
 	r_specialization.skip_decals = !RendererRD::TextureStorage::get_singleton()->has_decal_instances();
 	r_specialization.skip_reflection_probes = !RendererRD::LightStorage::get_singleton()->has_reflection_probe_instances();
+	r_specialization.skip_lightmap_shadowmasks = !RendererRD::LightStorage::get_singleton()->has_lightmap_shadowmasks();
+	// When RenderSceneDataRD::update_ubo() does not set the flags for the sky.
+	bool sky_reflections = false;
+	bool sky_ambient = false;
+	if (is_environment(p_render_data->environment)) {
+		const bool sky_background = environment_get_background(p_render_data->environment) == RSE::ENV_BG_SKY;
+		const RSE::EnvironmentReflectionSource reflection_source = environment_get_reflection_source(p_render_data->environment);
+		const RSE::EnvironmentAmbientSource ambient_source = environment_get_ambient_source(p_render_data->environment);
+		sky_reflections = reflection_source == RSE::ENV_REFLECTION_SOURCE_SKY || (reflection_source == RSE::ENV_REFLECTION_SOURCE_BG && sky_background);
+		sky_ambient = ambient_source == RSE::ENV_AMBIENT_SOURCE_SKY || (ambient_source == RSE::ENV_AMBIENT_SOURCE_BG && sky_background);
+	}
+	r_specialization.skip_sky_reflections = !sky_reflections;
+	r_specialization.skip_sky_ambient = !sky_ambient;
 	r_specialization.skip_gi_buffers = !p_using_gi_buffers;
 	r_specialization.skip_ssil = !(scene_state.ubo.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SSIL);
 	r_specialization.skip_ssr = !(scene_state.ubo.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SSR);

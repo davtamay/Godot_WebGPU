@@ -2283,6 +2283,7 @@ void LightStorage::lightmap_initialize(RID p_lightmap) {
 
 void LightStorage::lightmap_free(RID p_rid) {
 	lightmap_set_textures(p_rid, RID(), false);
+	lightmap_set_shadowmask_mode(p_rid, RSE::SHADOWMASK_MODE_NONE);
 	Lightmap *lightmap = lightmap_owner.get_or_null(p_rid);
 	lightmap->dependency.deleted_notify(p_rid);
 	lightmap_owner.free(p_rid);
@@ -2527,7 +2528,9 @@ void LightStorage::lightmap_set_shadowmask_mode(RID p_lightmap, RSE::ShadowmaskM
 	Lightmap *lm = lightmap_owner.get_or_null(p_lightmap);
 	ERR_FAIL_NULL(lm);
 
+	lightmaps_with_shadowmask -= lm->shadowmask_mode != RSE::SHADOWMASK_MODE_NONE;
 	lm->shadowmask_mode = p_mode;
+	lightmaps_with_shadowmask += lm->shadowmask_mode != RSE::SHADOWMASK_MODE_NONE;
 }
 
 float LightStorage::lightmap_get_specular_intensity(RID p_lightmap) {

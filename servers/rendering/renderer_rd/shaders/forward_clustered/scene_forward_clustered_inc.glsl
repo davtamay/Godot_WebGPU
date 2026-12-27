@@ -54,6 +54,10 @@ uint sc_packed_1() {
 	return draw_call.sc_packed_1;
 }
 
+uint sc_packed_2() {
+	return draw_call.sc_packed_2;
+}
+
 uint uc_cull_mode() {
 	return (draw_call.uc_packed_0 >> 0) & 3U;
 }
@@ -63,6 +67,7 @@ uint uc_cull_mode() {
 // Pull the constants from the pipeline's specialization constants.
 layout(constant_id = 0) const uint pso_sc_packed_0 = 0;
 layout(constant_id = 1) const uint pso_sc_packed_1 = 0;
+layout(constant_id = 3) const uint pso_sc_packed_2 = 0;
 
 uint sc_packed_0() {
 	return pso_sc_packed_0;
@@ -70,6 +75,10 @@ uint sc_packed_0() {
 
 uint sc_packed_1() {
 	return pso_sc_packed_1;
+}
+
+uint sc_packed_2() {
+	return pso_sc_packed_2;
 }
 
 #endif
@@ -192,6 +201,19 @@ bool sc_skip_decals() {
 
 bool sc_skip_reflection_probes() {
 	return ((sc_packed_1() >> 14) & 1U) != 0;
+}
+
+// The sky is not what surfaces reflect, or are lit by.
+bool sc_skip_sky_reflections() {
+	return ((sc_packed_2() >> 0) & 1U) != 0;
+}
+
+bool sc_skip_sky_ambient() {
+	return ((sc_packed_2() >> 1) & 1U) != 0;
+}
+
+bool sc_skip_lightmap_shadowmasks() {
+	return ((sc_packed_2() >> 2) & 1U) != 0;
 }
 
 bool sc_skip_gi_buffers() {
