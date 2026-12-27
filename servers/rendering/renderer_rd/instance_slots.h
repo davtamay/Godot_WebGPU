@@ -33,34 +33,64 @@
 #include "core/templates/local_vector.h"
 
 // Gives each surface of a render list a place in the list's instance buffer
-// that it keeps from frame to frame. A new draw order then moves no records,
-// and a driver that uploads only what changed has nothing to do for them.
+// that it keeps from frame to frame, and knows what the record there was made
+// from. A record is then written only when that changes, not for every draw of
+// every frame.
 //
-// Nothing depends on a surface keeping its slot: whoever fills the buffer
-// writes the record of every element, each time. A slot can be taken away
-// between two fills at the cost of one more upload.
+// It needs mapped memory that keeps its contents from frame to frame (see
+// RenderingDeviceDriver::keeps_mapped_contents). A list can have several
+// buffers, one for each time it is filled in a frame. A surface has the same
+// slot in all of them, but what they contain is known for each.
 //
-// The surface owns the number, this class only points to it: a surface must
-// give its slot back before it is freed.
+// The surface owns the slot number, this class only points to it: a surface
+// must give its slot back before it is freed. A slot can also be taken away
+// between two fills, which costs writing the record once more.
 class InstanceSlots {
 public:
 	static constexpr uint32_t NO_SLOT = UINT32_MAX;
+
+	// Everything a record is made from that can change while the surface has its
+	// slot. What is not in here has to give the slot back when it changes.
+	struct Inputs {
+		uint64_t transform_version = 0;
+		uint64_t lights_version = 0; // Which lights the instance has,
+		uint64_t lights_state = 0; // and the numbers all lights have now.
+		uint32_t flags = 0;
+		uint32_t gi_offset = 0;
+		uint32_t layer_mask = 0;
+		uint32_t material_feedback_index = 0;
+	};
+
+	enum Claim {
+		CLAIM_KEEP, // The record is there already.
+		CLAIM_WRITE_LIGHTS, // It is, apart from the lights.
+		CLAIM_WRITE,
+	};
 
 private:
 	// A fill that needs more slots than this, or than this times a power of
 	// two, makes the instance buffer grow. Unused slots are taken back first.
 	static constexpr uint32_t MIN_SLOTS = 4096;
 	static constexpr uint64_t IDLE_FRAMES = 60;
+	// Written records this close together are flushed as one span.
+	static constexpr uint32_t MAX_SPAN_GAP = 8;
 
 	struct Slot {
 		uint32_t *owner = nullptr;
 		uint64_t last_frame = 0;
 		uint32_t reserved_fill = 0;
+		uint32_t claimed_fill = 0;
 		uint32_t written_fill = 0;
 	};
+	struct Content {
+		Inputs inputs;
+		bool valid = false;
+	};
 	LocalVector<Slot> slots;
+	LocalVector<LocalVector<Content>> contents; // Of each buffer.
 	LocalVector<uint32_t> free_slots;
 	LocalVector<uint32_t> extra_slots; // Without an owner, for this fill only.
+	uint32_t current_buffer = 0;
 	uint32_t fill = 0;
 	uint32_t repeats = 0;
 	uint64_t frame = 0;
@@ -89,12 +119,23 @@ private:
 			index = free_slots[free_slots.size() - 1];
 			free_slots.resize(free_slots.size() - 1);
 		}
-		Slot &slot = slots[index];
-		slot.owner = p_owner;
-		slot.last_frame = frame;
-		slot.reserved_fill = 0;
-		slot.written_fill = 0;
+		slots[index] = Slot();
+		slots[index].owner = p_owner;
+		slots[index].last_frame = frame;
+		for (LocalVector<Content> &buffer : contents) {
+			if (index < buffer.size()) {
+				buffer[index].valid = false;
+			}
+		}
 		return index;
+	}
+
+	static bool _same_but_lights(const Inputs &p_a, const Inputs &p_b) {
+		return p_a.transform_version == p_b.transform_version && p_a.flags == p_b.flags && p_a.gi_offset == p_b.gi_offset && p_a.layer_mask == p_b.layer_mask && p_a.material_feedback_index == p_b.material_feedback_index;
+	}
+
+	static bool _same_lights(const Inputs &p_a, const Inputs &p_b) {
+		return p_a.lights_version == p_b.lights_version && p_a.lights_state == p_b.lights_state;
 	}
 
 public:
@@ -109,7 +150,7 @@ public:
 		extra_slots.clear();
 	}
 
-	// To be called for every element before the first one is written: it is
+	// To be called for every element before the first one is claimed: it is
 	// what tells how large the buffer has to be.
 	void reserve(uint32_t &r_slot) {
 		if (r_slot == NO_SLOT) {
@@ -126,22 +167,68 @@ public:
 	// The slots that a fill of the reserved elements can write to.
 	uint32_t get_required_count() const { return slots.size() + repeats; }
 
-	// Where to write the record of an element, or where an equal one is. When
-	// an earlier pass of the same fill needs other values in the surface's
-	// slot, this one gets an extra slot.
-	template <typename T>
-	uint32_t write(uint32_t p_slot, const T &p_record, T *p_records) {
-		static_assert(sizeof(T) % sizeof(uint64_t) == 0);
-		if (slots[p_slot].written_fill == fill) {
-			if (_equals(p_record, p_records[p_slot])) {
-				return p_slot;
-			}
-			p_slot = _take_slot(nullptr);
-			extra_slots.push_back(p_slot);
+	// The buffers were replaced by new ones.
+	void forget_contents() { contents.clear(); }
+
+	// Which of the list's buffers the claims that follow are for.
+	void set_buffer(uint32_t p_buffer) {
+		current_buffer = p_buffer;
+		if (contents.size() <= p_buffer) {
+			contents.resize(p_buffer + 1);
 		}
-		slots[p_slot].written_fill = fill;
-		p_records[p_slot] = p_record;
-		return p_slot;
+		if (contents[p_buffer].size() < get_required_count()) {
+			contents[p_buffer].resize(get_required_count());
+		}
+	}
+
+	// Tells what to write for an element, and where: r_slot is the surface's
+	// slot, and becomes that of the record. When an earlier pass of the same
+	// fill needs another record in the surface's slot, it is an extra one.
+	Claim claim(uint32_t &r_slot, const Inputs &p_inputs) {
+		if (slots[r_slot].claimed_fill == fill) {
+			const Inputs &inputs = contents[current_buffer][r_slot].inputs;
+			if (_same_but_lights(inputs, p_inputs) && _same_lights(inputs, p_inputs)) {
+				return CLAIM_KEEP;
+			}
+			r_slot = _take_slot(nullptr);
+			extra_slots.push_back(r_slot);
+		}
+		Slot &slot = slots[r_slot];
+		slot.claimed_fill = fill;
+		Content &content = contents[current_buffer][r_slot];
+		Claim result = CLAIM_WRITE;
+		if (content.valid && _same_but_lights(content.inputs, p_inputs)) {
+			if (_same_lights(content.inputs, p_inputs)) {
+				return CLAIM_KEEP;
+			}
+			result = CLAIM_WRITE_LIGHTS;
+		}
+		content.inputs = p_inputs;
+		content.valid = true;
+		slot.written_fill = fill;
+		return result;
+	}
+
+	// Calls p_flush(first, count) for the slots written in this fill.
+	template <typename F>
+	void for_each_written_span(F p_flush) const {
+		uint32_t begin = NO_SLOT;
+		uint32_t end = 0;
+		for (uint32_t i = 0; i < slots.size(); i++) {
+			if (slots[i].written_fill != fill) {
+				continue;
+			}
+			if (begin == NO_SLOT) {
+				begin = i;
+			} else if (i - end > MAX_SPAN_GAP) {
+				p_flush(begin, end - begin);
+				begin = i;
+			}
+			end = i + 1;
+		}
+		if (begin != NO_SLOT) {
+			p_flush(begin, end - begin);
+		}
 	}
 
 	void release(uint32_t &r_slot) {
@@ -154,21 +241,4 @@ public:
 	}
 
 	uint32_t get_count() const { return slots.size(); }
-
-private:
-	// memcmp is a loop over bytes on the web.
-	template <typename T>
-	static bool _equals(const T &p_a, const T &p_b) {
-		const uint8_t *a = reinterpret_cast<const uint8_t *>(&p_a);
-		const uint8_t *b = reinterpret_cast<const uint8_t *>(&p_b);
-		for (uint32_t i = 0; i < sizeof(T); i += sizeof(uint64_t)) {
-			uint64_t word_a, word_b;
-			memcpy(&word_a, a + i, sizeof(word_a));
-			memcpy(&word_b, b + i, sizeof(word_b));
-			if (word_a != word_b) {
-				return false;
-			}
-		}
-		return true;
-	}
 };
