@@ -749,6 +749,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 522 | `route-coverage.py` compares a pack with what its routes reached. It fails for a scene no route showed, unless the routes file gives a reason, and for a line in a script that can create a class the project does not name, unless the file lists the classes. A build profile keeps every class the project names, so these are the ones it can strip by mistake |
 | 523 | `compare-pictures.py` compares screenshots with two runs of the full build. Where those differ from each other the game moves, and the place is left out; elsewhere at most 0.1% of the pixels may differ by more than 8 of 255. A picture that moves in more than a fifth, or shows one colour, fails, since it proves nothing |
 | 524 | `ship_fixture`: a menu, a level behind a key press, and a class created under a name put together at run time. With its `routes.json` it is what the checks of 517 to 519 were tried on |
+| 525 | `prepare-startup.py` no longer refuses an export because the machine has no D-Bus, which a Linux editor asks for the color theme and reports as an error. Every other error still stops it |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

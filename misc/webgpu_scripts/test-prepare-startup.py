@@ -50,6 +50,12 @@ class Workflow(unittest.TestCase):
                 startup.validate_profile(profile)
         startup.validate_profile([{'name': 'x', 'touch': True, 'actions': [{'type': 'tap', 'x': 1, 'y': 2}, {'type': 'screenshot', 'name': 'menu'}]}])
 
+    def test_export_problems(self):
+        bus = '\x1b[1mERROR: Error opening D-Bus connection: none\x1b[0m\n   at: read_setting (platform/linuxbsd/freedesktop_portal_desktop.cpp:131)\n'
+        self.assertIsNone(startup.export_problem('Exporting\n' + bus + 'Done\n'))
+        for line in ['ERROR: Cannot open file.\n   at: open (core/io/file_access.cpp:1)', 'ERROR: No source', '  SCRIPT ERROR: x', 'excluding shader \'X\'']:
+            self.assertEqual(startup.export_problem(bus + line + '\n' + bus), line.split('\n')[0])
+
     def test_semantic_merge(self):
         merged = startup.merge_recordings([recording(), recording(True)], ENGINE)
         body = json.loads(merged['pack'].split('\n')[1])
