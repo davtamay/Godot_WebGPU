@@ -16,7 +16,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 | More than about 2,000 objects | Ahead on CPU time |
 | 500 unique objects | Behind: 2.83 against 2.11 ms |
 | Engine download, Brotli | Behind: about 7.3 MB (5 to 5.6 MB profiled) against 0.6 MB |
-| Materials made at run time | Behind: a shader the export never saw does not draw |
+| Materials made at run time | Close: a shader the export never saw is compiled in the browser and draws after a wait, 2.0 s for the first and up to 0.7 s for later ones on a Galaxy S25 Ultra |
 | Gaussian splats | Behind: none here |
 | Safari | Unknown: never run here |
 
@@ -26,7 +26,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 |---|---|---|---|---|
 | 0 | Scoreboard and Safari test | Small | - | Not started |
 | 1 | One-command shipping | Medium | - | Parts exist |
-| 2 | Run-time shader fallback | Medium to large | - | Works, on by default; 1.9 s for a first missing shader in a busy scene on the S25 (limit 3 s); a workflow releases the module |
+| 2 | Run-time shader fallback | Medium to large | - | **Done**, on by default; about 2 s for a first missing shader on the S25 Ultra (limit 3 s); a workflow releases the module |
 | 3 | Persistent instance data | Medium to large | 0 | Started: draws reuse their push constants (509), mapped buffers are one copy (512). Skipping records that did not change is next |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
@@ -122,6 +122,12 @@ misses, and the next export bakes that list. In a test scene of four materials
 made at run time, all four are missing after the first export and drawn after
 the second, in single-threaded and threaded builds (Mobile renderer,
 SwiftShader).
+
+**Closed, 2026-12-27.** Patches 504 to 507 and 511 fixed what tests of the landed
+fallback had shown. On a Galaxy S25 Ultra ten missing shaders of every common
+kind then appeared without an error, a crash or a black sky. Left over: the first
+particle shader still costs one frame of 62 to 87 ms, and other phones and Safari
+are untested.
 
 ## 3. Persistent instance data
 

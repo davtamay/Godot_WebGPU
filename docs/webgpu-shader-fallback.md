@@ -364,6 +364,34 @@ baked shader needs too. Frames kept their median of 8.3 ms (120 per second)
 throughout; the worst before and between the objects was 8.5 ms. The second
 visit loaded no module and compiled no variant.
 
+### Ten kinds of shader on a Galaxy S25 Ultra
+
+A test page with the engine of patch 511 on 2026-12-27, in the Claude app's web
+view (Chromium 159) at 822x1460, Mobile renderer. One run of each visit. Both
+passed with no error: every shader showed its expected colour.
+
+| Shader | First visit | Longest frame | Second visit | Longest frame |
+|---|---|---|---|---|
+| Standard material, clearcoat and rim (starts the module) | **1,979 ms** | 54 ms | 367 ms | 37 ms |
+| Custom lit shader | 625 ms | 41 ms | 293 ms | 25 ms |
+| Transparent material | 492 ms | 32 ms | 325 ms | 45 ms |
+| Shader at the limit of 16 varyings | 159 ms | 19 ms | 102 ms | 25 ms |
+| Textured, triplanar, normal map | 675 ms | 42 ms | 325 ms | 41 ms |
+| Moving vertices, metallic | 642 ms | 42 ms | 335 ms | 39 ms |
+| Unshaded, grown | 183 ms | 30 ms | 93 ms | 21 ms |
+| Particle shader | 687 ms | **87 ms** | 592 ms | **62 ms** |
+| Sky shader | 92 ms | 50 ms | 78 ms | 54 ms |
+| Sky shader, changed code | 85 ms | 52 ms | 11 ms | 52 ms |
+
+The median frame stayed at 8.3 ms (120 per second). Four frames of the first
+visit and three of the second took over 50 ms; one more did before the first
+shader was asked for. The scene was never black while a sky compiled, and the
+light on the other objects did not change.
+
+The run does not prove that the device can no longer be lost on Adreno 830: that
+was rare and a matter of timing. The page changes no graphics setting either, so
+the count of patch 511 was tested only on a desktop with SwiftShader.
+
 ### Not measured
 
 - Chrome itself on the S25, slower phones, slow connections, and a full game.
