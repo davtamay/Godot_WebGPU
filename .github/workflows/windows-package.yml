@@ -227,6 +227,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/un packed"
           7z x -y -o"$RUNNER_TEMP/un packed" godot-webgpu-windows.zip > /dev/null
           EDITOR="$RUNNER_TEMP/un packed/godot-webgpu/godot-webgpu.console.exe"
+          bash misc/webgpu_scripts/test-first-paths.sh "$EDITOR" 100
           for threads in false true; do
             for build in release debug; do
               THREADS=$threads BUILD=$build bash misc/webgpu_scripts/shader_fallback_phone/build.sh "$EDITOR" installed "exports/$build-$threads" 2>&1 | tee "export-$build-$threads.log"

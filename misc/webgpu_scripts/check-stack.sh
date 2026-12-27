@@ -25,6 +25,14 @@ for c in $(git rev-list --reverse upstream/master..HEAD); do
   done < <(git diff-tree --no-commit-id --name-only -r "$c")
 done
 
+# An export runs this code on many threads at once. A static string that is filled when it is
+# first needed is then written by several of them, and the export fails now and then. One that
+# is initialized where it is declared, static const String x = ..., is filled once.
+if git grep -nE '^\s+static String \w+;' HEAD -- platform/windows/os_windows.cpp drivers/windows drivers/webgpu editor/shader/shader_baker platform/web; then
+  echo "Static strings that several threads can fill at once, see above"
+  fail=1
+fi
+
 if [[ $fail -eq 0 ]]; then
   echo "check-stack: OK ($(git rev-list --count upstream/master..HEAD) patch(es) clean)"
 fi
