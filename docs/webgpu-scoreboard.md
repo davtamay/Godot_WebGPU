@@ -98,6 +98,11 @@ objects that stand still take 0.22 MB a frame rather than 1.72. Over 40 frames i
 0.44 MB, because the lights are numbered by their distance to the camera and a swap
 changes the records they light.
 
+Patch 534 merges draws in Mobile. 4,000 objects that share materials take 236 calls
+and 51 draws a frame rather than 16,096 and 7,632. With a material each only a few shadows
+merge, 1 to 6% of the draws. The list of slots adds 4 bytes to the uploads for each
+element drawn, 8 to 14% in the scenes that stand still.
+
 ## What made the counts wrong at first
 
 - **A camera that repeats its views.** Everything was in the bundle cache, and

@@ -27,7 +27,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 | 0 | Scoreboard and Safari test | Small | - | Started: scoreboard counts are live and CI-gated (`webgpu-scoreboard.md`); Safari checked and blocked on GitHub's macOS runners (see item 0) |
 | 1 | One-command shipping | Medium | - | Works on the test game: `ship-web.py` (`webgpu-shipping.md`). Open: a real game, a Galaxy S25, Windows |
 | 2 | Run-time shader fallback | Medium to large | - | **Done**, on by default; about 2 s for a first missing shader on the S25 Ultra (limit 3 s); a workflow releases the module |
-| 3 | Persistent instance data | Medium to large | 0 | Started: draws reuse their push constants (509), mapped buffers are one copy (512), Mobile skips records that did not change (516, 517). Forward+ still builds all of them |
+| 3 | Persistent instance data | Medium to large | 0 | Started: draws reuse their push constants (509), mapped buffers are one copy (512), Mobile skips records that did not change (516, 517) and draws objects that look alike in one go (534). Forward+ still builds all records |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
 | 6 | Space warp headset check | Small | headset | Code in patch 289 |
@@ -191,9 +191,9 @@ those in the driver alone. What is left is the records, 1.7 MB in Mobile and
 
 **Not by splitting them.** A permanent part and one for each list need one more
 storage buffer in the fragment stage. Forward+ already uses the 8 that WebGPU
-guarantees. Whole records in slots that the surfaces keep need none: Mobile never
-merges draws, so a draw can name any slot. Forward+ would need a list of slot
-numbers for merged draws, in the vertex stage, where there is room.
+guarantees. Whole records in slots that the surfaces keep need none there. A merged draw
+needs a list of slot numbers, in the vertex stage, where there is room: Mobile has
+it (534), Forward+ would need it.
 
 **Measured, 4,000 objects that stand still, Mobile.** Slots take uploads from 1.7 to
 0.4 MB a frame in the scoreboard's four frames and to 0.9 MB over 40: lights are
@@ -205,8 +205,26 @@ and comparing the records takes at most 1.7 of 7.6 ms there and 0.2 of 1.5 ms wi
 **Skipping them** (517) saves 0.7 to 0.8 of 8.2 ms with 4,000 objects that stand still
 and under 0.1 of 1.7 ms with 500. With 4,000 moving objects it may
 cost under 1%: 19.55 to 19.68 ms, slower in 11 of 16 pairs of runs. CPU of a sandbox
-machine, eight interleaved runs each for the others; phones are not measured.
-Forward+ needs the list of slot numbers above first.
+machine, eight interleaved runs each for the others. On a Galaxy S25 no gain shows
+above the noise: there Mobile waited for the GPU.
+
+**Merging draws** (534) removes that wait. Mobile drew each object by itself: 7,632
+draws a frame for 4,000 objects that share materials, where Forward+ has 76. Now it
+has 51. On a Galaxy S25, three rounds with pauses between the runs:
+
+| 4,000 objects that stand still | Before | Merged |
+|---|---|---|
+| Shared materials, GPU | 16.5, 20.7, 26.0 ms | 6.4, 6.3, 6.4 ms |
+| Shared materials, CPU | 8.8, 9.5, 10.2 ms | 3.6, 3.7, 3.7 ms |
+| Shared materials, from frame to frame | 18.1, 24.1, 29.0 ms | 8.3 ms, the limit of the display |
+| A material each, GPU | 16.4, 19.3, 26.3 ms | 15.2, 22.5, 22.6 ms |
+
+The phone gets hotter with each round, which slows the old build down and not the
+merged one. With a material each nothing but some shadows can merge, and CPU time does not change
+measurably: 14.97 and 14.78 ms on a sandbox machine, faster in 4 of 8 pairs of
+runs. The list costs 4 bytes of upload for each element drawn.
+Open: shadows of objects that have a material each could merge as well, where the
+materials do not change the depth.
 
 **Evidence.** The patch-stack document credits PlayCanvas's version (#9614) with
 23 to 44% less CPU time. It has not been reproduced here.
