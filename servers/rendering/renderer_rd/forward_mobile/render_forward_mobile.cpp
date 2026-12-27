@@ -83,6 +83,19 @@ void RenderForwardMobile::ForwardIDStorageMobile::free_forward_id(RendererRD::Fo
 void RenderForwardMobile::ForwardIDStorageMobile::map_forward_id(RendererRD::ForwardIDType p_type, RendererRD::ForwardID p_id, uint32_t p_index, uint64_t p_last_pass) {
 	forward_id_allocators[p_type].map[p_id] = p_index;
 	forward_id_allocators[p_type].last_pass[p_id] = p_last_pass;
+
+	const uint64_t frame = RSG::rasterizer->get_frame_number();
+	if (map_frame != frame) {
+		map_frame = frame;
+		map_state = 0;
+	}
+	const uint64_t entry = (uint64_t(p_id) << 32) | (uint64_t(p_index) << 8) | (uint64_t(p_type) << 1) | uint64_t(p_last_pass == frame);
+	map_state = (map_state ^ entry) * 0x9E3779B97F4A7C15;
+	map_state ^= map_state >> 32;
+}
+
+uint64_t RenderForwardMobile::ForwardIDStorageMobile::get_map_state() const {
+	return map_frame == RSG::rasterizer->get_frame_number() ? map_state : 0;
 }
 
 void RenderForwardMobile::fill_push_constant_instance_indices(SceneState::InstanceData *p_instance_data, const GeometryInstanceForwardMobile *p_instance) {
@@ -1740,8 +1753,11 @@ void RenderForwardMobile::_render_shadow_process() {
 	RenderingDevice *rd = RenderingDevice::get_singleton();
 	if (scene_state.instance_buffer[RENDER_LIST_SECONDARY].get_size(0u) > 0u) {
 		// Shadow appends fill the secondary list from the start, unflushed.
-		const uint32_t count = scene_state.use_instance_slots ? scene_state.instance_slots[RENDER_LIST_SECONDARY].get_count() : render_list[RENDER_LIST_SECONDARY].elements.size();
-		rd->buffer_flush_range(scene_state.instance_buffer[RENDER_LIST_SECONDARY]._get(0u), 0, count * sizeof(SceneState::InstanceData));
+		if (scene_state.use_instance_slots) {
+			_flush_instance_slots(RENDER_LIST_SECONDARY);
+		} else {
+			rd->buffer_flush_range(scene_state.instance_buffer[RENDER_LIST_SECONDARY]._get(0u), 0, render_list[RENDER_LIST_SECONDARY].elements.size() * sizeof(SceneState::InstanceData));
+		}
 	}
 
 	//render shadows one after the other, so this can be done un-barriered and the driver can optimize (as well as allow us to run compute at the same time)
@@ -2138,6 +2154,7 @@ void RenderForwardMobile::SceneState::grow_instance_buffer(RenderListType p_rend
 	if (p_req_element_count > 0) {
 		if (instance_buffer[p_render_list].get_size(0u) < p_req_element_count * sizeof(SceneState::InstanceData)) {
 			instance_buffer[p_render_list].uninit();
+			instance_slots[p_render_list].forget_contents();
 			uint32_t new_size = Math::nearest_power_of_2_templated(MAX(uint64_t(INSTANCE_DATA_BUFFER_MIN_SIZE), p_req_element_count));
 			instance_buffer[p_render_list].set_storage_size(0u, new_size * sizeof(SceneState::InstanceData));
 			curr_gpu_ptr[p_render_list] = nullptr;
@@ -2166,6 +2183,18 @@ uint32_t RenderForwardMobile::_reserve_instance_slots(RenderListType p_render_li
 	return slots.get_required_count();
 }
 
+void RenderForwardMobile::_flush_instance_slots(RenderListType p_render_list) {
+	const RID buffer = scene_state.instance_buffer[p_render_list]._get(0u);
+	bool written = false;
+	scene_state.instance_slots[p_render_list].for_each_written_span([&](uint32_t p_first, uint32_t p_count) {
+		written = true;
+		RD::get_singleton()->buffer_flush_range(buffer, p_first * sizeof(SceneState::InstanceData), p_count * sizeof(SceneState::InstanceData));
+	});
+	if (!written) {
+		RD::get_singleton()->buffer_flush_range(buffer, 0, 0);
+	}
+}
+
 void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int *p_render_info, uint32_t p_offset, int32_t p_max_elements, bool p_update_buffer) {
 	RenderList *rl = &render_list[p_render_list];
 	uint32_t element_total = p_max_elements >= 0 ? uint32_t(p_max_elements) : rl->elements.size();
@@ -2192,16 +2221,66 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 		p_render_info[RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME] += element_total; // Mobile renderer does not merge draw calls
 	}
 
+	// The passes of the secondary list draw depth or materials and read no lights.
+	const bool uses_lights = !use_slots || p_render_list != RENDER_LIST_SECONDARY;
+	const uint64_t lights_state = uses_lights ? forward_id_storage_mobile->get_map_state() : 0;
+	if (use_slots && element_total > 0u) {
+		slots.set_buffer(scene_state.instance_buffer[p_render_list].get_curr_idx());
+	}
+
 	for (uint32_t i = 0; i < element_total; i++) {
 		GeometryInstanceSurfaceDataCache *surface = rl->elements[i + p_offset];
 		GeometryInstanceForwardMobile *inst = surface->owner;
 
-		SceneState::InstanceData instance_data;
-
 		if (inst->prev_transform_dirty && frame > inst->prev_transform_change_frame && inst->prev_transform_change_frame) {
 			inst->prev_transform = inst->transform;
 			inst->prev_transform_dirty = false;
+			inst->transform_version++;
 		}
+
+		uint32_t material_feedback_index = UINT32_MAX;
+#ifdef MODULE_TEXTURE_STREAMING_ENABLED
+		if (surface->material->material_feedback_rid.is_valid()) {
+			material_feedback_index = TextureStreaming::get_singleton()->feedback_buffer_material_index(surface->material->material_feedback_rid);
+		}
+#endif
+
+		RenderElementInfo &element_info = rl->element_info[p_offset + i];
+		// Sets lod_index, uses_lightmap, and uses_lightmap_specular at once.
+		element_info.value = uint32_t((surface->sort.sort_key1 >> 4) & 0x3FF);
+		element_info.instance_index = p_offset + i;
+
+		InstanceSlots::Claim claim = InstanceSlots::CLAIM_WRITE;
+		if (use_slots) {
+			InstanceSlots::Inputs inputs;
+			inputs.transform_version = inst->transform_version;
+			if (uses_lights) {
+				inputs.lights_version = inst->lights_version;
+				const bool has_lights = (inst->omni_light_count | inst->spot_light_count | inst->area_light_count | inst->reflection_probe_count | inst->decals_count) != 0;
+				inputs.lights_state = has_lights ? lights_state : 0;
+			}
+			inputs.flags = inst->flags_cache;
+			inputs.gi_offset = inst->gi_offset_cache;
+			inputs.layer_mask = inst->layer_mask;
+			inputs.material_feedback_index = material_feedback_index;
+			element_info.instance_index = surface->instance_slots[p_render_list];
+			claim = slots.claim(element_info.instance_index, inputs);
+			if (claim == InstanceSlots::CLAIM_WRITE_LIGHTS) {
+				fill_push_constant_instance_indices(&scene_state.curr_gpu_ptr[p_render_list][element_info.instance_index], inst);
+			}
+#ifdef DEBUG_ENABLED
+			// Build some of the records all the same, others in each frame, to
+			// find out if anything changes that InstanceSlots::Inputs leaves out.
+			const bool check = (i + frame) % 64 == 0;
+#else
+			const bool check = false;
+#endif
+			if (claim != InstanceSlots::CLAIM_WRITE && !check) {
+				continue;
+			}
+		}
+
+		SceneState::InstanceData instance_data;
 
 		if (inst->store_transform_cache) {
 			RendererRD::MaterialStorage::store_transform_transposed_3x4(inst->transform, instance_data.transform);
@@ -2241,14 +2320,17 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 			uv_scale = RendererRD::MeshStorage::get_singleton()->mesh_surface_get_uv_scale(surface->surface);
 		}
 
-		fill_push_constant_instance_indices(&instance_data, inst);
-
-		uint32_t material_feedback_index = UINT32_MAX;
-#ifdef MODULE_TEXTURE_STREAMING_ENABLED
-		if (surface->material->material_feedback_rid.is_valid()) {
-			material_feedback_index = TextureStreaming::get_singleton()->feedback_buffer_material_index(surface->material->material_feedback_rid);
+		if (uses_lights) {
+			fill_push_constant_instance_indices(&instance_data, inst);
+		} else {
+			for (uint32_t j = 0; j < 2; j++) {
+				instance_data.reflection_probes[j] = 0xFFFFFFFF;
+				instance_data.omni_lights[j] = 0xFFFFFFFF;
+				instance_data.spot_lights[j] = 0xFFFFFFFF;
+				instance_data.area_lights[j] = 0xFFFFFFFF;
+				instance_data.decals[j] = 0xFFFFFFFF;
+			}
 		}
-#endif
 
 		instance_data.set_compressed_aabb(surface_aabb);
 		instance_data.material_feedback_index = material_feedback_index;
@@ -2258,22 +2340,21 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 		instance_data.padding[0] = 0;
 		instance_data.padding[1] = 0;
 
-		RenderElementInfo &element_info = rl->element_info[p_offset + i];
-		if (use_slots) {
-			element_info.instance_index = slots.write(surface->instance_slots[p_render_list], instance_data, scene_state.curr_gpu_ptr[p_render_list]);
-		} else {
-			element_info.instance_index = p_offset + i;
-			scene_state.curr_gpu_ptr[p_render_list][p_offset + i] = instance_data;
+		SceneState::InstanceData &record = scene_state.curr_gpu_ptr[p_render_list][element_info.instance_index];
+#ifdef DEBUG_ENABLED
+		if (claim != InstanceSlots::CLAIM_WRITE && memcmp(&record, &instance_data, sizeof(instance_data)) != 0) {
+			ERR_PRINT_ONCE("An instance record is out of date: something changed that InstanceSlots::Inputs leaves out. This is a bug, please report it.");
 		}
-
-		// Sets lod_index, uses_lightmap, and uses_lightmap_specular at once.
-		element_info.value = uint32_t((surface->sort.sort_key1 >> 4) & 0x3FF);
+#endif
+		record = instance_data;
 	}
 
 	if (p_update_buffer && element_total > 0u) {
-		const uint32_t first = use_slots ? 0u : p_offset;
-		const uint32_t count = use_slots ? slots.get_count() : element_total;
-		RenderingDevice::get_singleton()->buffer_flush_range(scene_state.instance_buffer[p_render_list]._get(0u), first * sizeof(SceneState::InstanceData), count * sizeof(SceneState::InstanceData));
+		if (use_slots) {
+			_flush_instance_slots(p_render_list);
+		} else {
+			RenderingDevice::get_singleton()->buffer_flush_range(scene_state.instance_buffer[p_render_list]._get(0u), p_offset * sizeof(SceneState::InstanceData), element_total * sizeof(SceneState::InstanceData));
+		}
 	}
 }
 
@@ -2874,6 +2955,7 @@ void RendererSceneRenderImplementation::RenderForwardMobile::GeometryInstanceFor
 	}
 
 	RenderGeometryInstanceBase::set_transform(p_transform, p_aabb, p_transformed_aabb);
+	transform_version++;
 }
 
 void RenderForwardMobile::GeometryInstanceForwardMobile::set_use_lightmap(RID p_lightmap_instance, const Rect2 &p_lightmap_uv_scale, int p_lightmap_slice_index) {
@@ -2939,10 +3021,12 @@ void RenderForwardMobile::GeometryInstanceForwardMobile::clear_light_instances()
 	omni_light_count = 0;
 	spot_light_count = 0;
 	area_light_count = 0;
+	lights_version++;
 }
 
 void RenderForwardMobile::GeometryInstanceForwardMobile::pair_light_instance(
 		const RID p_light_instance, RSE::LightType light_type, uint32_t placement_idx) {
+	lights_version++;
 	if (placement_idx < (uint32_t)MAX_RDL_CULL) {
 		RendererRD::ForwardID light_id = RendererRD::LightStorage::get_singleton()->light_instance_get_forward_id(p_light_instance);
 		switch (light_type) {
@@ -2971,6 +3055,7 @@ void RenderForwardMobile::GeometryInstanceForwardMobile::pair_light_instance(
 }
 
 void RenderForwardMobile::GeometryInstanceForwardMobile::pair_reflection_probe_instances(const RID *p_reflection_probe_instances, uint32_t p_reflection_probe_instance_count) {
+	lights_version++;
 	reflection_probe_count = p_reflection_probe_instance_count < (uint32_t)MAX_RDL_CULL ? p_reflection_probe_instance_count : (uint32_t)MAX_RDL_CULL;
 	for (uint32_t i = 0; i < reflection_probe_count; i++) {
 		reflection_probes[i] = RendererRD::LightStorage::get_singleton()->reflection_probe_instance_get_forward_id(p_reflection_probe_instances[i]);
@@ -2978,6 +3063,7 @@ void RenderForwardMobile::GeometryInstanceForwardMobile::pair_reflection_probe_i
 }
 
 void RenderForwardMobile::GeometryInstanceForwardMobile::pair_decal_instances(const RID *p_decal_instances, uint32_t p_decal_instance_count) {
+	lights_version++;
 	decals_count = p_decal_instance_count < (uint32_t)MAX_RDL_CULL ? p_decal_instance_count : (uint32_t)MAX_RDL_CULL;
 	for (uint32_t i = 0; i < decals_count; i++) {
 		decals[i] = RendererRD::TextureStorage::get_singleton()->decal_instance_get_forward_id(p_decal_instances[i]);
@@ -3747,7 +3833,7 @@ void RenderForwardMobile::_update_shader_quality_settings() {
 
 RenderForwardMobile::RenderForwardMobile() {
 	singleton = this;
-	scene_state.use_instance_slots = RD::get_singleton()->uploads_only_changes();
+	scene_state.use_instance_slots = RD::get_singleton()->keeps_mapped_contents();
 
 	disable_ubershaders = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;
 	if (disable_ubershaders) {

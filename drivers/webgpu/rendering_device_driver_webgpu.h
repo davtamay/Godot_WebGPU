@@ -1486,7 +1486,7 @@ public:
 	// every sample (command_resolve_texture); on the tile-based GPUs of phones
 	// that is a full read of the multisampled image from memory.
 	virtual bool prefers_in_pass_msaa_resolve() const override { return use_in_pass_msaa_resolve; }
-	virtual bool uploads_only_changes() const override { return use_diff_flush; }
+	virtual bool keeps_mapped_contents() const override { return use_diff_flush && use_flush_range; }
 	virtual bool prefers_render_pass_effects() const override { return use_render_pass_effects; }
 
 	// Driver-internal (non-RDD) helper: the current acquired texture of a swap

@@ -93,6 +93,11 @@ flight. Buffers take about 2 MB less in every scene, and a repeated pass finds i
 bundle twice as often: over 40 frames, 500 unique objects in Forward+ need 21 to 22%
 fewer calls.
 
+Patches 515 and 516 upload an instance record in Mobile only when it changes: 4,000
+objects that stand still take 0.22 MB a frame rather than 1.72. Over 40 frames it is
+0.44 MB, because the lights are numbered by their distance to the camera and a swap
+changes the records they light.
+
 ## What made the counts wrong at first
 
 - **A camera that repeats its views.** Everything was in the bundle cache, and
