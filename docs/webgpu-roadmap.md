@@ -25,7 +25,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 | # | Item | Size | Depends on | Status |
 |---|---|---|---|---|
 | 0 | Scoreboard and Safari test | Small | - | Started: scoreboard counts are live and CI-gated (`webgpu-scoreboard.md`); Safari checked and blocked on GitHub's macOS runners (see item 0) |
-| 1 | One-command shipping | Medium | - | Works on the test game: `ship-web.py` (`webgpu-shipping.md`). Open: a real game, a Galaxy S25, Windows |
+| 1 | One-command shipping | Medium | - | Works on the test game, on Windows, and on a real game with Mobile: `ship-web.py` (`webgpu-shipping.md`); its first picture on a Galaxy S25 comes 38% sooner. Open: a real game with Forward+ |
 | 2 | Run-time shader fallback | Medium to large | - | **Done**, on by default; about 2 s for a first missing shader on the S25 Ultra (limit 3 s); a workflow releases the module |
 | 3 | Persistent instance data | Medium to large | 0 | Started: draws reuse their push constants (509), mapped buffers are one copy (512), Mobile skips records that did not change (516, 517) and draws objects that look alike (534) and their shadows (536) in one go. Forward+ still builds all records |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
@@ -118,10 +118,33 @@ profile compiles in 5 to 16 minutes; an unchanged one is taken from the cache in
 under a second. With threads the pictures are the same too, and the game still
 starts during the download.
 
-**Open.** A real game, whose movement may leave too little of a picture to
-compare. The first picture on a Galaxy S25. A run on Windows. The GitHub build
-started by an author, which needs the workflow on the default branch.
-Combining it with Fast Start.
+**A real game** (2026-12-27): Glowline, a racing game with rain, particles and a moving camera,
+ships. The download goes from 11.05 to 9.19 MB (-16.8%), 140 of 141 recorded shaders are
+trimmed, and the menu, a race, the pause and a second track look the same as with the full
+engine, to the pixel. At first 54 to 100% of each picture moved between two runs, too much to
+compare; on the steady clock (542) nothing does. This was a copy that uses Mobile instead of
+Forward+, without one material's rim, on a software GPU, which has too few texture slots for
+the original.
+
+**Windows** (2026-12-27): `ship-web-windows.yml` ships the test game from a plain folder and
+from one with spaces and characters of other scripts, once as an installable game that has to
+start without a network. The pictures are the same and the download is 24.8% smaller. It found
+a data race in the editor (546), which now and then failed an export.
+
+**Galaxy S25** (2026-12-27): the same copy without threads, three starts of each build in the
+Claude app, the files already in memory, so without the download. The release has the shaders
+that this phone recorded, because a recording is only used where the GPU features are the same.
+
+| First picture after | Full engine | Release | |
+|---|---|---|---|
+| first start, nothing cached | 4.80 s | 2.96 s | -38% |
+| second start | 5.07 s | 2.68 s | -47% |
+| third start | 4.34 s | 2.56 s | -41% |
+
+91 recorded pipelines compiled, 86 were used and none failed. It is one run on one phone.
+
+**Open.** The same game with Forward+, on a computer with a graphics card. The GitHub build started by an author, which needs the workflow on the default
+branch. Combining it with Fast Start.
 
 ## 2. Run-time shader fallback
 
