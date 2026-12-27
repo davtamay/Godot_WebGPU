@@ -158,7 +158,7 @@ if [ -z "$GIVEN_PROFILE" ]; then
 	[ -f "$PROJECT/project.godot" ] || { fail "preflight" "$PROJECT has no project.godot"; exit 1; }
 	[ -x "$EDITOR_EXE" ] || { fail "preflight" "no editor at $EDITOR_EXE"; exit 1; }
 	[ -d "$PLUGIN_SRC" ] || { fail "preflight" "no plugin at $PLUGIN_SRC"; exit 1; }
-	if [ "$WINDOWS" = 1 ] && tasklist //FI "IMAGENAME eq godot*" 2>/dev/null | grep -qi "^godot"; then
+	if [ "$DETECT_ONLY" = 0 ] && [ "$WINDOWS" = 1 ] && tasklist //FI "IMAGENAME eq godot*" 2>/dev/null | grep -qi "^godot"; then
 		fail "preflight" "a Godot process is running and will hold bin/*.exe open"
 		exit 1
 	fi
@@ -167,15 +167,16 @@ if [ -z "$GIVEN_PROFILE" ]; then
 	# built at a different commit than the template bakes shaders the template
 	# will never ask for - hundreds of missing-shader errors that read like a
 	# renderer regression and are not one. The template is about to be built from
-	# HEAD, so the editor has to be at HEAD too.
+	# HEAD, so the editor has to be at HEAD too. Detection alone builds nothing
+	# and works with any editor.
 	HEAD_SHORT=$(git rev-parse --short=9 HEAD)
 	EDITOR_HASH=$("$EDITOR_EXE" --version 2>/dev/null | tail -1 | sed 's/.*custom_build\.//')
-	if [ "$EDITOR_HASH" != "$HEAD_SHORT" ]; then
+	if [ "$DETECT_ONLY" = 0 ] && [ "$EDITOR_HASH" != "$HEAD_SHORT" ]; then
 		fail "preflight" "editor is at $EDITOR_HASH but HEAD is $HEAD_SHORT"
 		echo "  Rebuild it first, or run this in a checkout of the editor's commit." >&2
 		exit 1
 	fi
-	pass "preflight" "(editor and HEAD both $HEAD_SHORT)"
+	pass "preflight" "(editor at $EDITOR_HASH)"
 
 	# ------------------------------------------------------------------ detect --
 	# The plugin is installed into the project, run once, and removed again: the
