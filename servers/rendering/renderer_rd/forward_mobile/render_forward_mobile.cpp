@@ -2339,7 +2339,6 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 		}
 #endif
 
-		RenderElementInfo &element_info = rl->element_info[p_offset + i];
 		uint32_t slot = p_offset + i;
 
 		InstanceSlots::Claim claim = InstanceSlots::CLAIM_WRITE;
