@@ -268,7 +268,8 @@ self.addEventListener(
 		const isNavigate = event.request.mode === 'navigate';
 		const url = event.request.url || '';
 		const referrer = event.request.referrer || '';
-		const base = referrer.slice(0, referrer.lastIndexOf('/') + 1);
+		// The worker that streams the main pack (see preloadStreamed) sends no referrer.
+		const base = referrer ? referrer.slice(0, referrer.lastIndexOf('/') + 1) : self.registration.scope;
 		const local = url.startsWith(base) ? url.replace(base, '') : '';
 		const isCacheable = FULL_CACHE.some((v) => v === local) || (base === referrer && base.endsWith(CACHED_FILES[0]));
 		if (isNavigate || isCacheable) {

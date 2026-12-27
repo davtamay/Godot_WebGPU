@@ -15,15 +15,20 @@ const read = name => fs.readFileSync(new URL('../../platform/web/js/engine/' + n
 const script = `${read('startup.js')}\n${read('first_images.js')}\n${read('preloader.js')}\nwindow.Preloader = Preloader;`;
 const SIZE = 3000000, START = 400000, SCENE = 1000000, body = randomBytes(SIZE), packed = gzipSync(body);
 let mode = '', requests = [];
+const serviceWorker = fs.readFileSync(new URL('../dist/html/service-worker.js', import.meta.url), 'utf8')
+    .replaceAll('___GODOT_VERSION___', '1').replaceAll('___GODOT_NAME___', 'test').replaceAll('___GODOT_OFFLINE_PAGE___', 'offline.html')
+    .replaceAll('___GODOT_ENSURE_CROSSORIGIN_ISOLATION_HEADERS___', 'true').replaceAll('___GODOT_CACHE___', '["game.html","loader.js"]')
+    .replaceAll('___GODOT_OPT_CACHE___', '["game.pck"]').replaceAll('___GODOT_BACKGROUND___', '{"files":[]}');
 
 const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
     const headers = { 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cache-Control': 'no-store', 'Content-Type': 'text/html' };
     if (mode !== 'not isolated') headers['Cross-Origin-Opener-Policy'] = 'same-origin';
     if (mode === 'worker forbidden') headers['Content-Security-Policy'] = "worker-src 'self'";
-    if (url.pathname === '/') return response.writeHead(200, headers).end('<script src="loader.js"></script>');
+    if (['/', '/game.html'].includes(url.pathname)) return response.writeHead(200, headers).end('<script src="loader.js"></script>');
     headers['Content-Type'] = 'text/javascript';
     if (url.pathname === '/loader.js') return response.writeHead(200, headers).end(script);
+    if (url.pathname === '/worker.js') return response.writeHead(200, headers).end(serviceWorker);
     const gzip = url.pathname === '/game.pck.gz', file = gzip ? packed : body;
     if (mode === 'missing' || !/^\/game\.pck(\.gz)?$/.test(url.pathname) || (gzip && !mode.startsWith('gzip'))) return response.writeHead(404, headers).end();
     const from = Number(/bytes=(\d+)-/.exec(request.headers.range ?? '')?.[1] ?? 0);
@@ -93,6 +98,32 @@ for (const [name, early, expected] of [
     }
     await page.close();
     console.log('ok', name);
+}
+
+// An installed game has the pack stored after the first visit: the worker that streams it has to
+// get it from there, not from the network.
+mode = 'plain';
+const context = await browser.newContext();
+const page = await context.newPage();
+await page.goto(`http://127.0.0.1:${server.address().port}/game.html`);
+await page.evaluate(async () => {
+    await navigator.serviceWorker.register('worker.js');
+    await navigator.serviceWorker.ready;
+    while (!await caches.match('game.pck')) await new Promise(resolve => setTimeout(resolve, 50));
+});
+requests = [];
+for (const network of ['with', 'without']) {
+    await context.setOffline(network === 'without');
+    await page.reload();
+    const again = await page.evaluate(async ([size, start]) => {
+        const loader = new window.Preloader();
+        await loader.preloadStreamed('game.pck', 'game.pck', size, start, 0);
+        await loader.whole;
+        return { controlled: !!navigator.serviceWorker.controller, early: !!loader.preloadedFiles[0].state };
+    }, [SIZE, START]);
+    assert.deepEqual(again, { controlled: true, early: true }, `second visit ${network} a network`);
+    assert.deepEqual(requests, [], `second visit ${network} a network`);
+    console.log('ok second visit', network, 'a network');
 }
 await browser.close();
 server.close();
