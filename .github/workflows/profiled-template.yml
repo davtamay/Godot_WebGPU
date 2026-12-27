@@ -1,0 +1,143 @@
+# Fork-local workflow for the WebGPU patch stack; not intended for upstream.
+#
+# Builds the web template of one build profile, for people without Emscripten.
+# misc/webgpu_scripts/profiled-template.py starts it, waits for it and checks
+# what it built. The artifact is named after the hash of everything that
+# decides the template, so the same one is not built twice.
+#
+# A repository that cannot run it here calls it, see docs/webgpu-shipping.md.
+
+name: WebGPU stack - Profiled template
+run-name: Profiled template ${{ inputs.key || github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Build profile, as JSON
+        required: true
+        type: string
+      engine:
+        description: Engine commit of the editor that exports, 40 characters
+        required: true
+        type: string
+      threads:
+        description: Build with threads
+        required: true
+        type: choice
+        options: ["no", "yes"]
+      key:
+        description: Hash the template has to have
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      profile:
+        required: true
+        type: string
+      engine:
+        required: true
+        type: string
+      threads:
+        required: true
+        type: string
+      key:
+        required: true
+        type: string
+      engine_repository:
+        type: string
+        default: davtamay/Godot_WebGPU
+  # Builds a small profile, to test a change to the tools.
+  push:
+    paths:
+      - .github/workflows/profiled-template.yml
+      - misc/webgpu_scripts/profiled-template.py
+      - misc/webgpu_scripts/build-web-profiled.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profiled-template-${{ inputs.key || github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    env:
+      PROFILE: ${{ inputs.profile || '{"type":"build_profile","disabled_classes":["FogVolume","GPUParticles3D"],"disabled_build_options":{"disable_navigation_3d":true,"module_csg_enabled":false}}' }}
+      ENGINE: ${{ inputs.engine || github.sha }}
+      THREADS: ${{ inputs.threads || 'no' }}
+      KEY: ${{ inputs.key }}
+    steps:
+      - name: Checkout the engine
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.engine_repository || github.repository }}
+          ref: ${{ env.ENGINE }}
+
+      - name: Check the key
+        id: key
+        run: |
+          printf '%s' "$PROFILE" > "$RUNNER_TEMP/given.build"
+          key=$(python3 misc/webgpu_scripts/profiled-template.py --profile "$RUNNER_TEMP/given.build" --engine "$ENGINE" --threads "$THREADS" --key)
+          if [ -n "$KEY" ] && [ "$KEY" != "$key" ]; then
+            echo "::error::The tools of the engine commit build another template ($key) than the one asked for ($KEY). Use the tools of that commit."
+            exit 1
+          fi
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          bash misc/webgpu_scripts/build-web-profiled.sh --recipe | sed -n 's/^EM_VERSION:/emscripten=/p' >> "$GITHUB_OUTPUT"
+
+      - name: Set up Emscripten
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: ${{ steps.key.outputs.emscripten }}
+          no-cache: true
+
+      - name: Build
+        env:
+          GODOT_WEBGPU_TESTBED: ${{ runner.temp }}/logs
+        run: |
+          python3 -m venv "$RUNNER_TEMP/scons"
+          "$RUNNER_TEMP/scons/bin/pip" install scons zstandard brotli
+          export PATH="$RUNNER_TEMP/scons/bin:$PATH"
+          python3 misc/webgpu_scripts/profiled-template.py --profile "$RUNNER_TEMP/given.build" --engine "$ENGINE" --threads "$THREADS" \
+            --source . --from local --cache "$RUNNER_TEMP/templates" || { tail -50 "$RUNNER_TEMP"/logs/gate-logs/build-web-profiled.log; exit 1; }
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: profiled-template-${{ steps.key.outputs.key }}
+          path: ${{ runner.temp }}/templates/${{ steps.key.outputs.key }}
+          if-no-files-found: error
+          retention-days: 90
+
+  # Gets the test's template the way a game author does.
+  fetch:
+    if: github.event_name == 'push' && !inputs.key
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Fetch it, and take it from the cache the second time
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ needs.build.outputs.key }}
+        run: |
+          printf '%s' '{"type":"build_profile","disabled_classes":["GPUParticles3D","FogVolume"],"disabled_build_options":{"module_csg_enabled":false,"disable_navigation_3d":true}}' > given.build
+          fetch() {
+            python3 misc/webgpu_scripts/profiled-template.py --profile given.build --engine "$GITHUB_SHA" --threads no \
+              --from "$1" --repository "$GITHUB_REPOSITORY" --cache "$RUNNER_TEMP/templates"
+          }
+          path=$(fetch ci)
+          test "$path" = "$RUNNER_TEMP/templates/$KEY/template.zip"
+          test "$(GH_TOKEN='' fetch local)" = "$path"
+          unzip -l "$path"

@@ -30,8 +30,12 @@ def read_pack(data):
     if len(data) < 108 or data[:4] != b'GDPC' or struct.unpack_from('<I', data, 4)[0] != 4 or struct.unpack_from('<I', data, 20)[0] != 2:
         raise ValueError('Only unencrypted, non-sparse, relative-base PCK v4 is supported')
     base, directory = struct.unpack_from('<QQ', data, 24)
-    if not 104 <= base <= directory <= len(data) - 4:
+    # The exporter puts the directory first, for a game that starts while its
+    # pack downloads; write_pack() and other exports put it last.
+    first = directory < base
+    if not 104 <= min(base, directory) <= max(base, directory) <= len(data) or directory > len(data) - 4:
         raise ValueError('Invalid PCK bounds')
+    end = len(data) if first else directory
     count, = struct.unpack_from('<I', data, directory)
     at, entries, offsets = directory + 4, {}, {}
     for _ in range(count):
@@ -43,14 +47,16 @@ def read_pack(data):
         at += length
         offset, size, checksum, flags = struct.unpack_from('<QQ16sI', data, at)
         at += 36
-        if flags or not safe_path(name) or name in entries or offset + base + size > directory:
+        if flags or not safe_path(name) or name in entries or offset + base + size > end:
             raise ValueError('Unsupported or invalid PCK entry')
         content = data[base + offset:base + offset + size]
         if hashlib.md5(content).digest() != checksum:
             raise ValueError(f'PCK checksum mismatch: {name}')
         entries[name] = content
         offsets[name] = offset
-    # The native directory is sorted by name, but its data is grouped by export
+    if first and at > base:
+        raise ValueError('The PCK directory overlaps the files')
+    # A native directory is sorted by name, but its data is grouped by export
     # order. Keep that locality: re-sorting shader blobs worsens Brotli ratio.
     return {name: entries[name] for name in sorted(entries, key=offsets.get)}
 

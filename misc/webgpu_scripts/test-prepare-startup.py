@@ -40,12 +40,26 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             startup.rendering_method('[rendering]\nrenderer/rendering_method.web="gl_compatibility"\n')
 
+    def test_early_start(self):
+        self.assertTrue(startup.starts_early('const GODOT_CONFIG = {"mainPackScene":9,"mainPackStart":4096};'))
+        self.assertFalse(startup.starts_early('const GODOT_CONFIG = {"mainPackScene":0,"mainPackStart":0};'))
+        self.assertFalse(startup.starts_early('const GODOT_CONFIG = {};'))
+
     def test_invalid_profiles(self):
         for profile in [[], [{'name': 'same'}, {'name': 'same'}], [{'name': 'x', 'actions': [{'type': 'eval'}]}],
-                        [{'name': 'x', 'actions': [{'type': 'tap', 'x': 1, 'y': 2}]}]]:
+                        [{'name': 'x', 'actions': [{'type': 'tap', 'x': 1, 'y': 2}]}],
+                        [{'name': 'x', 'actions': [{'type': 'screenshot'}]}],
+                        [{'name': 'x', 'actions': [{'type': 'screenshot', 'name': '../x'}]}],
+                        [{'name': n, 'actions': [{'type': 'screenshot', 'name': 'same'}]} for n in 'xy']]:
             with self.assertRaises(ValueError):
                 startup.validate_profile(profile)
-        startup.validate_profile([{'name': 'x', 'touch': True, 'actions': [{'type': 'tap', 'x': 1, 'y': 2}]}])
+        startup.validate_profile([{'name': 'x', 'touch': True, 'actions': [{'type': 'tap', 'x': 1, 'y': 2}, {'type': 'screenshot', 'name': 'menu'}]}])
+
+    def test_export_problems(self):
+        bus = '\x1b[1mERROR: Error opening D-Bus connection: none\x1b[0m\n   at: read_setting (platform/linuxbsd/freedesktop_portal_desktop.cpp:131)\n'
+        self.assertIsNone(startup.export_problem('Exporting\n' + bus + 'Done\n'))
+        for line in ['ERROR: Cannot open file.\n   at: open (core/io/file_access.cpp:1)', 'ERROR: No source', '  SCRIPT ERROR: x', 'excluding shader \'X\'']:
+            self.assertEqual(startup.export_problem(bus + line + '\n' + bus), line.split('\n')[0])
 
     def test_semantic_merge(self):
         merged = startup.merge_recordings([recording(), recording(True)], ENGINE)

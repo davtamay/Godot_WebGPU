@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
 import zipfile
 from shader_dictionary import CAPABILITY, LARGE_CAPABILITY, optimize_export
 
@@ -159,7 +160,22 @@ def preset_options(text, name, options, include_keys=False, content=None):
     return text[:match.start(2)] + body + text[match.end(2):]
 
 
-def packed_file(path, wanted):
+def export_problem(log):
+    """The first line of an export's output that says something is wrong with it."""
+    log = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', log)
+    # A Linux machine without a desktop session has no D-Bus. The editor only asks it for the color theme.
+    log = re.sub(r'^ERROR: [^\n]*\n\s+at: [^\n]*\(platform/linuxbsd/freedesktop_portal_desktop\.cpp:\d+\)', '', log, flags=re.M)
+    problem = re.search(r'^.*(?:^ERROR:|SCRIPT ERROR|FATAL|excluding shader|this shader variant will be missing).*$', log, re.M)
+    return problem and problem[0]
+
+
+def starts_early(page):
+    """Whether an export's page starts the game before its pack is there in full."""
+    return bool(re.search(r'"mainPackStart":[1-9]', page))
+
+
+def packed_files(path):
+    """Every file of a pack: its name without res:// and its bytes."""
     data = path.read_bytes()
     integer = lambda at, size=4: int.from_bytes(data[at:at + size], 'little')
     if data[:4] != b'GDPC' or integer(4) not in (2, 3, 4) or integer(20) & 1:
@@ -175,15 +191,20 @@ def packed_file(path, wanted):
         at += length
         offset, size = base + integer(at, 8), integer(at + 8, 8)
         at += 36
+        yield name, data[offset:offset + size]
+
+
+def packed_file(path, wanted):
+    for name, content in packed_files(path):
         if name == wanted:
-            return data[offset:offset + size]
+            return content
     raise ValueError(f'Export omitted required startup data: {wanted}')
 
 
 def validate_profile(profile):
     if not isinstance(profile, list) or not profile:
         raise ValueError('Coverage profile must be a nonempty scenario array')
-    names = set()
+    names, screenshots = set(), set()
     for scenario in profile:
         name = scenario.get('name')
         if not isinstance(name, str) or not name or name in names:
@@ -193,11 +214,16 @@ def validate_profile(profile):
             raise ValueError('Coverage duration must be nonnegative')
         for action in scenario.get('actions', []):
             required = {'wait': ('ms',), 'key': ('key',), 'click': ('x', 'y'),
-                        'tap': ('x', 'y'), 'resize': ('width', 'height')}.get(action.get('type'))
+                        'tap': ('x', 'y'), 'resize': ('width', 'height'), 'screenshot': ('name',)}.get(action.get('type'))
             if required is None or any(key not in action for key in required):
                 raise ValueError('Unsupported or incomplete coverage action')
             if action['type'] == 'tap' and not scenario.get('touch'):
                 raise ValueError('Tap actions require touch: true')
+            if action['type'] == 'screenshot':
+                shot = action['name']
+                if not isinstance(shot, str) or not re.fullmatch('[a-zA-Z0-9_-]+', shot) or shot in screenshots:
+                    raise ValueError('Each screenshot needs a unique name of letters, digits, _ and -')
+                screenshots.add(shot)
 
 
 def rendering_method(project_text):
@@ -218,6 +244,8 @@ def main():
     parser.add_argument('--preset', default='Web')
     parser.add_argument('--compression', choices=('disabled', 'gzip', 'brotli'), default='brotli')
     parser.add_argument('--pwa', action='store_true')
+    parser.add_argument('--keep-early-start', action='store_true',
+                        help='Where the export lets the game start during the download (threads), do not rewrite its pack to make it smaller')
     parser.add_argument('--node', default='node')
     parser.add_argument('--timeout', type=int, default=240, help='Per browser scenario timeout, seconds')
     parser.add_argument('--export-timeout', type=int, default=1800)
@@ -249,7 +277,7 @@ def main():
         raise ValueError('Output must be outside linked project resources')
     output.mkdir(parents=True)
     report = {'status': 'running', 'engine': args.engine, 'editor_version': version, 'renderer': renderer, 'source': str(project),
-              'source_sha256': before, 'source_links': source_links, 'editor_sha256': sha(editor), 'template_sha256': sha(template), 'profile': profile, 'phases': []}
+              'source_sha256': before, 'source_links': source_links, 'editor_sha256': sha(editor), 'template_sha256': sha(template), 'profile': profile, 'phases': [], 'seconds': {}}
     report_path = output / 'report.json'
 
     def save():
@@ -257,11 +285,13 @@ def main():
 
     def run(command, label, timeout):
         print(label, flush=True)
+        started = time.monotonic()
         with (output / (label + '.log')).open('w', encoding='utf-8') as log:
             subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=timeout)
         if label == 'import' and re.search(r'ERROR:|SCRIPT ERROR|FATAL', (output / 'import.log').read_text(encoding='utf-8', errors='replace')):
             raise ValueError('Project import diagnostics failed: import.log')
         report['phases'].append(label)
+        report['seconds'][label] = round(time.monotonic() - started, 1)
         save()
 
     save()
@@ -291,13 +321,14 @@ def main():
             run(base + ['--verbose', '--rendering-method', renderer, '--rendering-driver', 'vulkan',
                         '--export-release', args.preset, str(target / 'game.html')], label, args.export_timeout)
             log = (output / (label + '.log')).read_text(encoding='utf-8', errors='replace')
-            log = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', log)
-            if re.search(r'^ERROR:|SCRIPT ERROR|FATAL|excluding shader|this shader variant will be missing', log, re.M):
+            if export_problem(log):
                 raise ValueError(f'Export diagnostics failed: {label}.log')
             if (stage / 'webgpu_pipelines.keys').exists():
                 if packed_file(target / 'game.pck', 'webgpu_pipelines.keys') != (stage / 'webgpu_pipelines.keys').read_bytes():
                     raise ValueError('Exported pipeline keys differ from the recording')
-            if final and dictionary_supported:
+            if final and args.keep_early_start and starts_early((target / 'game.html').read_text(encoding='utf-8')):
+                report['shader_dictionary'] = {'applied': False, 'reason': 'the pack lets the game start during its download'}
+            elif final and dictionary_supported:
                 report['shader_dictionary'] = optimize_export(target, dictionary_limit)
                 save()
             return target
