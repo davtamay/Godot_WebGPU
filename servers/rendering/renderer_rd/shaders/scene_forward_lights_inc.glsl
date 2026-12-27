@@ -336,6 +336,25 @@ half sample_directional_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec
 
 	float avg = 0.0;
 
+#if defined(WEBGPU_SCENE_BAKE) && !defined(USING_MOBILE_RENDERER)
+	// Nine reads on a grid turned per pixel instead of eight on a disk: less
+	// grain, closer to an even blur. The spacing gives the grid the spread of the
+	// disk. A kernel wider than 3 texels keeps the disk, the grid would show.
+	// Keep the loop: phones do reads that are written out one by one even where
+	// a branch around them is not taken.
+	if (sc_directional_soft_shadow_samples() == 8u && shadow_pixel_size.x <= scene_data_block.data.directional_shadow_pixel_size.x * 3.001) {
+		vec2 along = shadow_pixel_size * disk_rotation[0] * 0.612372;
+		vec2 across = shadow_pixel_size * disk_rotation[1] * 0.612372;
+		for (int i = -1; i <= 1; i++) {
+			vec2 row = pos + across * float(i);
+			avg += textureLod(sampler2DShadow(shadow, shadow_sampler), vec3(row - along, depth), 0.0);
+			avg += textureLod(sampler2DShadow(shadow, shadow_sampler), vec3(row, depth), 0.0);
+			avg += textureLod(sampler2DShadow(shadow, shadow_sampler), vec3(row + along, depth), 0.0);
+		}
+		return half(avg * (1.0 / 9.0));
+	}
+#endif
+
 #if defined(WEBGPU_SCENE_BAKE) && !defined(USING_MOBILE_RENDERER) && !defined(UBERSHADER)
 	// Keep the four comparisons independent so the GPU can overlap texture
 	// fetches. Preserve the kernel, projected coordinates and accumulation order.
@@ -351,26 +370,6 @@ half sample_directional_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec
 		avg += tap2;
 		avg += tap3;
 		return half(avg * 0.25);
-	}
-
-	// Most of what is on screen lies in full shadow or in full light. Take the
-	// outermost five samples first. They enclose the other three (see
-	// get_vogel_disk), so where they agree no straight shadow edge runs through
-	// the kernel. Only a kernel of up to 3 texels stops there: a wider one can
-	// miss the shadow of a leaf. The higher qualities always take every sample.
-	if (sc_directional_soft_shadow_samples() == 8u) {
-#define DIRECTIONAL_PCF_TAP(i) textureLod(sampler2DShadow(shadow, shadow_sampler), vec3(pos + shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy), depth), 0.0)
-		for (uint i = 3; i < 8; i++) {
-			avg += DIRECTIONAL_PCF_TAP(i);
-		}
-		if ((avg == 0.0 || avg == 5.0) && shadow_pixel_size.x <= scene_data_block.data.directional_shadow_pixel_size.x * 3.001) {
-			return half(avg * 0.2);
-		}
-		for (uint i = 0; i < 3; i++) {
-			avg += DIRECTIONAL_PCF_TAP(i);
-		}
-#undef DIRECTIONAL_PCF_TAP
-		return half(avg * 0.125);
 	}
 #endif
 
