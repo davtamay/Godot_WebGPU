@@ -1,7 +1,7 @@
-From 83165c7c8e6fcb791497f827922d9857ba2bc8c4 Mon Sep 17 00:00:00 2001
+From 2d690d2cf1bb638e9a88c6f6cc49c04ef228e8de Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 27 Dec 2026 03:54:29 +0000
-Subject: [PATCH] [wgpu 509] webgpu: Count late shaders in the compiles a game
+Subject: [PATCH] [wgpu 510] webgpu: Count late shaders in the compiles a game
  waits for
 
 A game should change graphics settings only when
@@ -47,14 +47,14 @@ index 9a0cff57..46ad0efc 100644
  ```gdscript
  func compiles_pending() -> int:
 diff --git a/docs/webgpu-patch-stack.md b/docs/webgpu-patch-stack.md
-index 5a07f4d1..3e893380 100644
+index 713ba0a0..f32272f0 100644
 --- a/docs/webgpu-patch-stack.md
 +++ b/docs/webgpu-patch-stack.md
-@@ -733,6 +733,7 @@ for physical evidence, limitations, source identity and continuation workflow.
- | 505 | A sky, fog, particle or 2D shader that arrives at run time waits until no pipeline compiles in the background. Its own pipelines compile synchronously, and both at once can lose the device on Adreno 830 |
- | 506 | `[shared]` Shaders that arrive at run time take less of a frame: about 2 ms of work per frame, at least one step, and the reserved words of WGSL are renamed in one pass instead of 25 searches |
+@@ -735,6 +735,7 @@ for physical evidence, limitations, source identity and continuation workflow.
  | 507 | `[shared]` A sky whose shader is still being compiled shows the sky before it, and keeps its light, instead of turning the scene black |
-+| 509 | `__godotWebGPUCompilesPending` also counts shaders the browser is still compiling. It read 0 between two of them, so a game that waited for 0 could change settings next to a background compile, which can lose the device on Adreno 830. The loading screen does not wait for them, as before |
+ | 508 | A test for a sky and a multimesh that change while their pipelines compile |
+ | 509 | Draws that push the same constants share a slot of the push-constant buffer, found by its contents. Slots went by place, so one object more in a shadow moved every later draw to other values and all were uploaded again: 1.0 MB a frame in Mobile and 2.2 MB in Forward+ with 4,000 moving objects, now next to none. A cached bundle no longer depends on where its constants were: like its draw parameters (123) they are left out of what identifies it. When they change it gets slots of its own, which are then written in place |
++| 510 | `__godotWebGPUCompilesPending` also counts shaders the browser is still compiling. It read 0 between two of them, so a game that waited for 0 could change settings next to a background compile, which can lose the device on Adreno 830. The loading screen does not wait for them, as before |
  
  The fullscreen helper is larger than the usual shared-file guideline because it
  owns trusted-activation filtering and engine-exit cleanup in the existing loader.
@@ -88,7 +88,7 @@ index 1dafd05c..8f702ed7 100644
  (`SkyRD::_keeps_last_sky`). The old material cannot draw it, because usually
  nothing refers to it any more, or because it is the same one with new code. So a
 diff --git a/drivers/webgpu/rendering_device_driver_webgpu.cpp b/drivers/webgpu/rendering_device_driver_webgpu.cpp
-index 313704cc..d9178bc0 100644
+index f8eceb4b..20b8852f 100644
 --- a/drivers/webgpu/rendering_device_driver_webgpu.cpp
 +++ b/drivers/webgpu/rendering_device_driver_webgpu.cpp
 @@ -126,8 +126,9 @@ int godot_js_webgpu_use_lazy_modules();
@@ -103,7 +103,7 @@ index 313704cc..d9178bc0 100644
  // ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
  int godot_js_webgpu_precompile_max();
  // 0 when the page URL carries ?noeagermodules (A/B switch for creating the
-@@ -8488,15 +8489,26 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
+@@ -8625,15 +8626,26 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
  		// twins by clearing window.__godotWebGPUPrecompileOtherMsaa (see
  		// _pump_msaa_twins), so the wait is at most the twins in flight.
  		const int32_t pending = (int32_t)(g_warm_inflight + precompile_queue.size() + engine_compile_queue.size() + frame_end_compiles.size());
@@ -134,10 +134,10 @@ index 313704cc..d9178bc0 100644
  	}
  	_destroy_freed_resources();
 diff --git a/drivers/webgpu/rendering_device_driver_webgpu.h b/drivers/webgpu/rendering_device_driver_webgpu.h
-index 52370ce4..0533aaeb 100644
+index 7787cfa7..eff8d00e 100644
 --- a/drivers/webgpu/rendering_device_driver_webgpu.h
 +++ b/drivers/webgpu/rendering_device_driver_webgpu.h
-@@ -1131,7 +1131,14 @@ public:
+@@ -1143,7 +1143,14 @@ public:
  	// Total since start: a synchronous compile after start-up while
  	// background compiles ran (published to the page).
  	uint32_t sync_compiles_during_background_total = 0;
