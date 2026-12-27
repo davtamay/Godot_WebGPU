@@ -33,8 +33,10 @@
 #include "os_web.h"
 
 #include "core/config/engine.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/math/math_funcs.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
@@ -42,6 +44,8 @@
 #include "core/templates/sort_array.h"
 #include "main/main.h"
 #include "platform/web/api/javascript_bridge_singleton.h"
+#include "scene/main/node.h"
+#include "scene/main/scene_tree.h"
 
 #ifdef WEBGPU_ENABLED
 #include "drivers/webgpu/file_access_streamed_webgpu.h"
@@ -58,7 +62,6 @@ int godot_js_webgpu_is_streaming_pack();
 #include "core/io/file_access.h"
 #include "editor/editor_debugger_server_messageport.h"
 #include "editor/editor_node.h"
-#include "scene/main/scene_tree.h"
 #include "scene/main/window.h" // SceneTree only forward declares it.
 #endif
 
@@ -435,10 +438,25 @@ void print_web_header() {
 	print_line(vformat("Build configuration: %s.", String(", ").join(build_configuration)));
 }
 
+// The page reads window.__godotRecordedScenes (?recordclasses): the scene files
+// this session put into the tree. Loading a scene is not enough to be listed.
+static void _record_scene(Node *p_node) {
+	static PackedStringArray scenes;
+	const String path = p_node->get_scene_file_path();
+	if (!path.is_empty() && !scenes.has(path)) {
+		scenes.push_back(path);
+		JavaScriptBridge::get_singleton()->eval("window.__godotRecordedScenes = " + JSON::stringify(scenes) + ";", true);
+	}
+}
+
 // Loads the project and starts its main loop.
 static void start_main() {
 	int ret = Main::start();
 	os->set_exit_code(ret);
+	if (record_classes && SceneTree::get_singleton()) {
+		// Before initialize(), which puts the main scene into the tree.
+		SceneTree::get_singleton()->connect(SNAME("node_added"), callable_mp_static(&_record_scene));
+	}
 	os->get_main_loop()->initialize();
 #ifdef TOOLS_ENABLED
 	if (Engine::get_singleton()->is_project_manager_hint() && FileAccess::exists("/tmp/preload.zip")) {
