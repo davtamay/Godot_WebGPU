@@ -205,9 +205,16 @@ private:
 	FewLightCount few_omni_lights;
 	FewLightCount few_spot_lights;
 	uint32_t _few_lights_option(FewLightCount &r_count);
-	bool scene_has_only_plain_lights = true;
-	bool plain_lights_compiled = true;
-	uint64_t plain_lights_last_refused_msec = 0;
+	// Something true of all lights in the scene that lets the scene shader leave
+	// code out. Ends at once and begins again only after a while.
+	struct SceneWideOption {
+		bool in_scene = true;
+		bool compiled = true;
+		uint64_t last_refused_msec = 0;
+	};
+	SceneWideOption only_plain_lights;
+	SceneWideOption only_narrow_spot_shadows;
+	bool _scene_wide_option(SceneWideOption &r_option);
 	LightData *omni_lights = nullptr;
 	LightData *spot_lights = nullptr;
 	LightData *area_lights = nullptr;
@@ -893,7 +900,10 @@ public:
 	// lights every layer and is not static: the scene shader then leaves the
 	// tests for those out. Turns true again only after a while, each change
 	// compiles pipelines.
-	bool has_only_plain_positional_lights();
+	bool has_only_plain_positional_lights() { return _scene_wide_option(only_plain_lights); }
+	// The same for spotlight shadows with a blur of up to 1, which need only the
+	// filters that lean on the sampler blending neighboring texels.
+	bool has_only_narrow_spot_shadows() { return _scene_wide_option(only_narrow_spot_shadows); }
 	// The scene's light count plus one, or 0 for more than MAX_FEW_LIGHTS.
 	uint32_t get_few_omni_lights() { return _few_lights_option(few_omni_lights); }
 	uint32_t get_few_spot_lights() { return _few_lights_option(few_spot_lights); }

@@ -106,6 +106,10 @@ public:
 		PIPELINE_COLOR_PASS_FLAG_COMBINATIONS = 1 << PIPELINE_COLOR_PASS_FLAG_OPTIONS,
 	};
 
+	// Added to a soft_shadow_samples of 4, 8 or 16 while no spotlight shadow in
+	// the scene has more than the default blur. There are never more than 32.
+	static const uint32_t NARROW_SPOT_SHADOWS = 32;
+
 	struct ShaderSpecialization {
 		union {
 			uint32_t packed_0;
@@ -119,7 +123,7 @@ public:
 				uint32_t projector_use_mipmaps : 1;
 				uint32_t use_depth_fog : 1;
 				uint32_t use_lightmap_bicubic_filter : 1;
-				uint32_t soft_shadow_samples : 6;
+				uint32_t soft_shadow_samples : 6; // Plus NARROW_SPOT_SHADOWS, see there.
 				uint32_t penumbra_shadow_samples : 6;
 				uint32_t directional_soft_shadow_samples : 6;
 				uint32_t directional_penumbra_shadow_samples : 6;

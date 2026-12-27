@@ -107,7 +107,14 @@ bool sc_use_lightmap_bicubic_filter() {
 }
 
 uint sc_soft_shadow_samples() {
-	return (sc_packed_0() >> 8) & 63U;
+	uint samples = (sc_packed_0() >> 8) & 63U;
+	return samples > 32U ? samples - 32U : samples;
+}
+
+// True when no spotlight shadow in the scene has more than the default blur.
+// The filter for wider ones then compiles out.
+bool sc_narrow_spot_shadows() {
+	return ((sc_packed_0() >> 8) & 63U) > 32U;
 }
 
 uint sc_penumbra_shadow_samples() {
