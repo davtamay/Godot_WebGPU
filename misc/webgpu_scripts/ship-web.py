@@ -202,6 +202,7 @@ class Release:
         path = self.output / log
         path.parent.mkdir(exist_ok=True)
         with path.open('w', encoding='utf-8') as out:
+            options['env'] = {**(options.get('env') or os.environ), 'PYTHONIOENCODING': 'utf-8'}  # The log is read as that below.
             code = subprocess.run([str(c) for c in command], stdout=out, stderr=subprocess.STDOUT, **options).returncode
         return code, path.read_text(encoding='utf-8', errors='replace')
 
@@ -365,6 +366,7 @@ def last_error(log):
 
 
 def main():
+    sys.stdout.reconfigure(errors='backslashreplace')  # Windows' own encoding lacks most letters a path can have.
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ('project', 'routes', 'editor', 'output'):
         parser.add_argument('--' + name, type=Path, required=True)

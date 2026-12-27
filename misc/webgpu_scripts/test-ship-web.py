@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -160,6 +161,29 @@ class Ship(unittest.TestCase):
                         release.template({})
                 else:
                     self.assertEqual(release.template({}), found['path'])
+
+    def test_letters_the_console_does_not_have(self):
+        western = {**ship.os.environ, 'PYTHONIOENCODING': 'cp1252'}
+        code = '''
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('ship', sys.argv[1])
+ship = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ship)
+def passes(release):
+    release.output.mkdir()
+    assert release.run([sys.executable, '-c', 'print(chr(0x732b))'], 'child.log') == (0, chr(0x732b) + chr(10))
+    release.report.update(status='passed')
+ship.Release.ship = passes
+sys.argv = ['ship-web.py', '--project', sys.argv[2], '--routes', 'r', '--editor', sys.argv[2], '--output', sys.argv[3]]
+ship.main()
+'''
+        project = self.root / 'größe 猫'
+        project.mkdir()
+        done = subprocess.run([sys.executable, '-c', code, str(ship.HERE / 'ship-web.py'), str(project), str(self.root / 'aus 猫')],
+                              env=western, capture_output=True, text=True, encoding='cp1252')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('größe \\u732b: fit to ship', done.stdout)
 
     def test_no_export_unless_everything_passed(self):
         release, ran = self.shipped()

@@ -91,6 +91,7 @@ jobs:
           FOLDER: ${{ matrix.folder }}
         run: |
           cat "$RUNNER_TEMP/$FOLDER"/*/release/report.md >> "$GITHUB_STEP_SUMMARY" || true
+          tail -n 15 "$RUNNER_TEMP/$FOLDER"/*/release/{prepare.log,prepare/*.log,reference/*.log}
           cd "$RUNNER_TEMP/$FOLDER" && 7z a "$RUNNER_TEMP/evidence.zip" -r '*.log' 'report.*' '*.png' > /dev/null
 
       - name: Upload the evidence
