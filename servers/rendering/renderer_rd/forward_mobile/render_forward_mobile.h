@@ -422,12 +422,18 @@ private:
 	};
 
 	struct RenderElementInfo {
+		enum { MAX_REPEATS = (1 << 14) - 1 };
 		union {
 			struct {
 				uint32_t lod_index : 8;
 				uint32_t uses_lightmap : 1;
 				uint32_t uses_lightmap_specular : 1;
-				uint32_t reserved : 22;
+				uint32_t repeat : 14; // How many elements one draw can have from this one on.
+				// A ShaderCount each, the largest among them.
+				uint32_t omni_lights : 2;
+				uint32_t spot_lights : 2;
+				uint32_t area_lights : 2;
+				uint32_t reflection_probes : 2;
 			};
 			uint32_t value;
 		};
@@ -437,8 +443,8 @@ private:
 	static_assert(std::is_trivially_destructible_v<RenderElementInfo>);
 	static_assert(std::is_trivially_constructible_v<RenderElementInfo>);
 
-	template <bool p_reads_lights>
-	_FORCE_INLINE_ static bool _can_share_draw(const GeometryInstanceSurfaceDataCache *p_a, const RenderElementInfo &p_info_a, const GeometryInstanceSurfaceDataCache *p_b, const RenderElementInfo &p_info_b);
+	static uint32_t _merge_elements(RenderList *p_list, uint32_t p_offset, uint32_t p_element_count, bool p_reads_lights);
+
 	template <PassMode p_pass_mode>
 	_FORCE_INLINE_ void _render_list_template(RenderingDevice::DrawListID p_draw_list, RenderingDevice::FramebufferFormatID p_framebuffer_Format, RenderListParameters *p_params, uint32_t p_from_element, uint32_t p_to_element);
 	void _render_list(RenderingDevice::DrawListID p_draw_list, RenderingDevice::FramebufferFormatID p_framebuffer_Format, RenderListParameters *p_params, uint32_t p_from_element, uint32_t p_to_element);

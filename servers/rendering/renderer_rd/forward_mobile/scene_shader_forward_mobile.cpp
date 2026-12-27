@@ -743,7 +743,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		actions.renames["UV2"] = "uv2_interp";
 		actions.renames["COLOR"] = "color_highp";
 		actions.renames["POINT_SIZE"] = "point_size";
-		actions.renames["INSTANCE_ID"] = "INSTANCE_INDEX";
+		actions.renames["INSTANCE_ID"] = "(sc_multimesh() ? INSTANCE_INDEX : 0)"; // Which objects share a draw is not for materials to see.
 		actions.renames["VERTEX_ID"] = "VERTEX_INDEX";
 		actions.renames["Z_CLIP_SCALE"] = "z_clip_scale";
 
