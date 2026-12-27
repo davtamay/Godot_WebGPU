@@ -137,8 +137,11 @@ def weigh(folder, names, notes):
 
 
 def requested(results):
-    """The files the page asked for, besides itself."""
-    return {'game.html'} | {re.sub(r'\.(?:br|gz)$', '', r['name']) for result in results for r in result['resources']}
+    """The files the page asked for, besides itself: the browser's list, and the engine's for
+    what a worker downloaded, which the browser's does not have."""
+    names = [r['name'] for result in results for r in result['resources']]
+    names += [d['file'] for result in results for d in (result.get('startup') or {}).get('downloads', [])]
+    return {'game.html'} | {re.sub(r'\.(?:br|gz)$', '', name) for name in names}
 
 
 def megabytes(value):

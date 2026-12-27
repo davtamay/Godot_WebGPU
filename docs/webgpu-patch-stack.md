@@ -771,6 +771,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 544 | A release that fails while it is recorded, prepared or checked is refused with the error of that step, not with the command line that failed, and a route that takes too long says which action it was at. Glowline hung in the check without a network and the report named neither |
 | 545 | An installable game without an icon is not refused: the browser asks for /favicon.ico by itself, and without a network nothing answers. Any other file that does not load still refuses the release, and is named. The PWA case of ship-web-smoke.py found it |
 | 546 | [shared] Exports on Windows no longer fail now and then with "CowData was modified during destruction": the threads that trim the recorded shaders asked for the temporary folder at the same time, and OS_Windows filled that static string without a lock, twice. It and the cache folder are now initialized where they are declared. check-stack.sh refuses the pattern in code that an export runs on threads. OS_MacOS::get_temp_path() has it too, outside this stack. Seen once in CI, in the test game with a long path |
+| 547 | The report weighs the main pack of a game with threads, which a worker downloads and the list of the browser leaves out. The report of Glowline said 7.81 to 5.96 MB; it is 11.05 to 9.19 MB |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
