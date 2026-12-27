@@ -159,6 +159,15 @@ def preset_options(text, name, options, include_keys=False, content=None):
     return text[:match.start(2)] + body + text[match.end(2):]
 
 
+def export_problem(log):
+    """The first line of an export's output that says something is wrong with it."""
+    log = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', log)
+    # A Linux machine without a desktop session has no D-Bus. The editor only asks it for the color theme.
+    log = re.sub(r'^ERROR: [^\n]*\n\s+at: [^\n]*\(platform/linuxbsd/freedesktop_portal_desktop\.cpp:\d+\)', '', log, flags=re.M)
+    problem = re.search(r'^.*(?:^ERROR:|SCRIPT ERROR|FATAL|excluding shader|this shader variant will be missing).*$', log, re.M)
+    return problem and problem[0]
+
+
 def packed_files(path):
     """Every file of a pack: its name without res:// and its bytes."""
     data = path.read_bytes()
@@ -302,8 +311,7 @@ def main():
             run(base + ['--verbose', '--rendering-method', renderer, '--rendering-driver', 'vulkan',
                         '--export-release', args.preset, str(target / 'game.html')], label, args.export_timeout)
             log = (output / (label + '.log')).read_text(encoding='utf-8', errors='replace')
-            log = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', log)
-            if re.search(r'^ERROR:|SCRIPT ERROR|FATAL|excluding shader|this shader variant will be missing', log, re.M):
+            if export_problem(log):
                 raise ValueError(f'Export diagnostics failed: {label}.log')
             if (stage / 'webgpu_pipelines.keys').exists():
                 if packed_file(target / 'game.pck', 'webgpu_pipelines.keys') != (stage / 'webgpu_pipelines.keys').read_bytes():
