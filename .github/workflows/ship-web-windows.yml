@@ -1,0 +1,103 @@
+# Fork-local workflow for the WebGPU patch stack; not intended for upstream.
+#
+# Ships the test game on Windows, as an author does: with the released Windows
+# editor (webgpu-windows) and a template built by GitHub Actions. ship-web in
+# web-baseline.yml does the same on Linux with a local compiler.
+#
+# The second folder has what breaks paths and console output on Windows: a
+# space, and letters the console's code page does not have.
+
+name: WebGPU stack - Ship on Windows
+
+on:
+  push:
+    paths:
+      - .github/workflows/ship-web-windows.yml
+      - misc/webgpu_scripts/ship-web*.py
+      - misc/webgpu_scripts/ship_fixture/**
+      - misc/webgpu_scripts/build_profile_tool/**
+      - misc/webgpu_scripts/build-web-profiled.sh
+      - misc/webgpu_scripts/capture-startup.mjs
+      - misc/webgpu_scripts/compare-pictures.py
+      - misc/webgpu_scripts/prepare-startup.py
+      - misc/webgpu_scripts/profile_helper.py
+      - misc/webgpu_scripts/profiled-template.py
+      - misc/webgpu_scripts/route-coverage.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # To start profiled-template.yml.
+
+concurrency:
+  group: ship-web-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ship:
+    name: Ship (${{ matrix.name }})
+    runs-on: windows-2025
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: plain folder, folder: ship }
+          - { name: hard folder, folder: "ship größe 猫" }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # As in windows-package.yml, which says why.
+      - name: Install software Vulkan
+        run: |
+          bash misc/webgpu_scripts/retry.sh "$CONDA/Scripts/conda.exe" create -y -q -p "$RUNNER_TEMP/vulkan" --override-channels -c conda-forge mesa-lavapipe=26.3 libvulkan-loader=1.4
+          ICD=$(find "$(cygpath "$RUNNER_TEMP")/vulkan" -name 'lvp_icd*.json' | head -1)
+          test -n "$ICD"
+          powershell -NoProfile -Command "New-Item -Force HKLM:\\SOFTWARE\\Khronos\\Vulkan\\Drivers | New-ItemProperty -Force -PropertyType DWord -Value 0 -Name '$(cygpath -w "$ICD")'"
+          echo "VULKAN_BIN=$(cygpath "$RUNNER_TEMP")/vulkan/Library/bin" >> "$GITHUB_ENV"
+
+      - name: Install the editor, Python packages and a browser
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash misc/webgpu_scripts/retry.sh gh release download webgpu-windows -R "$GITHUB_REPOSITORY" -p godot-webgpu-windows.zip --clobber
+          7z x -y -o"$RUNNER_TEMP/editor" godot-webgpu-windows.zip > /dev/null
+          python -m pip install brotli pillow
+          mkdir "$RUNNER_TEMP/browser"
+          cd "$RUNNER_TEMP/browser"
+          npm init -y > /dev/null
+          npm install playwright
+          bash "$GITHUB_WORKSPACE/misc/webgpu_scripts/retry.sh" npx playwright install chromium
+
+      - name: Ship the fixture, and refuse what is not fit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHROME_CHANNEL: chromium
+          # All of these: with another compositor the canvas is black in screenshots.
+          BOOT_ARGS: --enable-unsafe-webgpu --use-angle=swiftshader --use-vulkan=swiftshader --enable-features=Vulkan
+          FOLDER: ${{ matrix.folder }}
+        run: |
+          export PATH="$PATH:$VULKAN_BIN"
+          python misc/webgpu_scripts/ship-web-smoke.py "$RUNNER_TEMP/$FOLDER" --editor "$RUNNER_TEMP/editor/godot-webgpu/godot-webgpu.console.exe" \
+            --template-from ci --repository "$GITHUB_REPOSITORY" --playwright-root "$RUNNER_TEMP/browser"
+
+      - name: Collect the evidence
+        if: always()
+        env:
+          FOLDER: ${{ matrix.folder }}
+        run: |
+          cat "$RUNNER_TEMP/$FOLDER"/*/release/report.md >> "$GITHUB_STEP_SUMMARY" || true
+          cd "$RUNNER_TEMP/$FOLDER" && 7z a "$RUNNER_TEMP/evidence.zip" -r '*.log' 'report.*' '*.png' > /dev/null
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ship-web-windows-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/evidence.zip
+          if-no-files-found: ignore
+          retention-days: 7
