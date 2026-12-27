@@ -107,6 +107,13 @@ class Ship(unittest.TestCase):
         with self.assertRaises(ship.Refused):
             ship.check_trimmed('The recorded shaders are exported with all their code')
 
+    def test_last_error(self):
+        thrown = ('file:///x/capture-startup.mjs:120\n            throw error;\n            ^\n\nError: The page reported 9 different errors, first: '
+                  'WARNING: Attempting to fallback to the Mobile renderer.\n    at file:///x/capture-startup.mjs:99:9\n\nNode.js v22.24.0\n')
+        self.assertIn('first: WARNING: Attempting', ship.last_error(thrown, 1))
+        self.assertIn('memory', ship.last_error('', -9))
+        self.assertEqual(ship.last_error('', 1), 'no output')
+
     def test_keep_file(self):
         self.assertEqual(ship.keep_file('# ours\nDecal # for the floor', ['Decal', 'FogVolume']), '# ours\nDecal # for the floor\nFogVolume\n')
         self.assertEqual(ship.keep_file('', ['Decal']), '\nDecal\n')

@@ -274,7 +274,7 @@ class Release:
             code, log = self.run([self.args.node, HERE / 'capture-startup.mjs', self.output / 'reference/export', profile, 'reference', result,
                                   self.args.playwright_root.resolve(), self.args.timeout], f'reference/{name}.log')
             if code:
-                raise Refused(f'The full build did not play the routes: {last_error(log)}\nSee reference/{name}.log')
+                raise Refused(f'The full build did not play the routes: {last_error(log, code)}\nSee reference/{name}.log')
             self.reference.append(json.loads(result.read_text(encoding='utf-8')))
 
     def check_coverage(self):
@@ -360,7 +360,9 @@ class Release:
         self.report['status'] = 'passed'
 
 
-def last_error(log):
+def last_error(log, code=0):
+    if code < 0:
+        return f'the system stopped the browser test (signal {-code}), often because the memory was full'
     lines = [line.strip() for line in re.sub(r'\x1b\[[0-9;]*m', '', log).splitlines() if line.strip()]
     return next((line for line in reversed(lines) if re.search(r'(?:Error|FAIL|failed)\b', line)), lines[-1] if lines else 'no output')
 

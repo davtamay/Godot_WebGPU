@@ -764,6 +764,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 537 | `ship-web-windows.yml` ships `ship_fixture` on Windows with the released Windows editor and a template from GitHub Actions, in a plain folder and in one with a space and letters outside the console's code page |
 | 538 | `ship-web.py` names every missing Python package before it does anything. `zstandard` was neither documented nor looked for, and a release was refused after minutes as if its routes had failed. A test reads the imports of every script it runs and compares them with its list and with the guide |
 | 539 | `ship-web.py` and the scripts it runs no longer fail when they print a letter that Windows' own encoding lacks, such as in the path of the finished release. Their logs are written as the UTF-8 they are read as |
+| 540 | A release whose game reports the same error in every frame is refused with the first error and a count. `capture-startup.mjs` compared the whole list with an empty one, for which Node took 12.8 GB at 20,000 errors, so the system stopped it and nobody learned why. `page-problems.mjs` counts equal ones; test in `test-page-problems.mjs` |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
