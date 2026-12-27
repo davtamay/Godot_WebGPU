@@ -13,6 +13,10 @@
 #
 # Usage:
 #   bash misc/webgpu_scripts/build-web-profiled.sh <project-dir> [options]
+#   bash misc/webgpu_scripts/build-web-profiled.sh --profile FILE --out DIR
+#
+# The engine built is the checkout this runs in, which may be another than the
+# one the script is in.
 #
 #   --preset NAME    export preset to verify with (default "Web")
 #   --method NAME    renderer to export with (default "mobile")
@@ -24,6 +28,9 @@
 #   --boot-wait MS   how long the boot check runs (default 40000)
 #   --detect-only    write the profile and stop, without building
 #   --skip-verify    build the template but do not export and boot it
+#   --profile FILE   build with this profile, of an earlier --detect-only. Needs
+#                    neither a project nor an editor, only the compiler
+#   --recipe         print what besides the profile decides the template
 #
 # The stripped template lands in DIR/template.zip with its profile beside it;
 # the shared template in bin/ is put back as it was. The export in DIR/export
@@ -31,8 +38,10 @@
 # script checks the exported engine is that template's before booting it.
 #
 # Configuration (all optional):
-#   GODOT_WEBGPU_TESTBED   default C:/tmp/godot-webgpu-testbed
-#   EMSDK_ROOT             default C:/Users/davta/emsdk
+#   GODOT_WEBGPU_TESTBED   default C:/tmp/godot-webgpu-testbed, elsewhere
+#                          ~/godot-webgpu-testbed
+#   EMSDK_ROOT             default C:/Users/davta/emsdk, elsewhere $EMSDK
+#   GODOT_EDITOR           default the editor in bin/
 #   GODOT_TINT_PATH        must be set (or tint must sit beside the editor)
 
 set -uo pipefail
@@ -46,6 +55,11 @@ OUT=""
 BOOT_QUERY_ARG=""
 BOOT_WAIT=${BOOT_WAIT_MS:-40000}
 PROJECT=""
+GIVEN_PROFILE=""
+# The flags run-local-gates.sh builds the shipped templates with, so the size
+# reported against the previous template compares like with like.
+SCONS_FLAGS="platform=web target=template_release webgpu=yes use_closure_compiler=yes production=yes optimize=size_extra lto=none"
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--preset) PRESET=$2; shift 2 ;;
@@ -56,26 +70,54 @@ while [ $# -gt 0 ]; do
 		--boot-wait) BOOT_WAIT=$2; shift 2 ;;
 		--detect-only) DETECT_ONLY=1; shift ;;
 		--skip-verify) SKIP_VERIFY=1; shift ;;
-		-h|--help) sed -n '2,40p' "$0"; exit 0 ;;
+		--profile) GIVEN_PROFILE=$2; shift 2 ;;
+		--recipe)
+			grep -oE 'EM_VERSION: *[0-9.]+' "$HERE/../../.github/workflows/web-baseline.yml" | tr -d ' '
+			echo "$SCONS_FLAGS"
+			exit 0 ;;
+		-h|--help) sed -n '2,54p' "$0"; exit 0 ;;
 		-*) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
 		*) [ -z "$PROJECT" ] || { echo "only one project may be given" >&2; exit 2; }; PROJECT=$1; shift ;;
 	esac
 done
-[ -n "$PROJECT" ] || { sed -n '2,40p' "$0"; exit 2; }
+if [ -n "$GIVEN_PROFILE" ]; then
+	[ -z "$PROJECT" ] && [ -n "$OUT" ] || { echo "--profile takes --out and no project" >&2; exit 2; }
+	SKIP_VERIFY=1
+elif [ -z "$PROJECT" ]; then
+	sed -n '2,54p' "$0"
+	exit 2
+fi
 
 REPO=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "not inside a git repository" >&2; exit 2; }
 cd "$REPO" || exit 2
 
-TESTBED=${GODOT_WEBGPU_TESTBED:-C:/tmp/godot-webgpu-testbed}
-EMSDK_ROOT=${EMSDK_ROOT:-C:/Users/davta/emsdk}
+WINDOWS=0
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WINDOWS=1 ;; esac
+if [ "$WINDOWS" = 1 ]; then
+	TESTBED=${GODOT_WEBGPU_TESTBED:-C:/tmp/godot-webgpu-testbed}
+	EMSDK_ROOT=${EMSDK_ROOT:-C:/Users/davta/emsdk}
+	EDITOR_EXE=${GODOT_EDITOR:-$REPO/bin/godot.windows.editor.x86_64.console.exe}
+	NODE=$(command -v node || ls -d "$EMSDK_ROOT"/node/*/bin/node.exe 2>/dev/null | head -1)
+	PYTHON=python
+else
+	TESTBED=${GODOT_WEBGPU_TESTBED:-$HOME/godot-webgpu-testbed}
+	EMSDK_ROOT=${EMSDK_ROOT:-${EMSDK:-$HOME/emsdk}}
+	EDITOR_EXE=${GODOT_EDITOR:-$(ls "$REPO"/bin/godot.linuxbsd.editor.* "$REPO"/bin/godot.macos.editor.* 2>/dev/null | head -1)}
+	NODE=$(command -v node)
+	PYTHON=python3
+fi
 LOGDIR="$TESTBED/gate-logs"
-EDITOR_EXE="$REPO/bin/godot.windows.editor.x86_64.console.exe"
-PLUGIN_SRC="$REPO/misc/webgpu_scripts/build_profile_tool"
-NODE=$(command -v node || ls -d "$EMSDK_ROOT"/node/*/bin/node.exe 2>/dev/null | head -1)
+PLUGIN_SRC="$HERE/build_profile_tool"
 
-PROJECT=$(cd "$PROJECT" 2>/dev/null && pwd) || { echo "no such directory: $PROJECT" >&2; exit 2; }
-PROJECT_NAME=$(basename "$PROJECT")
-PROFILE="$LOGDIR/$PROJECT_NAME.build"
+if [ -n "$GIVEN_PROFILE" ]; then
+	[ -f "$GIVEN_PROFILE" ] || { echo "no such profile: $GIVEN_PROFILE" >&2; exit 2; }
+	PROFILE=$(cd "$(dirname "$GIVEN_PROFILE")" && pwd)/$(basename "$GIVEN_PROFILE")
+	PROJECT_NAME="this profile"
+else
+	PROJECT=$(cd "$PROJECT" 2>/dev/null && pwd) || { echo "no such project directory" >&2; exit 2; }
+	PROJECT_NAME=$(basename "$PROJECT")
+	PROFILE="$LOGDIR/$PROJECT_NAME.build"
+fi
 OUT=${OUT:-$TESTBED/profiled_${PROJECT_NAME}}
 OUTDIR="$OUT/export"
 mkdir -p "$LOGDIR" "$OUT" || exit 2
@@ -108,81 +150,96 @@ echo "  project  $PROJECT"
 echo "  profile  $PROFILE"
 echo "  logs     $LOGDIR"
 echo "  output   $OUT"
-[ -f "$PROJECT/project.godot" ] || { fail "preflight" "$PROJECT has no project.godot"; exit 1; }
-[ -x "$EDITOR_EXE" ] || { fail "preflight" "no editor at $EDITOR_EXE"; exit 1; }
-[ -d "$PLUGIN_SRC" ] || { fail "preflight" "no plugin at $PLUGIN_SRC"; exit 1; }
-if tasklist //FI "IMAGENAME eq godot*" 2>/dev/null | grep -qi "^godot"; then
-	fail "preflight" "a Godot process is running and will hold bin/*.exe open"
-	exit 1
-fi
+if [ -z "$GIVEN_PROFILE" ]; then
+	[ -f "$PROJECT/project.godot" ] || { fail "preflight" "$PROJECT has no project.godot"; exit 1; }
+	[ -x "$EDITOR_EXE" ] || { fail "preflight" "no editor at $EDITOR_EXE"; exit 1; }
+	[ -d "$PLUGIN_SRC" ] || { fail "preflight" "no plugin at $PLUGIN_SRC"; exit 1; }
+	if [ "$WINDOWS" = 1 ] && tasklist //FI "IMAGENAME eq godot*" 2>/dev/null | grep -qi "^godot"; then
+		fail "preflight" "a Godot process is running and will hold bin/*.exe open"
+		exit 1
+	fi
 
-# The baked shader cache is keyed by the engine's version hash, so an editor
-# built at a different commit than the template bakes shaders the template
-# will never ask for - hundreds of missing-shader errors that read like a
-# renderer regression and are not one. The template is about to be built from
-# HEAD, so the editor has to be at HEAD too.
-HEAD_SHORT=$(git rev-parse --short=9 HEAD)
-EDITOR_HASH=$("$EDITOR_EXE" --version 2>/dev/null | tail -1 | sed 's/.*custom_build\.//')
-if [ "$EDITOR_HASH" != "$HEAD_SHORT" ]; then
-	fail "preflight" "editor is at $EDITOR_HASH but HEAD is $HEAD_SHORT"
-	echo "  Rebuild it first: scons platform=windows target=editor accesskit=no d3d12=no" >&2
-	exit 1
-fi
-pass "preflight" "(editor and HEAD both $HEAD_SHORT)"
+	# The baked shader cache is keyed by the engine's version hash, so an editor
+	# built at a different commit than the template bakes shaders the template
+	# will never ask for - hundreds of missing-shader errors that read like a
+	# renderer regression and are not one. The template is about to be built from
+	# HEAD, so the editor has to be at HEAD too.
+	HEAD_SHORT=$(git rev-parse --short=9 HEAD)
+	EDITOR_HASH=$("$EDITOR_EXE" --version 2>/dev/null | tail -1 | sed 's/.*custom_build\.//')
+	if [ "$EDITOR_HASH" != "$HEAD_SHORT" ]; then
+		fail "preflight" "editor is at $EDITOR_HASH but HEAD is $HEAD_SHORT"
+		echo "  Rebuild it first, or run this in a checkout of the editor's commit." >&2
+		exit 1
+	fi
+	pass "preflight" "(editor and HEAD both $HEAD_SHORT)"
 
-# ------------------------------------------------------------------ detect --
-# The plugin is installed into the project, run once, and removed again: the
-# editor rewrites project.godot as it exits, so the file is restored from a
-# copy rather than edited back.
-phase "Detect"
-PLUGIN_DIR="$PROJECT/addons/build_profile_tool"
-BACKUP="$LOGDIR/$PROJECT_NAME.project.godot.orig"
-cleanup_project() {
-	[ -f "$BACKUP" ] && cp "$BACKUP" "$PROJECT/project.godot"
-	rm -rf "$PLUGIN_DIR"
-}
-# A scan still in flight would describe a subset of the project, so the import
-# runs to completion first and the plugin waits for the editor's own file
-# system besides. It runs before the plugin is installed because the plugin
-# plays no part in importing. The editor has been seen to crash on its way out
-# of a headless import after the work itself finished, so this reports rather
-# than stops: the plugin's own wait is what the profile's completeness rests
-# on.
-"$EDITOR_EXE" --headless --import --path "$PROJECT" > "$LOGDIR/profile-import.log" 2>&1
-import_rc=$?
-[ "$import_rc" = 0 ] || echo "  note: import exited $import_rc; see $LOGDIR/profile-import.log"
+	# ------------------------------------------------------------------ detect --
+	# The plugin is installed into the project, run once, and removed again: the
+	# editor rewrites project.godot as it exits, so the file is restored from a
+	# copy rather than edited back.
+	phase "Detect"
+	PLUGIN_DIR="$PROJECT/addons/build_profile_tool"
+	BACKUP="$LOGDIR/$PROJECT_NAME.project.godot.orig"
+	cleanup_project() {
+		[ -f "$BACKUP" ] && cp "$BACKUP" "$PROJECT/project.godot"
+		rm -rf "$PLUGIN_DIR"
+	}
+	# A scan still in flight would describe a subset of the project, so the import
+	# runs to completion first and the plugin waits for the editor's own file
+	# system besides. It runs before the plugin is installed because the plugin
+	# plays no part in importing. The editor has been seen to crash on its way out
+	# of a headless import after the work itself finished, so this reports rather
+	# than stops: the plugin's own wait is what the profile's completeness rests
+	# on.
+	"$EDITOR_EXE" --headless --import --path "$PROJECT" > "$LOGDIR/profile-import.log" 2>&1
+	import_rc=$?
+	[ "$import_rc" = 0 ] || echo "  note: import exited $import_rc; see $LOGDIR/profile-import.log"
 
-cp "$PROJECT/project.godot" "$BACKUP" || exit 1
-trap cleanup_project EXIT
-mkdir -p "$PLUGIN_DIR" && cp "$PLUGIN_SRC"/* "$PLUGIN_DIR/" || { fail "detect" "cannot install the plugin"; exit 1; }
-if ! python "$REPO/misc/webgpu_scripts/profile_helper.py" enable "$PROJECT/project.godot"; then
-	fail "detect" "cannot enable the plugin"
-	exit 1
-fi
-rm -f "$PROFILE"
-GODOT_BUILD_PROFILE_OUT="$PROFILE" GODOT_BUILD_PROFILE_KEEP="$KEEP_CLASSES" \
-	"$EDITOR_EXE" --editor --path "$PROJECT" > "$LOGDIR/profile-detect.log" 2>&1
-cleanup_project
-trap - EXIT
+	cp "$PROJECT/project.godot" "$BACKUP" || exit 1
+	trap cleanup_project EXIT
+	mkdir -p "$PLUGIN_DIR" && cp "$PLUGIN_SRC"/* "$PLUGIN_DIR/" || { fail "detect" "cannot install the plugin"; exit 1; }
+	if ! "$PYTHON" "$HERE/profile_helper.py" enable "$PROJECT/project.godot"; then
+		fail "detect" "cannot enable the plugin"
+		exit 1
+	fi
+	rm -f "$PROFILE"
+	GODOT_BUILD_PROFILE_OUT="$PROFILE" GODOT_BUILD_PROFILE_KEEP="$KEEP_CLASSES" \
+		"$EDITOR_EXE" --editor --path "$PROJECT" > "$LOGDIR/profile-detect.log" 2>&1
+	cleanup_project
+	trap - EXIT
 
-if [ ! -f "$PROFILE" ]; then
-	fail "detect" "no profile written; see $LOGDIR/profile-detect.log"
-	grep -a "BUILD_PROFILE\|SCRIPT ERROR" "$LOGDIR/profile-detect.log" | head -5 >&2
-	exit 1
-fi
-pass "detect" "($(grep -a 'BUILD_PROFILE classes_disabled' "$LOGDIR/profile-detect.log" | tail -1 | sed 's/BUILD_PROFILE //'))"
+	if [ ! -f "$PROFILE" ]; then
+		fail "detect" "no profile written; see $LOGDIR/profile-detect.log"
+		grep -a "BUILD_PROFILE\|SCRIPT ERROR" "$LOGDIR/profile-detect.log" | head -5 >&2
+		exit 1
+	fi
+	UNKNOWN_CLASSES=$(grep -a "BUILD_PROFILE: unknown class" "$LOGDIR/profile-detect.log")
+	if [ -n "$UNKNOWN_CLASSES" ]; then
+		fail "detect" "$UNKNOWN_CLASSES"
+		exit 1
+	fi
+	# Detection takes the classes of a script from the loaded script. One that does
+	# not load has none, and everything only it uses would be stripped.
+	BROKEN=$(grep -ahoE 'Failed to load script "[^"]*"' "$LOGDIR/profile-import.log" "$LOGDIR/profile-detect.log" | sort -u)
+	if [ -n "$BROKEN" ]; then
+		fail "detect" "the classes of these scripts are unknown"
+		printf '%s\n' "$BROKEN" | sed 's/^/  /' >&2
+		exit 1
+	fi
+	pass "detect" "($(grep -a 'BUILD_PROFILE classes_disabled' "$LOGDIR/profile-detect.log" | tail -1 | sed 's/BUILD_PROFILE //'))"
 
-# ------------------------------------------------------------------ curate --
-phase "Curate"
-if ! python "$REPO/misc/webgpu_scripts/profile_helper.py" curate "$PROFILE" $KEEP_OPTIONS; then
-	fail "curate" "cannot rewrite the profile"
-	exit 1
-fi
-pass "curate"
+	# ------------------------------------------------------------------ curate --
+	phase "Curate"
+	if ! "$PYTHON" "$HERE/profile_helper.py" curate "$PROFILE" $KEEP_OPTIONS; then
+		fail "curate" "cannot rewrite the profile"
+		exit 1
+	fi
+	pass "curate"
 
-if [ "$DETECT_ONLY" = 1 ]; then
-	printf '\n  profile written to %s\n' "$PROFILE"
-	exit 0
+	if [ "$DETECT_ONLY" = 1 ]; then
+		printf '\n  profile written to %s\n' "$PROFILE"
+		exit 0
+	fi
 fi
 
 # ------------------------------------------------------------------- build --
@@ -196,23 +253,32 @@ ZIP="$ZIP.zip"
 # no-op into a claim.
 [ -f "$ZIP" ] && cp "$ZIP" "$ZIP.previous"
 
-NODE_DIR=$(dirname "$NODE")
-PY=$(ls -d "$EMSDK_ROOT"/python/*/python.exe 2>/dev/null | head -1)
-PS1="$LOGDIR/build-web-profiled.ps1"
 LOG="$LOGDIR/build-web-profiled.log"
-{
-	echo "\$env:EMSDK = \"$EMSDK_ROOT\""
-	echo "\$env:EMSDK_NODE = \"$NODE\""
-	echo "\$env:EMSDK_PYTHON = \"$PY\""
-	echo "\$env:PATH = \"$EMSDK_ROOT;$EMSDK_ROOT/upstream/emscripten;$NODE_DIR;\" + \$env:PATH"
-	echo "Set-Location \"$REPO\""
-	# The same flags run-local-gates.sh builds the shipped templates with, so the
-	# size reported against the previous template compares like with like.
-	echo "scons platform=web target=template_release threads=$THREADS webgpu=yes use_closure_compiler=yes production=yes optimize=size_extra lto=none build_profile=$(winpath "$PROFILE")"
-	echo "exit \$LASTEXITCODE"
-} > "$PS1"
+if [ "$WINDOWS" = 1 ]; then
+	NODE_DIR=$(dirname "$NODE")
+	PY=$(ls -d "$EMSDK_ROOT"/python/*/python.exe 2>/dev/null | head -1)
+	PS1="$LOGDIR/build-web-profiled.ps1"
+	{
+		echo "\$env:EMSDK = \"$EMSDK_ROOT\""
+		echo "\$env:EMSDK_NODE = \"$NODE\""
+		echo "\$env:EMSDK_PYTHON = \"$PY\""
+		echo "\$env:PATH = \"$EMSDK_ROOT;$EMSDK_ROOT/upstream/emscripten;$NODE_DIR;\" + \$env:PATH"
+		echo "Set-Location \"$REPO\""
+		echo "scons $SCONS_FLAGS threads=$THREADS build_profile=$(winpath "$PROFILE")"
+		echo "exit \$LASTEXITCODE"
+	} > "$PS1"
+	build() { powershell -NoProfile -ExecutionPolicy Bypass -File "$PS1"; }
+else
+	build() (
+		if ! command -v emcc > /dev/null; then
+			source "$EMSDK_ROOT/emsdk_env.sh" || exit 1
+		fi
+		# shellcheck disable=SC2086 # Options, one per word.
+		scons $SCONS_FLAGS threads="$THREADS" build_profile="$PROFILE" ${GODOT_SCONS_EXTRA:-}
+	)
+fi
 echo "  building (log: $LOG)"
-if powershell -NoProfile -ExecutionPolicy Bypass -File "$PS1" > "$LOG" 2>&1; then
+if build > "$LOG" 2>&1; then
 	pass "build" "($(grep -a 'Time elapsed' "$LOG" | tail -1 | sed 's/.*: //'))"
 else
 	fail "build" "see $LOG"
@@ -230,7 +296,7 @@ cp "$PROFILE" "$TEMPLATE.build"
 # Put the shared template back. A stripped template left in bin/ would be
 # picked up by every later export and gate run, and only fits this project.
 if [ -f "$ZIP.previous" ]; then
-	python "$REPO/misc/webgpu_scripts/profile_helper.py" size "$ZIP.previous" "$TEMPLATE"
+	"$PYTHON" "$HERE/profile_helper.py" size "$ZIP.previous" "$TEMPLATE"
 	mv -f "$ZIP.previous" "$ZIP"
 else
 	rm -f "$ZIP"
@@ -257,7 +323,7 @@ PRESETS_BACKUP="$LOGDIR/$PROJECT_NAME.export_presets.cfg.orig"
 cp "$PRESETS" "$PRESETS_BACKUP" || { fail "export" "no export_presets.cfg in $PROJECT"; exit 1; }
 restore_presets() { cp "$PRESETS_BACKUP" "$PRESETS"; }
 trap restore_presets EXIT
-if ! python "$REPO/misc/webgpu_scripts/profile_helper.py" preset "$PRESETS" "$PRESET" "$(winpath "$TEMPLATE")" "$THREADS"; then
+if ! "$PYTHON" "$HERE/profile_helper.py" preset "$PRESETS" "$PRESET" "$(winpath "$TEMPLATE")" "$THREADS"; then
 	fail "export" "cannot point preset \"$PRESET\" at the stripped template"
 	exit 1
 fi
@@ -271,12 +337,12 @@ if [ "$export_rc" != 0 ]; then
 	exit 1
 fi
 [ -f "$OUTDIR/index.pck" ] || { fail "export" "no pck produced; see $ELOG"; exit 1; }
-if ! python "$REPO/misc/webgpu_scripts/profile_helper.py" same-engine "$TEMPLATE" "$OUTDIR/index.wasm"; then
+if ! "$PYTHON" "$HERE/profile_helper.py" same-engine "$TEMPLATE" "$OUTDIR/index.wasm"; then
 	fail "export" "the export does not carry the stripped engine"
 	exit 1
 fi
 pass "export" "($(grep -aco 'excluding shader' "$ELOG") shader variants excluded)"
-python "$REPO/misc/webgpu_scripts/profile_helper.py" download "$OUTDIR"
+"$PYTHON" "$HERE/profile_helper.py" download "$OUTDIR"
 
 if [ -z "$NODE" ] || [ ! -f "$TESTBED/boot-noflag.mjs" ]; then
 	fail "boot" "no boot harness at $TESTBED/boot-noflag.mjs"

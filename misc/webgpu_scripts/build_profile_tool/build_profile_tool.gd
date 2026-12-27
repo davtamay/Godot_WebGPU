@@ -64,6 +64,7 @@ func _run() -> void:
 		get_tree().quit(1)
 		return
 
+	_check_keep_file()
 	manager.detect_from_project()
 	var profile: Object = manager.get_current_profile()
 	if profile == null:
@@ -111,6 +112,15 @@ func _keep_class(p_profile: Object, p_class: String) -> int:
 		p_profile.set_disable_class(walk, false)
 		walk = ClassDB.get_parent_class(walk)
 	return count
+
+
+## Detection passes over names that are no class, so a misspelled one would
+## stay out of the build without a word.
+func _check_keep_file() -> void:
+	for line in FileAccess.get_file_as_string("res://build_profile_keep.txt").split("\n", false):
+		var entry := line.strip_edges()
+		if not entry.is_empty() and not entry.begins_with("#") and not ClassDB.class_exists(entry):
+			printerr("BUILD_PROFILE: unknown class '%s' in res://build_profile_keep.txt" % entry)
 
 
 ## Detection lists only the top class of each removed branch; the rest go with
