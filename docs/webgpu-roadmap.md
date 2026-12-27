@@ -27,7 +27,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 | 0 | Scoreboard and Safari test | Small | - | Started: scoreboard counts are live and CI-gated (`webgpu-scoreboard.md`); Safari checked and blocked on GitHub's macOS runners (see item 0) |
 | 1 | One-command shipping | Medium | - | Works on the test game: `ship-web.py` (`webgpu-shipping.md`). Open: a real game, a Galaxy S25, Windows |
 | 2 | Run-time shader fallback | Medium to large | - | **Done**, on by default; about 2 s for a first missing shader on the S25 Ultra (limit 3 s); a workflow releases the module |
-| 3 | Persistent instance data | Medium to large | 0 | Started: draws reuse their push constants (509), mapped buffers are one copy (512), Mobile skips records that did not change (516, 517) and draws objects that look alike in one go (534). Forward+ still builds all records |
+| 3 | Persistent instance data | Medium to large | 0 | Started: draws reuse their push constants (509), mapped buffers are one copy (512), Mobile skips records that did not change (516, 517) and draws objects that look alike (534) and their shadows (536) in one go. Forward+ still builds all records |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
 | 6 | Space warp headset check | Small | headset | Code in patch 289 |
@@ -223,8 +223,19 @@ The phone gets hotter with each round, which slows the old build down and not th
 merged one. With a material each nothing but some shadows can merge, and CPU time does not change
 measurably: 14.97 and 14.78 ms on a sandbox machine, faster in 4 of 8 pairs of
 runs. The list costs 4 bytes of upload for each element drawn.
-Open: shadows of objects that have a material each could merge as well, where the
-materials do not change the depth.
+
+**Merging shadows** (536) also where materials differ, unless they change the shadow,
+halves the draws of objects that have a material each: 7,572 to 3,767. Means of three
+rounds on the Galaxy S25:
+
+| A material each | CPU | GPU |
+|---|---|---|
+| 1,000 still | 3.3 to 2.9 ms | 6.4 ms both |
+| 4,000 moving | 13.0 to 11.5 ms | 17.5 to 14.8 ms |
+| 4,000 still | 8.1 and 8.7 ms, within the noise | 16.4 and 15.4 ms, within the noise |
+
+On a sandbox machine 4,000 still objects take 8.59 instead of 11.23 ms of CPU time, faster
+in 8 of 8 pairs of runs.
 
 **Evidence.** The patch-stack document credits PlayCanvas's version (#9614) with
 23 to 44% less CPU time. It has not been reproduced here.

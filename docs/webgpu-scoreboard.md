@@ -103,6 +103,9 @@ and 51 draws a frame rather than 16,096 and 7,632. With a material each only a f
 merge, 1 to 6% of the draws. The list of slots adds 4 bytes to the uploads for each
 element drawn, 8 to 14% in the scenes that stand still.
 
+Patch 536 merges shadows across materials too: half the draws and 28% fewer calls in the
+scenes with a material each.
+
 ## What made the counts wrong at first
 
 - **A camera that repeats its views.** Everything was in the bundle cache, and
