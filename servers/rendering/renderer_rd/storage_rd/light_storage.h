@@ -439,6 +439,7 @@ private:
 	mutable RID_Owner<Lightmap, true> lightmap_owner;
 
 	Vector<RID> shadowmask_textures;
+	uint32_t lightmaps_with_shadowmask = 0;
 
 	/* LIGHTMAP INSTANCE */
 
@@ -1201,6 +1202,8 @@ public:
 
 	/* LIGHTMAP INSTANCE */
 
+	// Whether any lightmap at all has one, in the scene or not.
+	bool has_lightmap_shadowmasks() const { return lightmaps_with_shadowmask > 0; }
 	bool has_several_lightmap_instances() const { return lightmap_instance_owner.get_rid_count() > 1; }
 	bool owns_lightmap_instance(RID p_rid) { return lightmap_instance_owner.owns(p_rid); }
 
