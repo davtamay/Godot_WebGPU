@@ -173,6 +173,8 @@ def write_report(path, report):
         lines += [f'- **Trusted to create only** {", ".join(classes) or "nothing"}: `{place}`' for place, classes in found['creates'].items()]
         lines += [f'- {warning}' for warning in found['warnings']]
         lines += ['', 'A state no route reached inside a scene that was shown is not known here. The engine has the classes for it; its look is untested.', '']
+    if report.get('warnings'):
+        lines += ['## Warnings of the game', ''] + [f"- {' '.join(w['text'].split())}" + (f" ({w['count']} times)" if w['count'] > 1 else '') for w in report['warnings']] + ['']
     if 'trimmed' in report:
         lines += [report['trimmed'], '']
     for note in report.get('notes', []):
@@ -337,6 +339,7 @@ class Release:
         self.report['gpu'] = self.replay[0].get('gpu') or 'GPU unknown'
         self.report['first_picture'] = {new['name']: [round(min(run[i]['shown_ms'] for run in self.reference)), round(new['shown_ms'])]
                                         for i, new in enumerate(self.replay)}
+        self.report['warnings'] = list({w['text']: w for result in self.replay for w in result.get('warnings', [])}.values())
         self.report['preparation_seconds'] = json.loads((self.output / 'prepare/report.json').read_text(encoding='utf-8'))['seconds']
 
     def ship(self):

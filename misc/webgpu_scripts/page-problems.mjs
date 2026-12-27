@@ -1,15 +1,28 @@
 // What a page reported while a route was played, for capture-startup.mjs.
 //
-// A game can report the same error in every frame, so equal ones are counted, not kept. What
-// goes wrong first usually causes the rest: it is the one the summary names.
+// Godot writes warnings to the same console channel as errors. A game may warn; only errors
+// are held against it. It can report the same one in every frame, so equal ones are counted,
+// not kept. What goes wrong first usually causes the rest: it is the one the summary names.
 const DIFFERENT_LIMIT = 200, MESSAGE_LIMIT = 5000, SUMMARY_LENGTH = 500;
-const PROBLEM = /GPUValidationError|Invalid CommandBuffer|device was lost|SCRIPT ERROR|^ERROR:/;
+const SEVERE = /GPUValidationError|Invalid CommandBuffer|device was lost|SCRIPT ERROR/; // Also inside a warning.
+const ERROR = /^(USER )?ERROR:/;
+const WARNING = /^(USER )?WARNING:|^Blocking on the main thread/;
+// "   at: ..." and the script's calls come as messages of their own, after what they belong to.
+const DETAIL = /^\s+(at: |\[\d+\])|^\S+ backtrace \(most recent call first\)/;
+
+const count = (counts, text) => {
+    if (counts.has(text) || counts.size < DIFFERENT_LIMIT) counts.set(text, (counts.get(text) ?? 0) + 1);
+};
+const list = (counts) => [...counts].map(([text, times]) => ({ text, count: times }));
+const line = (text) => text.replace(/\s+/g, ' ').trim().slice(0, SUMMARY_LENGTH);
 
 export class PageProblems {
     messages = [];
     messagesDropped = 0;
     total = 0;
-    #counts = new Map();
+    #errors = new Map();
+    #warnings = new Map();
+    #before = null;
 
     message(type, text) {
         if (this.messages.length < MESSAGE_LIMIT) {
@@ -17,22 +30,30 @@ export class PageProblems {
         } else {
             this.messagesDropped++;
         }
-        if (type === 'error' || PROBLEM.test(text)) this.add(text);
+        if (WARNING.test(text) && !SEVERE.test(text)) {
+            count(this.#warnings, text);
+            if (!this.total) this.#before = text;
+        } else if (!DETAIL.test(text) && (type === 'error' || SEVERE.test(text) || ERROR.test(text))) {
+            this.add(text);
+        }
     }
 
     add(text) {
         this.total++;
-        if (this.#counts.has(text) || this.#counts.size < DIFFERENT_LIMIT) this.#counts.set(text, (this.#counts.get(text) ?? 0) + 1);
+        count(this.#errors, text);
     }
 
-    list() {
-        return [...this.#counts].map(([text, count]) => ({ text, count }));
+    errors() {
+        return list(this.#errors);
     }
 
-    // Godot writes the place of an error as a message of its own, "   at: ...".
+    warnings() {
+        return list(this.#warnings);
+    }
+
     summary() {
-        const problems = this.list().filter(({ text }) => !/^\s+at: /.test(text));
-        const first = (problems[0] ?? this.list()[0]).text.replace(/\s+/g, ' ').trim().slice(0, SUMMARY_LENGTH);
-        return `The page reported ${problems.length > 1 ? `${problems.length} different errors, first` : 'an error'}: ${first}`;
+        const errors = this.errors();
+        return `The page reported ${errors.length > 1 ? `${errors.length} different errors, first` : 'an error'}: ${line(errors[0].text)}`
+            + (this.#before ? ` (before it: ${line(this.#before)})` : '');
     }
 }

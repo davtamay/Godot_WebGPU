@@ -219,10 +219,10 @@ ship.main()
                   'download': {'full': {'game.wasm': 7280000}, 'shipped': {'game.wasm': 5210000, 'game.pipelines.pack': 40000}},
                   'first_picture': {'all': [2000, 1000]}, 'pictures': {'menu': {'different': 0.0001, 'moving': 0, 'passed': True}, 'end': {'passed': False, 'reason': 'sizes'}},
                   'coverage': {'scenes': {'shown': 1, 'exported': 2, 'unvisited': {'res://credits.tscn': 'only text'}}, 'creates': {'res://a.gd: x': ['Decal']}, 'warnings': []},
-                  'template': {'from': 'cached', 'key': 'a' * 64}}
+                  'template': {'from': 'cached', 'key': 'a' * 64}, 'warnings': [{'text': 'USER WARNING: Low\nbattery', 'count': 3}]}
         ship.write_report(self.root / 'report.md', report)
         text = (self.root / 'report.md').read_text()
-        for part in ('5.21 MB', '-27.9%', 'only text', 'Decal', '0.010%', '| sizes |', '2.0 s | 1.0 s', 'cached'):
+        for part in ('5.21 MB', '-27.9%', 'only text', 'Decal', '0.010%', '| sizes |', '2.0 s | 1.0 s', 'cached', '- USER WARNING: Low battery (3 times)'):
             self.assertIn(part, text)
         ship.write_report(self.root / 'report.md', {'project': '/x/game', 'status': 'failed', 'reason': 'why', 'seconds': {}})
         self.assertIn('REFUSED\n\nwhy', (self.root / 'report.md').read_text())

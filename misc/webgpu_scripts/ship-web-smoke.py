@@ -59,6 +59,8 @@ def play(name, output, options):
         sizes = report.get('download', {})
         if not problems and sizes['shipped']['game.wasm'] > 0.9 * sizes['full']['game.wasm']:
             problems.append('the engine is hardly smaller than the full one')
+        if not problems and not any('may warn' in w['text'] for w in report.get('warnings', [])):
+            problems.append('the report does not have the warning of the game')
         if name == 'complete again' and report.get('template', {}).get('from') != 'cached':
             problems.append('the template was not taken from the cache')
     else:
