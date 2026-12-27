@@ -328,6 +328,9 @@ CELLS.forEach((cell, i) => {
 
 const suppliedLate = (name, directory) => play(name, directory, { mode: 'late', query: '?lowpower' }, async ({ page, look, log, asked }) => {
 	const before = await look('waiting');
+	const pending = () => page.evaluate(() => window.__godotWebGPUCompilesPending);
+	const waiting = await pending();
+	check(`${name}: a game can see that shaders are on their way`, waiting > 0, waiting);
 	CELLS.forEach((cell, i) => {
 		const passed = cell.waits === 'other' ? before.colors[i] !== reference.colors[i] : before.colors[i] === (cell.waits === 'grey' ? off.colors[4] : before.background);
 		check(`${name}: ${cell.name}: ${cell.waits} while it waits`, passed, [before.colors[i], before.background]);
@@ -343,6 +346,7 @@ const suppliedLate = (name, directory) => play(name, directory, { mode: 'late', 
 	});
 	check(`${name}: the picture is the one of a complete export`, after.shot !== null && after.shot.equals(reference.shot));
 	check(`${name}: no complaint afterwards`, unexpected(log).length === 0, unexpected(log));
+	check(`${name}: a game can see that nothing is on its way any more`, await page.waitForFunction(() => window.__godotWebGPUCompilesPending === 0, null, { timeout: 60000 }).then(() => true, () => false), await pending());
 	// Drawing can take further variants, once the first is there.
 	const all = await asked();
 	check(`${name}: nothing is asked for again`, new Set(all).size === all.length, all);

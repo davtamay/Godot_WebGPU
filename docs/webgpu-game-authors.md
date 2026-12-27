@@ -178,7 +178,8 @@ starts background compiles only between frames that compile nothing
 synchronously. Shaders keep compiling in the background for a while after
 start-up, though, and effects such as fog, glow or reflections still compile
 synchronously the first time they run. Apply settings changes when
-`window.__godotWebGPUCompilesPending` reads 0:
+`window.__godotWebGPUCompilesPending` reads 0. It counts the pipelines, and the
+shaders the export lacks that the browser is still compiling:
 
 ```gdscript
 func compiles_pending() -> int:

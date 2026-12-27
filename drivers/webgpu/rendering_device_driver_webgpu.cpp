@@ -126,8 +126,9 @@ int godot_js_webgpu_use_lazy_modules();
 // 1 when the page asks for other-MSAA twins (?precompilemsaa or
 // window.__godotWebGPUPrecompileOtherMsaa).
 int godot_js_webgpu_precompile_other_msaa();
-// Publishes window.__godotWebGPUCompilesPending.
-void godot_js_webgpu_report_compiles_pending(int p_pending);
+// Publishes the sum as window.__godotWebGPUCompilesPending. The loading screen
+// waits for the pipelines only.
+void godot_js_webgpu_report_compiles_pending(int p_pipelines, int p_late_shaders);
 // ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
 int godot_js_webgpu_precompile_max();
 // 0 when the page URL carries ?noeagermodules (A/B switch for creating the
@@ -8625,15 +8626,26 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
 		// twins by clearing window.__godotWebGPUPrecompileOtherMsaa (see
 		// _pump_msaa_twins), so the wait is at most the twins in flight.
 		const int32_t pending = (int32_t)(g_warm_inflight + precompile_queue.size() + engine_compile_queue.size() + frame_end_compiles.size());
-		if (pending > 0 || compiles_pending_reported > 0) {
+		// A shader that is compiled at run time counts from its request on: its
+		// pipelines come next. Those are requested when it is first drawn, so
+		// one more is reported until that must have happened.
+		int32_t late_shaders = WebGPUShaderFallback::get_pending_count();
+		if (late_shaders > 0) {
+			late_shader_settle_frames = LATE_SHADER_SETTLE_FRAMES;
+		} else if (late_shader_settle_frames > 0) {
+			late_shader_settle_frames--;
+			late_shaders = 1;
+		}
+		if (pending + late_shaders > 0 || compiles_pending_reported + late_shaders_reported > 0) {
 			// The queues move, and what waited for a pipeline is drawn, only
 			// in a frame. In low processor mode nothing else may ask for one,
 			// not even for the one after the last compile.
 			RenderingServerDefault::redraw_request();
 		}
-		if (pending != compiles_pending_reported) {
+		if (pending != compiles_pending_reported || late_shaders != late_shaders_reported) {
 			compiles_pending_reported = pending;
-			godot_js_webgpu_report_compiles_pending(pending);
+			late_shaders_reported = late_shaders;
+			godot_js_webgpu_report_compiles_pending(pending, late_shaders);
 		}
 	}
 	_destroy_freed_resources();

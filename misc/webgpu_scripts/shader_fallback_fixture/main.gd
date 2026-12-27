@@ -124,7 +124,10 @@ func _ready() -> void:
 		OS.low_processor_usage_mode = true
 	if JavaScriptBridge.eval("location.search.includes('taa')", true):
 		# A renderer feature that needs a further group of shader variants.
-		await get_tree().create_timer(4.0).timeout
+		# It compiles effects synchronously, so it waits as a game has to.
+		await get_tree().create_timer(1.0).timeout
+		while JavaScriptBridge.eval("window.__godotWebGPUCompilesPending", true) > 0:
+			await get_tree().process_frame
 		get_viewport().use_taa = true
 		print("TAA ON")
 	print("FIXTURE READY")

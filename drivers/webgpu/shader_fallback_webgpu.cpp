@@ -107,6 +107,7 @@ static LocalVector<Variant> variants;
 static HashMap<String, uint32_t> variant_ids;
 static uint32_t sent = 0;
 static uint32_t answered = 0;
+static SafeNumeric<uint32_t> pending_count; // variants.size() - answered.
 static LocalVector<HeldAnswer> held;
 // What this frame may still hand out, see _begin_frame().
 static bool compiling = false;
@@ -175,6 +176,7 @@ void request(const String &p_variant, RID p_shader, const String &p_name, const 
 	} else {
 		variants.push_back(variant);
 		variant_ids.insert(p_variant, id);
+		pending_count.increment();
 	}
 	_wait(p_shader, id);
 }
@@ -191,6 +193,10 @@ void forget(RID p_shader) {
 bool is_waiting(RID p_shader) {
 	MutexLock lock(mutex);
 	return waiting.has(p_shader);
+}
+
+uint32_t get_pending_count() {
+	return pending_count.get();
 }
 
 // The shader that an export would have baked, from the module's output.
@@ -264,6 +270,7 @@ static bool _hand_out_answer(LocalVector<RID> &r_answered) {
 		variant.state = variant.binary.is_empty() ? STATE_FAILED : STATE_READY;
 		held.remove_at(i);
 		answered++;
+		pending_count.decrement();
 		for (KeyValue<RID, HashSet<uint32_t>> &E : waiting) {
 			if (E.value.erase(id) && !r_answered.has(E.key)) {
 				r_answered.push_back(E.key);

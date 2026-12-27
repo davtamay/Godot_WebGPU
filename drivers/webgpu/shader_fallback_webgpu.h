@@ -87,6 +87,10 @@ void request(const String &p_variant, RID p_shader, const String &p_name, const 
 void forget(RID p_shader);
 bool is_waiting(RID p_shader);
 
+// How many variants were asked for and not handed out yet. Any thread, and does
+// not wait for update().
+uint32_t get_pending_count();
+
 // Render thread. Exchanges requests and answers with the page: at most one step
 // of each kind per call, which takes a few milliseconds. r_worked: there was
 // something to do, so there may be more. p_new_frame: the first call of a frame.

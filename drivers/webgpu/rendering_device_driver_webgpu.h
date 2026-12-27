@@ -1143,7 +1143,14 @@ public:
 	// Total since start: a synchronous compile after start-up while
 	// background compiles ran (published to the page).
 	uint32_t sync_compiles_during_background_total = 0;
-	// Last count published as window.__godotWebGPUCompilesPending.
+	// After the last late shader was handed out: it is set up in the next frame,
+	// drawn in that one or the one after, and what it compiles counts from the
+	// end of that frame.
+	static constexpr uint32_t LATE_SHADER_SETTLE_FRAMES = 4;
+	uint32_t late_shader_settle_frames = 0;
+	int32_t late_shaders_reported = 0;
+	// Last count published in window.__godotWebGPUCompilesPending, without the
+	// late shaders.
 	int32_t compiles_pending_reported = -1;
 	// ?recordpipelines: keys of every pipeline bound this session,
 	// published to the page as the text of a keys file.
