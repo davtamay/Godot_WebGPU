@@ -1733,8 +1733,8 @@ void RenderForwardMobile::_render_shadow_append(RID p_framebuffer, const PagedAr
 	uint32_t render_list_from = render_list[RENDER_LIST_SECONDARY].elements.size();
 	_fill_render_list(RENDER_LIST_SECONDARY, &render_data, pass_mode, true);
 	uint32_t render_list_size = render_list[RENDER_LIST_SECONDARY].elements.size() - render_list_from;
-	render_list[RENDER_LIST_SECONDARY].sort_by_key_range(render_list_from, render_list_size);
-	_fill_instance_data(RENDER_LIST_SECONDARY, p_render_info ? p_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW] : (int *)nullptr, render_list_from, render_list_size, false);
+	render_list[RENDER_LIST_SECONDARY].sort_by_shadow_key_range(render_list_from, render_list_size);
+	_fill_instance_data(RENDER_LIST_SECONDARY, p_render_info ? p_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW] : (int *)nullptr, render_list_from, render_list_size, true);
 
 	{
 		//regular forward for now
@@ -2222,7 +2222,10 @@ void RenderForwardMobile::_flush_instance_slots(RenderListType p_render_list) {
 }
 
 // Finds the elements that one draw can have, and returns how many draws there are.
-uint32_t RenderForwardMobile::_merge_elements(RenderList *p_list, uint32_t p_offset, uint32_t p_element_count, bool p_reads_lights) {
+template <RenderForwardMobile::MergeMode p_mode>
+uint32_t RenderForwardMobile::_merge_elements(RenderList *p_list, uint32_t p_offset, uint32_t p_element_count) {
+	// What a shadow pass reads of the flags. The others are about the material.
+	constexpr uint32_t SHADOW_FLAGS = GeometryInstanceSurfaceDataCache::FLAG_USES_SHARED_SHADOW_MATERIAL | GeometryInstanceSurfaceDataCache::FLAG_USES_DOUBLE_SIDED_SHADOWS | GeometryInstanceSurfaceDataCache::FLAG_USES_PARTICLE_TRAILS;
 	uint32_t draws = 0;
 	uint32_t next_omni_lights = 0;
 	uint32_t next_spot_lights = 0;
@@ -2249,11 +2252,16 @@ uint32_t RenderForwardMobile::_merge_elements(RenderList *p_list, uint32_t p_off
 			const RenderElementInfo &next_info = p_list->element_info[i + 1];
 			const GeometryInstanceForwardMobile *next_inst = next->owner;
 			// Everything the sort key has is equal, except for the depth layer.
-			bool same = (surface->sort.sort_key1 >> 4) == (next->sort.sort_key1 >> 4) && surface->sort.sort_key2 == next->sort.sort_key2 &&
-					next_info.repeat < RenderElementInfo::MAX_REPEATS && surface->flags == next->flags && inst->mirror == next_inst->mirror &&
+			bool same;
+			if constexpr (p_mode == MERGE_MODE_SHADOW) {
+				same = (surface->get_shadow_sort_key1() >> 4) == (next->get_shadow_sort_key1() >> 4) && surface->get_shadow_sort_key2() == next->get_shadow_sort_key2() && ((surface->flags ^ next->flags) & SHADOW_FLAGS) == 0;
+			} else {
+				same = (surface->sort.sort_key1 >> 4) == (next->sort.sort_key1 >> 4) && surface->sort.sort_key2 == next->sort.sort_key2 && surface->flags == next->flags;
+			}
+			same = same && next_info.repeat < RenderElementInfo::MAX_REPEATS && inst->mirror == next_inst->mirror &&
 					// These have buffers of their own.
 					!((inst->flags_cache | next_inst->flags_cache) & INSTANCE_DATA_FLAG_MULTIMESH) && !inst->mesh_instance.is_valid() && !next_inst->mesh_instance.is_valid();
-			if (same && p_reads_lights) {
+			if (p_mode == MERGE_MODE_COLOR && same) {
 				// The shader ends a list of lights at the first empty place, but takes
 				// the first light for granted: both have one, or neither.
 				same = inst->use_projector == next_inst->use_projector && inst->use_soft_shadow == next_inst->use_soft_shadow &&
@@ -2283,7 +2291,7 @@ uint32_t RenderForwardMobile::_merge_elements(RenderList *p_list, uint32_t p_off
 	return draws;
 }
 
-void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int *p_render_info, uint32_t p_offset, int32_t p_max_elements, bool p_update_buffer) {
+void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int *p_render_info, uint32_t p_offset, int32_t p_max_elements, bool p_shadow_append) {
 	RenderList *rl = &render_list[p_render_list];
 	uint32_t element_total = p_max_elements >= 0 ? uint32_t(p_max_elements) : rl->elements.size();
 
@@ -2317,7 +2325,14 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 		slots.set_buffer(scene_state.instance_buffer[p_render_list].get_curr_idx());
 	}
 
-	const uint32_t draws = _merge_elements(rl, p_offset, element_total, p_render_list != RENDER_LIST_SECONDARY);
+	uint32_t draws;
+	if (p_render_list != RENDER_LIST_SECONDARY) {
+		draws = _merge_elements<MERGE_MODE_COLOR>(rl, p_offset, element_total);
+	} else if (p_shadow_append) {
+		draws = _merge_elements<MERGE_MODE_SHADOW>(rl, p_offset, element_total);
+	} else {
+		draws = _merge_elements<MERGE_MODE_MATERIAL>(rl, p_offset, element_total);
+	}
 	if (p_render_info) {
 		p_render_info[RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME] += draws;
 	}
@@ -2442,7 +2457,7 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 		record = instance_data;
 	}
 
-	if (p_update_buffer && element_total > 0u) {
+	if (!p_shadow_append && element_total > 0u) {
 		scene_state.upload_slot_list(p_render_list);
 		if (use_slots) {
 			_flush_instance_slots(p_render_list);

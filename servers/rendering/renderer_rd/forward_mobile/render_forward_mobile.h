@@ -188,7 +188,7 @@ private:
 
 	uint32_t _reserve_instance_slots(RenderListType p_render_list, uint32_t p_offset, uint32_t p_element_count);
 	void _flush_instance_slots(RenderListType p_render_list);
-	void _fill_instance_data(RenderListType p_render_list, int *p_render_info = nullptr, uint32_t p_offset = 0, int32_t p_max_elements = -1, bool p_update_buffer = true);
+	void _fill_instance_data(RenderListType p_render_list, int *p_render_info = nullptr, uint32_t p_offset = 0, int32_t p_max_elements = -1, bool p_shadow_append = false);
 	void _fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_append = false);
 
 	void _setup_environment(const RenderDataRD *p_render_data, bool p_no_fog, const Size2i &p_screen_size, const Size2 &p_viewport_size, const Color &p_default_bg_color, bool p_opaque_render_buffers = false, bool p_pancake_shadows = false);
@@ -376,6 +376,20 @@ private:
 			sorter.sort(elements.ptr() + p_from, p_size);
 		}
 
+		// Surfaces with the shared shadow material differ in their geometry alone.
+		struct SortByShadowKey {
+			_FORCE_INLINE_ bool operator()(const GeometryInstanceSurfaceDataCache *A, const GeometryInstanceSurfaceDataCache *B) const {
+				const uint64_t a2 = A->get_shadow_sort_key2();
+				const uint64_t b2 = B->get_shadow_sort_key2();
+				return (a2 == b2) ? (A->get_shadow_sort_key1() < B->get_shadow_sort_key1()) : (a2 < b2);
+			}
+		};
+
+		void sort_by_shadow_key_range(uint32_t p_from, uint32_t p_size) {
+			SortArray<GeometryInstanceSurfaceDataCache *, SortByShadowKey> sorter;
+			sorter.sort(elements.ptr() + p_from, p_size);
+		}
+
 		struct SortByKeyAndStencil {
 			_FORCE_INLINE_ bool operator()(const GeometryInstanceSurfaceDataCache *A, const GeometryInstanceSurfaceDataCache *B) const {
 				bool a_stencil = A->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_STENCIL;
@@ -443,7 +457,13 @@ private:
 	static_assert(std::is_trivially_destructible_v<RenderElementInfo>);
 	static_assert(std::is_trivially_constructible_v<RenderElementInfo>);
 
-	static uint32_t _merge_elements(RenderList *p_list, uint32_t p_offset, uint32_t p_element_count, bool p_reads_lights);
+	enum MergeMode {
+		MERGE_MODE_COLOR,
+		MERGE_MODE_MATERIAL, // Reads no lights.
+		MERGE_MODE_SHADOW, // Reads no lights, and few materials.
+	};
+	template <MergeMode p_mode>
+	static uint32_t _merge_elements(RenderList *p_list, uint32_t p_offset, uint32_t p_element_count);
 
 	template <PassMode p_pass_mode>
 	_FORCE_INLINE_ void _render_list_template(RenderingDevice::DrawListID p_draw_list, RenderingDevice::FramebufferFormatID p_framebuffer_Format, RenderListParameters *p_params, uint32_t p_from_element, uint32_t p_to_element);
@@ -542,6 +562,14 @@ protected:
 				uint64_t priority : 8;
 			};
 		} sort;
+
+		// The key without the material where shadows do not use it.
+		_FORCE_INLINE_ uint64_t get_shadow_sort_key1() const {
+			return (flags & FLAG_USES_SHARED_SHADOW_MATERIAL) ? (sort.sort_key1 & ~(uint64_t(0xFF) << 56)) : sort.sort_key1; // Without material_id_hi.
+		}
+		_FORCE_INLINE_ uint64_t get_shadow_sort_key2() const {
+			return (flags & FLAG_USES_SHARED_SHADOW_MATERIAL) ? 0 : sort.sort_key2;
+		}
 
 		RSE::PrimitiveType primitive = RSE::PRIMITIVE_MAX;
 		uint32_t flags = 0;
