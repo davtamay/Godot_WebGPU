@@ -52,6 +52,21 @@ class PartitionTest(unittest.TestCase):
         self.assertEqual(list(decoded), list(entries))
         self.assertEqual(partition.read_pack(partition.write_pack(decoded, self.header)), entries)
 
+    def test_directory_before_the_files(self):
+        # As the exporter orders it for a game that starts while its pack downloads.
+        last = partition.write_pack(self.entries, self.header)
+        at, = struct.unpack_from('<Q', last, 32)
+        directory, files = last[at:], last[128:at]
+        base = 104 + len(directory) + -len(directory) % 16
+        data = bytearray(last[:104].ljust(base, b'\0') + files)
+        data[104:104 + len(directory)] = directory
+        struct.pack_into('<QQ', data, 24, base, 104)
+        self.assertEqual(partition.read_pack(data), self.entries)
+        struct.pack_into('<Q', data, 24, base - 32)
+        with self.assertRaises(ValueError): partition.read_pack(data)
+        struct.pack_into('<Q', data, 24, base)
+        with self.assertRaises(ValueError): partition.read_pack(data[:-40])
+
     def test_overlapping_or_missing_entries_rejected(self):
         self.profile['bundles']['duplicate'] = self.profile['bundles']['room']
         with self.assertRaises(ValueError): partition.split(self.entries, self.profile)
