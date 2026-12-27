@@ -1285,7 +1285,7 @@ const GodotWebGPU = {
 
 	godot_js_webgpu_use_diff_flush__sig: 'i',
 	godot_js_webgpu_use_diff_flush: function () {
-		// ?nodiff uploads whole dynamic-buffer slices again (no change
+		// ?nodiff uploads whole dynamic buffers again (no change
 		// scan) for A/B of the range-diffed flush.
 		return window.location.search.indexOf('nodiff') >= 0 ? 0 : 1;
 	},
@@ -1328,7 +1328,7 @@ const GodotWebGPU = {
 
 	godot_js_webgpu_use_flush_range__sig: 'i',
 	godot_js_webgpu_use_flush_range: function () {
-		// ?noflushrange diffs the whole dynamic slice on a ranged flush again,
+		// ?noflushrange diffs the whole dynamic buffer on a ranged flush again,
 		// for A/B of trusting the range the engine names.
 		return window.location.search.indexOf('noflushrange') >= 0 ? 0 : 1;
 	},
