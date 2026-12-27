@@ -395,7 +395,7 @@ half sample_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec3 coord, flo
 	// Only for a shadow_blur of up to 1, which comes in as a radius of two texels. The
 	// smooth filters below lean on the sampler blending neighbors: stretched over
 	// more texels they fall apart into tiles, so wider ones use the rotated disk.
-	bool smooth_filter = shadow_pixel_size.x < 2.01 * scene_data_block.data.shadow_atlas_pixel_size.x;
+	bool smooth_filter = sc_narrow_spot_shadows() || shadow_pixel_size.x < 2.01 * scene_data_block.data.shadow_atlas_pixel_size.x;
 	// The Forward+ spotlight sample count is fixed at pipeline creation. Four
 	// comparisons, each blended from four texels by the sampler, weigh 3x3
 	// texels evenly with where the point lies between them. The rotated disk
@@ -422,7 +422,7 @@ half sample_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec3 coord, flo
 	}
 	// The same over 7x7 texels for the high quality, up to sixteen comparisons. Eight of
 	// them, the middle and the corners, tell first whether this is the edge of a shadow.
-	if (sc_soft_shadow_samples() == 16u && shadow_pixel_size.x < 3.01 * scene_data_block.data.shadow_atlas_pixel_size.x) {
+	if (sc_soft_shadow_samples() == 16u && (sc_narrow_spot_shadows() || shadow_pixel_size.x < 3.01 * scene_data_block.data.shadow_atlas_pixel_size.x)) {
 		vec2 texel = scene_data_block.data.shadow_atlas_pixel_size;
 		vec2 at = pos / texel;
 		vec2 corner = floor(at + 0.5);

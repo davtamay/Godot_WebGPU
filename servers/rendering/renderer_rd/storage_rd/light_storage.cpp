@@ -225,7 +225,7 @@ void LightStorage::light_set_param(RID p_light, RSE::LightParam p_param, float p
 	if (light->param[p_param] == p_value) {
 		return;
 	}
-	positional_shadow_types_dirty |= p_param == RSE::LIGHT_PARAM_ATTENUATION;
+	positional_shadow_types_dirty |= p_param == RSE::LIGHT_PARAM_ATTENUATION || p_param == RSE::LIGHT_PARAM_SHADOW_BLUR;
 
 	switch (p_param) {
 		case RSE::LIGHT_PARAM_RANGE:
@@ -624,7 +624,8 @@ void LightStorage::_update_positional_shadow_types() {
 	scene_has_area_shadows = false;
 	few_omni_lights.in_scene = 0;
 	few_spot_lights.in_scene = 0;
-	scene_has_only_plain_lights = true;
+	only_plain_lights.in_scene = true;
+	only_narrow_spot_shadows.in_scene = true;
 	for (const RID &rid : light_instance_owner.get_owned_list()) {
 		const LightInstance *light_instance = light_instance_owner.get_or_null(rid);
 		const Light *light = light_owner.get_or_null(light_instance->light);
@@ -632,7 +633,7 @@ void LightStorage::_update_positional_shadow_types() {
 		few_spot_lights.in_scene += light_instance->light_type == RSE::LIGHT_SPOT;
 		if (light != nullptr && (light_instance->light_type == RSE::LIGHT_OMNI || light_instance->light_type == RSE::LIGHT_SPOT)) {
 			const float attenuation = light->param[RSE::LIGHT_PARAM_ATTENUATION];
-			scene_has_only_plain_lights &= (attenuation == 1.0f || attenuation == 2.0f) && light->cull_mask == 0xFFFFFFFF && light->bake_mode != RSE::LIGHT_BAKE_STATIC;
+			only_plain_lights.in_scene &= (attenuation == 1.0f || attenuation == 2.0f) && light->cull_mask == 0xFFFFFFFF && light->bake_mode != RSE::LIGHT_BAKE_STATIC;
 		}
 		if (light == nullptr || !light->shadow) {
 			continue;
@@ -643,6 +644,7 @@ void LightStorage::_update_positional_shadow_types() {
 				break;
 			case RSE::LIGHT_SPOT:
 				scene_has_spot_shadows = true;
+				only_narrow_spot_shadows.in_scene &= light->param[RSE::LIGHT_PARAM_SHADOW_BLUR] <= 1.0f;
 				break;
 			case RSE::LIGHT_AREA:
 				scene_has_area_shadows = true;
@@ -664,16 +666,16 @@ uint32_t LightStorage::_few_lights_option(FewLightCount &r_count) {
 	return r_count.compiled > MAX_FEW_LIGHTS ? 0 : r_count.compiled + 1;
 }
 
-bool LightStorage::has_only_plain_positional_lights() {
+bool LightStorage::_scene_wide_option(SceneWideOption &r_option) {
 	_update_positional_shadow_types();
 	const uint64_t now = OS::get_singleton()->get_ticks_msec();
-	if (!scene_has_only_plain_lights) {
-		plain_lights_compiled = false;
-		plain_lights_last_refused_msec = now;
-	} else if (now - plain_lights_last_refused_msec > FEW_LIGHTS_FALL_MSEC) {
-		plain_lights_compiled = true;
+	if (!r_option.in_scene) {
+		r_option.compiled = false;
+		r_option.last_refused_msec = now;
+	} else if (now - r_option.last_refused_msec > FEW_LIGHTS_FALL_MSEC) {
+		r_option.compiled = true;
 	}
-	return plain_lights_compiled;
+	return r_option.compiled;
 }
 
 void LightStorage::light_instance_set_transform(RID p_light_instance, const Transform3D &p_transform) {
