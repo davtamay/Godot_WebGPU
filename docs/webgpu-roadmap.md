@@ -27,7 +27,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 | 0 | Scoreboard and Safari test | Small | - | Not started |
 | 1 | One-command shipping | Medium | - | Parts exist |
 | 2 | Run-time shader fallback | Medium to large | - | Works, on by default; 1.9 s for a first missing shader in a busy scene on the S25 (limit 3 s); a workflow releases the module |
-| 3 | Persistent instance data | Medium to large | 0 | Not started |
+| 3 | Persistent instance data | Medium to large | 0 | Started: draws reuse their push constants (509). The instance records are next |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
 | 6 | Space warp headset check | Small | headset | Code in patch 289 |
@@ -133,6 +133,13 @@ every frame. The driver then compares it with the last upload (124, 192). Give
 each instance surface a permanent slot and write it only when it changes. Render
 lists then hold 4-byte slot indices, so a new sort order moves 4 bytes per
 element rather than 176.
+
+**Two parts.** 30 to 60% of the uploads were not instance records but push constants:
+of 3.6 MB a frame with 4,000 moving objects in Forward+, 2.2 MB. Patch 509 removes
+those in the driver alone. What is left is the records, 1.7 MB in Mobile and
+1.4 MB in Forward+. A single record per surface would not do, because fade,
+lightmap and light indices depend on the view: split it into a permanent part
+(transforms, bounds, UV scale) and a small one for each list.
 
 **Evidence.** The patch-stack document credits PlayCanvas's version (#9614) with
 23 to 44% less CPU time. It has not been reproduced here.

@@ -533,8 +533,8 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	if (!use_pass_elide) {
 		print_line("WebGPU: load-only render passes open at begin, drawing or not (?nopasselide).");
 	}
-	use_push_constant_diff = godot_js_webgpu_use_push_constant_diff() != 0;
-	if (!use_push_constant_diff) {
+	if (godot_js_webgpu_use_push_constant_diff() == 0) {
+		push_constant_slots.set_upload_all(true);
 		print_line("WebGPU: every push-constant slot is uploaded each frame (?nopcdiff).");
 	}
 	use_readback_mirror = godot_js_webgpu_use_readback_mirror() != 0;
@@ -627,11 +627,11 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 			wgpu_buffers.push_back(cb_info->command_buffer);
 		}
 		_flush_pending_shadow_writes();
-		for (uint32_t i = 0; i < push_constant_dirty_spans.size(); i += 2) {
-			const uint32_t begin = push_constant_dirty_spans[i];
-			_counted_write_buffer(push_constant_buffer, begin, push_constant_shadow + begin, push_constant_dirty_spans[i + 1] - begin);
+		const LocalVector<uint32_t> &push_constant_spans = push_constant_slots.take_dirty_spans();
+		for (uint32_t i = 0; i < push_constant_spans.size(); i += 2) {
+			const uint32_t begin = push_constant_spans[i];
+			_counted_write_buffer(push_constant_buffer, begin, push_constant_slots.get_shadow() + begin, push_constant_spans[i + 1] - begin);
 		}
-		push_constant_dirty_spans.clear();
 		// Persistent-map writes have no flush on coherent-memory platforms;
 		// push dirty slices before their commands execute.
 		for (BufferInfo *dynamic_buffer : dynamic_buffers_all) {
@@ -1264,6 +1264,7 @@ void RenderingDeviceDriverWebGPU::command_begin_render_pass(CommandBufferID p_cm
 	}
 	cb_info->render_records.clear();
 	cb_info->render_draw_params.clear();
+	_push_constants_clear_capture(cb_info);
 	cb_info->render_pass_info = pass;
 	cb_info->render_framebuffer = framebuffer;
 }
@@ -1286,9 +1287,11 @@ void RenderingDeviceDriverWebGPU::_render_pass_flush_records(CommandBufferInfo *
 	// Pass-encoder-only state (viewport/scissor/blend constant) arrived
 	// after draw-side commands: bundles cannot express it, so the capture is
 	// encoded directly and bundling ends for this pass.
+	_push_constants_share(p_cb_info);
 	_replay_render_records(p_cb_info, p_cb_info->render_pass_encoder, nullptr);
 	p_cb_info->render_records.clear();
 	p_cb_info->render_draw_params.clear();
+	_push_constants_clear_capture(p_cb_info);
 	p_cb_info->render_bundleable = false;
 }
 
@@ -1510,7 +1513,11 @@ void RenderingDeviceDriverWebGPU::_replay_render_records(const CommandBufferInfo
 	// baking them into the bundle - a later parameter change is then a queue
 	// write, not a bundle rebuild.
 	uint32_t draw_slot = 0;
+	bool push_constants_lost = false;
 	for (const RenderCommandRecord &rec : p_cb_info->render_records) {
+		if (unlikely(push_constants_lost) && rec.type >= RenderCommandRecord::TYPE_DRAW) {
+			continue; // See command_bind_push_constants.
+		}
 		switch (rec.type) {
 			case RenderCommandRecord::TYPE_SET_PIPELINE: {
 				if (p_bundle_encoder != nullptr) {
@@ -1521,6 +1528,17 @@ void RenderingDeviceDriverWebGPU::_replay_render_records(const CommandBufferInfo
 			} break;
 			case RenderCommandRecord::TYPE_SET_BIND_GROUP: {
 				const uint32_t *offsets = rec.set_bind_group.offset_count == 0 ? nullptr : rec.set_bind_group.offsets;
+				uint32_t push_offsets[9];
+				if (rec.set_bind_group.has_push_index) {
+					const uint32_t last = rec.set_bind_group.offset_count - 1;
+					memcpy(push_offsets, offsets, last * sizeof(uint32_t));
+					push_offsets[last] = p_cb_info->render_push_offsets[offsets[last]];
+					push_constants_lost = push_offsets[last] == PushConstantSlotsWebGPU::NO_SLOT;
+					if (unlikely(push_constants_lost)) {
+						break;
+					}
+					offsets = push_offsets;
+				}
 				if (p_bundle_encoder != nullptr) {
 					wgpuRenderBundleEncoderSetBindGroup(p_bundle_encoder, rec.set_bind_group.index, rec.set_bind_group.group, rec.set_bind_group.offset_count, offsets);
 				} else {
@@ -1610,6 +1628,7 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 		cb_info->render_bundleable = false;
 		cb_info->render_records.clear();
 		cb_info->render_draw_params.clear();
+		_push_constants_clear_capture(cb_info);
 		cb_info->render_pass_info = nullptr;
 		cb_info->render_framebuffer = nullptr;
 		return;
@@ -1618,73 +1637,121 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 		FramebufferInfo *framebuffer = cb_info->render_framebuffer;
 		const uint64_t record_bytes = (uint64_t)cb_info->render_records.size() * sizeof(RenderCommandRecord);
 		const uint64_t param_bytes = (uint64_t)cb_info->render_draw_params.size() * sizeof(DrawParams);
-		BundleCacheEntry *hit = nullptr;
-		bool cache_hit = false;
-		uint64_t stream_hash = 0;
-		if (use_bundle_fastpath) {
-			// Identity fast path: an exact compare against each cached entry's
-			// record stream (_first_difference, as memcmp is a byte loop in
-			// this build). Mismatches exit at the first differing block
-			// (usually a dynamic offset in the first bind-group record), and a
-			// match needs no hashing at all.
-			for (uint32_t slot = 0; slot < bundle_slot_count; slot++) {
-				BundleCacheEntry &entry = framebuffer->bundle_cache[slot];
-				if (entry.bundle != nullptr && entry.epoch == resource_epoch &&
-						entry.records.size() == cb_info->render_records.size() &&
-						_first_difference((const uint8_t *)entry.records.ptr(), (const uint8_t *)cb_info->render_records.ptr(), record_bytes) >= record_bytes) {
-					hit = &entry;
-					perf.bundle_fastpath_hits++;
-					break;
-				}
+		const auto hash_stream = [&]() {
+			uint64_t hash = _fnv1a64_append(0xcbf29ce484222325ULL, cb_info->render_records.ptr(), record_bytes);
+			if (!use_indirect_params) {
+				// Bundles draw with literal parameters, so each set of them is
+				// a stream of its own.
+				hash = _fnv1a64_append(hash, cb_info->render_draw_params.ptr(), param_bytes);
 			}
-		}
-		if (hit == nullptr) {
-			stream_hash = _fnv1a64_append(0xcbf29ce484222325ULL, cb_info->render_records.ptr(), record_bytes);
-			for (uint32_t slot = 0; slot < bundle_slot_count; slot++) {
-				BundleCacheEntry &entry = framebuffer->bundle_cache[slot];
-				if (entry.bundle != nullptr && entry.hash == stream_hash && entry.epoch == resource_epoch) {
-					hit = &entry;
-					perf.bundle_hash_hits++;
-					break;
-				}
-			}
-		}
+			return hash;
+		};
+		uint64_t stream_hash = use_bundle_fastpath ? 0 : hash_stream();
 		WGPURenderBundle bundle = nullptr;
-		if (hit != nullptr) {
-			// Records match; reconcile the draw parameters (excluded from both
-			// the identity compare and the hash by construction).
-			bool usable = hit->params.size() == cb_info->render_draw_params.size();
-			if (usable && param_bytes > 0 && _first_difference((const uint8_t *)hit->params.ptr(), (const uint8_t *)cb_info->render_draw_params.ptr(), param_bytes) < param_bytes) {
-				if (hit->params_baked || hit->last_param_frame == present_count) {
-					// Literal-draw bundle, or this entry already executed this
-					// frame with other parameters (queue writes land before the
-					// whole submit): the capture must encode directly.
-					usable = false;
-				} else {
-					_counted_write_buffer(hit->params_buffer, 0, cb_info->render_draw_params.ptr(), param_bytes);
-					memcpy(hit->params.ptr(), cb_info->render_draw_params.ptr(), param_bytes);
-					perf.indirect_param_writes++;
+		bool matched = false;
+		BundleCacheEntry *replaced = nullptr;
+		bool give_push_slots = false;
+		// Several entries can match: passes that repeat in a frame with other
+		// parameters or push constants, like shadow cascades with the same
+		// objects, need one each.
+		for (uint32_t slot = 0; slot < bundle_slot_count && bundle == nullptr; slot++) {
+			BundleCacheEntry &entry = framebuffer->bundle_cache[slot];
+			if (entry.bundle == nullptr || entry.epoch != resource_epoch) {
+				continue;
+			}
+			if (use_bundle_fastpath) {
+				// Identity fast path: an exact compare against each cached
+				// entry's record stream (_first_difference, as memcmp is a byte
+				// loop in this build). Mismatches exit at the first differing
+				// block, and a match needs no hashing at all.
+				if (entry.records.size() != cb_info->render_records.size() ||
+						_first_difference((const uint8_t *)entry.records.ptr(), (const uint8_t *)cb_info->render_records.ptr(), record_bytes) < record_bytes) {
+					continue;
+				}
+			} else if (entry.hash != stream_hash) {
+				continue;
+			}
+			// Records match; reconcile the draw parameters and push constants
+			// (excluded from the identity by construction).
+			const bool drawn_this_frame = entry.last_param_frame == present_count;
+			const bool same_params = param_bytes == 0 || _first_difference((const uint8_t *)entry.params.ptr(), (const uint8_t *)cb_info->render_draw_params.ptr(), param_bytes) >= param_bytes;
+			if (!same_params && !use_indirect_params) {
+				continue;
+			}
+			matched = true;
+			stream_hash = entry.hash;
+			if (!same_params && (entry.params_baked || drawn_this_frame)) {
+				// Literal-draw bundle, or this entry already executed this
+				// frame with other parameters (queue writes land before the
+				// whole submit): it cannot draw these.
+				give_push_slots = give_push_slots || !entry.params_baked;
+				continue;
+			}
+			const PushConstantSlotsWebGPU::Reuse reuse = _push_constants_reuse_bundle(cb_info, entry);
+			if (reuse != PushConstantSlotsWebGPU::REUSE_OK) {
+				// Build one with slots where the constants can change, in place
+				// of this one unless it is needed for another pass.
+				give_push_slots = true;
+				if (reuse == PushConstantSlotsWebGPU::REUSE_NOT_OWNED && !drawn_this_frame) {
+					replaced = &entry;
+				}
+				continue;
+			}
+			if (!same_params) {
+				_counted_write_buffer(entry.params_buffer, 0, cb_info->render_draw_params.ptr(), param_bytes);
+				memcpy(entry.params.ptr(), cb_info->render_draw_params.ptr(), param_bytes);
+				perf.indirect_param_writes++;
+			}
+			bundle = entry.bundle;
+			entry.last_param_frame = present_count;
+			if (use_bundle_fastpath) {
+				perf.bundle_fastpath_hits++;
+			} else {
+				perf.bundle_hash_hits++;
+			}
+		}
+		if (bundle == nullptr && (!matched || give_push_slots)) {
+			if (!matched && use_bundle_fastpath) {
+				stream_hash = hash_stream();
+			}
+			const bool give_in_place = replaced != nullptr;
+			if (!give_in_place) {
+				// The entry not drawn for the longest time.
+				replaced = &framebuffer->bundle_cache[0];
+				for (uint32_t slot = 0; slot < bundle_slot_count; slot++) {
+					BundleCacheEntry &entry = framebuffer->bundle_cache[slot];
+					if (entry.bundle == nullptr || entry.epoch != resource_epoch) {
+						replaced = &entry;
+						break;
+					}
+					if (entry.last_param_frame < replaced->last_param_frame) {
+						replaced = &entry;
+					}
 				}
 			}
-			if (usable) {
-				bundle = hit->bundle;
-				hit->last_param_frame = present_count;
-				cache_hit = true;
-			}
-		} else {
 			// Build a bundle only for a stream seen before: a first sighting
 			// encodes directly and just notes the hash, so passes that never
 			// repeat (one-off passes, structure churn) cost nothing beyond
-			// the capture itself.
-			bool build_bundle = false;
-			for (uint32_t slot = 0; slot < bundle_slot_count; slot++) {
-				const uint64_t recent = framebuffer->recent_hashes[slot];
-				if (recent == stream_hash) {
-					build_bundle = true;
-					break;
+			// the capture itself. A stream that matched has been seen, but with
+			// more passes alike than entries it would push out one that is
+			// needed again, every frame.
+			constexpr uint64_t IDLE_FRAMES = 8;
+			bool build_bundle = matched && (replaced->bundle == nullptr || replaced->epoch != resource_epoch || give_in_place || present_count - replaced->last_param_frame >= IDLE_FRAMES);
+			if (!matched) {
+				const uint32_t push_hash = hash_murmur3_buffer(cb_info->render_push_words.ptr(), cb_info->render_push_words.size() * sizeof(uint32_t));
+				for (uint32_t slot = 0; slot < bundle_slot_count; slot++) {
+					if (framebuffer->recent_hashes[slot] == stream_hash) {
+						build_bundle = true;
+						give_push_slots = framebuffer->recent_push_hashes[slot] != push_hash;
+						framebuffer->recent_push_hashes[slot] = push_hash;
+						break;
+					}
+				}
+				if (!build_bundle) {
+					framebuffer->recent_push_hashes[framebuffer->recent_hash_next] = push_hash;
 				}
 			}
-			if (!build_bundle) {
+			if (!build_bundle && !matched) {
 				framebuffer->recent_hashes[framebuffer->recent_hash_next] = stream_hash;
 				framebuffer->recent_hash_next = (framebuffer->recent_hash_next + 1) % bundle_slot_count;
 			}
@@ -1731,7 +1798,18 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 				}
 				bundle_desc.colorFormatCount = color_format_count;
 				bundle_desc.colorFormats = color_formats;
-				WGPURenderBundleEncoder bundle_encoder = wgpuDeviceCreateRenderBundleEncoder(device, &bundle_desc);
+				for (BundleCacheEntry &entry : framebuffer->bundle_cache) {
+					if (entry.epoch != resource_epoch) {
+						// Never replayed again.
+						push_constant_slots.release_owned(entry.push_owner, entry.push_offsets);
+						entry.push_offsets.clear();
+					}
+				}
+				const uint32_t push_owner = give_push_slots ? push_constant_slots.create_owner() : 0;
+				WGPURenderBundleEncoder bundle_encoder = nullptr;
+				if (_push_constants_give_to_bundle(cb_info, push_owner)) {
+					bundle_encoder = wgpuDeviceCreateRenderBundleEncoder(device, &bundle_desc);
+				}
 				if (bundle_encoder != nullptr) {
 					_replay_render_records(cb_info, nullptr, bundle_encoder, indirect_ok ? params_buffer : nullptr);
 					bundle = wgpuRenderBundleEncoderFinish(bundle_encoder, nullptr);
@@ -1739,14 +1817,16 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 				}
 				if (bundle != nullptr) {
 					perf.bundle_builds++;
-					BundleCacheEntry &evict = framebuffer->bundle_cache[framebuffer->bundle_cache_evict];
-					framebuffer->bundle_cache_evict = (framebuffer->bundle_cache_evict + 1) % bundle_slot_count;
+					BundleCacheEntry &evict = *replaced;
 					if (evict.bundle != nullptr) {
 						wgpuRenderBundleRelease(evict.bundle);
 					}
 					if (evict.params_buffer != nullptr) {
 						wgpuBufferRelease(evict.params_buffer);
 					}
+					push_constant_slots.release_owned(evict.push_owner, evict.push_offsets);
+					evict.push_owner = push_owner;
+					evict.push_offsets = cb_info->render_push_offsets;
 					evict.hash = stream_hash;
 					evict.epoch = resource_epoch;
 					evict.bundle = bundle;
@@ -1761,8 +1841,11 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 					if (param_bytes > 0) {
 						memcpy(evict.params.ptr(), cb_info->render_draw_params.ptr(), param_bytes);
 					}
-				} else if (params_buffer != nullptr) {
-					wgpuBufferRelease(params_buffer);
+				} else {
+					push_constant_slots.release_owned(push_owner, cb_info->render_push_offsets);
+					if (params_buffer != nullptr) {
+						wgpuBufferRelease(params_buffer);
+					}
 				}
 			}
 		}
@@ -1771,7 +1854,9 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 			// goes direct for a few seconds, then is measured again.
 			FramebufferInfo::CapturePosition &position = framebuffer->capture_positions[cb_info->render_capture_position];
 			position.captures++;
-			if (cache_hit) {
+			if (matched && bundle != nullptr) {
+				// Also when it was just built once more for its push constants:
+				// the stream does repeat.
 				position.hits++;
 			}
 			if (position.captures >= 32) {
@@ -1790,6 +1875,7 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 			// unusable parameter mismatch): encode the capture directly - the
 			// cost of the old path.
 			perf.bundle_direct++;
+			_push_constants_share(cb_info);
 			_replay_render_records(cb_info, cb_info->render_pass_encoder, nullptr);
 		}
 	}
@@ -1807,6 +1893,7 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 	cb_info->render_bundleable = false;
 	cb_info->render_records.clear();
 	cb_info->render_draw_params.clear();
+	_push_constants_clear_capture(cb_info);
 	cb_info->render_pass_info = nullptr;
 	cb_info->render_framebuffer = nullptr;
 }
@@ -5581,6 +5668,7 @@ void RenderingDeviceDriverWebGPU::framebuffer_free(FramebufferID p_framebuffer) 
 	WEBGPU_MAIN_THREAD_GUARD(framebuffer_free(p_framebuffer));
 	FramebufferInfo *framebuffer = (FramebufferInfo *)p_framebuffer.id;
 	for (BundleCacheEntry &entry : framebuffer->bundle_cache) {
+		push_constant_slots.release_owned(entry.push_owner, entry.push_offsets);
 		if (entry.bundle != nullptr) {
 			wgpuRenderBundleRelease(entry.bundle);
 		}
@@ -5985,48 +6073,96 @@ void RenderingDeviceDriverWebGPU::command_bind_push_constants(CommandBufferID p_
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	const uint32_t data_size = p_data.size() * sizeof(uint32_t);
 	ERR_FAIL_COND(data_size > PUSH_CONSTANT_SLOT_SIZE);
-	// Wrapping mid-frame would corrupt earlier draws; skip the draws that
-	// need these constants instead (see _push_constants_lost) and ask
-	// begin_segment to grow the ring for the next frame. Reported once per
-	// frame (a big scene can overflow by hundreds of draws - per-draw spam
-	// would bury the console) and only at the cap: below it the next frame
-	// simply has room.
-	if (unlikely(push_constant_used + PUSH_CONSTANT_SLOT_SIZE > push_constant_capacity)) {
-		push_constant_grow_pending = true;
-		cb_info->push_constant_lost = true;
-		if (!push_constant_overflow_reported && push_constant_capacity >= PUSH_CONSTANT_RING_MAX_SIZE) {
-			push_constant_overflow_reported = true;
-			ERR_PRINT(vformat("Push constant ring buffer exhausted for this frame (%d slots, the maximum); draws beyond the ring are dropped.", push_constant_capacity / PUSH_CONSTANT_SLOT_SIZE));
+	cb_info->push_constant_dirty = true;
+	if (cb_info->render_pass_encoder != nullptr && cb_info->render_bundleable) {
+		LocalVector<uint32_t> &words = cb_info->render_push_words;
+		LocalVector<uint32_t> &starts = cb_info->render_push_starts;
+		if (starts.is_empty() || cb_info->render_push_recorded) {
+			starts.push_back(words.size());
+			cb_info->render_push_recorded = false;
+		} else {
+			// Nothing drew with the last one. Its index would only move the
+			// others, and a bundle would not be recognized.
+			words.resize(starts[starts.size() - 1]);
 		}
+		const uint32_t start = words.size();
+		words.resize(start + p_data.size());
+		memcpy(words.ptr() + start, p_data.ptr(), data_size);
+		cb_info->push_constant_lost = false;
 		return;
 	}
-	uint32_t *slot = (uint32_t *)(push_constant_shadow + push_constant_used);
-	bool changed = !use_push_constant_diff;
-	for (uint32_t i = 0; i < p_data.size() && !changed; i++) {
-		changed = slot[i] != p_data[i];
+	const uint32_t offset = push_constant_slots.push(p_data.ptr(), p_data.size());
+	// Taking a slot of this frame would corrupt earlier draws; skip the draws that
+	// need these constants instead (see _push_constants_lost).
+	cb_info->push_constant_lost = offset == PushConstantSlotsWebGPU::NO_SLOT;
+	if (unlikely(cb_info->push_constant_lost)) {
+		_push_constants_overflowed();
+		return;
 	}
-	if (changed) {
-		memcpy(slot, p_data.ptr(), data_size);
-		_push_constant_mark_dirty(push_constant_used, data_size);
-	}
-	cb_info->push_constant_offset = push_constant_used;
-	cb_info->push_constant_lost = false;
-	push_constant_used += PUSH_CONSTANT_SLOT_SIZE;
-	cb_info->push_constant_dirty = true;
+	cb_info->push_constant_offset = offset;
 }
 
-void RenderingDeviceDriverWebGPU::_push_constant_mark_dirty(uint32_t p_offset, uint32_t p_size) {
-	// Slots are taken in increasing order within a frame, so only the last
-	// span can absorb this one. A gap of a few slots is cheaper to upload
-	// than another writeBuffer call.
-	const uint32_t end = p_offset + p_size;
-	const uint32_t count = push_constant_dirty_spans.size();
-	if (count > 0 && p_offset <= push_constant_dirty_spans[count - 1] + 4 * PUSH_CONSTANT_SLOT_SIZE) {
-		push_constant_dirty_spans[count - 1] = MAX(push_constant_dirty_spans[count - 1], end);
-		return;
+void RenderingDeviceDriverWebGPU::_push_constants_overflowed() {
+	// begin_segment grows the ring for the next frame. Reported once per frame
+	// (a big scene can overflow by hundreds of draws - per-draw spam would bury
+	// the console) and only at the cap: below it the next frame simply has room.
+	push_constant_grow_pending = true;
+	if (!push_constant_overflow_reported && push_constant_slots.get_slot_count() * PUSH_CONSTANT_SLOT_SIZE >= PUSH_CONSTANT_RING_MAX_SIZE) {
+		push_constant_overflow_reported = true;
+		ERR_PRINT(vformat("Push constant ring buffer exhausted for this frame (%d slots, the maximum); draws beyond the ring are dropped.", push_constant_slots.get_slot_count()));
 	}
-	push_constant_dirty_spans.push_back(p_offset);
-	push_constant_dirty_spans.push_back(end);
+}
+
+void RenderingDeviceDriverWebGPU::_push_constants_clear_capture(CommandBufferInfo *p_cb_info) {
+	p_cb_info->render_push_words.clear();
+	p_cb_info->render_push_starts.clear();
+	p_cb_info->render_push_offsets.clear();
+	p_cb_info->render_push_recorded = false;
+}
+
+void RenderingDeviceDriverWebGPU::_push_constants_share(CommandBufferInfo *p_cb_info) {
+	const LocalVector<uint32_t> &starts = p_cb_info->render_push_starts;
+	p_cb_info->render_push_offsets.resize(starts.size());
+	for (uint32_t i = 0; i < starts.size(); i++) {
+		const uint32_t end = i + 1 < starts.size() ? starts[i + 1] : p_cb_info->render_push_words.size();
+		const uint32_t offset = push_constant_slots.push(p_cb_info->render_push_words.ptr() + starts[i], end - starts[i]);
+		p_cb_info->render_push_offsets[i] = offset;
+		// A capture can end between a push and its draw.
+		p_cb_info->push_constant_offset = offset;
+		p_cb_info->push_constant_lost = offset == PushConstantSlotsWebGPU::NO_SLOT;
+		if (unlikely(p_cb_info->push_constant_lost)) {
+			_push_constants_overflowed();
+		}
+	}
+}
+
+bool RenderingDeviceDriverWebGPU::_push_constants_give_to_bundle(CommandBufferInfo *p_cb_info, uint32_t p_owner) {
+	const LocalVector<uint32_t> &starts = p_cb_info->render_push_starts;
+	p_cb_info->render_push_offsets.clear();
+	const uint32_t count = starts.size() - (starts.is_empty() || p_cb_info->render_push_recorded ? 0 : 1);
+	for (uint32_t i = 0; i < count; i++) {
+		const uint32_t end = i + 1 < starts.size() ? starts[i + 1] : p_cb_info->render_push_words.size();
+		const uint32_t *words = p_cb_info->render_push_words.ptr() + starts[i];
+		const uint32_t offset = p_owner == 0 ? push_constant_slots.push(words, end - starts[i]) : push_constant_slots.push_owned(p_owner, words, end - starts[i]);
+		if (unlikely(offset == PushConstantSlotsWebGPU::NO_SLOT)) {
+			return false;
+		}
+		p_cb_info->render_push_offsets.push_back(offset);
+	}
+	return true;
+}
+
+PushConstantSlotsWebGPU::Reuse RenderingDeviceDriverWebGPU::_push_constants_reuse_bundle(const CommandBufferInfo *p_cb_info, const BundleCacheEntry &p_entry) {
+	// Equal records name the same pushes, so there are as many as offsets.
+	const LocalVector<uint32_t> &starts = p_cb_info->render_push_starts;
+	for (uint32_t i = 0; i < p_entry.push_offsets.size(); i++) {
+		const uint32_t end = i + 1 < starts.size() ? starts[i + 1] : p_cb_info->render_push_words.size();
+		const PushConstantSlotsWebGPU::Reuse reuse = push_constant_slots.reuse(p_entry.push_owner, p_entry.push_offsets[i], p_cb_info->render_push_words.ptr() + starts[i], end - starts[i]);
+		if (reuse != PushConstantSlotsWebGPU::REUSE_OK) {
+			return reuse;
+		}
+	}
+	return PushConstantSlotsWebGPU::REUSE_OK;
 }
 
 void RenderingDeviceDriverWebGPU::_flush_bind_groups(CommandBufferInfo *p_cb_info) {
@@ -6126,6 +6262,11 @@ void RenderingDeviceDriverWebGPU::_flush_bind_groups(CommandBufferInfo *p_cb_inf
 				rec.set_bind_group.index = i;
 				rec.set_bind_group.group = bind_group;
 				rec.set_bind_group.offset_count = offset_count;
+				if (wants_push_constant && !p_cb_info->render_push_starts.is_empty()) {
+					offsets[offset_count - 1] = p_cb_info->render_push_starts.size() - 1;
+					rec.set_bind_group.has_push_index = 1;
+					p_cb_info->render_push_recorded = true;
+				}
 				for (uint32_t j = 0; j < offset_count; j++) {
 					rec.set_bind_group.offsets[j] = offsets[j];
 				}
@@ -8434,12 +8575,7 @@ bool RenderingDeviceDriverWebGPU::_push_constant_ring_allocate(uint32_t p_capaci
 		wgpuBufferRelease(push_constant_buffer);
 	}
 	push_constant_buffer = buffer;
-	push_constant_shadow = (uint8_t *)memrealloc(push_constant_shadow, p_capacity);
-	// A new buffer starts zeroed; the shadow must match it for slots to be
-	// compared against what the GPU holds.
-	memset(push_constant_shadow, 0, p_capacity);
-	push_constant_dirty_spans.clear();
-	push_constant_capacity = p_capacity;
+	push_constant_slots.reset(p_capacity);
 	return true;
 }
 
@@ -8466,13 +8602,14 @@ bool RenderingDeviceDriverWebGPU::_push_constants_lost(const CommandBufferInfo *
 void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t p_frames_drawn) {
 	// Grow before a frame can overflow: a sudden jump in draws (SDFGI's first
 	// full update re-renders every object into its cascades) would otherwise
-	// skip that frame's draws. Half full is the signal to double.
-	if (push_constant_used * 2u > push_constant_capacity) {
+	// skip that frame's draws. Half full is the signal to double, and so is a
+	// bundle that had to give up slots it may still need.
+	if (push_constant_slots.is_crowded()) {
 		push_constant_grow_pending = true;
 	}
 	// Safe to recycle every frame: wgpuQueueWriteBuffer copies the data at
 	// call time, so previously submitted frames keep the values they saw.
-	push_constant_used = 0;
+	push_constant_slots.begin_frame();
 	push_constant_overflow_reported = false;
 	segment_count++;
 	{
@@ -8503,6 +8640,7 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
 	_resolve_timestamp_pools();
 	if (unlikely(push_constant_grow_pending)) {
 		push_constant_grow_pending = false;
+		const uint32_t push_constant_capacity = push_constant_slots.get_slot_count() * PUSH_CONSTANT_SLOT_SIZE;
 		if (push_constant_capacity < PUSH_CONSTANT_RING_MAX_SIZE) {
 			// Between frames nothing is bound, so the ring can be replaced
 			// wholesale: a new generation retires every bind group and render

@@ -733,6 +733,8 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 505 | A sky, fog, particle or 2D shader that arrives at run time waits until no pipeline compiles in the background. Its own pipelines compile synchronously, and both at once can lose the device on Adreno 830 |
 | 506 | `[shared]` Shaders that arrive at run time take less of a frame: about 2 ms of work per frame, at least one step, and the reserved words of WGSL are renamed in one pass instead of 25 searches |
 | 507 | `[shared]` A sky whose shader is still being compiled shows the sky before it, and keeps its light, instead of turning the scene black |
+| 508 | A test for a sky and a multimesh that change while their pipelines compile |
+| 509 | Draws that push the same constants share a slot of the push-constant buffer, found by its contents. Slots went by place, so one object more in a shadow moved every later draw to other values and all were uploaded again: 1.0 MB a frame in Mobile and 2.2 MB in Forward+ with 4,000 moving objects, now next to none. A cached bundle no longer depends on where its constants were: like its draw parameters (123) they are left out of what identifies it. When they change it gets slots of its own, which are then written in place |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
