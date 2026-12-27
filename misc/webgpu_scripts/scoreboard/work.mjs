@@ -293,11 +293,8 @@ if (options.update && !failures.length) {
 } else if (!options.update) {
 	const all = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
 	const ran = new Set(results.map((r) => r.name));
-	const { worse, better, unstable } = compareWork(Object.fromEntries(Object.entries(all).filter(([name]) => !options.only || ran.has(name))), current);
+	const { worse, better } = compareWork(Object.fromEntries(Object.entries(all).filter(([name]) => !options.only || ran.has(name))), current);
 	failures.push(...worse);
-	if (unstable.length) {
-		console.log(`\nNot judged, as it differs from run to run (see compare-work.mjs):\n  ${unstable.join('\n  ')}`);
-	}
 	if (better.length) {
 		console.log(`\nLess work than the baseline. Record it with --update:\n  ${better.join('\n  ')}`);
 	}

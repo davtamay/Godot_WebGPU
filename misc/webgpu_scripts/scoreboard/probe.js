@@ -50,6 +50,9 @@
 		quietRounds = quiet ? quietRounds + 1 : 0;
 		return quietRounds >= QUIET_ROUNDS;
 	};
+	board.unsettle = () => {
+		quietRounds = 0;
+	};
 	board.begin = (info) => {
 		Object.assign(board.info, info);
 		work = zero();
