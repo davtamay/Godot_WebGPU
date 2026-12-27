@@ -73,6 +73,21 @@ Per frame, patch 487 against PlayCanvas 2.25.0.
   frame in Mobile and 3.3 MB in Forward+; PlayCanvas uploads 115 KB. This is what
   persistent instance data (roadmap item 3) is for.
 
+Patch 509 lets draws reuse their push constants. Uploads per frame at 4,000
+objects:
+
+| Scene | Mobile | Forward+ |
+|---|---|---|
+| Shared, still | 2.46 to 1.73 MB | 1.39 to 1.40 MB |
+| Unique, still | 2.45 to 1.72 MB | 3.32 to 1.88 MB |
+| Unique, moving | 2.72 to 1.74 MB | 3.58 to 1.39 MB |
+
+Its baseline has 6 to 14% more calls for the Forward+ scenes with unique
+materials that stand still. The four frames that count are the first with new
+views, and there a bundle is built once more to get slots of its own. Over 40
+frames, 4,000 objects need the same calls as before, and 500 objects 2 to 3%
+fewer once the bundles have settled (after about 300 frames).
+
 ## What made the counts wrong at first
 
 - **A camera that repeats its views.** Everything was in the bundle cache, and

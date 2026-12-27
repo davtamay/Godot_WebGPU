@@ -14,6 +14,7 @@ invalidate = source[source.index('void RenderingDeviceDriverWebGPU::_invalidate_
 fixture = r'''
 #include <cassert>
 #include <cstdint>
+#include <cstring>
 #include <set>
 #include <vector>
 using WGPUBuffer = void *;
@@ -32,9 +33,11 @@ template<class... A> void wgpuRenderBundleEncoderDraw(A...) {}
 template<class... A> void wgpuRenderBundleEncoderDrawIndexed(A...) {}
 template<class... A> void wgpuRenderBundleEncoderDrawIndirect(A...) {}
 template<class... A> void wgpuRenderBundleEncoderDrawIndexedIndirect(A...) {}
+#define unlikely(x) (x)
+struct PushConstantSlotsWebGPU { static constexpr uint32_t NO_SLOT = UINT32_MAX; };
 struct RenderingDeviceDriverWebGPU {
 '''+records+r'''
-    struct CommandBufferInfo { std::vector<RenderCommandRecord> render_records; std::vector<DrawParams> render_draw_params; };
+    struct CommandBufferInfo { std::vector<RenderCommandRecord> render_records; std::vector<DrawParams> render_draw_params; std::vector<uint32_t> render_push_offsets; };
     HashSet<WGPUBuffer> bundle_buffer_references;
     uint64_t resource_epoch = 0;
     struct { uint32_t bundle_buffer_invalidations=0, bundle_buffer_unreferenced_frees=0; } perf;

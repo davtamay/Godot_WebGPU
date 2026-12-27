@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "push_constant_slots_webgpu.h"
 #include "rendering_context_driver_webgpu.h"
 #include "rendering_shader_container_webgpu.h"
 
@@ -237,9 +238,9 @@ private:
 	};
 
 	static const uint32_t MAX_BIND_GROUPS = 4;
-	static const uint32_t PUSH_CONSTANT_SLOT_SIZE = 256; // Matches the dynamic offset alignment limit.
-	// One slot per push-constant-carrying draw, so the ring bounds the frame's
-	// draw count. It starts at 1 MiB = 4096 slots and doubles on the frame
+	static const uint32_t PUSH_CONSTANT_SLOT_SIZE = PushConstantSlotsWebGPU::SLOT_SIZE;
+	// One slot for each different set of push constants, so the ring bounds how
+	// many a frame can use. It starts at 1 MiB = 4096 slots and doubles on the frame
 	// after an overflow (see begin_segment) up to the maximum below.
 	static const uint32_t PUSH_CONSTANT_RING_SIZE = 1024 * 1024;
 	static const uint32_t PUSH_CONSTANT_RING_MAX_SIZE = 32 * 1024 * 1024; // 131072 slots.
@@ -255,6 +256,8 @@ private:
 	// STRUCTURE only, so a pass whose counts change every frame (particles,
 	// batched canvas items) still matches its cached bundle, and the bundle
 	// reads the fresh parameters through an indirect-args buffer.
+	// Push constants are left out the same way: their dynamic offset, the last
+	// one of a bind group, is the index of the push (see render_push_starts).
 	struct RenderCommandRecord {
 		enum Type : uint32_t {
 			TYPE_SET_PIPELINE,
@@ -273,7 +276,8 @@ private:
 			} set_pipeline;
 			struct {
 				uint32_t index;
-				uint32_t offset_count;
+				uint16_t offset_count;
+				uint16_t has_push_index; // The last offset is one.
 				WGPUBindGroup group;
 				uint32_t offsets[9];
 			} set_bind_group;
@@ -332,6 +336,13 @@ private:
 		bool render_bundleable = false;
 		LocalVector<RenderCommandRecord> render_records;
 		LocalVector<DrawParams> render_draw_params;
+		// The push constants of the capture, one after the other, and where each
+		// begins. They get their slots when it ends: only then is it known
+		// whether a bundle wants them in its own.
+		LocalVector<uint32_t> render_push_words;
+		LocalVector<uint32_t> render_push_starts;
+		LocalVector<uint32_t> render_push_offsets; // The slots, once they have them.
+		bool render_push_recorded = false; // A record names the last one.
 		RenderPassInfo *render_pass_info = nullptr;
 		FramebufferInfo *render_framebuffer = nullptr;
 		uint32_t render_capture_position = 0;
@@ -499,6 +510,10 @@ private:
 		// parameters: queue writes land before the whole submit, so the second
 		// execution must not retarget the first's arguments.
 		uint64_t last_param_frame = 0;
+		// The slots the bundle reads its push constants from. They are shared
+		// (owner 0) unless the constants are known to change.
+		uint32_t push_owner = 0;
+		LocalVector<uint32_t> push_offsets;
 	};
 
 	struct FramebufferInfo {
@@ -520,11 +535,11 @@ private:
 		// so nothing is ever cached.
 		static constexpr uint32_t BUNDLE_SLOTS = 32;
 		BundleCacheEntry bundle_cache[BUNDLE_SLOTS];
-		uint32_t bundle_cache_evict = 0;
 		// Bundles are only built for streams seen twice: a pass whose stream
 		// changes every frame (sorted transparents under a moving camera)
 		// must not pay bundle creation for replays that never happen.
 		uint64_t recent_hashes[BUNDLE_SLOTS] = {};
+		uint32_t recent_push_hashes[BUNDLE_SLOTS] = {}; // Of their push constants.
 		uint32_t recent_hash_next = 0;
 		// Whether capturing pays, per pass position within a frame (the
 		// framebuffer's first pass this frame, its second, ...): a position
@@ -801,19 +816,11 @@ private:
 	// need ordered encoded copies).
 	uint32_t xr_import_epoch = 0;
 
-	// Push-constant ring: values are written into a shadow at 256-aligned
-	// offsets and flushed with one wgpuQueueWriteBuffer before submission;
-	// bind groups reference the buffer with a dynamic offset.
+	// Push constants live in the slots of this buffer. What changed is
+	// uploaded before submission; bind groups reference the buffer with a
+	// dynamic offset.
 	WGPUBuffer push_constant_buffer = nullptr;
-	uint8_t *push_constant_shadow = nullptr;
-	uint32_t push_constant_capacity = 0;
-	uint32_t push_constant_used = 0;
-	// The ring is reused from slot 0 every frame and the shadow keeps the
-	// bytes the GPU copy already holds, so a slot whose values match last
-	// frame's needs no upload. Changed slots are kept as [begin, end) byte
-	// spans, in order, merged when close.
-	LocalVector<uint32_t> push_constant_dirty_spans;
-	void _push_constant_mark_dirty(uint32_t p_offset, uint32_t p_size);
+	PushConstantSlotsWebGPU push_constant_slots;
 	bool push_constant_overflow_reported = false;
 	// One-shot: a transient attachment asked to be stored by a pass that
 	// does not resolve it (see command_begin_render_pass).
@@ -823,6 +830,11 @@ private:
 	uint32_t push_constant_epoch = 1;
 	bool push_constant_grow_pending = false;
 	bool _push_constant_ring_allocate(uint32_t p_capacity);
+	void _push_constants_overflowed();
+	void _push_constants_clear_capture(CommandBufferInfo *p_cb_info);
+	void _push_constants_share(CommandBufferInfo *p_cb_info);
+	bool _push_constants_give_to_bundle(CommandBufferInfo *p_cb_info, uint32_t p_owner);
+	PushConstantSlotsWebGPU::Reuse _push_constants_reuse_bundle(const CommandBufferInfo *p_cb_info, const BundleCacheEntry &p_entry);
 	WGPUBindGroup _shader_build_push_constant_bind_group(const ShaderInfo *p_shader);
 
 	void _flush_bind_groups(CommandBufferInfo *p_cb_info);
@@ -1209,7 +1221,6 @@ public:
 	bool use_flush_range = true;
 	bool use_pass_elide = true;
 	bool use_shadow_pass_merge = false;
-	bool use_push_constant_diff = true;
 	bool use_lazy_unmap = true;
 	bool use_readback_mirror = true;
 	void _mirror_buffer_copy(const BufferInfo *p_src, BufferInfo *p_dst, VectorView<BufferCopyRegion> p_regions);
