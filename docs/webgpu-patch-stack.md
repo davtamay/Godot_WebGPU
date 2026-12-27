@@ -750,6 +750,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 523 | `compare-pictures.py` compares screenshots with two runs of the full build. Where those differ from each other the game moves, and the place is left out; elsewhere at most 0.1% of the pixels may differ by more than 8 of 255. A picture that moves in more than a fifth, or shows one colour, fails, since it proves nothing |
 | 524 | `ship_fixture`: a menu, a level behind a key press, and a class created under a name put together at run time. With its `routes.json` it is what the checks of 517 to 519 were tried on |
 | 525 | `prepare-startup.py` no longer refuses an export because the machine has no D-Bus, which a Linux editor asks for the color theme and reports as an error. Every other error still stops it |
+| 526 | `partition-content.py`, and with it the last step of `prepare-startup.py`, reads packs with the directory before the files. The exporter orders them so since a page can start during the download, and `prepare-startup.py` ended with "Invalid PCK bounds" for each of them |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
