@@ -334,7 +334,9 @@ skip events whose `device` is `InputEvent.DEVICE_ID_EMULATION`, or every drag co
   after an engine update (the export says so), or when the console says that a device
   started over: move the old recordings out of the project first, or the export has no
   recorder.
-- Build an engine for your game: `misc/webgpu_scripts/build-web-profiled.sh`.
+- Make the release with `misc/webgpu_scripts/ship-web.py`: an engine with only what your game
+  uses, recorded and trimmed shaders, compression, and a comparison with the full engine.
+  See `webgpu-shipping.md`.
 - Without threads, opaque WebP images are unpacked by the browser while the game downloads.
 - An export with thread support starts before its download is complete: once the main scene
   and everything it refers to has arrived. Put into the main scene what the player sees

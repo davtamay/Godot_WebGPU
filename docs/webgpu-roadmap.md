@@ -25,7 +25,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 | # | Item | Size | Depends on | Status |
 |---|---|---|---|---|
 | 0 | Scoreboard and Safari test | Small | - | Started: scoreboard counts are live and CI-gated (`webgpu-scoreboard.md`); Safari checked and blocked on GitHub's macOS runners (see item 0) |
-| 1 | One-command shipping | Medium | - | Parts exist |
+| 1 | One-command shipping | Medium | - | Works on the test game: `ship-web.py` (`webgpu-shipping.md`). Open: a real game, a Galaxy S25, Windows |
 | 2 | Run-time shader fallback | Medium to large | - | **Done**, on by default; about 2 s for a first missing shader on the S25 Ultra (limit 3 s); a workflow releases the module |
 | 3 | Persistent instance data | Medium to large | 0 | Started: draws reuse their push constants (509), mapped buffers are one copy (512), Mobile skips records that did not change (516, 517). Forward+ still builds all of them |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
@@ -98,21 +98,30 @@ hardware.
 builds the profiled template, trims shaders, compresses, and compares
 screenshots with the full build.
 
-**Start from.** `build-web-profiled.sh` (156, 389, 398), `prepare-startup.py`
-(325), shader trimming (414), `preview-web.mjs` (424), and the export addon in
-the XR Suite repository.
+**Built.** `ship-web.py`; `webgpu-shipping.md` says how to use it. Routes do not
+decide what is left out of the engine. A scan of the project's files does, and
+routes only add to it, record pipelines and test the result. What they do not
+reach is an error unless the routes file gives a reason. Templates are cached
+under a hash of everything that decides them, and built by this machine or by
+GitHub Actions.
 
-**Design notes.** Keep quick exports for iteration. Cache templates by profile
-hash, so that an unchanged profile does not rebuild the engine.
+**Can routes be trusted?** Seven faults were put into the test game, and none
+shipped: a scene no route shows, a class created by a computed name in it, the same behind
+a key no route presses, a needed class stripped by hand, a script that does not
+load, a misspelled class in the keep file, and an object in another color. CI repeats the
+first two and the script on every push. Still not seen is a state no route
+reaches inside a scene it shows: the engine has its classes, its look is untested.
 
-**Risks.** A route that misses a scene records an incomplete list. A profiled
-template needs an Emscripten toolchain, which most game authors do not have.
-Consider building it in CI.
+**Measured** on the test game with software rendering: the engine's Brotli size goes from
+7.64 to 5.46 MB (-28.5%), and the pictures are the same as the full engine's. A new
+profile compiles in 5 to 16 minutes; an unchanged one is taken from the cache in
+under a second. With threads the pictures are the same too, and the game still
+starts during the download.
 
-**Measure.** Brotli size, first picture on a Galaxy S25, export time, and pixel
-difference against the full build. Profiling alone has saved 23 to 30%.
-
-**Drop if** routes cannot be made reliable enough to trust without review.
+**Open.** A real game, whose movement may leave too little of a picture to
+compare. The first picture on a Galaxy S25. A run on Windows. The GitHub build
+started by an author, which needs the workflow on the default branch.
+Combining it with Fast Start.
 
 ## 2. Run-time shader fallback
 

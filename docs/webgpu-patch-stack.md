@@ -757,6 +757,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 530 | `prepare-startup.py` notes how long each step took, and with `--keep-early-start` leaves the pack of an export with threads as the exporter wrote it: rewriting it smaller lost the start during the download. `build-web-profiled.sh --detect-only` works with an editor of any commit, since it builds nothing |
 | 531 | `ship-web.py` makes the release export of a game, or says why it is not fit to ship: exports it with the full engine and plays its routes twice, stops at scenes and computed classes they left out, gets the profiled template, runs `prepare-startup.py` with it, and compares the screenshots. Only a release that passed everything is at `export/`, with a report of Brotli sizes, first picture, times, pixel differences and what was not tested. Test in `test-ship-web.py` |
 | 532 | `ship-web-smoke.py` ships `ship_fixture` twice in `web-baseline.yml`, the second time without building a template, and checks that a route that misses scenes and a script that does not load are refused by name, without an export. The tests of the shipping scripts run in `content-tooling` |
+| 533 | `webgpu-shipping.md` explains `ship-web.py`: what it needs, the routes file, each reason to refuse, and how to build templates in a repository of your own. The roadmap has what item 1 measured and what is open |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
