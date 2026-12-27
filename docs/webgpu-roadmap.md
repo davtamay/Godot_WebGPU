@@ -18,13 +18,13 @@ numbers date from 2026-11-23. Item 0 replaces them.
 | Engine download, Brotli | Behind: about 7.3 MB (5 to 5.6 MB profiled) against 0.6 MB |
 | Materials made at run time | Close: a shader the export never saw is compiled in the browser and draws after a wait, 2.0 s for the first and up to 0.7 s for later ones on a Galaxy S25 Ultra |
 | Gaussian splats | Behind: none here |
-| Safari | Unknown: never run here |
+| Safari | Blocked, not unknown: WebGPU's API is present with no flag needed, but GitHub's hosted macOS runners give the browser no GPU to back it (confirmed 2026-12-27, see item 0) |
 
 ## Order
 
 | # | Item | Size | Depends on | Status |
 |---|---|---|---|---|
-| 0 | Scoreboard and Safari test | Small | - | Not started |
+| 0 | Scoreboard and Safari test | Small | - | Started: scoreboard counts are live and CI-gated (`webgpu-scoreboard.md`); Safari checked and blocked on GitHub's macOS runners (see item 0) |
 | 1 | One-command shipping | Medium | - | Parts exist |
 | 2 | Run-time shader fallback | Medium to large | - | **Done**, on by default; about 2 s for a first missing shader on the S25 Ultra (limit 3 s); a workflow releases the module |
 | 3 | Persistent instance data | Medium to large | 0 | Started: draws reuse their push constants (509), mapped buffers are one copy (512). Skipping records that did not change is next |
@@ -56,6 +56,41 @@ in CI, and take frame times on fixed hardware with alternating runs.
 against PlayCanvas at 1.12. The coverage section records 1.37 against 1.12.
 
 **Done when** one command produces a dated report for both engines.
+
+**Result, 2026-12-27.** Not done; both halves are partway.
+
+The scoreboard half is live: `work.mjs` counts calls, draws and uploads for
+this engine against PlayCanvas and gates a 2% regression in CI, dated and
+updated for patches 509 and 512 ([webgpu-scoreboard.md](webgpu-scoreboard.md)).
+It counts, by design; it does not yet touch download size, first picture,
+CPU/GPU frame time, or memory, and nothing unifies it with the single-engine
+timing tools (`capture-benchmark.mjs`, `cold-visit.mjs`, `compare-startup.mjs`,
+`compare-scene-cost.mjs`) into one command or one report. Those four need a
+physical Android device today and never run PlayCanvas, so wiring them in is
+still ahead of us.
+
+The Safari half: checked on a GitHub-hosted macOS runner (`macos-26`, Safari
+27.2, no engine build needed for this check). `navigator.gpu` and
+`getPreferredCanvasFormat()` are both present with no flag required, but
+`requestAdapter()` reliably resolves to null, trying both stock settings and
+the WebKit experimental-feature preference keys other WebKit CI uses.
+`system_profiler` and `ioreg` show why: the runner reports as
+`Model Name: Apple Virtual Machine 1`, `Chip: Apple M1 (Virtual)`, with no
+display or GPU device at all in the guest - the same reason Chromium needs a
+software adapter in this CI (see `webgpu-testing.md`), except WebKit has no
+software-adapter path reachable from web content. Real Safari cannot be
+exercised end to end on GitHub's hosted macOS runners as a result. Per the
+plan, the iOS Simulator was not tried, since macOS did not work first; it
+would need the same GPU passthrough GitHub's macOS runners lack today.
+**Real iPhones are still untested** - no Apple device is available to this
+project. Probe: `misc/webgpu_scripts/safari_probe/` (`claude/safari-webgpu-probe`
+branch; dispatch-only, not folded into the permanent stack since re-running it
+would not change the answer without different runner hardware from GitHub).
+
+The boot/2D/Mobile/Forward+ Safari comparison this item calls for therefore
+has nowhere to run yet; it stays blocked, not planned, until either GitHub
+offers a GPU-backed macOS runner or this project gets access to real Apple
+hardware.
 
 ## 1. One-command shipping
 
