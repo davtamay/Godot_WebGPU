@@ -556,6 +556,17 @@ RID RenderForwardMobile::_setup_render_pass_uniform_set(RenderListType p_render_
 	}
 
 	{
+		RD::Uniform u;
+		u.binding = 26;
+		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER_DYNAMIC;
+		if (scene_state.slot_list_buffer[p_render_list].get_size(0u) == 0u) {
+			scene_state.upload_slot_list(p_render_list);
+		}
+		u.append_id(scene_state.slot_list_buffer[p_render_list]._get(0u));
+		uniforms.push_back(u);
+	}
+
+	{
 		RID radiance_texture;
 		if (p_radiance_texture.is_valid()) {
 			radiance_texture = p_radiance_texture;
@@ -1753,6 +1764,7 @@ void RenderForwardMobile::_render_shadow_process() {
 	RenderingDevice *rd = RenderingDevice::get_singleton();
 	if (scene_state.instance_buffer[RENDER_LIST_SECONDARY].get_size(0u) > 0u) {
 		// Shadow appends fill the secondary list from the start, unflushed.
+		scene_state.upload_slot_list(RENDER_LIST_SECONDARY);
 		if (scene_state.use_instance_slots) {
 			_flush_instance_slots(RENDER_LIST_SECONDARY);
 		} else {
@@ -2167,6 +2179,20 @@ void RenderForwardMobile::SceneState::grow_instance_buffer(RenderListType p_rend
 	}
 }
 
+void RenderForwardMobile::SceneState::upload_slot_list(RenderListType p_render_list) {
+	const LocalVector<uint32_t> &list = slot_list[p_render_list];
+	MultiUmaBuffer<1u> &buffer = slot_list_buffer[p_render_list];
+	const uint32_t size = Math::nearest_power_of_2_templated(MAX(uint32_t(INSTANCE_DATA_BUFFER_MIN_SIZE), list.size())) * sizeof(uint32_t);
+	if (buffer.get_size(0u) < size) {
+		buffer.uninit();
+		buffer.set_storage_size(0u, size);
+	}
+	buffer.prepare_for_upload();
+	if (!list.is_empty()) {
+		buffer.upload(0u, list.ptr(), list.size() * sizeof(uint32_t));
+	}
+}
+
 // Returns how many records the instance buffer has to hold.
 uint32_t RenderForwardMobile::_reserve_instance_slots(RenderListType p_render_list, uint32_t p_offset, uint32_t p_element_count) {
 	InstanceSlots &slots = scene_state.instance_slots[p_render_list];
@@ -2200,6 +2226,8 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 	uint32_t element_total = p_max_elements >= 0 ? uint32_t(p_max_elements) : rl->elements.size();
 
 	rl->element_info.resize(p_offset + element_total);
+	LocalVector<uint32_t> &slot_list = scene_state.slot_list[p_render_list];
+	slot_list.resize(p_offset + element_total);
 
 	uint64_t frame = RSG::rasterizer->get_frame_number();
 
@@ -2249,6 +2277,7 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 		// Sets lod_index, uses_lightmap, and uses_lightmap_specular at once.
 		element_info.value = uint32_t((surface->sort.sort_key1 >> 4) & 0x3FF);
 		element_info.instance_index = p_offset + i;
+		uint32_t slot = p_offset + i;
 
 		InstanceSlots::Claim claim = InstanceSlots::CLAIM_WRITE;
 		if (use_slots) {
@@ -2263,10 +2292,11 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 			inputs.gi_offset = inst->gi_offset_cache;
 			inputs.layer_mask = inst->layer_mask;
 			inputs.material_feedback_index = material_feedback_index;
-			element_info.instance_index = surface->instance_slots[p_render_list];
-			claim = slots.claim(element_info.instance_index, inputs);
+			slot = surface->instance_slots[p_render_list];
+			slot_list[p_offset + i] = slot;
+			claim = slots.claim(slot, inputs);
 			if (claim == InstanceSlots::CLAIM_WRITE_LIGHTS) {
-				fill_push_constant_instance_indices(&scene_state.curr_gpu_ptr[p_render_list][element_info.instance_index], inst);
+				fill_push_constant_instance_indices(&scene_state.curr_gpu_ptr[p_render_list][slot], inst);
 			}
 #ifdef DEBUG_ENABLED
 			// Build some of the records all the same, others in each frame, to
@@ -2340,7 +2370,8 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 		instance_data.padding[0] = 0;
 		instance_data.padding[1] = 0;
 
-		SceneState::InstanceData &record = scene_state.curr_gpu_ptr[p_render_list][element_info.instance_index];
+		slot_list[p_offset + i] = slot;
+		SceneState::InstanceData &record = scene_state.curr_gpu_ptr[p_render_list][slot];
 #ifdef DEBUG_ENABLED
 		if (claim != InstanceSlots::CLAIM_WRITE && memcmp(&record, &instance_data, sizeof(instance_data)) != 0) {
 			ERR_PRINT_ONCE("An instance record is out of date: something changed that InstanceSlots::Inputs leaves out. This is a bug, please report it.");
@@ -2350,6 +2381,7 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 	}
 
 	if (p_update_buffer && element_total > 0u) {
+		scene_state.upload_slot_list(p_render_list);
 		if (use_slots) {
 			_flush_instance_slots(p_render_list);
 		} else {
@@ -2611,6 +2643,30 @@ void RenderForwardMobile::_render_list_with_draw_list(RenderListParameters *p_pa
 	RD::get_singleton()->draw_list_end();
 }
 
+// Whether two elements differ in nothing but their records. What the sort key has
+// is the same then, apart from what a fill for another pass may have changed.
+template <bool p_reads_lights>
+bool RenderForwardMobile::_can_share_draw(const GeometryInstanceSurfaceDataCache *p_a, const RenderElementInfo &p_info_a, const GeometryInstanceSurfaceDataCache *p_b, const RenderElementInfo &p_info_b) {
+	const GeometryInstanceForwardMobile *a = p_a->owner;
+	const GeometryInstanceForwardMobile *b = p_b->owner;
+	if (p_a->sort.sort_key2 != p_b->sort.sort_key2 || (p_a->sort.sort_key1 >> 16) != (p_b->sort.sort_key1 >> 16) || p_info_a.value != p_info_b.value || p_a->flags != p_b->flags || a->mirror != b->mirror) {
+		return false;
+	}
+	if (((a->flags_cache | b->flags_cache) & INSTANCE_DATA_FLAG_MULTIMESH) || a->mesh_instance.is_valid() || b->mesh_instance.is_valid()) {
+		return false;
+	}
+	if constexpr (p_reads_lights) {
+		// The shader ends a list of lights at the first empty place, but takes the
+		// first light for granted, so only lists that both have one can share.
+		return a->use_projector == b->use_projector && a->use_soft_shadow == b->use_soft_shadow &&
+				(a->omni_light_count == 0) == (b->omni_light_count == 0) && (a->spot_light_count == 0) == (b->spot_light_count == 0) &&
+				(a->area_light_count == 0) == (b->area_light_count == 0) && (a->reflection_probe_count == 0) == (b->reflection_probe_count == 0) &&
+				(a->decals_count == 0) == (b->decals_count == 0);
+	} else {
+		return true;
+	}
+}
+
 template <RenderForwardMobile::PassMode p_pass_mode>
 void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_draw_list, RenderingDevice::FramebufferFormatID p_framebuffer_Format, RenderListParameters *p_params, uint32_t p_from_element, uint32_t p_to_element) {
 	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
@@ -2642,7 +2698,9 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 
 	bool shadow_pass = (p_pass_mode == PASS_MODE_SHADOW) || (p_pass_mode == PASS_MODE_SHADOW_DP);
 
-	for (uint32_t i = p_from_element; i < p_to_element; i++) {
+	uint32_t merged = 1;
+	for (uint32_t i = p_from_element; i < p_to_element; i += merged) {
+		merged = 1;
 		const GeometryInstanceSurfaceDataCache *surf = p_params->elements[i];
 		const RenderElementInfo &element_info = p_params->element_info[i];
 		const GeometryInstanceForwardMobile *inst = surf->owner;
@@ -2657,6 +2715,19 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 		pipeline_specialization.multimesh_has_color = bool(inst->flags_cache & INSTANCE_DATA_FLAG_MULTIMESH_HAS_COLOR);
 		pipeline_specialization.multimesh_has_custom_data = bool(inst->flags_cache & INSTANCE_DATA_FLAG_MULTIMESH_HAS_CUSTOM_DATA);
 		pipeline_specialization.material_feedback = p_params->use_material_feedback && surf->material->material_feedback_rid.is_valid();
+
+		uint32_t omni_lights = inst->omni_light_count;
+		uint32_t spot_lights = inst->spot_light_count;
+		uint32_t area_lights = inst->area_light_count;
+		uint32_t reflection_probes = inst->reflection_probe_count;
+		while (i + merged < p_to_element && _can_share_draw<p_pass_mode != PASS_MODE_SHADOW && p_pass_mode != PASS_MODE_SHADOW_DP>(surf, element_info, p_params->elements[i + merged], p_params->element_info[i + merged])) {
+			const GeometryInstanceForwardMobile *other = p_params->elements[i + merged]->owner;
+			omni_lights = MAX(omni_lights, other->omni_light_count);
+			spot_lights = MAX(spot_lights, other->spot_light_count);
+			area_lights = MAX(area_lights, other->area_light_count);
+			reflection_probes = MAX(reflection_probes, other->reflection_probe_count);
+			merged++;
+		}
 
 		SceneState::PushConstant push_constant;
 		push_constant.base_index = element_info.instance_index;
@@ -2676,10 +2747,10 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 		} else {
 			pipeline_specialization.use_light_projector = inst->use_projector;
 			pipeline_specialization.use_light_soft_shadows = inst->use_soft_shadow;
-			pipeline_specialization.omni_lights = SceneShaderForwardMobile::shader_count_for(inst->omni_light_count);
-			pipeline_specialization.spot_lights = SceneShaderForwardMobile::shader_count_for(inst->spot_light_count);
-			pipeline_specialization.area_lights = SceneShaderForwardMobile::shader_count_for(inst->area_light_count);
-			pipeline_specialization.reflection_probes = SceneShaderForwardMobile::shader_count_for(inst->reflection_probe_count);
+			pipeline_specialization.omni_lights = SceneShaderForwardMobile::shader_count_for(omni_lights);
+			pipeline_specialization.spot_lights = SceneShaderForwardMobile::shader_count_for(spot_lights);
+			pipeline_specialization.area_lights = SceneShaderForwardMobile::shader_count_for(area_lights);
+			pipeline_specialization.reflection_probes = SceneShaderForwardMobile::shader_count_for(reflection_probes);
 			pipeline_specialization.decals = inst->decals_count > 0;
 			pipeline_specialization.use_lightmap_specular = element_info.uses_lightmap_specular;
 
@@ -2900,7 +2971,7 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 
 			RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);
 
-			uint32_t instance_count = surf->owner->instance_count > 1 ? surf->owner->instance_count : 1;
+			uint32_t instance_count = surf->owner->instance_count > 1 ? surf->owner->instance_count : merged;
 			if (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_PARTICLE_TRAILS) {
 				instance_count /= surf->owner->trail_steps;
 			}
@@ -3926,6 +3997,7 @@ RenderForwardMobile::~RenderForwardMobile() {
 		scene_state.uniform_buffers.uninit();
 		for (uint32_t i = 0; i < RENDER_LIST_MAX; i++) {
 			scene_state.instance_buffer[i].uninit();
+			scene_state.slot_list_buffer[i].uninit();
 		}
 		RD::get_singleton()->free_rid(scene_state.lightmap_buffer);
 		RD::get_singleton()->free_rid(scene_state.lightmap_capture_buffer);

@@ -302,6 +302,10 @@ private:
 		// time, or in slots that the surfaces keep (see InstanceSlots).
 		bool use_instance_slots = false;
 		InstanceSlots instance_slots[RENDER_LIST_MAX];
+		// The slot of each element, in draw order, so that one draw can have
+		// several elements wherever their records are.
+		LocalVector<uint32_t> slot_list[RENDER_LIST_MAX];
+		MultiUmaBuffer<1u> slot_list_buffer[RENDER_LIST_MAX] = { MultiUmaBuffer<1u>("SLOT_LIST_OPAQUE"), MultiUmaBuffer<1u>("SLOT_LIST_ALPHA"), MultiUmaBuffer<1u>("SLOT_LIST_SECONDARY") };
 
 		// !BAS! We need to change lightmaps, we're not going to do this with a buffer but pushing the used lightmap in
 		LightmapData lightmaps[MAX_LIGHTMAPS];
@@ -338,6 +342,7 @@ private:
 
 		LocalVector<ShadowPass> shadow_passes;
 
+		void upload_slot_list(RenderListType p_render_list);
 		void grow_instance_buffer(RenderListType p_render_list, uint32_t p_req_element_count, bool p_append);
 	} scene_state;
 
@@ -426,12 +431,14 @@ private:
 			};
 			uint32_t value;
 		};
-		uint32_t instance_index; // Of its record in the instance buffer.
+		uint32_t instance_index; // In the slot list.
 	};
 
 	static_assert(std::is_trivially_destructible_v<RenderElementInfo>);
 	static_assert(std::is_trivially_constructible_v<RenderElementInfo>);
 
+	template <bool p_reads_lights>
+	_FORCE_INLINE_ static bool _can_share_draw(const GeometryInstanceSurfaceDataCache *p_a, const RenderElementInfo &p_info_a, const GeometryInstanceSurfaceDataCache *p_b, const RenderElementInfo &p_info_b);
 	template <PassMode p_pass_mode>
 	_FORCE_INLINE_ void _render_list_template(RenderingDevice::DrawListID p_draw_list, RenderingDevice::FramebufferFormatID p_framebuffer_Format, RenderListParameters *p_params, uint32_t p_from_element, uint32_t p_to_element);
 	void _render_list(RenderingDevice::DrawListID p_draw_list, RenderingDevice::FramebufferFormatID p_framebuffer_Format, RenderListParameters *p_params, uint32_t p_from_element, uint32_t p_to_element);
