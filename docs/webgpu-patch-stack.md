@@ -763,6 +763,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 536 | `[shared]` Mobile merges shadow draws of objects whose materials differ but use the shared shadow material, so the shadow depends on the mesh alone. Shadow passes sort by that. 4,000 objects with a material each take 3,767 draws a frame instead of 7,572. Galaxy S25: 1,000 still objects 2.9 instead of 3.3 ms of CPU time, 4,000 moving ones 11.5 instead of 13.0 ms, and 14.8 instead of 17.5 ms of GPU time |
 | 537 | `ship-web-windows.yml` ships `ship_fixture` on Windows with the released Windows editor and a template from GitHub Actions, in a plain folder and in one with a space and letters outside the console's code page |
 | 538 | `ship-web.py` names every missing Python package before it does anything. `zstandard` was neither documented nor looked for, and a release was refused after minutes as if its routes had failed. A test reads the imports of every script it runs and compares them with its list and with the guide |
+| 539 | `ship-web.py` and the scripts it runs no longer fail when they print a letter that Windows' own encoding lacks, such as in the path of the finished release. Their logs are written as the UTF-8 they are read as |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

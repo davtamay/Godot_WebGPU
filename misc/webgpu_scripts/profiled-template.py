@@ -292,6 +292,7 @@ def get(profile, engine, threads, source=None, provider='auto', repository=None,
 
 
 def main():
+    sys.stdout.reconfigure(errors='backslashreplace')  # Windows' own encoding lacks most letters a path can have.
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--profile', type=Path, required=True)
     parser.add_argument('--engine', required=True)

@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import time
 import zipfile
 from shader_dictionary import CAPABILITY, LARGE_CAPABILITY, optimize_export
@@ -236,6 +237,7 @@ def rendering_method(project_text):
 
 
 def main():
+    sys.stdout.reconfigure(errors='backslashreplace')  # Windows' own encoding lacks most letters a path can have.
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('project', 'editor', 'template', 'profile', 'output', 'playwright-root'):
         parser.add_argument('--' + name, required=True, type=Path)
