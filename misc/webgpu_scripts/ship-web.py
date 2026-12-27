@@ -274,7 +274,7 @@ class Release:
         for name in ('first', 'second'):
             result = self.output / 'reference' / (name + '.json')
             code, log = self.run([self.args.node, HERE / 'capture-startup.mjs', self.output / 'reference/export', profile, 'reference', result,
-                                  self.args.playwright_root.resolve(), self.args.timeout], f'reference/{name}.log')
+                                  self.args.playwright_root.resolve(), self.args.timeout, self.args.fps], f'reference/{name}.log')
             if code:
                 raise Refused(f'The full build did not play the routes: {last_error(log, code)}\nSee reference/{name}.log')
             self.reference.append(json.loads(result.read_text(encoding='utf-8')))
@@ -314,7 +314,7 @@ class Release:
         command = [sys.executable, HERE / 'prepare-startup.py', '--project', self.stage_dir, '--editor', self.editor, '--template', template,
                    '--engine', self.engine, '--profile', self.output / 'reference/routes.json', '--output', self.output / 'prepare',
                    '--playwright-root', args.playwright_root, '--preset', args.preset, '--compression', args.compression,
-                   '--node', args.node, '--timeout', args.timeout, '--keep-early-start'] + (['--pwa'] if self.pwa else [])
+                   '--node', args.node, '--timeout', args.timeout, '--steady-fps', args.fps, '--keep-early-start'] + (['--pwa'] if self.pwa else [])
         code, log = self.run(command, 'prepare.log')
         if code:
             stripped = sorted(set(re.findall(r"Class '(\w+)' was left out of this build", ''.join(
@@ -387,7 +387,10 @@ def main():
     parser.add_argument('--playwright-root', type=Path, default=Path.cwd(), help='folder whose package.json provides playwright')
     parser.add_argument('--node', default='node')
     parser.add_argument('--timeout', type=int, default=240, help='seconds each route may take')
+    parser.add_argument('--fps', type=int, default=60, help='frames of a second in the routes; fewer make a slow computer finish them sooner')
     args = parser.parse_args()
+    if not 1 <= args.fps <= 240:
+        parser.error('--fps has to be from 1 to 240')
     release = Release(args)
     if release.output.exists() or release.output.is_relative_to(release.project):
         sys.exit('ship-web: the output must be a new folder outside the project')

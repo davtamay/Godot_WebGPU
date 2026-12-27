@@ -61,10 +61,19 @@ one and take a screenshot of what matters:
 `webgpu-startup-tooling.md` lists every action. Each route starts the game anew; `query` is
 added to the page's address, which a game can read to start in a certain scene.
 
-A screenshot has to show the same thing each time. Take it where the game stands still or
-moves little: a menu, a paused game, a fixed camera. Places that differ between two runs of
-the full engine are left out of the comparison, and a picture that is mostly such places is
-refused.
+A route is played on a clock of its own: time passes in equal frames, none runs while
+pipelines compile, and random numbers are the same in every run. So rain, particles and a
+driving camera look the same each time, and `ms` is time in the game, not on your watch. A
+route begins 4 seconds after the engine started, or 8 if it was not ready by then. The export
+itself has none of this.
+
+Every frame is drawn, 60 for each second of the route, so a slow computer takes longer than
+the route does. `--fps 20` draws a third of them; `--timeout` gives each route more time.
+
+A frame that sleeps with `OS.delay_msec()` is ended after 60 real seconds, so leave that out of
+a route. What a game computes on its own threads, or takes from the network, can still differ. Places
+that do between two runs of the full engine are left out of the comparison, and a picture that
+is mostly such places is refused.
 
 ## What decides which classes stay
 
@@ -84,8 +93,9 @@ from outside the export uses belongs in `res://build_profile_keep.txt`, one clas
 | `listed under "creates", but no script has this line` | The line changed: look at it again |
 | `The classes the project uses cannot be found` | A script does not load, or a name in the keep file is wrong. Both are named |
 | `The game needs X, which the scan did not find` | Add X to `res://build_profile_keep.txt` |
+| `The page reported ... errors, first:` | Fix that error in the game. Warnings are allowed, and listed in the report |
 | `it does not look like the full build` | Look at `difference/`, white where the pictures differ, and at the two folders of screenshots |
-| `take it at a calmer moment` | Move that screenshot to where less is moving |
+| `take it at a calmer moment` | Two runs of the full engine differ there: compare `reference/first` and `reference/second`. What moves by the network or by threads has to be off or out of view |
 | `The recorded shaders were not trimmed` | `tint-trim` and `spirv-opt` have to be of the same release as the editor |
 
 If the game cannot be covered, `--engine full` ships the whole engine through all the other

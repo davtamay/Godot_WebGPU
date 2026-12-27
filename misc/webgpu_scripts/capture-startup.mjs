@@ -2,7 +2,8 @@
 // The mode "reference" plays the same routes on an export without a recording and notes what
 // they reached: the classes the game created and the scenes it showed. It and "verify" save the
 // profile's screenshots beside the result file, in a folder of its name.
-// CHROME_CHANNEL and BOOT_ARGS choose the browser and its flags, for example a software GPU.
+// With frames per second as the last argument the routes are played on the steady clock, see
+// steady-clock.mjs. CHROME_CHANNEL and BOOT_ARGS choose the browser and its flags, for example a software GPU.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -10,11 +11,14 @@ import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { PageProblems } from './page-problems.mjs';
+import { RouteClock } from './steady-clock.mjs';
 
-const [directory, profilePath, mode, destination, dependencyRoot, timeoutSeconds = '240'] = process.argv.slice(2);
+const [directory, profilePath, mode, destination, dependencyRoot, timeoutSeconds = '240', steadyFps = '0'] = process.argv.slice(2);
 assert.ok(['reference', 'record', 'prepare', 'verify'].includes(mode));
 const root = fs.realpathSync(directory), timeout = Number(timeoutSeconds) * 1000;
 assert.ok(Number.isFinite(timeout) && timeout > 0);
+const fps = Number(steadyFps);
+assert.ok(Number.isInteger(fps) && fps >= 0);
 const profile = JSON.parse(fs.readFileSync(profilePath, 'utf8'));
 const require = createRequire(path.join(path.resolve(dependencyRoot), 'package.json'));
 const { chromium } = require('playwright');
@@ -48,6 +52,8 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const results = [], loaded = new Set();
 const screenshots = destination.replace(/\.json$/, '');
 let browser;
+// Not in animation frames: the steady clock may hold them.
+const POLL = { polling: 50 };
 const shown = () => !!document.querySelector('canvas')
     && !document.getElementById('status') && !document.getElementById('godot-webgpu-preparing');
 const ready = () => !!document.querySelector('canvas') && window.__godotWebGPUCompilesPending === 0
@@ -64,7 +70,8 @@ try {
         else if (mode !== 'verify') query.set('recordpipelines', mode === 'prepare' ? 'prepare' : 'fresh');
         const context = await browser.newContext({ viewport: scenario.viewport || { width: 1280, height: 720 },
             hasTouch: !!scenario.touch, serviceWorkers: mode === 'verify' ? 'allow' : 'block' });
-        const page = await context.newPage(), problems = new PageProblems();
+        const page = await context.newPage(), problems = new PageProblems(), clock = new RouteClock(page, fps);
+        await clock.install();
         page.setDefaultTimeout(timeout);
         page.on('pageerror', error => problems.add(String(error)));
         page.on('console', message => {
@@ -81,29 +88,30 @@ try {
         try {
             await Promise.race([new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Scenario timed out: ${scenario.name}`)), timeout); }), (async () => {
                 await page.goto(url);
-                await page.waitForFunction(shown);
-                result.shown_ms = await page.evaluate(() => performance.now());
-                await page.waitForFunction(ready);
-                result.ready_ms = await page.evaluate(() => performance.now());
+                await page.waitForFunction(shown, null, POLL);
+                result.shown_ms = await clock.now();
+                await page.waitForFunction(ready, null, POLL);
+                result.ready_ms = await clock.now();
                 if (mode !== 'prepare') {
+                    await clock.begin();
                     for (const action of scenario.actions || []) {
                         switch (action.type) {
-                        case 'wait': assert.ok(action.ms >= 0); await page.waitForTimeout(action.ms); break;
-                        case 'key': await page.keyboard.press(action.key, { delay: action.ms ?? 0 }); break;
+                        case 'wait': assert.ok(action.ms >= 0); await clock.wait(action.ms); break;
+                        case 'key': await clock.press(action.key, action.ms ?? 0); break;
                         case 'click': await page.mouse.click(action.x, action.y); break;
                         case 'tap': await page.touchscreen.tap(action.x, action.y); break;
                         case 'resize': await page.setViewportSize({ width: action.width, height: action.height }); break;
                         case 'screenshot':
                             if (mode === 'record') break;
-                            await page.waitForFunction(ready);
+                            await page.waitForFunction(ready, null, POLL);
                             fs.mkdirSync(screenshots, { recursive: true });
                             await page.screenshot({ path: path.join(screenshots, action.name + '.png') });
                             break;
                         default: throw new Error(`Unsupported coverage action: ${action.type}`);
                         }
                     }
-                    await page.waitForTimeout(scenario.duration_ms ?? 1000);
-                    await page.waitForFunction(ready);
+                    await clock.wait(scenario.duration_ms ?? 1000);
+                    await page.waitForFunction(ready, null, POLL);
                 }
                 result.stats = await page.evaluate(() => window.__godotWebGPUPackStats || null);
                 result.driver_counters = await page.evaluate(() => window.__godotWebGPUPerf || null);
@@ -118,11 +126,8 @@ try {
                 });
                 if (mode === 'reference') {
                     // The engine publishes new classes every 60 drawn frames, and a game can draw every second one.
-                    await page.evaluate(() => new Promise(resolve => {
-                        let left = 150;
-                        const next = () => (left-- > 0 ? requestAnimationFrame(next) : resolve());
-                        next();
-                    }));
+                    await clock.frames(150);
+
                     result.classes = await page.evaluate(() => (window.__godotRecordedClasses || '').split('\n').filter(Boolean));
                     result.loaded = [...loaded].sort();
                     result.scenes = await page.evaluate(() => window.__godotRecordedScenes || null);
@@ -156,9 +161,9 @@ try {
                     for (const item of stored) assert.equal(item.sha256, crypto.createHash('sha256').update(fs.readFileSync(path.join(root, item.name))).digest('hex'));
                     await context.setOffline(true);
                     await page.goto(url);
-                    await page.waitForFunction(ready);
+                    await page.waitForFunction(ready, null, POLL);
                     assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller));
-                    result.cached_ready_ms = await page.evaluate(() => performance.now());
+                    result.cached_ready_ms = await clock.now();
                     result.cached_startup = await page.evaluate(() => window.__godotWebGPUStartup || null);
                     result.cached_pipeline_timings = await page.evaluate(() => window.__godotWebGPUPipelineTimings || null);
                     const cachedResources = await page.evaluate(() => performance.getEntriesByType('resource').map(r => ({
