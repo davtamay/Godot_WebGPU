@@ -1,0 +1,18 @@
+{
+	"routes": [
+		{
+			"name": "menu to level",
+			"viewport": { "width": 640, "height": 360 },
+			"duration_ms": 1000,
+			"actions": [
+				{ "type": "screenshot", "name": "menu" },
+				{ "type": "key", "key": "Enter" },
+				{ "type": "wait", "ms": 3000 },
+				{ "type": "screenshot", "name": "level" }
+			]
+		}
+	],
+	"creates": {
+		"res://level.gd: var node: Node = ClassDB.instantiate(kind)": ["RemoteTransform3D"]
+	}
+}
