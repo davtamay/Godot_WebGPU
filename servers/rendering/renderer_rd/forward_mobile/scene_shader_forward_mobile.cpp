@@ -702,6 +702,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		Vector<uint64_t> dynamic_buffers;
 		dynamic_buffers.push_back(ShaderRD::DynamicBuffer::encode(RenderForwardMobile::RENDER_PASS_UNIFORM_SET, 0));
 		dynamic_buffers.push_back(ShaderRD::DynamicBuffer::encode(RenderForwardMobile::RENDER_PASS_UNIFORM_SET, 1));
+		dynamic_buffers.push_back(ShaderRD::DynamicBuffer::encode(RenderForwardMobile::RENDER_PASS_UNIFORM_SET, 26));
 		shader.initialize(shader_versions, p_defines, immutable_samplers, dynamic_buffers);
 		for (const int64_t &variant : disabled_compact_lightmap_variants) {
 			shader.set_variant_enabled(variant, false);
