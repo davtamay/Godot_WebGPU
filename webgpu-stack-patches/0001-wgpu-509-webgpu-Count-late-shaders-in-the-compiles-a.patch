@@ -1,0 +1,274 @@
+From 83165c7c8e6fcb791497f827922d9857ba2bc8c4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 03:54:29 +0000
+Subject: [PATCH] [wgpu 509] webgpu: Count late shaders in the compiles a game
+ waits for
+
+A game should change graphics settings only when
+window.__godotWebGPUCompilesPending reads 0, because effects compile
+synchronously then, and next to a background compile that can lose the device
+on Adreno 830. The count left out shaders that the browser was still
+compiling, so it read 0 between two of them. They now count from the request
+until their pipelines do.
+
+The loading screen waits for the same number, but not for these shaders, so
+it gets its own.
+
+The TAA scenario of the shader fallback test switched TAA on after a fixed
+4 s and now and then compiled next to a late material. It waits for 0 now.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01HTtFq7DMHwdUUT3u8i8Kfs
+---
+ docs/webgpu-game-authors.md                   |  3 ++-
+ docs/webgpu-patch-stack.md                    |  1 +
+ docs/webgpu-shader-fallback.md                | 11 +++++++++-
+ .../webgpu/rendering_device_driver_webgpu.cpp | 22 ++++++++++++++-----
+ .../webgpu/rendering_device_driver_webgpu.h   |  9 +++++++-
+ drivers/webgpu/shader_fallback_webgpu.cpp     |  7 ++++++
+ drivers/webgpu/shader_fallback_webgpu.h       |  4 ++++
+ misc/webgpu_scripts/shader-fallback-smoke.mjs |  4 ++++
+ .../shader_fallback_fixture/main.gd           |  5 ++++-
+ platform/web/js/libs/library_godot_webgpu.js  | 13 ++++++-----
+ 10 files changed, 65 insertions(+), 14 deletions(-)
+
+diff --git a/docs/webgpu-game-authors.md b/docs/webgpu-game-authors.md
+index 9a0cff57..46ad0efc 100644
+--- a/docs/webgpu-game-authors.md
++++ b/docs/webgpu-game-authors.md
+@@ -178,7 +178,8 @@ starts background compiles only between frames that compile nothing
+ synchronously. Shaders keep compiling in the background for a while after
+ start-up, though, and effects such as fog, glow or reflections still compile
+ synchronously the first time they run. Apply settings changes when
+-`window.__godotWebGPUCompilesPending` reads 0:
++`window.__godotWebGPUCompilesPending` reads 0. It counts the pipelines, and the
++shaders the export lacks that the browser is still compiling:
+ 
+ ```gdscript
+ func compiles_pending() -> int:
+diff --git a/docs/webgpu-patch-stack.md b/docs/webgpu-patch-stack.md
+index 5a07f4d1..3e893380 100644
+--- a/docs/webgpu-patch-stack.md
++++ b/docs/webgpu-patch-stack.md
+@@ -733,6 +733,7 @@ for physical evidence, limitations, source identity and continuation workflow.
+ | 505 | A sky, fog, particle or 2D shader that arrives at run time waits until no pipeline compiles in the background. Its own pipelines compile synchronously, and both at once can lose the device on Adreno 830 |
+ | 506 | `[shared]` Shaders that arrive at run time take less of a frame: about 2 ms of work per frame, at least one step, and the reserved words of WGSL are renamed in one pass instead of 25 searches |
+ | 507 | `[shared]` A sky whose shader is still being compiled shows the sky before it, and keeps its light, instead of turning the scene black |
++| 509 | `__godotWebGPUCompilesPending` also counts shaders the browser is still compiling. It read 0 between two of them, so a game that waited for 0 could change settings next to a background compile, which can lose the device on Adreno 830. The loading screen does not wait for them, as before |
+ 
+ The fullscreen helper is larger than the usual shared-file guideline because it
+ owns trusted-activation filtering and engine-exit cleanup in the existing loader.
+diff --git a/docs/webgpu-shader-fallback.md b/docs/webgpu-shader-fallback.md
+index 1dafd05c..8f702ed7 100644
+--- a/docs/webgpu-shader-fallback.md
++++ b/docs/webgpu-shader-fallback.md
+@@ -72,7 +72,8 @@ in that session; a worker that crashes or hangs is replaced for the next shader.
+ 
+ A page can take over with `window.__godotWebGPUShaderFallback(variant, stages)`,
+ which returns a promise of the finished shader, of the module's result, or of
+-null. The tests use it.
++null. The tests use it. It has to answer every request: until then the engine
++counts the shader as on its way (see below).
+ 
+ ### Pending is its own state
+ 
+@@ -104,6 +105,14 @@ After 2 s it hands out no scene shader at all, so the
+ background compiles run dry. The limit is 60 s, for a compile that never ends.
+ The driver tells which kind a shader is (`compiles_in_background`).
+ 
++The engine's own effects cannot wait like that: one that a settings change
++switches on compiles at once. So a variant counts in
++`window.__godotWebGPUCompilesPending` from its request until it is handed out,
++and for a few frames more, until its pipelines count themselves. A game that
++waits for 0 before it changes settings, as the guide for game authors says, does
++not change them between two late shaders. The loading screen does not wait for
++these shaders.
++
+ A sky that waits keeps the look and the light of the one before it
+ (`SkyRD::_keeps_last_sky`). The old material cannot draw it, because usually
+ nothing refers to it any more, or because it is the same one with new code. So a
+diff --git a/drivers/webgpu/rendering_device_driver_webgpu.cpp b/drivers/webgpu/rendering_device_driver_webgpu.cpp
+index 313704cc..d9178bc0 100644
+--- a/drivers/webgpu/rendering_device_driver_webgpu.cpp
++++ b/drivers/webgpu/rendering_device_driver_webgpu.cpp
+@@ -126,8 +126,9 @@ int godot_js_webgpu_use_lazy_modules();
+ // 1 when the page asks for other-MSAA twins (?precompilemsaa or
+ // window.__godotWebGPUPrecompileOtherMsaa).
+ int godot_js_webgpu_precompile_other_msaa();
+-// Publishes window.__godotWebGPUCompilesPending.
+-void godot_js_webgpu_report_compiles_pending(int p_pending);
++// Publishes the sum as window.__godotWebGPUCompilesPending. The loading screen
++// waits for the pipelines only.
++void godot_js_webgpu_report_compiles_pending(int p_pipelines, int p_late_shaders);
+ // ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
+ int godot_js_webgpu_precompile_max();
+ // 0 when the page URL carries ?noeagermodules (A/B switch for creating the
+@@ -8488,15 +8489,26 @@ void RenderingDeviceDriverWebGPU::begin_segment(uint32_t p_frame_index, uint32_t
+ 		// twins by clearing window.__godotWebGPUPrecompileOtherMsaa (see
+ 		// _pump_msaa_twins), so the wait is at most the twins in flight.
+ 		const int32_t pending = (int32_t)(g_warm_inflight + precompile_queue.size() + engine_compile_queue.size() + frame_end_compiles.size());
+-		if (pending > 0 || compiles_pending_reported > 0) {
++		// A shader that is compiled at run time counts from its request on: its
++		// pipelines come next. Those are requested when it is first drawn, so
++		// one more is reported until that must have happened.
++		int32_t late_shaders = WebGPUShaderFallback::get_pending_count();
++		if (late_shaders > 0) {
++			late_shader_settle_frames = LATE_SHADER_SETTLE_FRAMES;
++		} else if (late_shader_settle_frames > 0) {
++			late_shader_settle_frames--;
++			late_shaders = 1;
++		}
++		if (pending + late_shaders > 0 || compiles_pending_reported + late_shaders_reported > 0) {
+ 			// The queues move, and what waited for a pipeline is drawn, only
+ 			// in a frame. In low processor mode nothing else may ask for one,
+ 			// not even for the one after the last compile.
+ 			RenderingServerDefault::redraw_request();
+ 		}
+-		if (pending != compiles_pending_reported) {
++		if (pending != compiles_pending_reported || late_shaders != late_shaders_reported) {
+ 			compiles_pending_reported = pending;
+-			godot_js_webgpu_report_compiles_pending(pending);
++			late_shaders_reported = late_shaders;
++			godot_js_webgpu_report_compiles_pending(pending, late_shaders);
+ 		}
+ 	}
+ 	_destroy_freed_resources();
+diff --git a/drivers/webgpu/rendering_device_driver_webgpu.h b/drivers/webgpu/rendering_device_driver_webgpu.h
+index 52370ce4..0533aaeb 100644
+--- a/drivers/webgpu/rendering_device_driver_webgpu.h
++++ b/drivers/webgpu/rendering_device_driver_webgpu.h
+@@ -1131,7 +1131,14 @@ public:
+ 	// Total since start: a synchronous compile after start-up while
+ 	// background compiles ran (published to the page).
+ 	uint32_t sync_compiles_during_background_total = 0;
+-	// Last count published as window.__godotWebGPUCompilesPending.
++	// After the last late shader was handed out: it is set up in the next frame,
++	// drawn in that one or the one after, and what it compiles counts from the
++	// end of that frame.
++	static constexpr uint32_t LATE_SHADER_SETTLE_FRAMES = 4;
++	uint32_t late_shader_settle_frames = 0;
++	int32_t late_shaders_reported = 0;
++	// Last count published in window.__godotWebGPUCompilesPending, without the
++	// late shaders.
+ 	int32_t compiles_pending_reported = -1;
+ 	// ?recordpipelines: keys of every pipeline bound this session,
+ 	// published to the page as the text of a keys file.
+diff --git a/drivers/webgpu/shader_fallback_webgpu.cpp b/drivers/webgpu/shader_fallback_webgpu.cpp
+index fcc96399..98592952 100644
+--- a/drivers/webgpu/shader_fallback_webgpu.cpp
++++ b/drivers/webgpu/shader_fallback_webgpu.cpp
+@@ -107,6 +107,7 @@ static LocalVector<Variant> variants;
+ static HashMap<String, uint32_t> variant_ids;
+ static uint32_t sent = 0;
+ static uint32_t answered = 0;
++static SafeNumeric<uint32_t> pending_count; // variants.size() - answered.
+ static LocalVector<HeldAnswer> held;
+ // What this frame may still hand out, see _begin_frame().
+ static bool compiling = false;
+@@ -175,6 +176,7 @@ void request(const String &p_variant, RID p_shader, const String &p_name, const
+ 	} else {
+ 		variants.push_back(variant);
+ 		variant_ids.insert(p_variant, id);
++		pending_count.increment();
+ 	}
+ 	_wait(p_shader, id);
+ }
+@@ -193,6 +195,10 @@ bool is_waiting(RID p_shader) {
+ 	return waiting.has(p_shader);
+ }
+ 
++uint32_t get_pending_count() {
++	return pending_count.get();
++}
++
+ // The shader that an export would have baked, from the module's output.
+ static Vector<uint8_t> _build_binary(const Variant &p_variant, const uint8_t *p_data, uint32_t p_size) {
+ 	constexpr uint32_t HEADER_SIZE = 12;
+@@ -264,6 +270,7 @@ static bool _hand_out_answer(LocalVector<RID> &r_answered) {
+ 		variant.state = variant.binary.is_empty() ? STATE_FAILED : STATE_READY;
+ 		held.remove_at(i);
+ 		answered++;
++		pending_count.decrement();
+ 		for (KeyValue<RID, HashSet<uint32_t>> &E : waiting) {
+ 			if (E.value.erase(id) && !r_answered.has(E.key)) {
+ 				r_answered.push_back(E.key);
+diff --git a/drivers/webgpu/shader_fallback_webgpu.h b/drivers/webgpu/shader_fallback_webgpu.h
+index 92c2363c..4a84af67 100644
+--- a/drivers/webgpu/shader_fallback_webgpu.h
++++ b/drivers/webgpu/shader_fallback_webgpu.h
+@@ -87,6 +87,10 @@ void request(const String &p_variant, RID p_shader, const String &p_name, const
+ void forget(RID p_shader);
+ bool is_waiting(RID p_shader);
+ 
++// How many variants were asked for and not handed out yet. Any thread, and does
++// not wait for update().
++uint32_t get_pending_count();
++
+ // Render thread. Exchanges requests and answers with the page: at most one step
+ // of each kind per call, which takes a few milliseconds. r_worked: there was
+ // something to do, so there may be more. p_new_frame: the first call of a frame.
+diff --git a/misc/webgpu_scripts/shader-fallback-smoke.mjs b/misc/webgpu_scripts/shader-fallback-smoke.mjs
+index 9c57d3ce..6b73d6f9 100644
+--- a/misc/webgpu_scripts/shader-fallback-smoke.mjs
++++ b/misc/webgpu_scripts/shader-fallback-smoke.mjs
+@@ -328,6 +328,9 @@ CELLS.forEach((cell, i) => {
+ 
+ const suppliedLate = (name, directory) => play(name, directory, { mode: 'late', query: '?lowpower' }, async ({ page, look, log, asked }) => {
+ 	const before = await look('waiting');
++	const pending = () => page.evaluate(() => window.__godotWebGPUCompilesPending);
++	const waiting = await pending();
++	check(`${name}: a game can see that shaders are on their way`, waiting > 0, waiting);
+ 	CELLS.forEach((cell, i) => {
+ 		const passed = cell.waits === 'other' ? before.colors[i] !== reference.colors[i] : before.colors[i] === (cell.waits === 'grey' ? off.colors[4] : before.background);
+ 		check(`${name}: ${cell.name}: ${cell.waits} while it waits`, passed, [before.colors[i], before.background]);
+@@ -343,6 +346,7 @@ const suppliedLate = (name, directory) => play(name, directory, { mode: 'late',
+ 	});
+ 	check(`${name}: the picture is the one of a complete export`, after.shot !== null && after.shot.equals(reference.shot));
+ 	check(`${name}: no complaint afterwards`, unexpected(log).length === 0, unexpected(log));
++	check(`${name}: a game can see that nothing is on its way any more`, await page.waitForFunction(() => window.__godotWebGPUCompilesPending === 0, null, { timeout: 60000 }).then(() => true, () => false), await pending());
+ 	// Drawing can take further variants, once the first is there.
+ 	const all = await asked();
+ 	check(`${name}: nothing is asked for again`, new Set(all).size === all.length, all);
+diff --git a/misc/webgpu_scripts/shader_fallback_fixture/main.gd b/misc/webgpu_scripts/shader_fallback_fixture/main.gd
+index 2c23a54a..d7213659 100644
+--- a/misc/webgpu_scripts/shader_fallback_fixture/main.gd
++++ b/misc/webgpu_scripts/shader_fallback_fixture/main.gd
+@@ -124,7 +124,10 @@ func _ready() -> void:
+ 		OS.low_processor_usage_mode = true
+ 	if JavaScriptBridge.eval("location.search.includes('taa')", true):
+ 		# A renderer feature that needs a further group of shader variants.
+-		await get_tree().create_timer(4.0).timeout
++		# It compiles effects synchronously, so it waits as a game has to.
++		await get_tree().create_timer(1.0).timeout
++		while JavaScriptBridge.eval("window.__godotWebGPUCompilesPending", true) > 0:
++			await get_tree().process_frame
+ 		get_viewport().use_taa = true
+ 		print("TAA ON")
+ 	print("FIXTURE READY")
+diff --git a/platform/web/js/libs/library_godot_webgpu.js b/platform/web/js/libs/library_godot_webgpu.js
+index 560604ce..9ce96966 100644
+--- a/platform/web/js/libs/library_godot_webgpu.js
++++ b/platform/web/js/libs/library_godot_webgpu.js
+@@ -702,11 +702,14 @@ const GodotWebGPU = {
+ 	},
+ 
+ 	godot_js_webgpu_report_compiles_pending__deps: ['$GodotWebGPUHold'],
+-	godot_js_webgpu_report_compiles_pending__sig: 'vi',
+-	godot_js_webgpu_report_compiles_pending: function (pending) {
+-		// Pipelines still compiling in the background (0 when none).
+-		window['__godotWebGPUCompilesPending'] = pending;
+-		GodotWebGPUHold.compiles = Math.max(0, pending);
++	godot_js_webgpu_report_compiles_pending__sig: 'vii',
++	godot_js_webgpu_report_compiles_pending: function (pipelines, lateShaders) {
++		// Pipelines still compiling in the background, and shaders the export
++		// lacks that are still on their way (0 when none).
++		window['__godotWebGPUCompilesPending'] = pipelines + lateShaders;
++		// What waits for such a shader is left out of the picture, so the
++		// loading screen does not stay for it.
++		GodotWebGPUHold.compiles = Math.max(0, pipelines);
+ 	},
+ 
+ 	godot_js_webgpu_report_one_time_work__deps: ['$GodotWebGPUHold'],
+-- 
+2.43.0
+
