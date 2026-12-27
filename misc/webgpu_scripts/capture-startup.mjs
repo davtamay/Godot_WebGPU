@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { PageProblems } from './page-problems.mjs';
 
 const [directory, profilePath, mode, destination, dependencyRoot, timeoutSeconds = '240'] = process.argv.slice(2);
 assert.ok(['reference', 'record', 'prepare', 'verify'].includes(mode));
@@ -63,19 +64,18 @@ try {
         else if (mode !== 'verify') query.set('recordpipelines', mode === 'prepare' ? 'prepare' : 'fresh');
         const context = await browser.newContext({ viewport: scenario.viewport || { width: 1280, height: 720 },
             hasTouch: !!scenario.touch, serviceWorkers: mode === 'verify' ? 'allow' : 'block' });
-        const page = await context.newPage(), errors = [], messages = [];
+        const page = await context.newPage(), problems = new PageProblems();
         page.setDefaultTimeout(timeout);
-        page.on('pageerror', error => errors.push(String(error)));
+        page.on('pageerror', error => problems.add(String(error)));
         page.on('console', message => {
             if (mode === 'reference') {
                 const resource = message.text().match(/^Completed load for: '(.*?)' remapped /);
                 if (resource) { loaded.add(resource[1]); return; }
             }
-            messages.push({ time: Date.now(), text: message.text() });
-            if (message.type() === 'error' || /GPUValidationError|Invalid CommandBuffer|device was lost|SCRIPT ERROR|^ERROR:/.test(message.text())) errors.push(message.text());
+            problems.message(message.type(), message.text());
         });
         const url = `${origin}/game.html?${query}`;
-        const result = { name: scenario.name, mode, query: query.toString(), errors, messages };
+        const result = { name: scenario.name, mode, query: query.toString() };
         results.push(result);
         let timer;
         try {
@@ -170,7 +170,7 @@ try {
                     }
                     result.cache_verified = stored;
                 }
-                assert.deepEqual(errors, [], 'Browser diagnostics must be clean');
+                if (problems.total) throw new Error(problems.summary());
             })()]);
         } catch (error) {
             // Keep partial transfer/initialization evidence when readiness
@@ -179,6 +179,7 @@ try {
             throw error;
         } finally {
             clearTimeout(timer);
+            Object.assign(result, { errors: problems.list(), messages: problems.messages, messages_dropped: problems.messagesDropped });
             fs.writeFileSync(destination, JSON.stringify(results, null, 2));
             await context.close();
         }
