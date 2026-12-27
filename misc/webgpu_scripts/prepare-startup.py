@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
 import zipfile
 from shader_dictionary import CAPABILITY, LARGE_CAPABILITY, optimize_export
 
@@ -168,6 +169,11 @@ def export_problem(log):
     return problem and problem[0]
 
 
+def starts_early(page):
+    """Whether an export's page starts the game before its pack is there in full."""
+    return bool(re.search(r'"mainPackStart":[1-9]', page))
+
+
 def packed_files(path):
     """Every file of a pack: its name without res:// and its bytes."""
     data = path.read_bytes()
@@ -238,6 +244,8 @@ def main():
     parser.add_argument('--preset', default='Web')
     parser.add_argument('--compression', choices=('disabled', 'gzip', 'brotli'), default='brotli')
     parser.add_argument('--pwa', action='store_true')
+    parser.add_argument('--keep-early-start', action='store_true',
+                        help='Where the export lets the game start during the download (threads), do not rewrite its pack to make it smaller')
     parser.add_argument('--node', default='node')
     parser.add_argument('--timeout', type=int, default=240, help='Per browser scenario timeout, seconds')
     parser.add_argument('--export-timeout', type=int, default=1800)
@@ -269,7 +277,7 @@ def main():
         raise ValueError('Output must be outside linked project resources')
     output.mkdir(parents=True)
     report = {'status': 'running', 'engine': args.engine, 'editor_version': version, 'renderer': renderer, 'source': str(project),
-              'source_sha256': before, 'source_links': source_links, 'editor_sha256': sha(editor), 'template_sha256': sha(template), 'profile': profile, 'phases': []}
+              'source_sha256': before, 'source_links': source_links, 'editor_sha256': sha(editor), 'template_sha256': sha(template), 'profile': profile, 'phases': [], 'seconds': {}}
     report_path = output / 'report.json'
 
     def save():
@@ -277,11 +285,13 @@ def main():
 
     def run(command, label, timeout):
         print(label, flush=True)
+        started = time.monotonic()
         with (output / (label + '.log')).open('w', encoding='utf-8') as log:
             subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=timeout)
         if label == 'import' and re.search(r'ERROR:|SCRIPT ERROR|FATAL', (output / 'import.log').read_text(encoding='utf-8', errors='replace')):
             raise ValueError('Project import diagnostics failed: import.log')
         report['phases'].append(label)
+        report['seconds'][label] = round(time.monotonic() - started, 1)
         save()
 
     save()
@@ -316,7 +326,9 @@ def main():
             if (stage / 'webgpu_pipelines.keys').exists():
                 if packed_file(target / 'game.pck', 'webgpu_pipelines.keys') != (stage / 'webgpu_pipelines.keys').read_bytes():
                     raise ValueError('Exported pipeline keys differ from the recording')
-            if final and dictionary_supported:
+            if final and args.keep_early_start and starts_early((target / 'game.html').read_text(encoding='utf-8')):
+                report['shader_dictionary'] = {'applied': False, 'reason': 'the pack lets the game start during its download'}
+            elif final and dictionary_supported:
                 report['shader_dictionary'] = optimize_export(target, dictionary_limit)
                 save()
             return target

@@ -40,6 +40,11 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             startup.rendering_method('[rendering]\nrenderer/rendering_method.web="gl_compatibility"\n')
 
+    def test_early_start(self):
+        self.assertTrue(startup.starts_early('const GODOT_CONFIG = {"mainPackScene":9,"mainPackStart":4096};'))
+        self.assertFalse(startup.starts_early('const GODOT_CONFIG = {"mainPackScene":0,"mainPackStart":0};'))
+        self.assertFalse(startup.starts_early('const GODOT_CONFIG = {};'))
+
     def test_invalid_profiles(self):
         for profile in [[], [{'name': 'same'}, {'name': 'same'}], [{'name': 'x', 'actions': [{'type': 'eval'}]}],
                         [{'name': 'x', 'actions': [{'type': 'tap', 'x': 1, 'y': 2}]}],
