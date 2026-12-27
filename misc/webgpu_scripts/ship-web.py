@@ -145,6 +145,10 @@ def megabytes(value):
     return f'{value / 1e6:.2f} MB'
 
 
+def percent(result, key, digits):
+    return f'{result[key]:.{digits}%}' if key in result else '-'
+
+
 def write_report(path, report):
     lines = [f"# {Path(report['project']).name}: " + ('fit to ship' if report['status'] == 'passed' else 'REFUSED'), '']
     if report.get('reason'):
@@ -162,7 +166,7 @@ def write_report(path, report):
         lines += ['', 'From a local server, so without the download, and the full engine has no recorded pipelines. Measure phones on the phone.', '']
     if 'pictures' in report:
         lines += ['## Pictures against the full engine', '', '| Screenshot | Different | Left out, it moves | |', '|---|---|---|---|']
-        lines += [f"| {name} | {p.get('different', 1):.3%} | {p.get('moving', 0):.1%} | {'same' if p['passed'] else p['reason']} |"
+        lines += [f"| {name} | {percent(p, 'different', 3)} | {percent(p, 'moving', 1)} | {p.get('reason') or ('same' if 'different' in p else 'not compared yet')} |"
                   for name, p in report['pictures'].items()]
         lines.append('')
     found = report.get('coverage')
@@ -279,6 +283,13 @@ class Release:
                 raise Refused(f'The full build did not play the routes: {last_error(log, code)}\nSee reference/{name}.log')
             self.reference.append(json.loads(result.read_text(encoding='utf-8')))
 
+    def check_reference(self):
+        """Before the template is built, which takes minutes: can its pictures be compared at all?"""
+        results = load('compare_pictures', 'compare-pictures.py').check_reference(self.output / 'reference/first', self.output / 'reference/second')
+        self.report['pictures'] = results
+        if failed := [f"- {name}: {r['reason']}" for name, r in results.items() if not r['passed']]:
+            raise Refused('These screenshots prove nothing:\n' + '\n'.join(failed) + '\nThey are in reference/first and reference/second')
+
     def check_coverage(self):
         both = self.reference[0] + self.reference[1]
         found = coverage.check(self.output / 'reference/export/game.pck', self.stage_dir, both, self.routes)
@@ -348,6 +359,7 @@ class Release:
         self.timed('Copy the project', self.stage)
         self.timed('Export with the full engine', self.export_full)
         self.timed('Play the routes on it, twice', self.play_full)
+        self.check_reference()
         self.check_coverage()
         template = self.full
         if self.args.engine == 'profiled':
