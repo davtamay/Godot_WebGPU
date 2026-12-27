@@ -1329,6 +1329,7 @@ public:
 	// True when the driver would rather resolve multisampled images inside the
 	// render pass that last draws to them (see RenderingDeviceDriver).
 	bool prefers_in_pass_msaa_resolve() const { return driver->prefers_in_pass_msaa_resolve(); }
+	bool uploads_only_changes() const { return driver->uploads_only_changes(); }
 	bool prefers_render_pass_effects() const { return driver->prefers_render_pass_effects(); }
 
 	RID compute_pipeline_create(RID p_shader, const Vector<PipelineSpecializationConstant> &p_specialization_constants = Vector<PipelineSpecializationConstant>());

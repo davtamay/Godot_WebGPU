@@ -740,6 +740,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 512 | A buffer that stays mapped (instance records, scene and canvas data) is one copy, not one for each frame in flight. The GPU never reads the mapped memory, and a queue write lands after the frames submitted before it, so the copies protected nothing: they doubled the memory, uploaded each change twice and gave a repeated pass a new offset every other frame, so its render bundle matched half as often. Calls fall by a fifth with 500 unique objects in Forward+. Changes more than 2 KB apart are uploaded on their own; it was everything from the first to the last (124). As in Vulkan, debug builds report a buffer that is mapped twice in a frame |
 | 513 | Docs: the shader fallback on a Galaxy S25 Ultra with ten kinds of shader, and roadmap item 2 closed |
 | 515 | The scoreboard no longer judges seven counts of two Forward+ scenes that differ from run to run with the same engine; it prints them. All other counts and scenes still fail CI |
+| 516 | `[shared]` In Mobile a surface keeps its place in the instance buffer, so a new draw order uploads no records. Only with drivers that keep what was mapped; the others keep the draw order. Alone it saves uploads and no CPU time: it is the ground for 517 |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

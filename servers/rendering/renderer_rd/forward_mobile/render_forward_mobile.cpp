@@ -1338,7 +1338,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 		}
 
 		if (render_list[RENDER_LIST_OPAQUE].elements.size() > 0) {
-			RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_COLOR, rp_uniform_set, base_specialization, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, !is_reflection_probe);
+			RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_COLOR, rp_uniform_set, base_specialization, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, !is_reflection_probe);
 			render_list_params.framebuffer_format = fb_format;
 			render_list_params.subpass = RD::get_singleton()->draw_list_get_current_pass(); // Should now always be 0.
 
@@ -1365,7 +1365,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 
 				rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_ALPHA, p_render_data, is_multiview, radiance_texture, samplers, true);
 
-				RenderListParameters render_list_params(render_list[RENDER_LIST_ALPHA].elements.ptr(), render_list[RENDER_LIST_ALPHA].element_info.ptr(), render_list[RENDER_LIST_ALPHA].elements.size(), reverse_cull, PASS_MODE_COLOR_TRANSPARENT, rp_uniform_set, base_specialization, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, !is_reflection_probe);
+				RenderListParameters render_list_params(render_list[RENDER_LIST_ALPHA].elements.ptr(), render_list[RENDER_LIST_ALPHA].element_info.ptr(), render_list[RENDER_LIST_ALPHA].elements.size(), reverse_cull, PASS_MODE_COLOR_TRANSPARENT, rp_uniform_set, base_specialization, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, !is_reflection_probe);
 				render_list_params.framebuffer_format = fb_format;
 				render_list_params.subpass = RD::get_singleton()->draw_list_get_current_pass(); // Should now always be 0.
 
@@ -1434,7 +1434,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 				// this may be needed if we re-introduced steps that change info, not sure which do so in the previous implementation
 				//_setup_environment(p_render_data, is_reflection_probe, screen_size, screen_size, p_default_bg_color, false);
 
-				RenderListParameters render_list_params(render_list[RENDER_LIST_ALPHA].elements.ptr(), render_list[RENDER_LIST_ALPHA].element_info.ptr(), render_list[RENDER_LIST_ALPHA].elements.size(), reverse_cull, PASS_MODE_COLOR, rp_uniform_set, base_specialization, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, !is_reflection_probe);
+				RenderListParameters render_list_params(render_list[RENDER_LIST_ALPHA].elements.ptr(), render_list[RENDER_LIST_ALPHA].element_info.ptr(), render_list[RENDER_LIST_ALPHA].elements.size(), reverse_cull, PASS_MODE_COLOR, rp_uniform_set, base_specialization, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, !is_reflection_probe);
 				render_list_params.framebuffer_format = fb_format;
 				render_list_params.subpass = RD::get_singleton()->draw_list_get_current_pass(); // Should now always be 0.
 
@@ -1740,7 +1740,8 @@ void RenderForwardMobile::_render_shadow_process() {
 	RenderingDevice *rd = RenderingDevice::get_singleton();
 	if (scene_state.instance_buffer[RENDER_LIST_SECONDARY].get_size(0u) > 0u) {
 		// Shadow appends fill the secondary list from the start, unflushed.
-		rd->buffer_flush_range(scene_state.instance_buffer[RENDER_LIST_SECONDARY]._get(0u), 0, render_list[RENDER_LIST_SECONDARY].elements.size() * sizeof(SceneState::InstanceData));
+		const uint32_t count = scene_state.use_instance_slots ? scene_state.instance_slots[RENDER_LIST_SECONDARY].get_count() : render_list[RENDER_LIST_SECONDARY].elements.size();
+		rd->buffer_flush_range(scene_state.instance_buffer[RENDER_LIST_SECONDARY]._get(0u), 0, count * sizeof(SceneState::InstanceData));
 	}
 
 	//render shadows one after the other, so this can be done un-barriered and the driver can optimize (as well as allow us to run compute at the same time)
@@ -1758,7 +1759,7 @@ void RenderForwardMobile::_render_shadow_end() {
 	RD::get_singleton()->draw_command_begin_label("Shadow Render");
 
 	for (SceneState::ShadowPass &shadow_pass : scene_state.shadow_passes) {
-		RenderListParameters render_list_parameters(render_list[RENDER_LIST_SECONDARY].elements.ptr() + shadow_pass.element_from, render_list[RENDER_LIST_SECONDARY].element_info.ptr() + shadow_pass.element_from, shadow_pass.element_count, shadow_pass.flip_cull, shadow_pass.pass_mode, shadow_pass.rp_uniform_set, scene_shader.default_specialization, false, Vector2(), shadow_pass.lod_distance_multiplier, shadow_pass.screen_mesh_lod_threshold, 1, shadow_pass.element_from);
+		RenderListParameters render_list_parameters(render_list[RENDER_LIST_SECONDARY].elements.ptr() + shadow_pass.element_from, render_list[RENDER_LIST_SECONDARY].element_info.ptr() + shadow_pass.element_from, shadow_pass.element_count, shadow_pass.flip_cull, shadow_pass.pass_mode, shadow_pass.rp_uniform_set, scene_shader.default_specialization, false, Vector2(), shadow_pass.lod_distance_multiplier, shadow_pass.screen_mesh_lod_threshold);
 		_render_list_with_draw_list(&render_list_parameters, shadow_pass.framebuffer, shadow_pass.clear_depth ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0, shadow_pass.rect);
 	}
 
@@ -2149,6 +2150,22 @@ void RenderForwardMobile::SceneState::grow_instance_buffer(RenderListType p_rend
 	}
 }
 
+// Returns how many records the instance buffer has to hold.
+uint32_t RenderForwardMobile::_reserve_instance_slots(RenderListType p_render_list, uint32_t p_offset, uint32_t p_element_count) {
+	InstanceSlots &slots = scene_state.instance_slots[p_render_list];
+	if (p_offset == 0) {
+		slots.begin_fill(RSG::rasterizer->get_frame_number());
+	}
+	if (p_element_count == 0) {
+		return 0;
+	}
+	GeometryInstanceSurfaceDataCache **elements = render_list[p_render_list].elements.ptr() + p_offset;
+	for (uint32_t i = 0; i < p_element_count; i++) {
+		slots.reserve(elements[i]->instance_slots[p_render_list]);
+	}
+	return slots.get_required_count();
+}
+
 void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int *p_render_info, uint32_t p_offset, int32_t p_max_elements, bool p_update_buffer) {
 	RenderList *rl = &render_list[p_render_list];
 	uint32_t element_total = p_max_elements >= 0 ? uint32_t(p_max_elements) : rl->elements.size();
@@ -2157,10 +2174,15 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 
 	uint64_t frame = RSG::rasterizer->get_frame_number();
 
-	scene_state.grow_instance_buffer(p_render_list, p_offset + element_total, p_offset != 0u);
+	const bool use_slots = scene_state.use_instance_slots;
+	InstanceSlots &slots = scene_state.instance_slots[p_render_list];
+	scene_state.grow_instance_buffer(p_render_list, use_slots ? _reserve_instance_slots(p_render_list, p_offset, element_total) : p_offset + element_total, p_offset != 0u);
 	if (!scene_state.curr_gpu_ptr[p_render_list] && element_total > 0u) {
 		// The old buffer was replaced for another larger one. We must start copying from scratch.
 		element_total += p_offset;
+		if (use_slots && p_offset != 0u) {
+			_reserve_instance_slots(p_render_list, 0u, element_total);
+		}
 		p_offset = 0u;
 		scene_state.curr_gpu_ptr[p_render_list] = reinterpret_cast<SceneState::InstanceData *>(scene_state.instance_buffer[p_render_list].map_raw_for_upload(0u));
 	}
@@ -2231,17 +2253,27 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 		instance_data.set_compressed_aabb(surface_aabb);
 		instance_data.material_feedback_index = material_feedback_index;
 		instance_data.set_uv_scale(uv_scale);
-
-		scene_state.curr_gpu_ptr[p_render_list][i + p_offset] = instance_data;
+		// Records are compared, so what they do not use has to be equal too.
+		instance_data.compressed_aabb_position[3] = 0.0;
+		instance_data.padding[0] = 0;
+		instance_data.padding[1] = 0;
 
 		RenderElementInfo &element_info = rl->element_info[p_offset + i];
+		if (use_slots) {
+			element_info.instance_index = slots.write(surface->instance_slots[p_render_list], instance_data, scene_state.curr_gpu_ptr[p_render_list]);
+		} else {
+			element_info.instance_index = p_offset + i;
+			scene_state.curr_gpu_ptr[p_render_list][p_offset + i] = instance_data;
+		}
 
 		// Sets lod_index, uses_lightmap, and uses_lightmap_specular at once.
 		element_info.value = uint32_t((surface->sort.sort_key1 >> 4) & 0x3FF);
 	}
 
 	if (p_update_buffer && element_total > 0u) {
-		RenderingDevice::get_singleton()->buffer_flush_range(scene_state.instance_buffer[p_render_list]._get(0u), p_offset * sizeof(SceneState::InstanceData), element_total * sizeof(SceneState::InstanceData));
+		const uint32_t first = use_slots ? 0u : p_offset;
+		const uint32_t count = use_slots ? slots.get_count() : element_total;
+		RenderingDevice::get_singleton()->buffer_flush_range(scene_state.instance_buffer[p_render_list]._get(0u), first * sizeof(SceneState::InstanceData), count * sizeof(SceneState::InstanceData));
 	}
 }
 
@@ -2546,7 +2578,7 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 		pipeline_specialization.material_feedback = p_params->use_material_feedback && surf->material->material_feedback_rid.is_valid();
 
 		SceneState::PushConstant push_constant;
-		push_constant.base_index = i + p_params->element_offset;
+		push_constant.base_index = element_info.instance_index;
 
 		if constexpr (p_pass_mode == PASS_MODE_DEPTH_MATERIAL) {
 			push_constant.uv_offset = Math::make_half_float(p_params->uv_offset.y) << 16;
@@ -2868,6 +2900,13 @@ void RenderForwardMobile::GeometryInstanceForwardMobile::set_lightmap_capture(co
 	_mark_dirty();
 }
 
+void RenderForwardMobile::_geometry_instance_surface_free(GeometryInstanceSurfaceDataCache *p_surface) {
+	for (uint32_t i = 0; i < RENDER_LIST_MAX; i++) {
+		scene_state.instance_slots[i].release(p_surface->instance_slots[i]);
+	}
+	geometry_instance_surface_alloc.free(p_surface);
+}
+
 void RenderForwardMobile::geometry_instance_free(RenderGeometryInstance *p_geometry_instance) {
 	GeometryInstanceForwardMobile *ginstance = static_cast<GeometryInstanceForwardMobile *>(p_geometry_instance);
 	ERR_FAIL_NULL(ginstance);
@@ -2877,7 +2916,7 @@ void RenderForwardMobile::geometry_instance_free(RenderGeometryInstance *p_geome
 	GeometryInstanceSurfaceDataCache *surf = ginstance->surface_caches;
 	while (surf) {
 		GeometryInstanceSurfaceDataCache *next = surf->next;
-		geometry_instance_surface_alloc.free(surf);
+		_geometry_instance_surface_free(surf);
 		surf = next;
 	}
 	memdelete(ginstance->data);
@@ -2960,7 +2999,7 @@ void RenderForwardMobile::GeometryInstanceForwardMobile::_mark_dirty() {
 
 	while (surf) {
 		GeometryInstanceSurfaceDataCache *next = surf->next;
-		RenderForwardMobile::get_singleton()->geometry_instance_surface_alloc.free(surf);
+		RenderForwardMobile::get_singleton()->_geometry_instance_surface_free(surf);
 		surf = next;
 	}
 
@@ -3708,6 +3747,7 @@ void RenderForwardMobile::_update_shader_quality_settings() {
 
 RenderForwardMobile::RenderForwardMobile() {
 	singleton = this;
+	scene_state.use_instance_slots = RD::get_singleton()->uploads_only_changes();
 
 	disable_ubershaders = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;
 	if (disable_ubershaders) {
