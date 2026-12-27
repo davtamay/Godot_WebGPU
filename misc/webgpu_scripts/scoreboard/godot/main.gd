@@ -19,6 +19,13 @@ var frame := 0
 # an engine keeps from frame to frame would look better than it is.
 var warm_round := 0
 var counting := false
+# The engine remembers what it drew while shaders were compiling, which differs from
+# run to run. So the views that count are played once before (which makes the
+# push-constant buffer grow, if they need that), and then the render targets are made
+# anew, as what the driver knows about a target goes with it.
+var rehearsing := false
+var rehearsed := false
+var targets_halved := false
 var frames_after := 0
 
 
@@ -42,15 +49,28 @@ func _process(_delta: float) -> void:
 		if frames_after == 5:
 			_tell("scoreboard.finish()")
 		return
+	if targets_halved:
+		_scale_targets(1.0)
+		targets_halved = false
+	if rehearsing and frame == 2 * int(spec.frames):
+		rehearsing = false
+		rehearsed = true
+		_scale_targets(0.5)
+		targets_halved = true
+		_tell("scoreboard.unsettle()")
+		frame = 0
 	if counting and frame == 2 * int(spec.frames):
 		_tell("scoreboard.end(%d)" % int(spec.frames))
 		frames_after = 1
 		return
-	if not counting and frame == int(spec.frames):
+	if not counting and not rehearsing and frame == int(spec.frames):
 		warm_round += 1
 		if _tell("scoreboard.settled()"):
-			counting = true
-			_begin()
+			if rehearsed:
+				counting = true
+				_begin()
+			else:
+				rehearsing = true
 		elif warm_round == int(spec.warm_rounds):
 			_tell("scoreboard.errors.push('The engine does not settle')")
 			frame = 0
@@ -58,6 +78,11 @@ func _process(_delta: float) -> void:
 			frame = 0
 	_pose()
 	frame += 1
+
+
+func _scale_targets(p_scale: float) -> void:
+	get_viewport().scaling_3d_scale = p_scale
+	RenderingServer.directional_shadow_atlas_set_size(int(spec.sun.shadow_size * p_scale), true)
 
 
 func _begin() -> void:

@@ -8,20 +8,11 @@ const TOLERANCE = 0.02;
 // Below these a difference is not worth a failure, however large in percent.
 const SLACK = { calls: 5, upload_bytes: 1024, buffer_bytes: 65536, texture_bytes: 65536 };
 
-// How many passes the driver records for reuse in the frames that count depends on
-// what it drew while the shaders were still compiling, which differs from run to
-// run. In these scenes the counts that follow from it are reported, not judged.
-export const UNSTABLE = {
-	scenes: ['forward_plus/2000-unique-still', 'forward_plus/4000-unique-still'],
-	metrics: ['calls', 'draws_encoded', 'indirect_draws', 'upload_bytes', 'bind_groups_created', 'buffers_created', 'buffer_bytes'],
-};
-
 export const metricsOf = (result) => ({ ...result.per_frame, ...result.memory });
 
 export function compareWork(baseline, current) {
 	const worse = [];
 	const better = [];
-	const unstable = [];
 	for (const name of Object.keys(baseline)) {
 		if (!current[name]) {
 			worse.push(`${name}: in the baseline, but it did not run`);
@@ -43,12 +34,11 @@ export function compareWork(baseline, current) {
 			const allowed = Math.max(from * TOLERANCE, SLACK[metric] ?? 0.5);
 			if (Math.abs(to - from) > allowed) {
 				const percent = from ? ` (${to > from ? '+' : ''}${((to - from) / from * 100).toFixed(1)}%)` : '';
-				const list = UNSTABLE.scenes.includes(name) && UNSTABLE.metrics.includes(metric) ? unstable : (to > from ? worse : better);
-				list.push(`${name}: ${metric} ${from} -> ${to}${percent}`);
+				(to > from ? worse : better).push(`${name}: ${metric} ${from} -> ${to}${percent}`);
 			}
 		}
 	}
-	return { worse, better, unstable };
+	return { worse, better };
 }
 
 // Two engines that draw different scenes must not be compared. Each culls with
