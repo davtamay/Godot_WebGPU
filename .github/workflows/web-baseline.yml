@@ -505,6 +505,7 @@ jobs:
           node misc/webgpu_scripts/test-pipeline-pack.mjs
           node misc/webgpu_scripts/test-missed-shaders.mjs
           node misc/webgpu_scripts/test-page-problems.mjs
+          node misc/webgpu_scripts/test-steady-clock.mjs
           node misc/webgpu_scripts/test-pipeline-preparation.mjs
           node misc/webgpu_scripts/test-webgpu-startup.mjs
           node misc/webgpu_scripts/test-split-engine.mjs

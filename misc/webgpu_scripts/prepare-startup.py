@@ -250,6 +250,7 @@ def main():
                         help='Where the export lets the game start during the download (threads), do not rewrite its pack to make it smaller')
     parser.add_argument('--node', default='node')
     parser.add_argument('--timeout', type=int, default=240, help='Per browser scenario timeout, seconds')
+    parser.add_argument('--steady-fps', type=int, default=0, help='Play the profile at the same times in every run, in frames this many of which are a second')
     parser.add_argument('--export-timeout', type=int, default=1800)
     args = parser.parse_args()
     project, output = args.project.resolve(strict=True), args.output.resolve()
@@ -338,7 +339,7 @@ def main():
         def capture(target, mode):
             destination = output / (mode + '.json')
             run([args.node, str(HERE / 'capture-startup.mjs'), str(target), str(output / 'profile.json'),
-                 mode, str(destination), str(args.playwright_root.resolve()), str(args.timeout)], mode,
+                 mode, str(destination), str(args.playwright_root.resolve()), str(args.timeout), str(args.steady_fps)], mode,
                 len(profile) * (args.timeout + 30) * (2 if args.pwa and mode == 'verify' else 1) + 30)
             return json.loads(destination.read_text(encoding='utf-8'))
 

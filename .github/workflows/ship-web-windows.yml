@@ -20,6 +20,7 @@ on:
       - misc/webgpu_scripts/capture-startup.mjs
       - misc/webgpu_scripts/compare-pictures.py
       - misc/webgpu_scripts/page-problems.mjs
+      - misc/webgpu_scripts/steady-clock.mjs
       - misc/webgpu_scripts/prepare-startup.py
       - misc/webgpu_scripts/profile_helper.py
       - misc/webgpu_scripts/profiled-template.py

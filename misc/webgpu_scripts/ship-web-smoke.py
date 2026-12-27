@@ -3,7 +3,8 @@
 
     ship-web-smoke.py <new output dir> [--only NAME] <options for ship-web.py: --editor, --template, ...>
 
-complete      passes, twice; the second time no template is built
+complete      passes, twice; the second time no template is built, and it is a PWA that also has to
+              start without a network
 incomplete    the route stays in the menu: both scenes it misses are named, and the script line
               that creates a class by a computed name
 broken        a script that does not load: it is named, for what it uses cannot be known
@@ -25,6 +26,12 @@ def complete(project, routes):
     pass
 
 
+def installable(project, routes):
+    presets = project / 'export_presets.cfg'
+    text = presets.read_text(encoding='utf-8')
+    presets.write_text(text.replace('[preset.0.options]\n', '[preset.0.options]\n\nprogressive_web_app/enabled=true\n', 1), encoding='utf-8')
+
+
 def incomplete(project, routes):
     route = routes['routes'][0]
     route['actions'] = route['actions'][:1]
@@ -37,7 +44,7 @@ def broken(project, routes):
 
 CASES = {
     'complete': (complete, None),
-    'complete again': (complete, None),
+    'complete again': (installable, None),
     'incomplete': (incomplete, ['res://level.tscn: no route shows this scene', 'res://crate.tscn: no route shows this scene', LINE]),
     'broken': (broken, ['res://broken.gd']),
 }
@@ -61,6 +68,8 @@ def play(name, output, options):
             problems.append('the engine is hardly smaller than the full one')
         if not problems and not any('may warn' in w['text'] for w in report.get('warnings', [])):
             problems.append('the report does not have the warning of the game')
+        if name == 'complete again' and not problems and not (folder / 'release/export/game.service.worker.js').is_file():
+            problems.append('it is no PWA')
         if name == 'complete again' and report.get('template', {}).get('from') != 'cached':
             problems.append('the template was not taken from the cache')
     else:
