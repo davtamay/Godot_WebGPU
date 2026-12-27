@@ -187,6 +187,7 @@ private:
 	void _update_render_base_uniform_set();
 
 	uint32_t _reserve_instance_slots(RenderListType p_render_list, uint32_t p_offset, uint32_t p_element_count);
+	void _flush_instance_slots(RenderListType p_render_list);
 	void _fill_instance_data(RenderListType p_render_list, int *p_render_info = nullptr, uint32_t p_offset = 0, int32_t p_max_elements = -1, bool p_update_buffer = true);
 	void _fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_append = false);
 
@@ -297,8 +298,8 @@ private:
 
 		MultiUmaBuffer<1u> instance_buffer[RENDER_LIST_MAX] = { MultiUmaBuffer<1u>("RENDER_LIST_OPAQUE"), MultiUmaBuffer<1u>("RENDER_LIST_ALPHA"), MultiUmaBuffer<1u>("RENDER_LIST_SECONDARY") };
 		InstanceData *curr_gpu_ptr[RENDER_LIST_MAX] = {};
-		// Where the records are in the buffers: in draw order, or in slots
-		// that the surfaces keep (see InstanceSlots).
+		// Where the records are in the buffers: in draw order, all written each
+		// time, or in slots that the surfaces keep (see InstanceSlots).
 		bool use_instance_slots = false;
 		InstanceSlots instance_slots[RENDER_LIST_MAX];
 
@@ -563,6 +564,11 @@ protected:
 		uint32_t instance_count = 0;
 		uint32_t trail_steps = 1;
 
+		// Count the changes of what goes into the instance record (see
+		// InstanceSlots::Inputs).
+		uint64_t transform_version = 0;
+		uint64_t lights_version = 0;
+
 		uint64_t prev_transform_change_frame = UINT_MAX;
 		bool prev_transform_dirty = true;
 		Transform3D prev_transform;
@@ -634,12 +640,16 @@ protected:
 		};
 
 		ForwardIDAllocator forward_id_allocators[RendererRD::FORWARD_ID_MAX];
+		// A hash of all that was mapped this frame.
+		uint64_t map_state = 0;
+		uint64_t map_frame = 0;
 
 	public:
 		virtual RendererRD::ForwardID allocate_forward_id(RendererRD::ForwardIDType p_type) override;
 		virtual void free_forward_id(RendererRD::ForwardIDType p_type, RendererRD::ForwardID p_id) override;
 		virtual void map_forward_id(RendererRD::ForwardIDType p_type, RendererRD::ForwardID p_id, uint32_t p_index, uint64_t p_last_pass) override;
 		virtual bool uses_forward_ids() const override { return true; }
+		uint64_t get_map_state() const;
 	};
 
 	ForwardIDStorageMobile *forward_id_storage_mobile = nullptr;

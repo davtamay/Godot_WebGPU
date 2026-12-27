@@ -27,7 +27,7 @@ numbers date from 2026-11-23. Item 0 replaces them.
 | 0 | Scoreboard and Safari test | Small | - | Started: scoreboard counts are live and CI-gated (`webgpu-scoreboard.md`); Safari checked and blocked on GitHub's macOS runners (see item 0) |
 | 1 | One-command shipping | Medium | - | Parts exist |
 | 2 | Run-time shader fallback | Medium to large | - | **Done**, on by default; about 2 s for a first missing shader on the S25 Ultra (limit 3 s); a workflow releases the module |
-| 3 | Persistent instance data | Medium to large | 0 | Started: draws reuse their push constants (509), mapped buffers are one copy (512). Skipping records that did not change is next |
+| 3 | Persistent instance data | Medium to large | 0 | Started: draws reuse their push constants (509), mapped buffers are one copy (512), Mobile skips records that did not change (516, 517). Forward+ still builds all of them |
 | 4 | GPU culling through cached bundles | Large | 0, 3 | Not started |
 | 5 | Gaussian splats | Large | 0 | Not started |
 | 6 | Space warp headset check | Small | headset | Code in patch 289 |
@@ -192,6 +192,12 @@ numbered by their distance to the camera, and when two swap, most records change
 CPU time does not change measurably, so slots alone are not worth landing. Filling
 and comparing the records takes at most 1.7 of 7.6 ms there and 0.2 of 1.5 ms with
 500 objects. That is what skipping unchanged records can save.
+
+**Skipping them** (517) saves 0.7 to 0.8 of 8.2 ms with 4,000 objects that stand still
+and under 0.1 of 1.7 ms with 500. With 4,000 moving objects it may
+cost under 1%: 19.55 to 19.68 ms, slower in 11 of 16 pairs of runs. CPU of a sandbox
+machine, eight interleaved runs each for the others; phones are not measured.
+Forward+ needs the list of slot numbers above first.
 
 **Evidence.** The patch-stack document credits PlayCanvas's version (#9614) with
 23 to 44% less CPU time. It has not been reproduced here.

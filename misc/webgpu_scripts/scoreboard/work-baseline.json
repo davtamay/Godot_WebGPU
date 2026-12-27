@@ -126,7 +126,7 @@
 		"staging_bytes": 0
 	},
 	"mobile/2000-unique-still": {
-		"calls": 13647,
+		"calls": 13644.5,
 		"draws": 3852.5,
 		"draws_encoded": 3851.5,
 		"color_triangles": 987009,
@@ -134,7 +134,7 @@
 		"indirect_draws": 0,
 		"passes": 5,
 		"submits": 1,
-		"upload_bytes": 754160,
+		"upload_bytes": 116112,
 		"bind_groups_created": 0,
 		"buffers_created": 0,
 		"textures_created": 0,
@@ -144,7 +144,7 @@
 		"staging_bytes": 0
 	},
 	"mobile/4000-shared-still": {
-		"calls": 16094.5,
+		"calls": 16098,
 		"draws": 7632.25,
 		"draws_encoded": 7631.25,
 		"color_triangles": 1983281,
@@ -152,7 +152,7 @@
 		"indirect_draws": 0,
 		"passes": 5,
 		"submits": 1,
-		"upload_bytes": 1717736,
+		"upload_bytes": 222096,
 		"bind_groups_created": 0,
 		"buffers_created": 0,
 		"textures_created": 0,
@@ -162,7 +162,7 @@
 		"staging_bytes": 0
 	},
 	"mobile/4000-unique-moving": {
-		"calls": 27388.5,
+		"calls": 27388.25,
 		"draws": 7684,
 		"draws_encoded": 7683,
 		"color_triangles": 1995863,
@@ -170,7 +170,7 @@
 		"indirect_draws": 0,
 		"passes": 5,
 		"submits": 1,
-		"upload_bytes": 1724688,
+		"upload_bytes": 1740048,
 		"bind_groups_created": 0,
 		"buffers_created": 0,
 		"textures_created": 0,
@@ -180,7 +180,7 @@
 		"staging_bytes": 0
 	},
 	"mobile/4000-unique-still": {
-		"calls": 27228,
+		"calls": 27224,
 		"draws": 7632.25,
 		"draws_encoded": 7631.25,
 		"color_triangles": 1983281,
@@ -188,7 +188,7 @@
 		"indirect_draws": 0,
 		"passes": 5,
 		"submits": 1,
-		"upload_bytes": 1547208,
+		"upload_bytes": 220096,
 		"bind_groups_created": 0,
 		"buffers_created": 0,
 		"textures_created": 0,
@@ -198,7 +198,7 @@
 		"staging_bytes": 0
 	},
 	"mobile/500-shared-still": {
-		"calls": 2292.5,
+		"calls": 2292.75,
 		"draws": 1024.5,
 		"draws_encoded": 1023.5,
 		"color_triangles": 250122,
@@ -206,7 +206,7 @@
 		"indirect_draws": 0,
 		"passes": 5,
 		"submits": 1,
-		"upload_bytes": 239376,
+		"upload_bytes": 38740,
 		"bind_groups_created": 0,
 		"buffers_created": 0,
 		"textures_created": 0,
@@ -224,7 +224,7 @@
 		"indirect_draws": 0,
 		"passes": 5,
 		"submits": 1,
-		"upload_bytes": 236944,
+		"upload_bytes": 232200,
 		"bind_groups_created": 0,
 		"buffers_created": 0,
 		"textures_created": 0,
@@ -234,7 +234,7 @@
 		"staging_bytes": 0
 	},
 	"mobile/500-unique-still": {
-		"calls": 3613.25,
+		"calls": 3610.75,
 		"draws": 1024.5,
 		"draws_encoded": 1023.5,
 		"color_triangles": 250122,
@@ -242,7 +242,7 @@
 		"indirect_draws": 0,
 		"passes": 5,
 		"submits": 1,
-		"upload_bytes": 183648,
+		"upload_bytes": 37492,
 		"bind_groups_created": 0,
 		"buffers_created": 0,
 		"textures_created": 0,
