@@ -159,7 +159,8 @@ def preset_options(text, name, options, include_keys=False, content=None):
     return text[:match.start(2)] + body + text[match.end(2):]
 
 
-def packed_file(path, wanted):
+def packed_files(path):
+    """Every file of a pack: its name without res:// and its bytes."""
     data = path.read_bytes()
     integer = lambda at, size=4: int.from_bytes(data[at:at + size], 'little')
     if data[:4] != b'GDPC' or integer(4) not in (2, 3, 4) or integer(20) & 1:
@@ -175,15 +176,20 @@ def packed_file(path, wanted):
         at += length
         offset, size = base + integer(at, 8), integer(at + 8, 8)
         at += 36
+        yield name, data[offset:offset + size]
+
+
+def packed_file(path, wanted):
+    for name, content in packed_files(path):
         if name == wanted:
-            return data[offset:offset + size]
+            return content
     raise ValueError(f'Export omitted required startup data: {wanted}')
 
 
 def validate_profile(profile):
     if not isinstance(profile, list) or not profile:
         raise ValueError('Coverage profile must be a nonempty scenario array')
-    names = set()
+    names, screenshots = set(), set()
     for scenario in profile:
         name = scenario.get('name')
         if not isinstance(name, str) or not name or name in names:
@@ -193,11 +199,16 @@ def validate_profile(profile):
             raise ValueError('Coverage duration must be nonnegative')
         for action in scenario.get('actions', []):
             required = {'wait': ('ms',), 'key': ('key',), 'click': ('x', 'y'),
-                        'tap': ('x', 'y'), 'resize': ('width', 'height')}.get(action.get('type'))
+                        'tap': ('x', 'y'), 'resize': ('width', 'height'), 'screenshot': ('name',)}.get(action.get('type'))
             if required is None or any(key not in action for key in required):
                 raise ValueError('Unsupported or incomplete coverage action')
             if action['type'] == 'tap' and not scenario.get('touch'):
                 raise ValueError('Tap actions require touch: true')
+            if action['type'] == 'screenshot':
+                shot = action['name']
+                if not isinstance(shot, str) or not re.fullmatch('[a-zA-Z0-9_-]+', shot) or shot in screenshots:
+                    raise ValueError('Each screenshot needs a unique name of letters, digits, _ and -')
+                screenshots.add(shot)
 
 
 def rendering_method(project_text):
