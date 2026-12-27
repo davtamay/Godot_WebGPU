@@ -252,6 +252,13 @@ jobs:
           path: ${{ runner.temp }}/scoreboard/*.pck
           retention-days: 1
 
+      - name: Upload the editor for the shipping test
+        uses: actions/upload-artifact@v7
+        with:
+          name: ship-editor-${{ github.sha }}
+          path: bin/godot.linuxbsd.editor.*
+          retention-days: 1
+
       # No template is needed to pack, and the GL renderer means no bake.
       - name: Pack the WebXR glue fixture
         run: |
@@ -375,6 +382,99 @@ jobs:
             ${{ runner.temp }}/scoreboard/*.png
           if-no-files-found: ignore
 
+  # The whole release command on a small game, and proof that it refuses one its
+  # routes do not cover. Correctness only: the runner draws in software.
+  ship-web:
+    needs: [web-template, linux-editor]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Emscripten
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: ${{ env.EM_VERSION }}
+          no-cache: true
+
+      - name: Download the template
+        uses: actions/download-artifact@v8
+        with:
+          name: scoreboard-template-${{ github.sha }}
+          path: ${{ runner.temp }}/full
+
+      - name: Download the editor
+        uses: actions/download-artifact@v8
+        with:
+          name: ship-editor-${{ github.sha }}
+          path: ${{ runner.temp }}/editor
+
+      - name: Restore SCons cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.SCONS_CACHE }}
+          key: ship-web-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ship-web-${{ runner.os }}-
+
+      - name: Install the tools of an export
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install scons zstandard brotli pillow
+          sudo apt-get update
+          sudo apt-get install -y xvfb mesa-vulkan-drivers libxcursor1 libxinerama1 libxi6 libxrandr2 libgl1 libwayland-client0
+          cd "$RUNNER_TEMP/editor"
+          # Pinned like in linux-editor and windows-package.yml.
+          bash "$GITHUB_WORKSPACE/misc/webgpu_scripts/retry.sh" gh release download tint-v20261113.214538 -R "$GITHUB_REPOSITORY" -p tint-linux-x86_64 --clobber
+          bash "$GITHUB_WORKSPACE/misc/webgpu_scripts/retry.sh" gh release download webgpu-trim-v20260831.205016 -R "$GITHUB_REPOSITORY" -p webgpu-trim-linux-x86_64.zip --clobber
+          printf '%s  %s\n' 43bbfe5fc0e4a9480a6daac1349612103806a73a932788af029a172054d94589 tint-linux-x86_64 565f777e86f49f11b9981f09fdc442b950b0c10cdffaca438f2290a9102d1d38 webgpu-trim-linux-x86_64.zip | sha256sum --check
+          unzip -q webgpu-trim-linux-x86_64.zip
+          mv tint-linux-x86_64 tint
+          chmod +x tint tint-trim spirv-opt godot.linuxbsd.editor.*
+          mkdir "$RUNNER_TEMP/browser"
+          cd "$RUNNER_TEMP/browser"
+          npm init -y
+          npm install playwright
+          bash "$GITHUB_WORKSPACE/misc/webgpu_scripts/retry.sh" npx playwright install --with-deps chromium
+
+      - name: Ship the fixture, and refuse what is not fit
+        env:
+          CHROME_CHANNEL: chromium
+          BOOT_ARGS: --enable-unsafe-webgpu --use-angle=swiftshader --use-vulkan=swiftshader --enable-features=Vulkan
+          GODOT_WEBGPU_TEMPLATES: ${{ runner.temp }}/templates
+          GODOT_SCONS_EXTRA: cache_path=.scons_cache cache_limit=1 redirect_build_objects=no
+        run: |
+          export PATH="$RUNNER_TEMP/python/bin:$PATH"
+          EDITOR=$(ls "$RUNNER_TEMP"/editor/godot.linuxbsd.editor.* | grep -v '\.console' | head -1)
+          xvfb-run -a python3 misc/webgpu_scripts/ship-web-smoke.py "$RUNNER_TEMP/ship" \
+            --editor "$EDITOR" --template "$RUNNER_TEMP"/full/*.zip --template-from local --playwright-root "$RUNNER_TEMP/browser"
+
+      - name: Show the report
+        if: always()
+        run: cat "$RUNNER_TEMP/ship/complete/release/report.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ship-web-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/ship/**/*.log
+            ${{ runner.temp }}/ship/**/report.*
+            ${{ runner.temp }}/ship/**/*.png
+            ${{ runner.temp }}/logs/**
+          if-no-files-found: ignore
+
+      - name: Save SCons cache
+        uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: ${{ env.SCONS_CACHE }}
+          key: ship-web-${{ runner.os }}-${{ github.sha }}
+
   content-tooling:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -396,6 +496,11 @@ jobs:
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-dynamic-buffer-upload.py
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-instance-slots.py
           "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-web-frame-pacing.py
+          "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-prepare-startup.py
+          "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-route-coverage.py
+          "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-compare-pictures.py
+          "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-profiled-template.py
+          "$RUNNER_TEMP/content-python/bin/python" misc/webgpu_scripts/test-ship-web.py
           node --experimental-global-webcrypto misc/webgpu_scripts/test-content-store.cjs
           node misc/webgpu_scripts/test-pipeline-pack.mjs
           node misc/webgpu_scripts/test-missed-shaders.mjs
