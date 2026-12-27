@@ -141,6 +141,9 @@ class Ship(unittest.TestCase):
 
     def test_requested_files(self):
         self.assertEqual(ship.requested([{'resources': [{'name': 'game.wasm'}, {'name': 'game.pck.gz'}]}]), {'game.html', 'game.wasm', 'game.pck'})
+        # With threads a worker downloads the pack, and the page's list does not have it.
+        self.assertEqual(ship.requested([{'resources': [{'name': 'game.wasm'}], 'startup': {'downloads': [{'file': 'game.pck'}]}}, {'resources': [], 'startup': None}]),
+                         {'game.html', 'game.wasm', 'game.pck'})
 
     def test_computed_names_are_safe_with_the_full_engine(self):
         def found():
