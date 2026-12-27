@@ -769,6 +769,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 542 | Routes are played on a clock of their own (`steady-clock.mjs`): equal frames, none of them while pipelines compile, the same random numbers in every run. Two runs of Glowline differed in 54 to 100% of each picture, where 20% are allowed, so no screenshot of it could pass. `ship-web.py --fps` sets the frames per second; `prepare-startup.py` alone keeps the real clock unless `--steady-fps` is given. Cubes falling in random places in `ship_fixture` test it |
 | 543 | Screenshots that prove nothing (one colour, or too much movement between the two runs of the full engine) are refused right after those runs, not after the 5 to 16 minutes the stripped engine takes to build. The report no longer calls a picture that was not compared 100% different |
 | 544 | A release that fails while it is recorded, prepared or checked is refused with the error of that step, not with the command line that failed, and a route that takes too long says which action it was at. Glowline hung in the check without a network and the report named neither |
+| 545 | An installable game without an icon is not refused: the browser asks for /favicon.ico by itself, and without a network nothing answers. Any other file that does not load still refuses the release, and is named. The PWA case of ship-web-smoke.py found it |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.

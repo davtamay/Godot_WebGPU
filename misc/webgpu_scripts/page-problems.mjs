@@ -10,6 +10,8 @@ const WARNING = /^(USER )?WARNING:|^Blocking on the main thread/;
 // "   at: ..." and the script's calls come as messages of their own, after what they belong to.
 const DETAIL = /^\s+(at: |\[\d+\])|^\S+ backtrace \(most recent call first\)/;
 
+const NOT_LOADED = /^Failed to load resource:/;
+
 const count = (counts, text) => {
     if (counts.has(text) || counts.size < DIFFERENT_LIMIT) counts.set(text, (counts.get(text) ?? 0) + 1);
 };
@@ -24,7 +26,13 @@ export class PageProblems {
     #warnings = new Map();
     #before = null;
 
-    message(type, text) {
+    // The browser names a file that did not load only as the place the message comes from.
+    message(type, text, place = '') {
+        if (NOT_LOADED.test(text) && URL.canParse(place)) {
+            const file = new URL(place).pathname;
+            if (file === '/favicon.ico') return; // The browser asks for it by itself when a page has no icon.
+            text += ` (${file})`;
+        }
         if (this.messages.length < MESSAGE_LIMIT) {
             this.messages.push({ time: Date.now(), text });
         } else {

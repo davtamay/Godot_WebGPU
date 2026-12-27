@@ -35,4 +35,15 @@ assert.equal(flood.errors()[0].count, 100000);
 assert.equal(flood.summary(), 'The page reported 200 different errors, first: ERROR: Parameter "shader" is null. (before it: WARNING: Attempting to fallback to the Mobile renderer.)');
 assert.ok(JSON.stringify([flood.messages, flood.errors()]).length < 1e6);
 assert.ok(Date.now() - started < 5000, 'A flood of errors must not slow the run down');
+// A page without an icon makes the browser ask for /favicon.ico, which nothing answers without
+// a network. Any other file that does not load is held against the game, by its name.
+const files = new PageProblems();
+files.message('error', 'Failed to load resource: net::ERR_FAILED', 'http://127.0.0.1:1/favicon.ico');
+assert.equal(files.total, 0);
+files.message('error', 'Failed to load resource: net::ERR_FAILED', 'http://127.0.0.1:1/game.pck?v=2');
+assert.equal(files.total, 1);
+assert.match(files.summary(), /ERR_FAILED \(\/game\.pck\)/);
+files.message('error', 'ERROR: It broke', 'http://127.0.0.1:1/favicon.ico');
+assert.equal(files.total, 2, 'Only the request itself is let through');
+
 console.log('PASS: page problems are counted, warnings are kept apart, and the first error is named');

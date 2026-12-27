@@ -79,7 +79,7 @@ try {
                 const resource = message.text().match(/^Completed load for: '(.*?)' remapped /);
                 if (resource) { loaded.add(resource[1]); return; }
             }
-            problems.message(message.type(), message.text());
+            problems.message(message.type(), message.text(), message.location().url);
         });
         const url = `${origin}/game.html?${query}`;
         const result = { name: scenario.name, mode, query: query.toString() };
