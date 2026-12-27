@@ -255,7 +255,13 @@ ZIP="$ZIP.zip"
 # what it is - the one from before this run - because on a second run that is
 # a profiled template too, and calling it "unprofiled" would quietly turn a
 # no-op into a claim.
-[ -f "$ZIP" ] && cp "$ZIP" "$ZIP.previous"
+#
+# It has to be out of the way. SCons looks at what a target is made from, not at
+# the target: having built this profile before, it would leave the file that was
+# put back afterwards, the full template, and this script would hand it out.
+restore_template() { [ ! -f "$ZIP.previous" ] || mv -f "$ZIP.previous" "$ZIP"; }
+trap restore_template EXIT
+[ ! -f "$ZIP" ] || mv -f "$ZIP" "$ZIP.previous" || exit 1
 
 LOG="$LOGDIR/build-web-profiled.log"
 if [ "$WINDOWS" = 1 ]; then
@@ -288,11 +294,11 @@ else
 	fail "build" "see $LOG"
 	grep -a "error:" "$LOG" | sed 's/.*error:/error:/' | sort -u | head -10 >&2
 	grep -a "^ERROR:" "$LOG" | head -3 >&2
-	[ -f "$ZIP.previous" ] && mv -f "$ZIP.previous" "$ZIP"
 	exit 1
 fi
 TEMPLATE="$OUT/template.zip"
 cp "$ZIP" "$TEMPLATE" || { fail "build" "cannot copy the template to $OUT"; exit 1; }
+"$PYTHON" "$HERE/profile_helper.py" same-engine "$TEMPLATE" "${ZIP%.zip}.wasm" || { fail "build" "the template is not the engine that was linked"; exit 1; }
 # Leave the profile beside the template it was built from. A template with a
 # profile next to it is a template that only fits one project, and that is
 # something an exporter can check for itself rather than being told.
@@ -302,10 +308,11 @@ cp "$PROFILE" "$TEMPLATE.build"
 if [ -f "$ZIP.previous" ]; then
 	# Compressing both takes minutes, so not where another program asked.
 	[ -n "$GIVEN_PROFILE" ] || "$PYTHON" "$HERE/profile_helper.py" size "$ZIP.previous" "$TEMPLATE"
-	mv -f "$ZIP.previous" "$ZIP"
+	restore_template
 else
 	rm -f "$ZIP"
 fi
+trap - EXIT
 echo "  template $TEMPLATE"
 
 if [ "$SKIP_VERIFY" = 1 ]; then
