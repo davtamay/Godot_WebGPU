@@ -42,10 +42,13 @@ class Workflow(unittest.TestCase):
 
     def test_invalid_profiles(self):
         for profile in [[], [{'name': 'same'}, {'name': 'same'}], [{'name': 'x', 'actions': [{'type': 'eval'}]}],
-                        [{'name': 'x', 'actions': [{'type': 'tap', 'x': 1, 'y': 2}]}]]:
+                        [{'name': 'x', 'actions': [{'type': 'tap', 'x': 1, 'y': 2}]}],
+                        [{'name': 'x', 'actions': [{'type': 'screenshot'}]}],
+                        [{'name': 'x', 'actions': [{'type': 'screenshot', 'name': '../x'}]}],
+                        [{'name': n, 'actions': [{'type': 'screenshot', 'name': 'same'}]} for n in 'xy']]:
             with self.assertRaises(ValueError):
                 startup.validate_profile(profile)
-        startup.validate_profile([{'name': 'x', 'touch': True, 'actions': [{'type': 'tap', 'x': 1, 'y': 2}]}])
+        startup.validate_profile([{'name': 'x', 'touch': True, 'actions': [{'type': 'tap', 'x': 1, 'y': 2}, {'type': 'screenshot', 'name': 'menu'}]}])
 
     def test_semantic_merge(self):
         merged = startup.merge_recordings([recording(), recording(True)], ENGINE)

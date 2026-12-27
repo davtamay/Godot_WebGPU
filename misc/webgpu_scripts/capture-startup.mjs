@@ -1,4 +1,8 @@
 // Browser half of prepare-startup.py. Profiles contain data/actions, never injected game code.
+// The mode "reference" plays the same routes on an export without a recording and notes what
+// they reached: the classes the game created and the scenes it showed. It and "verify" save the
+// profile's screenshots beside the result file, in a folder of its name.
+// CHROME_CHANNEL and BOOT_ARGS choose the browser and its flags, for example a software GPU.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -7,7 +11,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const [directory, profilePath, mode, destination, dependencyRoot, timeoutSeconds = '240'] = process.argv.slice(2);
-assert.ok(['record', 'prepare', 'verify'].includes(mode));
+assert.ok(['reference', 'record', 'prepare', 'verify'].includes(mode));
 const root = fs.realpathSync(directory), timeout = Number(timeoutSeconds) * 1000;
 assert.ok(Number.isFinite(timeout) && timeout > 0);
 const profile = JSON.parse(fs.readFileSync(profilePath, 'utf8'));
@@ -16,7 +20,7 @@ const { chromium } = require('playwright');
 const html = fs.readFileSync(path.join(root, 'game.html'), 'utf8');
 const config = JSON.parse(html.match(/const GODOT_CONFIG = (\{[^\n]+\});/)[1]);
 assert.ok(config.experimentalWebGPU, 'The preset must enable WebGPU');
-if (mode !== 'record') assert.ok(config.pipelinePack, 'The export must contain the matching pipeline pack');
+if (mode === 'prepare' || mode === 'verify') assert.ok(config.pipelinePack, 'The export must contain the matching pipeline pack');
 const types = { '.html': 'text/html', '.js': 'application/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png' };
 const server = http.createServer((req, res) => {
     try {
@@ -27,6 +31,10 @@ const server = http.createServer((req, res) => {
         if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404).end(); return; }
         const headers = { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store',
             'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
+        if (mode === 'reference' && pathname === '/game.html') {
+            // Verbose output names every resource the game loads.
+            res.writeHead(200, headers); res.end(html.replace(/"args":\[/, (start) => start + '"--verbose"' + (config.args.length ? ',' : ''))); return;
+        }
         let served = file;
         if ((req.headers['accept-encoding'] || '').includes('br') && fs.existsSync(file + '.br')) {
             served += '.br'; headers['Content-Encoding'] = 'br';
@@ -36,24 +44,33 @@ const server = http.createServer((req, res) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
-const results = [];
+const results = [], loaded = new Set();
+const screenshots = destination.replace(/\.json$/, '');
 let browser;
+const shown = () => !!document.querySelector('canvas')
+    && !document.getElementById('status') && !document.getElementById('godot-webgpu-preparing');
 const ready = () => !!document.querySelector('canvas') && window.__godotWebGPUCompilesPending === 0
     && !document.getElementById('status') && !document.getElementById('godot-webgpu-preparing')
     && (window.__godotWebGPUPackPending === undefined || window.__godotWebGPUPackPending === 0);
 try {
-    browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome', headless: true });
+    browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome', headless: true,
+        args: (process.env.BOOT_ARGS || '').split(' ').filter(Boolean) });
     for (const scenario of profile) {
         assert.ok(scenario && typeof scenario === 'object' && typeof scenario.name === 'string');
         const query = new URLSearchParams(scenario.query || '');
         assert.ok(!query.has('recordpipelines'), 'The workflow owns recording mode');
-        if (mode !== 'verify') query.set('recordpipelines', mode === 'prepare' ? 'prepare' : 'fresh');
+        if (mode === 'reference') query.set('recordclasses', '');
+        else if (mode !== 'verify') query.set('recordpipelines', mode === 'prepare' ? 'prepare' : 'fresh');
         const context = await browser.newContext({ viewport: scenario.viewport || { width: 1280, height: 720 },
             hasTouch: !!scenario.touch, serviceWorkers: mode === 'verify' ? 'allow' : 'block' });
         const page = await context.newPage(), errors = [], messages = [];
         page.setDefaultTimeout(timeout);
         page.on('pageerror', error => errors.push(String(error)));
         page.on('console', message => {
+            if (mode === 'reference') {
+                const resource = message.text().match(/^Completed load for: '(.*?)' remapped /);
+                if (resource) { loaded.add(resource[1]); return; }
+            }
             messages.push({ time: Date.now(), text: message.text() });
             if (message.type() === 'error' || /GPUValidationError|Invalid CommandBuffer|device was lost|SCRIPT ERROR|^ERROR:/.test(message.text())) errors.push(message.text());
         });
@@ -64,16 +81,24 @@ try {
         try {
             await Promise.race([new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Scenario timed out: ${scenario.name}`)), timeout); }), (async () => {
                 await page.goto(url);
+                await page.waitForFunction(shown);
+                result.shown_ms = await page.evaluate(() => performance.now());
                 await page.waitForFunction(ready);
                 result.ready_ms = await page.evaluate(() => performance.now());
                 if (mode !== 'prepare') {
                     for (const action of scenario.actions || []) {
                         switch (action.type) {
                         case 'wait': assert.ok(action.ms >= 0); await page.waitForTimeout(action.ms); break;
-                        case 'key': await page.keyboard.press(action.key); break;
+                        case 'key': await page.keyboard.press(action.key, { delay: action.ms ?? 0 }); break;
                         case 'click': await page.mouse.click(action.x, action.y); break;
                         case 'tap': await page.touchscreen.tap(action.x, action.y); break;
                         case 'resize': await page.setViewportSize({ width: action.width, height: action.height }); break;
+                        case 'screenshot':
+                            if (mode === 'record') break;
+                            await page.waitForFunction(ready);
+                            fs.mkdirSync(screenshots, { recursive: true });
+                            await page.screenshot({ path: path.join(screenshots, action.name + '.png') });
+                            break;
                         default: throw new Error(`Unsupported coverage action: ${action.type}`);
                         }
                     }
@@ -87,7 +112,22 @@ try {
                 result.resources = await page.evaluate(() => performance.getEntriesByType('resource').map(r => ({
                     name: new URL(r.name).pathname.slice(1), end_ms: r.responseEnd, encoded: r.encodedBodySize, decoded: r.decodedBodySize, transfer: r.transferSize,
                 })));
-                if (mode !== 'record') {
+                result.gpu = await page.evaluate(async () => {
+                    const info = (await navigator.gpu.requestAdapter())?.info;
+                    return info ? [info.vendor, info.architecture, info.description].filter(Boolean).join(' ') : null;
+                });
+                if (mode === 'reference') {
+                    // The engine publishes new classes every 60 drawn frames, and a game can draw every second one.
+                    await page.evaluate(() => new Promise(resolve => {
+                        let left = 150;
+                        const next = () => (left-- > 0 ? requestAnimationFrame(next) : resolve());
+                        next();
+                    }));
+                    result.classes = await page.evaluate(() => (window.__godotRecordedClasses || '').split('\n').filter(Boolean));
+                    result.loaded = [...loaded].sort();
+                    result.scenes = await page.evaluate(() => window.__godotRecordedScenes || null);
+                    assert.ok(result.classes.length > 0 && result.scenes, 'The template must record classes and scenes (?recordclasses)');
+                } else if (mode !== 'record') {
                     assert.ok(result.stats?.compiled > 0, 'Prepared pipelines must compile');
                     assert.equal(result.stats.failed, 0, 'Preparation must not fail silently');
                 }
@@ -95,9 +135,9 @@ try {
                     assert.equal(result.driver_counters.sync_compiles_during_background, 0,
                         'Prepared interaction coverage must avoid synchronous/background compile overlap');
                 }
-                if (mode !== 'verify') {
+                if (mode === 'record' || mode === 'prepare') {
                     result.recording = await page.evaluate(() => window.__godotWebGPUGetPipelineRecording());
-                } else if (config.serviceWorker) {
+                } else if (mode === 'verify' && config.serviceWorker) {
                     await page.evaluate(() => navigator.serviceWorker.ready);
                     const worker = fs.readFileSync(path.join(root, config.serviceWorker), 'utf8');
                     const files = [...JSON.parse(worker.match(/const CACHEABLE_FILES = (\[[^\n]+\]);/)[1]),

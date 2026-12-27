@@ -60,8 +60,9 @@ replay must have clean diagnostics.
 ]
 ```
 
-Supported actions are `key` (Playwright key name), `click`/`tap` (viewport pixel
-coordinates), `resize` (width/height), and `wait` (ms). Set `touch: true` for taps.
+Supported actions are `key` (Playwright key name; `ms` holds it), `click`/`tap` (viewport pixel
+coordinates), `resize` (width/height), `wait` (ms), and `screenshot` (a unique `name`), which the
+verification saves in `verify/` once nothing compiles any more. Set `touch: true` for taps.
 Actions start after engine preparation finishes; `duration_ms` then captures
 additional usage. Include each quality, scene and interaction needed at startup.
 This is declared coverage, not automatic exploration: unvisited paths cannot be

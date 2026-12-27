@@ -745,6 +745,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 518 | The scoreboard counts the same for the same engine: the views that count are played once before, and then the render targets are made anew. Before, the push-constant buffer could grow in the frames that count or before them. Takes back the exception of 515 |
 | 519 | `[shared]` `?recordclasses` also lists the scene files a session put into the scene tree, in `window.__godotRecordedScenes`. A release can then name the scenes its test routes never reached. A scene that was only loaded is not listed |
 | 520 | `build-web-profiled.sh` also runs on Linux, and `--profile FILE` builds from a profile that was detected elsewhere, with neither project nor editor. Detection now fails, naming the file, when a script does not load (it counted as a script that uses no class) and when `build_profile_keep.txt` has a name that is no class (it was passed over) |
+| 521 | The browser half of `prepare-startup.py` has a mode `reference`: it plays the routes on an export without a recording and notes the classes, scenes and resources the game used. Routes can take screenshots and hold keys. `CHROME_CHANNEL` and `BOOT_ARGS` choose browser and flags, so that it runs on a software GPU |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
