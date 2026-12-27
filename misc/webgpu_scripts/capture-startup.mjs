@@ -179,7 +179,7 @@ try {
             throw error;
         } finally {
             clearTimeout(timer);
-            Object.assign(result, { errors: problems.list(), messages: problems.messages, messages_dropped: problems.messagesDropped });
+            Object.assign(result, { errors: problems.errors(), warnings: problems.warnings(), messages: problems.messages, messages_dropped: problems.messagesDropped });
             fs.writeFileSync(destination, JSON.stringify(results, null, 2));
             await context.close();
         }
