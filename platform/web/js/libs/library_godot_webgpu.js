@@ -702,11 +702,14 @@ const GodotWebGPU = {
 	},
 
 	godot_js_webgpu_report_compiles_pending__deps: ['$GodotWebGPUHold'],
-	godot_js_webgpu_report_compiles_pending__sig: 'vi',
-	godot_js_webgpu_report_compiles_pending: function (pending) {
-		// Pipelines still compiling in the background (0 when none).
-		window['__godotWebGPUCompilesPending'] = pending;
-		GodotWebGPUHold.compiles = Math.max(0, pending);
+	godot_js_webgpu_report_compiles_pending__sig: 'vii',
+	godot_js_webgpu_report_compiles_pending: function (pipelines, lateShaders) {
+		// Pipelines still compiling in the background, and shaders the export
+		// lacks that are still on their way (0 when none).
+		window['__godotWebGPUCompilesPending'] = pipelines + lateShaders;
+		// What waits for such a shader is left out of the picture, so the
+		// loading screen does not stay for it.
+		GodotWebGPUHold.compiles = Math.max(0, pipelines);
 	},
 
 	godot_js_webgpu_report_one_time_work__deps: ['$GodotWebGPUHold'],

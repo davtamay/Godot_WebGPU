@@ -72,7 +72,8 @@ in that session; a worker that crashes or hangs is replaced for the next shader.
 
 A page can take over with `window.__godotWebGPUShaderFallback(variant, stages)`,
 which returns a promise of the finished shader, of the module's result, or of
-null. The tests use it.
+null. The tests use it. It has to answer every request: until then the engine
+counts the shader as on its way (see below).
 
 ### Pending is its own state
 
@@ -103,6 +104,14 @@ also starts no background compile in the next frames (`announce_sync_compile`).
 After 2 s it hands out no scene shader at all, so the
 background compiles run dry. The limit is 60 s, for a compile that never ends.
 The driver tells which kind a shader is (`compiles_in_background`).
+
+The engine's own effects cannot wait like that: one that a settings change
+switches on compiles at once. So a variant counts in
+`window.__godotWebGPUCompilesPending` from its request until it is handed out,
+and for a few frames more, until its pipelines count themselves. A game that
+waits for 0 before it changes settings, as the guide for game authors says, does
+not change them between two late shaders. The loading screen does not wait for
+these shaders.
 
 A sky that waits keeps the look and the light of the one before it
 (`SkyRD::_keeps_last_sky`). The old material cannot draw it, because usually

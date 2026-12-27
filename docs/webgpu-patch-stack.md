@@ -736,6 +736,7 @@ for physical evidence, limitations, source identity and continuation workflow.
 | 508 | A test for a sky and a multimesh that change while their pipelines compile |
 | 509 | Draws that push the same constants share a slot of the push-constant buffer, found by its contents. Slots went by place, so one object more in a shadow moved every later draw to other values and all were uploaded again: 1.0 MB a frame in Mobile and 2.2 MB in Forward+ with 4,000 moving objects, now next to none. A cached bundle no longer depends on where its constants were: like its draw parameters (123) they are left out of what identifies it. When they change it gets slots of its own, which are then written in place |
 | 510 | `[shared]` The spotlight shadow filter for a blur above 1 is compiled only while a light in the scene uses one. Next to the smooth filters of 464 to 475 it was never run in most scenes, yet its code cost a Galaxy S25 Ultra 0.6 ms of 6.0 ms per frame. No new option: 32 added to the sample count says so. Same pictures at every quality, also when the blur changes at run time |
+| 511 | `__godotWebGPUCompilesPending` also counts shaders the browser is still compiling. It read 0 between two of them, so a game that waited for 0 could change settings next to a background compile, which can lose the device on Adreno 830. The loading screen does not wait for them, as before |
 
 The fullscreen helper is larger than the usual shared-file guideline because it
 owns trusted-activation filtering and engine-exit cleanup in the existing loader.
