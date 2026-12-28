@@ -167,12 +167,16 @@ public:
 				// Packed word 2, bits 2 and 3. Part of both the pipeline key and its hash.
 				uint32_t cutout_mask : 1;
 				uint32_t cutout_equal : 1;
+				// Packed word 2, bit 4. No binding, instance or push layout change.
+				uint32_t omni_unshadowed : 1;
 			};
 		};
 
-		// How vertex() finds an instance's transform and data.
-		uint32_t get_instance_layout() const {
-			return multimesh | multimesh_format_2d << 1 | multimesh_has_color << 2 | multimesh_has_custom_data << 3;
+		// The driver may substitute another ready specialization in this
+		// family during compilation. Separate the shadowless variant so
+		// that it can never stand in when shadows become active.
+		uint32_t get_fallback_family() const {
+			return multimesh | multimesh_format_2d << 1 | multimesh_has_color << 2 | multimesh_has_custom_data << 3 | omni_unshadowed << 4;
 		}
 	};
 
