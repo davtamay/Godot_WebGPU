@@ -423,10 +423,76 @@ struct InstanceData {
 #endif
 };
 
+#if defined(WEBGPU_SCENE_BAKE) && !defined(USE_DOUBLE_PRECISION)
+// Same binding and total size for both layouts. A slot tag travels through
+// the flat varying, so vertex and fragment stages use the same addresses.
+// Never bind an additional fragment storage buffer.
+layout(set = 1, binding = 1, std430) buffer restrict readonly InstanceDataBuffer {
+	uvec4 rows[];
+}
+instances;
+
+bool mobile_split(uint i) {
+	return (i & 0x80000000u) != 0u;
+}
+
+uint mobile_motion(uint i) {
+	uint slot = i & 0x7fffffffu;
+	return mobile_split(i) ? (slot & ~4095u) * 14u + (slot & 4095u) * 6u : slot * 14u;
+}
+
+uint mobile_attributes(uint i) {
+	uint slot = i & 0x7fffffffu;
+	return mobile_split(i) ? (slot & ~4095u) * 14u + 4096u * 6u + (slot & 4095u) * 8u : slot * 14u + 3u;
+}
+
+uint mobile_lighting(uint i) {
+	return mobile_attributes(i) + (mobile_split(i) ? 4u : 7u);
+}
+
+highp mat3x4 mobile_matrix(uint row) {
+	return mat3x4(uintBitsToFloat(instances.rows[row]), uintBitsToFloat(instances.rows[row + 1u]), uintBitsToFloat(instances.rows[row + 2u]));
+}
+
+#define MOBILE_MODEL(i) mobile_matrix(mobile_motion(i))
+#define MOBILE_PREVIOUS(i) mobile_matrix(mobile_motion(i) + (mobile_split(i) ? 3u : 7u))
+#define MOBILE_AABB_POSITION(i) uintBitsToFloat(instances.rows[mobile_attributes(i)])
+#define MOBILE_AABB_SIZE(i) uintBitsToFloat(instances.rows[mobile_attributes(i) + 1u].xyz)
+#define MOBILE_FEEDBACK(i) instances.rows[mobile_attributes(i) + 1u].w
+#define MOBILE_UV(i) uintBitsToFloat(instances.rows[mobile_attributes(i) + 2u])
+#define MOBILE_FLAGS(i) instances.rows[mobile_attributes(i) + 3u].x
+#define MOBILE_UNIFORMS(i) instances.rows[mobile_attributes(i) + 3u].y
+#define MOBILE_GI(i) instances.rows[mobile_attributes(i) + 3u].z
+#define MOBILE_LAYERS(i) instances.rows[mobile_attributes(i) + 3u].w
+#define MOBILE_LIGHTMAP(i) uintBitsToFloat(instances.rows[mobile_lighting(i)])
+#define MOBILE_PROBES(i) instances.rows[mobile_lighting(i) + 1u].xy
+#define MOBILE_OMNI(i) instances.rows[mobile_lighting(i) + 1u].zw
+#define MOBILE_SPOT(i) instances.rows[mobile_lighting(i) + 2u].xy
+#define MOBILE_AREA(i) instances.rows[mobile_lighting(i) + 2u].zw
+#define MOBILE_DECALS(i) instances.rows[mobile_lighting(i) + 3u].xy
+#else
 layout(set = 1, binding = 1, std430) buffer restrict readonly InstanceDataBuffer {
 	InstanceData data[];
 }
 instances;
+
+#define MOBILE_MODEL(i) instances.data[i].transform
+#define MOBILE_PREVIOUS(i) instances.data[i].prev_transform
+#define MOBILE_AABB_POSITION(i) instances.data[i].compressed_aabb_position_pad
+#define MOBILE_AABB_SIZE(i) instances.data[i].compressed_aabb_size_pad
+#define MOBILE_FEEDBACK(i) instances.data[i].material_feedback_index
+#define MOBILE_UV(i) instances.data[i].uv_scale
+#define MOBILE_FLAGS(i) instances.data[i].flags
+#define MOBILE_UNIFORMS(i) instances.data[i].instance_uniforms_ofs
+#define MOBILE_GI(i) instances.data[i].gi_offset
+#define MOBILE_LAYERS(i) instances.data[i].layer_mask
+#define MOBILE_LIGHTMAP(i) instances.data[i].lightmap_uv_scale
+#define MOBILE_PROBES(i) instances.data[i].reflection_probes
+#define MOBILE_OMNI(i) instances.data[i].INSTANCE_OMNI_LIGHTS
+#define MOBILE_SPOT(i) instances.data[i].INSTANCE_SPOT_LIGHTS
+#define MOBILE_AREA(i) instances.data[i].INSTANCE_AREA_LIGHTS
+#define MOBILE_DECALS(i) instances.data[i].decals
+#endif
 
 layout(set = 1, binding = 26, std430) buffer restrict readonly InstanceSlotBuffer {
 	uint data[];
