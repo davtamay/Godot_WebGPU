@@ -43,6 +43,13 @@
 #include "servers/xr/xr_interface.h"
 #endif
 
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
+#include "core/os/os.h"
+#include "servers/rendering/webgpu_motion_grid.h"
+
+extern "C" int godot_js_webgpu_fast_bounds();
+#endif
+
 //#define DEBUG_CULL_TIME
 #ifdef DEBUG_CULL_TIME
 #include "core/os/os.h"
@@ -1797,10 +1804,18 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
 
 		if (motion_longest_axis < longest_axis * 2) {
 			//moved but not a lot, use motion aabb quantizing
-			int exponent;
-			(void)std::frexp(motion_longest_axis, &exponent);
-			float quantize_size = std::ldexp(1.0f, exponent - 1); // 2^floor(log2(x))
-			bvh_aabb.quantize(quantize_size);
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
+			WebGPUMotionGrid grid;
+			if (webgpu_fast_bounds && grid.init(motion_longest_axis)) {
+				grid.quantize(bvh_aabb);
+			} else
+#endif
+			{
+				int exponent;
+				(void)std::frexp(motion_longest_axis, &exponent);
+				float quantize_size = std::ldexp(1.0f, exponent - 1); // 2^floor(log2(x))
+				bvh_aabb.quantize(quantize_size);
+			}
 		}
 	}
 
@@ -4577,6 +4592,12 @@ void RendererSceneCull::set_physics_interpolation_enabled(bool p_enabled) {
 }
 
 RendererSceneCull::RendererSceneCull() {
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
+	if (OS::get_singleton()->get_current_rendering_driver_name() == "webgpu") {
+		webgpu_fast_bounds = godot_js_webgpu_fast_bounds() != 0;
+		print_line(vformat("WGPU_MOTION fast_bounds=%d", int(webgpu_fast_bounds)));
+	}
+#endif
 	render_pass = 1;
 	singleton = this;
 

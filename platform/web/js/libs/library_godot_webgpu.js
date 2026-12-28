@@ -390,6 +390,12 @@ const GodotWebGPU = {
 		};
 	},
 
+	godot_js_webgpu_fast_bounds__proxy: 'sync',
+	godot_js_webgpu_fast_bounds__sig: 'i',
+	godot_js_webgpu_fast_bounds: function () {
+		return new URLSearchParams(window.location.search).get('fast_bounds') === '1' ? 1 : 0;
+	},
+
 	godot_js_webgpu_use_bundles__sig: 'i',
 	godot_js_webgpu_use_bundles: function () {
 		const search = window.location.search;
