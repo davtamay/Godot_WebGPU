@@ -213,6 +213,16 @@ void SceneShaderForwardMobile::ShaderData::set_code(const String &p_code) {
 	stencil_reference = stencil_referencei;
 
 #ifdef WEBGPU_ENABLED
+	// A solid mask never evaluates the material fragment function. Coverage
+	// must be defined entirely by the original vertex and rasterization path.
+	can_prime_solid = !uses_alpha && !uses_alpha_clip && !uses_alpha_pass() && !uses_discard &&
+			!uses_alpha_antialiasing && alpha_antialiasing_mode == ALPHA_ANTIALIASING_OFF &&
+			!uses_depth_prepass_alpha && !uses_point_size && !uses_particle_trails && !wireframe &&
+			!uses_vertex && !writes_modelview_or_projection && !uses_world_coordinates && !uses_vertex_time &&
+			!stencil_enabled && !unshaded && depth_draw == DEPTH_DRAW_OPAQUE && depth_test == DEPTH_TEST_ENABLED &&
+			!gen_code.defines.has("#define ALPHA_HASH_USED\n") && !gen_code.defines.has("#define DEPTH_USED\n") &&
+			!gen_code.defines.has("#define USE_SHADOW_TO_OPACITY\n");
+
 	// Only ordinary opaque alpha testing. Never double a fragment that
 	// writes custom depth, has a second discard, or defers its coverage.
 	can_prime_cutout = uses_alpha && uses_alpha_clip && !uses_alpha_pass() && !uses_discard &&
@@ -438,7 +448,7 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 	}
 
 #ifdef WEBGPU_ENABLED
-	if (p_pipeline_key.shader_specialization.cutout_mask) {
+	if (p_pipeline_key.shader_specialization.cutout_mask || p_pipeline_key.shader_specialization.solid_mask) {
 		RD::PipelineColorBlendState::Attachment &a = blend_state.attachments.write[0];
 		a.write_r = a.write_g = a.write_b = a.write_a = false;
 	} else if (p_pipeline_key.shader_specialization.cutout_equal) {
