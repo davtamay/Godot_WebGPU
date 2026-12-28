@@ -35,6 +35,7 @@
 #if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
 extern "C" int godot_js_webgpu_split_motion();
 extern "C" int godot_js_webgpu_prime_cutout();
+extern "C" int godot_js_webgpu_deformed_first();
 #endif
 
 #include "core/config/project_settings.h"
@@ -1024,7 +1025,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 	// fill our render lists early so we can find out if we use various features
 	_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR);
 #ifdef WEBGPU_ENABLED
-	bool desktop_color = prime_cutout && !is_multiview && !is_reflection_probe && !scene_state.used_opaque_stencil &&
+	bool desktop_color = (prime_cutout || deformed_first) && !is_multiview && !is_reflection_probe && !scene_state.used_opaque_stencil &&
 			p_render_data->scene_data->view_count == 1 && get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
 #ifndef XR_DISABLED
 	// XR may also draw one eye per render list.
@@ -1035,6 +1036,45 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 		render_list[RENDER_LIST_OPAQUE].sort_by_key_and_stencil();
 	} else {
 		render_list[RENDER_LIST_OPAQUE].sort_by_key();
+#ifdef WEBGPU_ENABLED
+		// Explicit opt-in only. Do not enable on content relying on equal
+		// depth ties between deformed and rigid opaque surfaces. Partition
+		// stably within each material priority, before laying out instances.
+		if (desktop_color && deformed_first) {
+			auto &items = render_list[RENDER_LIST_OPAQUE].elements;
+			LocalVector<GeometryInstanceSurfaceDataCache *> rigid;
+			for (uint32_t first = 0; first < items.size();) {
+				uint32_t end = first;
+				const uint32_t priority = items[first]->sort.priority;
+				bool ordinary = true;
+				bool deformed = false;
+				while (end < items.size() && items[end]->sort.priority == priority) {
+					const GeometryInstanceSurfaceDataCache *item = items[end++];
+					const auto *shader = item->shader;
+					ordinary &= !shader->uses_alpha_pass() && !shader->stencil_enabled && !shader->wireframe &&
+							shader->depth_test == SceneShaderForwardMobile::ShaderData::DEPTH_TEST_ENABLED &&
+							shader->depth_draw == SceneShaderForwardMobile::ShaderData::DEPTH_DRAW_OPAQUE;
+					deformed |= item->owner->mesh_instance.is_valid();
+				}
+				if (ordinary && deformed) {
+					rigid.clear();
+					uint32_t out = first;
+					for (uint32_t j = first; j < end; j++) {
+						auto *item = items[j];
+						if (item->owner->mesh_instance.is_valid()) {
+							items[out++] = item;
+						} else {
+							rigid.push_back(item);
+						}
+					}
+					for (auto *item : rigid) {
+						items[out++] = item;
+					}
+				}
+				first = end;
+			}
+		}
+#endif
 	}
 	render_list[RENDER_LIST_ALPHA].sort_by_reverse_depth_and_priority();
 
@@ -4092,6 +4132,8 @@ RenderForwardMobile::RenderForwardMobile() {
 	print_line(vformat("WGPU_UPLOAD split_motion=%d", int(scene_state.split_motion)));
 	prime_cutout = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_prime_cutout();
 	print_line(vformat("WGPU_CUTOUT prime=%d", int(prime_cutout)));
+	deformed_first = scene_state.use_instance_slots && godot_js_webgpu_deformed_first();
+	print_line(vformat("WGPU_ORDER deformed=%d", int(deformed_first)));
 #endif
 
 	disable_ubershaders = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;

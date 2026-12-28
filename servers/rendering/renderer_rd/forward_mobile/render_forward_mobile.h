@@ -82,6 +82,7 @@ private:
 	bool disable_ubershaders = false;
 #ifdef WEBGPU_ENABLED
 	bool prime_cutout = false;
+	bool deformed_first = false;
 #endif
 	// A draw since this was cleared may have been left out, its shaders not
 	// being compiled yet. What is drawn once and kept is then drawn again.
