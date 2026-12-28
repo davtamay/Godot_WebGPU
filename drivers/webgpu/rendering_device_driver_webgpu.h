@@ -1303,6 +1303,18 @@ public:
 	// page URL carries ?perfcounters. The parseable one-liner is the product
 	// surface every A/B switch reads its verdict from.
 	struct PerfCounters {
+		uint32_t eligible = 0;
+		uint32_t epoch_rejects = 0;
+		uint32_t param_rejects = 0;
+		uint32_t push_rejects = 0;
+		uint32_t push_calls = 0;
+		uint32_t push_spans = 0;
+		uint32_t push_bytes = 0;
+		uint32_t push_reuses = 0;
+		uint32_t pass_binds = 0;
+		uint32_t bundle_binds = 0;
+		uint32_t attachment_only_frees = 0;
+
 		uint32_t frames = 0;
 		uint32_t write_buffer_calls = 0;
 		uint64_t write_buffer_bytes = 0;
