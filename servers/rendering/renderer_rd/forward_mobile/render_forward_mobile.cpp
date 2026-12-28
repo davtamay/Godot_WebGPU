@@ -37,6 +37,7 @@ extern "C" int godot_js_webgpu_split_motion();
 extern "C" int godot_js_webgpu_prime_cutout();
 extern "C" int godot_js_webgpu_specialize_omni();
 extern "C" int godot_js_webgpu_sun_facing();
+extern "C" int godot_js_webgpu_single_lightmap();
 extern "C" int godot_js_webgpu_prime_deformed();
 extern "C" int godot_js_webgpu_deformed_first();
 #endif
@@ -1028,10 +1029,15 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 	// fill our render lists early so we can find out if we use various features
 	_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR);
 #ifdef WEBGPU_ENABLED
+	// _fill_render_list assigns each lightmapped instance an index into
+	// this view's compact array. With exactly one entry, even a merged
+	// draw can only use slot zero. Recheck for every view, including probes.
+	bool single_lightmap_view = single_lightmap && scene_state.lightmaps_used == 1 && !is_multiview && p_render_data->scene_data->view_count == 1 && get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
 	bool desktop_color = (prime_cutout || deformed_first || specialize_omni || prime_deformed || sun_facing) && !is_multiview && !is_reflection_probe && !scene_state.used_opaque_stencil &&
 			p_render_data->scene_data->view_count == 1 && get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
 #ifndef XR_DISABLED
 	// XR may also draw one eye per render list.
+	single_lightmap_view = single_lightmap_view && (!XRServer::get_singleton() || XRServer::get_singleton()->get_primary_interface().is_null());
 	desktop_color = desktop_color && (!XRServer::get_singleton() || XRServer::get_singleton()->get_primary_interface().is_null());
 #endif
 #endif
@@ -1300,6 +1306,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 	// LightStorage invalidates this scene-wide proof on light instance
 	// creation, removal and shadow switches. A shadow anywhere (even off
 	// camera) selects the general shader. Never infer it from atlas use.
+	base_specialization.single_lightmap = single_lightmap_view;
 	base_specialization.sun_facing = sun_facing && desktop_color && p_render_data->directional_light_count > 0;
 	base_specialization.omni_unshadowed = specialize_omni && desktop_color && !light_storage->has_omni_shadows();
 #endif
@@ -3006,6 +3013,7 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 			pipeline_specialization.use_light_soft_shadows = inst->use_soft_shadow;
 			pipeline_specialization.omni_lights = SceneShaderForwardMobile::ShaderCount(element_info.omni_lights);
 #ifdef WEBGPU_ENABLED
+			pipeline_specialization.single_lightmap = pipeline_specialization.single_lightmap && element_info.uses_lightmap && (p_pass_mode == PASS_MODE_COLOR || p_pass_mode == PASS_MODE_COLOR_TRANSPARENT);
 			// Avoid multiplying depth, motion and unlit/no-light pipelines.
 			if constexpr (p_pass_mode != PASS_MODE_COLOR && p_pass_mode != PASS_MODE_COLOR_TRANSPARENT) {
 				pipeline_specialization.omni_unshadowed = 0;
@@ -4261,6 +4269,10 @@ RenderForwardMobile::RenderForwardMobile() {
 	print_line(vformat("WGPU_CUTOUT prime=%d", int(prime_cutout)));
 	prime_deformed = (scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings()) ? godot_js_webgpu_prime_deformed() : 0;
 	print_line(vformat("WGPU_DEPTH prime_deformed=%d", int(prime_deformed)));
+	single_lightmap = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_single_lightmap();
+	if (single_lightmap) {
+		print_line("WGPU_LIGHT single_lightmap=1");
+	}
 	sun_facing = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_sun_facing();
 	if (sun_facing) {
 		print_line("WGPU_LIGHT sun_facing=1");

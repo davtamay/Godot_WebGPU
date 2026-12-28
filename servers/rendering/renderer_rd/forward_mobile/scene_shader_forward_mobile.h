@@ -171,6 +171,8 @@ public:
 				uint32_t omni_unshadowed : 1;
 				uint32_t solid_mask : 1;
 				uint32_t sun_facing : 1;
+				// Separate the slot-zero shader from the general fallback family.
+				uint32_t single_lightmap : 1;
 			};
 		};
 
@@ -178,7 +180,7 @@ public:
 		// family during compilation. Separate the shadowless variant so
 		// that it can never stand in when shadows become active.
 		uint32_t get_fallback_family() const {
-			return multimesh | multimesh_format_2d << 1 | multimesh_has_color << 2 | multimesh_has_custom_data << 3 | omni_unshadowed << 4 | solid_mask << 5 | sun_facing << 6;
+			return multimesh | multimesh_format_2d << 1 | multimesh_has_color << 2 | multimesh_has_custom_data << 3 | omni_unshadowed << 4 | solid_mask << 5 | sun_facing << 6 | single_lightmap << 7;
 		}
 	};
 

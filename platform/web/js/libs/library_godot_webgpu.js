@@ -403,6 +403,12 @@ const GodotWebGPU = {
 		return mode === '2' ? 2 : (mode === '1' ? 1 : 0);
 	},
 
+	godot_js_webgpu_single_lightmap__proxy: 'sync',
+	godot_js_webgpu_single_lightmap__sig: 'i',
+	godot_js_webgpu_single_lightmap: function () {
+		return new URLSearchParams(window.location.search).get('single_lightmap') === '1' ? 1 : 0;
+	},
+
 	godot_js_webgpu_sun_facing__proxy: 'sync',
 	godot_js_webgpu_sun_facing__sig: 'i',
 	godot_js_webgpu_sun_facing: function () {
