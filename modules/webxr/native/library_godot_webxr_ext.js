@@ -318,6 +318,8 @@ struct Params { uv: mat4x4<f32>, scale: f32, valid: u32, padding: vec2<u32> };
 		// Clamp and remember the request; it is applied to the current layer
 		// immediately (the attribute is mutable mid-session) and re-applied
 		// whenever the layer is recreated.
+		// An explicit zero disables foveation even when the browser default is nonzero.
+		GodotWebXR.fixed_foveation_requested = true;
 		GodotWebXR.fixed_foveation = Math.min(Math.max(p_level, 0.0), 1.0);
 		GodotWebXR.applyFixedFoveation(GodotWebXR.layer);
 	},

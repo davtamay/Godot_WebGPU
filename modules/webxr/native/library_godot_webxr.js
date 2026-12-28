@@ -68,6 +68,7 @@ const GodotWebXR = {
 		// compositor applies it when rendering the projection layer, so it
 		// costs the engine nothing; runtimes without support ignore it.
 		fixed_foveation: 0.0,
+		fixed_foveation_requested: false,
 		// Multiplier on the render size the browser recommends, read when a
 		// layer is created (1.0 = the recommended resolution).
 		render_target_size_multiplier: 1.0,
@@ -97,23 +98,26 @@ const GodotWebXR = {
 		requestAnimationFrame: (callback) => {
 			if (GodotWebXR.session && GodotWebXR.space) {
 				const onFrame = function (time, frame) {
-					GodotWebXR.frame = frame;
-					GodotWebXR.pose = frame.getViewerPose(GodotWebXR.space);
-					GodotWebXR.frame_subimage = null;
-					callback(time);
-					if (!GodotWebXR.diagnostic_frame_reported && GodotWebXR.pose
-						&& (GodotWebXR.frame_subimage || GodotWebXR.disable_webxr_layers)) {
-						GodotWebXR.diagnostic_frame_reported = true;
-						GodotWebXR.reportDiagnostic({
-							'type': 'frame',
-							'binding': GodotWebXR.gpu_binding ? 'webgpu' : 'webgl',
-							'views': GodotWebXR.pose.views.length,
-							'evidence': 'xr-callback-completed-with-projection-target',
-						});
+					try {
+						GodotWebXR.frame = frame;
+						GodotWebXR.pose = frame.getViewerPose(GodotWebXR.space);
+						GodotWebXR.frame_subimage = null;
+						callback(time);
+						if (!GodotWebXR.diagnostic_frame_reported && GodotWebXR.pose
+							&& (GodotWebXR.frame_subimage || GodotWebXR.disable_webxr_layers)) {
+							GodotWebXR.diagnostic_frame_reported = true;
+							GodotWebXR.reportDiagnostic({
+								'type': 'frame',
+								'binding': GodotWebXR.gpu_binding ? 'webgpu' : 'webgl',
+								'views': GodotWebXR.pose.views.length,
+								'evidence': 'xr-callback-completed-with-projection-target',
+							});
+						}
+					} finally {
+						GodotWebXR.frame = null;
+						GodotWebXR.pose = null;
+						GodotWebXR.frame_subimage = null;
 					}
-					GodotWebXR.frame = null;
-					GodotWebXR.pose = null;
-					GodotWebXR.frame_subimage = null;
 				};
 				GodotWebXR.session.requestAnimationFrame(onFrame);
 			} else {
@@ -146,7 +150,7 @@ const GodotWebXR = {
 			// fixedFoveation is an optional attribute of XRCompositionLayer;
 			// only assign when the runtime exposes it and a level was
 			// requested, so unsupporting browsers see no behavior change.
-			if (layer && GodotWebXR.fixed_foveation > 0.0 && 'fixedFoveation' in layer) {
+			if (layer && GodotWebXR.fixed_foveation_requested && 'fixedFoveation' in layer) {
 				layer.fixedFoveation = GodotWebXR.fixed_foveation;
 			}
 		},
@@ -785,9 +789,12 @@ const GodotWebXR = {
 					// Since this happens in-between normal frames, we need to
 					// grab the frame from the event in order to get poses for
 					// the input sources.
-					GodotWebXR.frame = evt.frame;
-					oninputevent(index, GodotWebXR.getInputSourceId(evt.inputSource));
-					GodotWebXR.frame = null;
+					try {
+						GodotWebXR.frame = evt.frame;
+						oninputevent(index, GodotWebXR.getInputSourceId(evt.inputSource));
+					} finally {
+						GodotWebXR.frame = null;
+					}
 				});
 			});
 
@@ -979,6 +986,7 @@ const GodotWebXR = {
 		GodotWebXR.space = null;
 		GodotWebXR.frame = null;
 		GodotWebXR.pose = null;
+		GodotWebXR.frame_subimage = null;
 		GodotWebXR.view_count = 1;
 		GodotWebXR.input_sources = new Array(16);
 		GodotWebXR.touches = new Array(5);
