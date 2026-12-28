@@ -72,6 +72,22 @@ private:
 
 	RID mesh_default_rd_buffers[DEFAULT_RD_BUFFER_MAX];
 
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+	struct SkinRows {
+		RID palette;
+		RID palette_set;
+		LocalVector<float> staging;
+		uint32_t count = 0;
+		uint32_t live = 0;
+		uint32_t floats_per_pose = 0;
+		uint32_t dirty = 0;
+		bool sent = false;
+	};
+
+	bool use_skin_rows = false;
+	void _prepare_skin_rows(LocalVector<SkinRows *> &r_updates);
+#endif
+
 	struct MeshInstance;
 
 	struct Mesh {
@@ -186,6 +202,10 @@ private:
 		Mesh *mesh = nullptr;
 		RID skeleton;
 		struct Surface {
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+			SkinRows *rows = nullptr;
+			uint32_t row = 0;
+#endif
 			RID vertex_buffer[2];
 			RID uniform_set[2];
 			uint32_t current_buffer = 0;
@@ -295,8 +315,11 @@ private:
 			uint32_t blend_shape_count;
 			uint32_t normalized_blend_shapes;
 			uint32_t normal_tangent_stride;
-			uint32_t pad1;
-			float skeleton_transform_x[2];
+			uint32_t first_word;
+			union {
+				float skeleton_transform_x[2];
+				uint32_t row_stride[2];
+			};
 			float skeleton_transform_y[2];
 
 			float skeleton_transform_offset[2];
@@ -314,6 +337,9 @@ private:
 		enum {
 			SHADER_MODE_2D,
 			SHADER_MODE_3D,
+#if defined(TOOLS_ENABLED) || (defined(WEB_ENABLED) && defined(WEBGPU_ENABLED))
+			SHADER_MODE_SKIN_ROWS,
+#endif
 			SHADER_MODE_MAX
 		};
 
