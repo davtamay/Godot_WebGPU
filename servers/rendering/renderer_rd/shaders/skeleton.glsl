@@ -50,9 +50,15 @@ layout(push_constant, std430) uniform Params {
 	uint blend_shape_count;
 	bool normalized_blend_shapes;
 	uint normal_tangent_stride;
+#ifdef MODE_SKIN_ROWS
+	// Each Y invocation skins one independent pose into a separate vertex range.
+	uint first_word;
+	uvec2 row_stride; // Output words and palette vec4s.
+#else
 	uint pad1;
 
 	vec2 skeleton_transform_x;
+#endif
 	vec2 skeleton_transform_y;
 
 	vec2 skeleton_transform_offset;
@@ -245,12 +251,20 @@ void main() {
 		tangent.rgb = normalize(tangent.rgb + blend_tangent);
 	}
 
+#ifdef MODE_SKIN_ROWS
+	uint palette_base = gl_GlobalInvocationID.y * params.row_stride.y;
+	uint output_base = params.first_word + gl_GlobalInvocationID.y * params.row_stride.x;
+#else
+	const uint palette_base = 0u;
+	const uint output_base = 0u;
+#endif
+
 	if (params.has_skeleton) {
 		uint skin_offset = params.skin_stride * index;
 
 		uvec2 bones = uvec2(src_bone_weights.data[skin_offset + 0], src_bone_weights.data[skin_offset + 1]);
-		uvec2 bones_01 = uvec2(bones.x & 0xFFFF, bones.x >> 16) * 3; //pre-add xform offset
-		uvec2 bones_23 = uvec2(bones.y & 0xFFFF, bones.y >> 16) * 3;
+		uvec2 bones_01 = uvec2(bones.x & 0xFFFF, bones.x >> 16) * 3 + palette_base; //pre-add xform offset
+		uvec2 bones_23 = uvec2(bones.y & 0xFFFF, bones.y >> 16) * 3 + palette_base;
 
 		skin_offset += params.skin_weight_offset;
 
@@ -269,8 +283,8 @@ void main() {
 			skin_offset = params.skin_stride * index + 2;
 
 			bones = uvec2(src_bone_weights.data[skin_offset + 0], src_bone_weights.data[skin_offset + 1]);
-			bones_01 = uvec2(bones.x & 0xFFFF, bones.x >> 16) * 3; //pre-add xform offset
-			bones_23 = uvec2(bones.y & 0xFFFF, bones.y >> 16) * 3;
+			bones_01 = uvec2(bones.x & 0xFFFF, bones.x >> 16) * 3 + palette_base; //pre-add xform offset
+			bones_23 = uvec2(bones.y & 0xFFFF, bones.y >> 16) * 3 + palette_base;
 
 			skin_offset += params.skin_weight_offset;
 
@@ -291,14 +305,14 @@ void main() {
 		tangent.xyz = normalize((vec4(tangent.xyz, 0.0) * m).xyz);
 	}
 
-	uint dst_offset = index * params.vertex_stride;
+	uint dst_offset = output_base + index * params.vertex_stride;
 
 	uvec3 uvertex = floatBitsToUint(vertex);
 	dst_vertices.data[dst_offset + 0] = uvertex.x;
 	dst_vertices.data[dst_offset + 1] = uvertex.y;
 	dst_vertices.data[dst_offset + 2] = uvertex.z;
 
-	uint dst_normal = params.vertex_count * params.vertex_stride + index * params.normal_tangent_stride;
+	uint dst_normal = output_base + params.vertex_count * params.vertex_stride + index * params.normal_tangent_stride;
 
 	if (params.has_normal) {
 		dst_vertices.data[dst_normal] = encode_norm_to_uint_oct(normal);

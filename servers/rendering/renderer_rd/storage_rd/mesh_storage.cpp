@@ -34,6 +34,10 @@
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_types.h"
 
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+extern "C" int godot_js_webgpu_skin_rows();
+#endif
+
 using namespace RendererRD;
 
 MeshStorage *MeshStorage::singleton = nullptr;
@@ -165,10 +169,22 @@ MeshStorage::MeshStorage() {
 		Vector<String> skeleton_modes;
 		skeleton_modes.push_back("\n#define MODE_2D\n");
 		skeleton_modes.push_back("");
+#if defined(TOOLS_ENABLED) || (defined(WEB_ENABLED) && defined(WEBGPU_ENABLED))
+		skeleton_modes.push_back("\n#define MODE_SKIN_ROWS\n");
+#endif
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+		use_skin_rows = godot_js_webgpu_skin_rows() != 0;
+		print_line(vformat("WGPU_SKIN skin_rows=%d", int(use_skin_rows)));
+#endif
 
 		skeleton_shader.shader.initialize(skeleton_modes);
 		skeleton_shader.version = skeleton_shader.shader.version_create();
 		for (int i = 0; i < SkeletonShader::SHADER_MODE_MAX; i++) {
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+			if (i == SkeletonShader::SHADER_MODE_SKIN_ROWS && !use_skin_rows) {
+				continue;
+			}
+#endif
 			skeleton_shader.version_shader[i] = skeleton_shader.shader.version_get_shader(skeleton_shader.version, i);
 			skeleton_shader.pipeline[i] = RD::get_singleton()->compute_pipeline_create(skeleton_shader.version_shader[i]);
 		}
@@ -1125,6 +1141,15 @@ void MeshStorage::_mesh_instance_remove_surface(MeshInstance *mi, int p_surface)
 		memfree(surface.versions);
 	}
 	for (uint32_t i = 0; i < 2; i++) {
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+		if (i == 0 && surface.rows) {
+			if (--surface.rows->live > 0) {
+				continue;
+			}
+			RD::get_singleton()->free_rid(surface.rows->palette);
+			memdelete(surface.rows);
+		}
+#endif
 		if (surface.vertex_buffer[i].is_valid()) {
 			RD::get_singleton()->free_rid(surface.vertex_buffer[i]);
 		}
@@ -1176,6 +1201,125 @@ void MeshStorage::mesh_instance_set_canvas_item_transform(RID p_mesh_instance, c
 	mi->canvas_item_transform_2d = p_transform;
 }
 
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+void MeshStorage::_prepare_skin_rows(LocalVector<SkinRows *> &r_updates) {
+	// Pack only new instances before any vertex arrays reference their buffers.
+	// Group by the actual mesh, never by names, poses, or nominal vertex counts.
+	HashMap<Mesh *, LocalVector<MeshInstance *>> fresh;
+	for (MeshInstance &mi : dirty_mesh_instance_arrays) {
+		if (mi.surfaces.size() != 1 || mi.mesh->blend_shape_count) {
+			continue;
+		}
+		MeshInstance::Surface &dst = mi.surfaces[0];
+		if (dst.rows || dst.versions || dst.last_change || !dst.uniform_set[0].is_valid()) {
+			continue;
+		}
+		Mesh::Surface *src = mi.mesh->surfaces[0];
+		const uint64_t needed = RSE::ARRAY_FORMAT_BONES | RSE::ARRAY_FORMAT_WEIGHTS | RSE::ARRAY_FORMAT_NORMAL | RSE::ARRAY_FORMAT_TANGENT;
+		if ((src->format & needed) != needed || (src->format & (RSE::ARRAY_FLAG_USE_2D_VERTICES | RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES)) || src->vertex_buffer_size != src->vertex_count * 20U || !src->vertex_count) {
+			continue;
+		}
+		Skeleton *sk = skeleton_owner.get_or_null(mi.skeleton);
+		if (!sk || sk->use_2d || !sk->uniform_set_mi.is_valid() || sk->size <= 0 || sk->size > 4096 || src->bone_aabbs.size() > sk->size) {
+			continue;
+		}
+		fresh[mi.mesh].push_back(&mi);
+	}
+
+	RD *rd = RD::get_singleton();
+	for (KeyValue<Mesh *, LocalVector<MeshInstance *>> &entry : fresh) {
+		const LocalVector<MeshInstance *> &group = entry.value;
+		const uint32_t bytes = entry.key->surfaces[0]->vertex_buffer_size;
+		const uint32_t limit = MIN(32U, (16U << 20) / bytes);
+		if (limit < 2) {
+			continue;
+		}
+		for (uint32_t start = 0; start + 1 < group.size(); start += limit) {
+			const uint32_t count = MIN(limit, group.size() - start);
+			const uint32_t stride = skeleton_owner.get_or_null(group[start]->skeleton)->data.size();
+			bool compatible = true;
+			for (uint32_t i = 1; i < count; i++) {
+				compatible &= skeleton_owner.get_or_null(group[start + i]->skeleton)->data.size() == stride;
+			}
+			if (!compatible) {
+				continue;
+			}
+			const RID output = rd->vertex_buffer_create(bytes * count, Vector<uint8_t>(), RD::BUFFER_CREATION_AS_STORAGE_BIT);
+			if (output.is_null()) {
+				continue;
+			}
+			const RID palette = rd->storage_buffer_create(stride * count * sizeof(float));
+			if (palette.is_null()) {
+				rd->free_rid(output);
+				continue;
+			}
+			RD::Uniform dst;
+			dst.binding = 1;
+			dst.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+			dst.append_id(output);
+			RD::Uniform weights;
+			weights.binding = 2;
+			weights.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+			weights.append_id(default_rd_storage_buffer);
+			RD::Uniform pose;
+			pose.binding = 0;
+			pose.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+			pose.append_id(palette);
+			const RID shader = skeleton_shader.version_shader[SkeletonShader::SHADER_MODE_SKIN_ROWS];
+			const RID dst_set = rd->uniform_set_create(Vector<RD::Uniform>{ dst, weights }, shader, SkeletonShader::UNIFORM_SET_INSTANCE);
+			const RID palette_set = rd->uniform_set_create(Vector<RD::Uniform>{ pose }, shader, SkeletonShader::UNIFORM_SET_SKELETON);
+			if (dst_set.is_null() || palette_set.is_null()) {
+				rd->free_rid(output);
+				rd->free_rid(palette);
+				continue;
+			}
+
+			SkinRows *rows = memnew(SkinRows);
+			rows->palette = palette;
+			rows->palette_set = palette_set;
+			rows->count = count;
+			rows->live = count;
+			rows->floats_per_pose = stride;
+			rows->staging.resize(stride * count);
+			for (uint32_t i = 0; i < count; i++) {
+				MeshInstance::Surface &surface = group[start + i]->surfaces[0];
+				rd->free_rid(surface.vertex_buffer[0]);
+				surface.vertex_buffer[0] = output;
+				surface.uniform_set[0] = dst_set;
+				surface.rows = rows;
+				surface.row = i;
+			}
+		}
+	}
+
+	// Never skin a clean row. Sparse updates, resized palettes and surviving
+	// members of a partially freed batch use their original individual bindings.
+	for (MeshInstance &mi : dirty_mesh_instance_arrays) {
+		if (mi.surfaces.size() != 1) {
+			continue;
+		}
+		const MeshInstance::Surface &surface = mi.surfaces[0];
+		SkinRows *rows = surface.rows;
+		if (!rows || rows->live != rows->count || surface.current_buffer != 0) {
+			continue;
+		}
+		Skeleton *sk = skeleton_owner.get_or_null(mi.skeleton);
+		if (!sk || sk->use_2d || sk->data.size() != rows->floats_per_pose || !sk->uniform_set_mi.is_valid()) {
+			continue;
+		}
+		if (rows->dirty++ == 0) {
+			r_updates.push_back(rows);
+		}
+		memcpy(rows->staging.ptr() + surface.row * rows->floats_per_pose, sk->data.ptr(), rows->floats_per_pose * sizeof(float));
+	}
+	for (SkinRows *rows : r_updates) {
+		if (rows->dirty == rows->count && rd->buffer_update(rows->palette, 0, rows->staging.size() * sizeof(float), rows->staging.ptr()) != OK) {
+			rows->dirty = 0;
+		}
+	}
+}
+#endif
+
 void MeshStorage::update_mesh_instances() {
 	while (dirty_mesh_instance_weights.first()) {
 		MeshInstance *mi = dirty_mesh_instance_weights.first()->self();
@@ -1193,6 +1337,12 @@ void MeshStorage::update_mesh_instances() {
 	//process skeletons and blend shapes
 	uint64_t frame = RSG::rasterizer->get_frame_number();
 	bool uses_motion_vectors = (RSG::viewport->get_num_viewports_with_motion_vectors() > 0) || (RendererCompositorStorage::get_singleton()->get_num_compositor_effects_with_motion_vectors() > 0);
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+	LocalVector<SkinRows *> updates;
+	if (use_skin_rows && !uses_motion_vectors && skeleton_shader.pipeline[SkeletonShader::SHADER_MODE_SKIN_ROWS].is_valid()) {
+		_prepare_skin_rows(updates);
+	}
+#endif
 	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
 
 	while (dirty_mesh_instance_arrays.first()) {
@@ -1230,15 +1380,28 @@ void MeshStorage::update_mesh_instances() {
 
 			bool array_is_2d = mi->mesh->surfaces[i]->format & RSE::ARRAY_FLAG_USE_2D_VERTICES;
 
-			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, skeleton_shader.pipeline[array_is_2d ? SkeletonShader::SHADER_MODE_2D : SkeletonShader::SHADER_MODE_3D]);
+			int mode = array_is_2d ? SkeletonShader::SHADER_MODE_2D : SkeletonShader::SHADER_MODE_3D;
+			uint32_t poses = 1;
+			RID pose_set = sk && sk->uniform_set_mi.is_valid() ? sk->uniform_set_mi : skeleton_shader.default_skeleton_uniform_set;
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+			SkinRows *rows = mi->surfaces[i].current_buffer == 0 ? mi->surfaces[i].rows : nullptr;
+			if (rows) {
+				mode = SkeletonShader::SHADER_MODE_SKIN_ROWS;
+				if (rows->dirty == rows->count) {
+					if (rows->sent) {
+						continue;
+					}
+					rows->sent = true;
+					poses = rows->count;
+					pose_set = rows->palette_set;
+				}
+			}
+#endif
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, skeleton_shader.pipeline[mode]);
 
 			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, mi_surface_uniform_set, SkeletonShader::UNIFORM_SET_INSTANCE);
 			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, mi->mesh->surfaces[i]->uniform_set, SkeletonShader::UNIFORM_SET_SURFACE);
-			if (sk && sk->uniform_set_mi.is_valid()) {
-				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, sk->uniform_set_mi, SkeletonShader::UNIFORM_SET_SKELETON);
-			} else {
-				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, skeleton_shader.default_skeleton_uniform_set, SkeletonShader::UNIFORM_SET_SKELETON);
-			}
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, pose_set, SkeletonShader::UNIFORM_SET_SKELETON);
 
 			SkeletonShader::PushConstant push_constant;
 
@@ -1275,12 +1438,21 @@ void MeshStorage::update_mesh_instances() {
 
 			push_constant.blend_shape_count = mi->mesh->blend_shape_count;
 			push_constant.normalized_blend_shapes = mi->mesh->blend_shape_mode == RSE::BLEND_SHAPE_MODE_NORMALIZED;
-			push_constant.pad1 = 0;
+			push_constant.first_word = 0;
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+			if (rows) {
+				push_constant.row_stride[0] = mi->mesh->surfaces[i]->vertex_buffer_size / sizeof(uint32_t);
+				push_constant.row_stride[1] = rows->floats_per_pose / 4;
+				if (poses == 1) {
+					push_constant.first_word = mi->surfaces[i].row * push_constant.row_stride[0];
+				}
+			}
+#endif
 
 			RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(SkeletonShader::PushConstant));
 
 			//dispatch without barrier, so all is done at the same time
-			RD::get_singleton()->compute_list_dispatch_threads(compute_list, push_constant.vertex_count, 1, 1);
+			RD::get_singleton()->compute_list_dispatch_threads(compute_list, push_constant.vertex_count, poses, 1);
 		}
 
 		mi->dirty = false;
@@ -1291,6 +1463,12 @@ void MeshStorage::update_mesh_instances() {
 	}
 
 	RD::get_singleton()->compute_list_end();
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+	for (SkinRows *rows : updates) {
+		rows->dirty = 0;
+		rows->sent = false;
+	}
+#endif
 }
 
 RD::VertexFormatID MeshStorage::_mesh_surface_generate_vertex_format(uint64_t p_surface_format, uint64_t p_input_mask, bool p_instanced_surface, bool p_input_motion_vectors, bool p_point_size_emulated, uint32_t &r_position_stride) {
@@ -1531,7 +1709,12 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 		}
 
 		buffers.push_back(buffer);
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+		const uint64_t row_offset = (mis && mis->rows && buffer == mis->vertex_buffer[p_current_buffer]) ? uint64_t(mis->row) * s->vertex_buffer_size : 0;
+		offsets.push_back(offset + (p_current_buffer == 0 ? row_offset : 0));
+#else
 		offsets.push_back(offset);
+#endif
 
 		if (p_input_motion_vectors) {
 			// Push the buffer for motion vector inputs.
@@ -1542,7 +1725,11 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 					buffers.push_back(buffer);
 				}
 
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+				offsets.push_back(offset + (p_previous_buffer == 0 ? row_offset : 0));
+#else
 				offsets.push_back(offset);
+#endif
 			}
 		}
 	}
