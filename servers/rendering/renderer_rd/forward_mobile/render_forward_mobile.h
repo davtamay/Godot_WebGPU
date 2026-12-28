@@ -301,6 +301,10 @@ private:
 		// Where the records are in the buffers: in draw order, all written each
 		// time, or in slots that the surfaces keep (see InstanceSlots).
 		bool use_instance_slots = false;
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
+		bool split_motion = false;
+#endif
+		bool has_motion_planes(RenderListType p_list) const;
 		InstanceSlots instance_slots[RENDER_LIST_MAX];
 		// The slot of each element, in draw order, so that one draw can have
 		// several elements wherever their records are.

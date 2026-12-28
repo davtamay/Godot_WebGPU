@@ -135,10 +135,16 @@ void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is
 	uint instance_index = instance_index_interp;
 #endif
 
+#if defined(USING_MOBILE_RENDERER) && defined(WEBGPU_SCENE_BAKE) && !defined(USE_DOUBLE_PRECISION)
+	// Merged draws carry the actual per-fragment slot in the flat varying.
+	mat3x4 model_rows = MOBILE_MODEL(mobile_split(instance_index_interp) ? instance_index_interp : instance_index);
+	mat4 read_model_matrix = transpose(mat4(model_rows[0], model_rows[1], model_rows[2], vec4(0.0, 0.0, 0.0, 1.0)));
+#else
 	mat4 read_model_matrix = transpose(mat4(instances.data[instance_index].transform[0],
 			instances.data[instance_index].transform[1],
 			instances.data[instance_index].transform[2],
 			vec4(0.0, 0.0, 0.0, 1.0)));
+#endif
 
 #undef projection_matrix
 #define projection_matrix scene_data_block.data.projection_matrix
@@ -1352,10 +1358,16 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	uint instance_index = instance_index_interp;
 #endif
 
+#if defined(USING_MOBILE_RENDERER) && defined(WEBGPU_SCENE_BAKE) && !defined(USE_DOUBLE_PRECISION)
+	// Merged draws carry the actual per-fragment slot in the flat varying.
+	mat3x4 model_rows = MOBILE_MODEL(mobile_split(instance_index_interp) ? instance_index_interp : instance_index);
+	mat4 read_model_matrix = transpose(mat4(model_rows[0], model_rows[1], model_rows[2], vec4(0.0, 0.0, 0.0, 1.0)));
+#else
 	mat4 read_model_matrix = transpose(mat4(instances.data[instance_index].transform[0],
 			instances.data[instance_index].transform[1],
 			instances.data[instance_index].transform[2],
 			vec4(0.0, 0.0, 0.0, 1.0)));
+#endif
 
 #undef projection_matrix
 #define projection_matrix scene_data_block.data.projection_matrix

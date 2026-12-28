@@ -30,6 +30,12 @@
 
 #include "render_forward_mobile.h"
 
+#include "instance_planes_webgpu.h"
+
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
+extern "C" int godot_js_webgpu_split_motion();
+#endif
+
 #include "core/config/project_settings.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
@@ -2209,12 +2215,27 @@ uint32_t RenderForwardMobile::_reserve_instance_slots(RenderListType p_render_li
 	return slots.get_required_count();
 }
 
+bool RenderForwardMobile::SceneState::has_motion_planes(RenderListType p_list) const {
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
+	return InstancePlanesWebGPU::eligible(split_motion, use_instance_slots, p_list == RENDER_LIST_SECONDARY, instance_buffer[p_list].get_size(0u));
+#else
+	return false;
+#endif
+}
+
 void RenderForwardMobile::_flush_instance_slots(RenderListType p_render_list) {
 	const RID buffer = scene_state.instance_buffer[p_render_list]._get(0u);
 	bool written = false;
+	const bool split = scene_state.has_motion_planes(p_render_list);
 	scene_state.instance_slots[p_render_list].for_each_written_span([&](uint32_t p_first, uint32_t p_count) {
 		written = true;
-		RD::get_singleton()->buffer_flush_range(buffer, p_first * sizeof(SceneState::InstanceData), p_count * sizeof(SceneState::InstanceData));
+		if (split) {
+			InstancePlanesWebGPU::spans(p_first, p_count, [&](uint32_t p_byte, uint32_t p_length) {
+				RD::get_singleton()->buffer_flush_range(buffer, p_byte, p_length);
+			});
+		} else {
+			RD::get_singleton()->buffer_flush_range(buffer, p_first * sizeof(SceneState::InstanceData), p_count * sizeof(SceneState::InstanceData));
+		}
 	});
 	if (!written) {
 		RD::get_singleton()->buffer_flush_range(buffer, 0, 0);
@@ -2320,6 +2341,8 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 
 	// The passes of the secondary list draw depth or materials and read no lights.
 	const bool uses_lights = !use_slots || p_render_list != RENDER_LIST_SECONDARY;
+	const bool split = scene_state.has_motion_planes(p_render_list);
+	const uint32_t layout_tag = split ? InstancePlanesWebGPU::TAG : 0u;
 	const uint64_t lights_state = uses_lights ? forward_id_storage_mobile->get_map_state() : 0;
 	if (use_slots && element_total > 0u) {
 		slots.set_buffer(scene_state.instance_buffer[p_render_list].get_curr_idx());
@@ -2370,8 +2393,13 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 			inputs.layer_mask = inst->layer_mask;
 			inputs.material_feedback_index = material_feedback_index;
 			slot = surface->instance_slots[p_render_list];
-			slot_list[p_offset + i] = slot;
 			claim = slots.claim(slot, inputs);
+			// The tag belongs only in the draw-order list, never in the owner's slot.
+			slot_list[p_offset + i] = slot | layout_tag;
+			if (split && claim == InstanceSlots::CLAIM_WRITE_LIGHTS) {
+				// Rebuild the record rather than patching a legacy pointer.
+				claim = InstanceSlots::CLAIM_WRITE;
+			}
 			if (claim == InstanceSlots::CLAIM_WRITE_LIGHTS) {
 				fill_push_constant_instance_indices(&scene_state.curr_gpu_ptr[p_render_list][slot], inst);
 			}
@@ -2447,7 +2475,16 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 		instance_data.padding[0] = 0;
 		instance_data.padding[1] = 0;
 
-		slot_list[p_offset + i] = slot;
+		slot_list[p_offset + i] = slot | layout_tag;
+		if (split) {
+#ifdef DEBUG_ENABLED
+			if (claim != InstanceSlots::CLAIM_WRITE && !InstancePlanesWebGPU::matches(scene_state.curr_gpu_ptr[p_render_list], slot, &instance_data)) {
+				ERR_PRINT_ONCE("WebGPU motion plane contents do not match the instance slot inputs.");
+			}
+#endif
+			InstancePlanesWebGPU::store(scene_state.curr_gpu_ptr[p_render_list], slot, &instance_data);
+			continue;
+		}
 		SceneState::InstanceData &record = scene_state.curr_gpu_ptr[p_render_list][slot];
 #ifdef DEBUG_ENABLED
 		if (claim != InstanceSlots::CLAIM_WRITE && memcmp(&record, &instance_data, sizeof(instance_data)) != 0) {
@@ -3945,6 +3982,16 @@ void RenderForwardMobile::_update_shader_quality_settings() {
 RenderForwardMobile::RenderForwardMobile() {
 	singleton = this;
 	scene_state.use_instance_slots = RD::get_singleton()->keeps_mapped_contents();
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
+	static_assert(sizeof(SceneState::InstanceData) == InstancePlanesWebGPU::RECORD);
+	static_assert(offsetof(SceneState::InstanceData, compressed_aabb_position) == 48);
+	static_assert(offsetof(SceneState::InstanceData, prev_transform) == 112);
+	static_assert(offsetof(SceneState::InstanceData, lightmap_uv_scale) == 160);
+	static_assert(offsetof(SceneState::InstanceData, reflection_probes) == 176);
+	static_assert(INSTANCE_DATA_BUFFER_MIN_SIZE == InstancePlanesWebGPU::PAGE);
+	scene_state.split_motion = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_split_motion();
+	print_line(vformat("WGPU_UPLOAD split_motion=%d", int(scene_state.split_motion)));
+#endif
 
 	disable_ubershaders = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;
 	if (disable_ubershaders) {
