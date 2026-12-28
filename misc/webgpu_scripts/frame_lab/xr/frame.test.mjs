@@ -85,3 +85,21 @@ test('WebGL base-layer viewport does not import GPU textures',()=>{
   draw(()=>assert.equal(xr.getViewport(),viewport));
   assert.equal(imports.size,0);
 });
+for (const restart of [false,true]) {
+  test('discard a late frame after '+(restart?'session replacement':'teardown'),()=>{
+    const {api,xr,start,draw}=harness();
+    let late,poses=0,callbacks=0;
+    xr.session.requestAnimationFrame=fn=>{late=fn;};
+    xr.requestAnimationFrame(()=>callbacks++);
+    api.godot_webxr_uninitialize();
+    if(restart) start();
+    late(100,{getViewerPose(){poses++;return {views:[]};}});
+    assert.equal(poses,0);
+    assert.equal(callbacks,0);
+    released(xr);
+    if(!restart) start();
+    draw(()=>{callbacks++;assert.equal(api.godot_webxr_get_pass_info(0),1);});
+    assert.equal(callbacks,1);
+    released(xr);
+  });
+}
