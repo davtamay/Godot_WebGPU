@@ -351,6 +351,37 @@ const GodotWebGPU = {
 		return Atomics.load(state, 0) >= p_position ? 1 : 0;
 	},
 
+	// Paths are hints, never image bytes. Keep a strict, small UTF-8 budget.
+	godot_js_webgpu_image_plan__deps: ['$GodotRuntime'],
+	godot_js_webgpu_image_plan__proxy: 'sync',
+	godot_js_webgpu_image_plan__sig: 'iii',
+	godot_js_webgpu_image_plan: function (ptr, capacity) {
+		const startup = window['__godotWebGPUStartup'];
+		if (!startup || !Module['preinitializedWebGPUDevice']) {
+			return 0;
+		}
+		if (startup['recordImages']) {
+			return -1;
+		}
+		const hints = startup['imageHints'];
+		if (!Array.isArray(hints) || hints.length > 128 || capacity < 2) {
+			return 0;
+		}
+		const paths = new Set();
+		let bytes = 0;
+		for (const name of hints) {
+			if (typeof name !== 'string' || name.length > 255 || !/^res:\/\/\.godot\/imported\/[A-Za-z0-9_. -]+\.ctex$/.test(name) || name.includes('..') || paths.has(name)) {
+				continue;
+			}
+			bytes += name.length + 1;
+			if (bytes > capacity) {
+				break;
+			}
+			paths.add(name);
+		}
+		return paths.size ? GodotRuntime.stringToHeap(Array.from(paths).join('\n'), ptr, capacity) : 0;
+	},
+
 	godot_js_webgpu_use_first_images__deps: ['$GodotWebGPUStream'],
 	godot_js_webgpu_use_first_images__sig: 'i',
 	godot_js_webgpu_use_first_images: function () {

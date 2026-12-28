@@ -237,6 +237,13 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		mainPackScene: 0,
 		/**
+		 * Optional imported image paths observed on the first scene.
+		 * @ignore
+		 * @export
+		 * @type {?Array<string>}
+		 */
+		firstImageHints: null,
+		/**
 		 * Format of the precompressed copies the export wrote next to the
 		 * payloads, if any: the loader asks for those instead when the browser
 		 * can decode them itself.

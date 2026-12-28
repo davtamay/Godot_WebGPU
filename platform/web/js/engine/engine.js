@@ -285,6 +285,13 @@ const Engine = (function () {
 						const search = new URLSearchParams(window.location.search);
 						const recording = search.has('recordpipelines');
 						const preparing = search.get('recordpipelines') === 'prepare' && !!me.config.pipelinePack;
+						const startup = window['__godotWebGPUStartup'];
+						if (startup && !me.config.requiresWebXR) {
+							startup['recordImages'] = recording && search.get('record_images') === '1';
+							if (!recording && search.get('parallel_images') === '1') {
+								startup['imageHints'] = me.config.firstImageHints;
+							}
+						}
 						WebGPUPipelinePack['share'](device);
 						if (recording) {
 							WebGPUPipelinePack['record'](device, preparing);

@@ -50,6 +50,7 @@
 
 extern "C" {
 int godot_js_webgpu_use_first_images();
+int godot_js_webgpu_image_plan(char *p_data, int p_capacity);
 }
 
 // Unpacked images waiting for the scene, at most. Without a limit a scene with
@@ -72,6 +73,9 @@ static HashMap<String, FirstImage *> first_images_started;
 static List<FirstImage *> first_images_waiting;
 static uint64_t first_images_memory = 0;
 static bool first_images_active = false;
+static bool record_images = false;
+static bool replay_images = false;
+static uint32_t images_taken = 0;
 
 static void _unpack(void *p_first_image) {
 	FirstImage *first = static_cast<FirstImage *>(p_first_image);
@@ -103,6 +107,9 @@ static Ref<Image> _take(const String &p_path) {
 		if (!first_images_active) {
 			return Ref<Image>();
 		}
+		if (record_images && p_path.begins_with("res://.godot/imported/")) {
+			print_line("WGPU_IMAGE " + p_path);
+		}
 		FirstImage **started = first_images_started.getptr(p_path);
 		if (started == nullptr) {
 			// Not started: the caller unpacks it, so nobody else should.
@@ -121,6 +128,9 @@ static Ref<Image> _take(const String &p_path) {
 	WorkerThreadPool::get_singleton()->wait_for_task_completion(first->task);
 	Ref<Image> image = first->image;
 	MutexLock lock(first_images_mutex);
+	if (replay_images && image.is_valid()) {
+		images_taken++;
+	}
 	first_images_memory -= first->size;
 	memdelete(first);
 	_start_waiting();
@@ -144,6 +154,20 @@ void WebGPUFirstImages::start() {
 		pending.push_back(autoload.value.path);
 	}
 	pending.push_back(GLOBAL_GET("application/run/main_scene"));
+	// Dynamic loads are invisible in the static dependency graph. Add only
+	// recorded directories' imported textures, then use the same decoder,
+	// file checks, memory limit, worker ownership and demand fallback.
+	Vector<char> plan;
+	plan.resize(16384);
+	const int length = godot_js_webgpu_image_plan(plan.ptrw(), plan.size());
+	record_images = length == -1;
+	replay_images = length > 0 && length < plan.size();
+	images_taken = 0;
+	if (replay_images) {
+		for (const String &path : String::utf8(plan.ptr(), length).split("\n", false)) {
+			pending.push_back(path);
+		}
+	}
 	uint32_t found = 0;
 	Image::webp_unpacker = WebPCommon::_webp_unpack; // Registered after the renderer, too.
 	first_images_active = true;
@@ -158,8 +182,11 @@ void WebGPUFirstImages::start() {
 		if (path.is_empty() || seen.has(path)) {
 			continue;
 		}
-		seen.insert(path);
-		String file = ResourceFormatImporter::get_singleton()->get_internal_resource_path(path);
+		const bool imported = replay_images && path.begins_with("res://.godot/imported/") && path.ends_with(".ctex");
+		if (!imported) {
+			seen.insert(path);
+		}
+		String file = imported ? path : ResourceFormatImporter::get_singleton()->get_internal_resource_path(path);
 		if (file.is_empty()) {
 			file = ResourceLoader::path_remap(path);
 		}
@@ -183,6 +210,10 @@ void WebGPUFirstImages::start() {
 			first->size = f->get_16();
 			first->size *= f->get_16();
 			first->size *= 6; // 4 bytes a pixel, and mipmaps.
+			if (!first->size) {
+				memdelete(first);
+				continue;
+			}
 			if (first->size > MEMORY_LIMIT) {
 				memdelete(first);
 				continue;
@@ -212,9 +243,16 @@ void WebGPUFirstImages::finish() {
 			unused.push_back(started.value);
 		}
 		first_images_started.clear();
+		if (replay_images) {
+			print_line(vformat("WGPU_IMAGES consumed=%d", images_taken));
+		}
+		record_images = false;
+		replay_images = false;
 	}
 	for (FirstImage *first : unused) {
 		WorkerThreadPool::get_singleton()->wait_for_task_completion(first->task);
+		MutexLock lock(first_images_mutex);
+		first_images_memory -= first->size;
 		memdelete(first);
 	}
 }
