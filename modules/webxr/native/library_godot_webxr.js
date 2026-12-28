@@ -97,7 +97,12 @@ const GodotWebXR = {
 		orig_requestAnimationFrame: null,
 		requestAnimationFrame: (callback) => {
 			if (GodotWebXR.session && GodotWebXR.space) {
+				const session = GodotWebXR.session;
 				const onFrame = function (time, frame) {
+					// A queued callback must never advance the main loop for a replacement session.
+					if (session !== GodotWebXR.session) {
+						return;
+					}
 					try {
 						GodotWebXR.frame = frame;
 						GodotWebXR.pose = frame.getViewerPose(GodotWebXR.space);
@@ -119,7 +124,7 @@ const GodotWebXR = {
 						GodotWebXR.frame_subimage = null;
 					}
 				};
-				GodotWebXR.session.requestAnimationFrame(onFrame);
+				session.requestAnimationFrame(onFrame);
 			} else {
 				GodotWebXR.orig_requestAnimationFrame(callback);
 			}
