@@ -23,7 +23,8 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
 }`;
 export function eligible(count,capacity,limits) {
   return Number.isSafeInteger(count)&&Number.isSafeInteger(capacity)&&count>=0&&capacity>=count&&
-    capacity>0&&capacity<=0x7fffffff&&capacity*16<=Math.min(limits.maxStorageBufferBindingSize,limits.maxBufferSize)&&
+    capacity>0&&capacity<=0x7fffffff&&Math.max(32,capacity*16)<=limits.maxStorageBufferBindingSize&&
+    Math.max(32+capacity*8,capacity*16)<=limits.maxBufferSize&&
     Math.ceil(count/64)<=limits.maxComputeWorkgroupsPerDimension&&limits.maxComputeInvocationsPerWorkgroup>=64&&
     limits.maxComputeWorkgroupSizeX>=64&&limits.maxStorageBuffersPerShaderStage>=3;
 }
@@ -49,6 +50,17 @@ export function cases() {
 }
 export async function verify(device) {
   device.pushErrorScope('validation');
+  let validation;
+  let result;
+  try {
+    result=await runCases(device);
+  } finally {
+    validation=await device.popErrorScope();
+  }
+  if(validation)throw Error(validation.message);
+  return result;
+}
+async function runCases(device) {
   const pipeline=await device.createComputePipelineAsync({layout:'auto',compute:{module:device.createShaderModule({code:shader}),entryPoint:'main'}});
   const result=[];
   for(const [name,data,camera] of cases()) {
@@ -92,7 +104,5 @@ export async function verify(device) {
       result.push([name,'verified']);
     } finally {resources.forEach(b=>b.destroy());}
   }
-  const err=await device.popErrorScope();
-  if(err)throw Error(err.message);
   return result;
 }
