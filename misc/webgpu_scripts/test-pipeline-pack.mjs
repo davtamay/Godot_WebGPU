@@ -174,3 +174,55 @@ for (const [x, red] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
 }
 assert.equal(window.__godotWebGPUPackStats.reused, 3);
 console.log('PASS: independent vertex and fragment overrides across render variants');
+
+// A warmup hint belongs only to an exact pack on the current live device.
+const lib = fs.readFileSync(new URL('../../platform/web/js/libs/library_godot_webgpu.js', import.meta.url), 'utf8');
+const api = vm.runInNewContext('({' + lib.slice(lib.indexOf('godot_js_webgpu_pack_covers_warm__proxy:'), lib.indexOf('godot_js_webgpu_use_pipeline_gate__sig:')) + '})',
+    Object.assign(context, { Module: {}, URLSearchParams }));
+const eligible = api.godot_js_webgpu_pack_covers_warm;
+assert.equal(eligible(), 0);
+assert.equal(api.godot_js_webgpu_use_warm(), 1);
+window.location.search = '?pack_focus=1';
+assert.equal(api.godot_js_webgpu_use_warm(), 2);
+window.location.search = '?pack_focus=1&nowarm';
+assert.equal(api.godot_js_webgpu_use_warm(), 0);
+window.location.search = '?pack_focus=1';
+let resolveLoss;
+const live = device();
+context.Module.preinitializedWebGPUDevice = live;
+live.lost = new Promise(resolve => { resolveLoss = resolve; });
+const bytes = async () => new TextEncoder().encode(recorded);
+await context.Pack.compile(live, 'exact', '', bytes, true);
+const variantDesc = variantFactory(live);
+for (const n of [1, 1, 3]) {
+    await live.createComputePipelineAsync(variantDesc(n, 'demand'));
+    assert.equal(eligible(), 0);
+}
+await live.createComputePipelineAsync(variantDesc(2, 'demand'));
+assert.equal(eligible(), 1);
+assert.equal((await live.createComputePipelineAsync(variantDesc(9, 'new demand'))).desc.compute.constants.label, 9);
+context.Module.preinitializedWebGPUDevice = device();
+assert.equal(eligible(), 0);
+context.Module.preinitializedWebGPUDevice = live;
+for (const flag of ['trim_failed', 'failed']) {
+    window.__godotWebGPUPackStats[flag] = 1;
+    assert.equal(eligible(), 0);
+    window.__godotWebGPUPackStats[flag] = 0;
+}
+window.__godotWebGPUPackPending = 1;
+assert.equal(eligible(), 0);
+window.__godotWebGPUPackPending = 0;
+assert.equal(eligible(), 1);
+resolveLoss();
+await live.lost;
+assert.equal(eligible(), 0);
+const replacement = device();
+context.Module.preinitializedWebGPUDevice = replacement;
+await context.Pack.compile(replacement, 'untracked', '', bytes, false);
+assert.equal(eligible(), 0);
+const incompatible = device();
+incompatible.features.clear();
+context.Module.preinitializedWebGPUDevice = incompatible;
+await context.Pack.compile(incompatible, 'different features', '', bytes, true);
+assert.equal(eligible(), 0);
+console.log('PASS: full coverage required, fallback, device lifetime, incompatible features, and off path');

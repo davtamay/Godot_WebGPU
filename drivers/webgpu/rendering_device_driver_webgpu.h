@@ -1217,6 +1217,7 @@ public:
 	void _remember_bundle(WGPURenderBundle p_bundle, const CommandBufferInfo *p_cb);
 	void _release_group(WGPUBindGroup p_group);
 	bool use_pipeline_warm = true;
+	bool focus_browser_pack = false;
 	bool use_pipeline_gate = true;
 	bool use_bundle_fastpath = true;
 	bool use_indirect_params = true;

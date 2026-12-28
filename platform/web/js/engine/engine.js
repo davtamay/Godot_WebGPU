@@ -292,7 +292,7 @@ const Engine = (function () {
 						if (me.config.pipelinePack && (!recording || preparing)) {
 							WebGPUPipelinePack['compile'](device, me.config.pipelinePack, me.config.compression, function (url) {
 								return preloader.fetchFile(url);
-							});
+							}, !me.config.requiresWebXR && !recording && search.get('pack_focus') === '1');
 						}
 					}
 					return device;

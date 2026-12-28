@@ -112,6 +112,7 @@ void godot_js_webgpu_report_warm_pending(int p_pending);
 // 0 when the page URL carries ?nowarm (benchmark A/B switch for the
 // background pipeline warm).
 int godot_js_webgpu_use_warm();
+int godot_js_webgpu_pack_covers_warm();
 int godot_js_webgpu_use_pipeline_gate();
 // 0 when the page URL carries ?nopipelinekeys (A/B switch for the recorded
 // pipeline list); 1 when it carries ?recordpipelines.
@@ -443,7 +444,9 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	if (!use_render_bundles) {
 		print_line("WebGPU: render-bundle caching disabled (?nobundles).");
 	}
-	use_pipeline_warm = godot_js_webgpu_use_warm() != 0;
+	const int warm_mode = godot_js_webgpu_use_warm();
+	use_pipeline_warm = warm_mode != 0;
+	focus_browser_pack = warm_mode == 2;
 	use_pipeline_gate = godot_js_webgpu_use_pipeline_gate() != 0;
 	record_pipelines = godot_js_webgpu_record_pipelines() != 0;
 	if (record_pipelines) {
@@ -7495,8 +7498,13 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	// Karts kept beside Glowline's menu camera came into view at the race
 	// start without one and were skipped (drawn as black depth holes) for
 	// seconds on a phone.
-	const bool warm_scene_only = !pipeline_replay_keys.is_empty();
 	const bool warm = !past_startup && present_count - last_sync_compile_frame >= BACKGROUND_COMPILE_QUIET_FRAMES;
+	// The browser pack can cover the startup effects without a native key
+	// list. Require actual usage of every recorded entry on this device.
+	// Only narrow speculation. Scene fallbacks and all real binds keep
+	// their ordinary paths, including effects first encountered later.
+	const bool warm_scene_only = !pipeline_replay_keys.is_empty() ||
+			(warm && focus_browser_pack && boot_slots && g_compile_skip_enabled && g_pipeline_hold_enabled && godot_js_webgpu_pack_covers_warm());
 	// At most as many in flight as the recorded list allows, and effect
 	// pipelines first: an effect still compiling when its pass first runs
 	// is compiled again synchronously alongside everything else in flight

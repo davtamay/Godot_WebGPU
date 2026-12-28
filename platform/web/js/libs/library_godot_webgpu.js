@@ -821,12 +821,32 @@ const GodotWebGPU = {
 		};
 	},
 
+	godot_js_webgpu_pack_covers_warm__proxy: 'sync',
+	godot_js_webgpu_pack_covers_warm__sig: 'i',
+	godot_js_webgpu_pack_covers_warm: function () {
+		const owners = window['__godotWebGPUWarmOwners'];
+		const device = Module['preinitializedWebGPUDevice'];
+		const proof = owners && device && owners.get(device);
+		if (!proof || !proof['expected'] || proof['requested'] !== proof['expected'] || window['__godotWebGPUPackPending'] !== 0) {
+			return 0;
+		}
+		const stats = proof['stats'];
+		if (stats !== window['__godotWebGPUPackStats'] || stats['failed'] || stats['trim_failed'] || !stats['reused'] || stats['compiled'] !== proof['expected']) {
+			return 0;
+		}
+		stats['focused'] = true;
+		return 1;
+	},
+
 	godot_js_webgpu_use_warm__sig: 'i',
 	godot_js_webgpu_use_warm: function () {
 		// ?nowarm disables background pipeline warming for A/B of the
 		// first-visit warm-up curve (deferred pipelines then compile only
 		// at first bind).
-		return window.location.search.indexOf('nowarm') >= 0 ? 0 : 1;
+		if (window.location.search.indexOf('nowarm') >= 0) {
+			return 0;
+		}
+		return new URLSearchParams(window.location.search).get('pack_focus') === '1' ? 2 : 1;
 	},
 
 	godot_js_webgpu_use_pipeline_gate__sig: 'i',

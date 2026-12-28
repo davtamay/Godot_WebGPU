@@ -307,13 +307,26 @@ const WebGPUPipelinePack = (function () {
 	// requests reuse the prepared objects (see the file comment).
 	// `download`, when given, returns the pack's bytes (the engine passes its
 	// own loader, which survives a bad connection); otherwise one fetch.
-	function compile(device, url, compression, download) {
+	function compile(device, url, compression, download, trackDemand) {
+		// This evidence belongs to one explicit pack and one GPUDevice. Never
+		// carry it across a loss, a new device, or another preparation.
+		const proof = trackDemand ? { 'expected': 0, 'requested': 0 } : null;
+		if (proof) {
+			const owners = new WeakMap();
+			owners.set(device, proof);
+			window['__godotWebGPUWarmOwners'] = owners;
+		} else if (window['__godotWebGPUWarmOwners']) {
+			delete window['__godotWebGPUWarmOwners'];
+		}
 		// The wrappers retain this map for the device's lifetime. A local array
 		// referenced only by finished promises can be collected during download.
 		const prepared = new Map();
 		const create = {};
 		const stats = { 'compiled': 0, 'reused': 0, 'sync_reused': 0, 'failed': 0, 'modules_reused': 0, 'started_ms': performance.now(), 'module_call_ms': 0, 'submit_call_ms': 0, 'slowest': [] };
 		const timings = [];
+		if (proof) {
+			proof['stats'] = stats;
+		}
 		window['__godotWebGPUPackStats'] = stats;
 		window['__godotWebGPUPipelineTimings'] = timings;
 		if (window['__godotWebGPUStartup']) {
@@ -357,6 +370,9 @@ const WebGPUPipelinePack = (function () {
 		};
 		const requested = function (entry) {
 			if (entry.timing['requests']++ === 0) {
+				if (proof) {
+					proof['requested']++;
+				}
 				entry.timing['first_request_ms'] = performance.now();
 			}
 		};
@@ -478,6 +494,9 @@ const WebGPUPipelinePack = (function () {
 		if (device['lost']) {
 			device['lost'].then(function () {
 				deviceLost = true;
+				if (proof) {
+					proof['expected'] = 0;
+				}
 				prepared.clear();
 				codeIndex.clear();
 				reusableModules.clear();
@@ -667,6 +686,9 @@ const WebGPUPipelinePack = (function () {
 				});
 				prepared.set(key, cached);
 			});
+			if (proof && !deviceLost && canvas === header['canvas']) {
+				proof['expected'] = pack['pipelines'].length;
+			}
 			report();
 		}).catch(function (err) {
 			pending = 0;
