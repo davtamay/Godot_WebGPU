@@ -2067,7 +2067,15 @@ void main() {
 
 				half shadow = half(1.0);
 
+				// Only skip a lookup whose result is multiplied by zero in both
+				// ordinary BRDF terms. Match the half-precision incoming vector
+				// and angular extension in light_compute. Keep a grazing margin.
+#if defined(WEBGPU_SCENE_BAKE) && !defined(UBERSHADER) && !defined(USE_VERTEX_LIGHTING) && !defined(LIGHT_CODE_USED) && !defined(LIGHT_TRANSMITTANCE_USED) && !defined(LIGHT_BACKLIGHT_USED) && !defined(LIGHT_RIM_USED) && !defined(LIGHT_CLEARCOAT_USED) && !defined(DIFFUSE_LAMBERT_WRAP) && !defined(DIFFUSE_TOON) && !defined(SPECULAR_TOON) && !defined(USE_SHADOW_TO_OPACITY) && !defined(DEBUG_DRAW_PSSM_SPLITS) && !defined(LIGHT_ANISOTROPY_USED)
+				bool skip_sun = (sc_packed_2() & 64u) != 0u && (dot(normal, hvec3(directional_lights.data[i].direction)) + half(max(directional_lights.data[i].size, 0.0))) < half(-0.01);
+				if (directional_lights.data[i].shadow_opacity > 0.001 && !skip_sun) {
+#else
 				if (directional_lights.data[i].shadow_opacity > 0.001) {
+#endif
 					float depth_z = -vertex.z;
 
 					vec4 pssm_coord;
