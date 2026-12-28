@@ -40,7 +40,7 @@ const WebGPUPipelinePack = (function () {
 	// Replaces each wrapped object (shader module, layout) with what `refOf`
 	// returns for it, drops labels and unset members, and sorts keys, so two
 	// descriptors with the same content give the same text.
-	function canonical(value, refOf) {
+	function canonical(value, refOf, constants = false) {
 		if (value === null || typeof value !== 'object') {
 			return value;
 		}
@@ -55,8 +55,10 @@ const WebGPUPipelinePack = (function () {
 		}
 		const out = {};
 		Object.keys(/** @type {!Object} */ (value)).sort().forEach(function (k) {
-			if (k !== 'label' && value[k] !== undefined) {
-				out[k] = canonical(value[k], refOf);
+			// GPUProgrammableStage.constants is keyed by shader override name.
+			// A "label" there selects a variant, unlike a descriptor label.
+			if ((constants || k !== 'label') && value[k] !== undefined) {
+				out[k] = canonical(value[k], refOf, k === 'constants');
 			}
 		});
 		return out;
