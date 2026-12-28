@@ -1043,6 +1043,8 @@ public:
 	LocalVector<QueuedPrecompile> precompile_queue;
 	uint32_t precompiles_in_flight = 0;
 	uint32_t precompile_max = 8;
+	uint32_t boot_slots = 0;
+	uint32_t _demand_limit() const;
 	// Create the shader modules of recorded pipelines when their shader loads
 	// (see _precompile_recorded; ?noeagermodules turns it off).
 	bool eager_modules = true;

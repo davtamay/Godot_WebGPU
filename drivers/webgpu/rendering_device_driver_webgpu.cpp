@@ -131,6 +131,7 @@ int godot_js_webgpu_precompile_other_msaa();
 void godot_js_webgpu_report_compiles_pending(int p_pipelines, int p_late_shaders);
 // ?precompilemax=N: recorded pipelines compiling at once (-1 = default).
 int godot_js_webgpu_precompile_max();
+int godot_js_webgpu_boot_slots();
 // 0 when the page URL carries ?noeagermodules (A/B switch for creating the
 // shader modules of recorded pipelines when their shader loads).
 int godot_js_webgpu_eager_modules();
@@ -498,6 +499,10 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	}
 	{
 		const int max = godot_js_webgpu_precompile_max();
+		boot_slots = max < 0 ? (uint32_t)godot_js_webgpu_boot_slots() : 0;
+		if (boot_slots) {
+			print_line(vformat("WGPU_START demand_slots=%d", boot_slots));
+		}
 		if (max >= 0) {
 			precompile_max = (uint32_t)max;
 			print_line(vformat("WebGPU: at most %d recorded pipelines compile at once (?precompilemax, 0 = no limit).", max));
@@ -8069,10 +8074,20 @@ void RenderingDeviceDriverWebGPU::_precompile_recorded(const ShaderInfo *p_shade
 	_pump_precompiles();
 }
 
+uint32_t RenderingDeviceDriverWebGPU::_demand_limit() const {
+	// A shared slot count still accounts for in-flight replay. Never expand
+	// speculation or the limit after startup. Existing tickets drain normally.
+	if (boot_slots && g_compile_skip_enabled && g_pipeline_hold_enabled && !_past_startup() && godot_js_webgpu_loading_shown()) {
+		return boot_slots;
+	}
+	return precompile_max;
+}
+
 void RenderingDeviceDriverWebGPU::_pump_precompiles() {
 	// The engine's own pipelines first: something is waiting to draw them.
 	uint32_t served = 0;
-	while (served < engine_compile_queue.size() && (precompile_max == 0 || precompiles_in_flight < precompile_max)) {
+	const uint32_t demand_limit = engine_compile_queue.is_empty() ? precompile_max : _demand_limit();
+	while (served < engine_compile_queue.size() && (demand_limit == 0 || precompiles_in_flight < demand_limit)) {
 		PipelineInfo *pipeline = engine_compile_queue[served++];
 		pipeline->compile_queued = false;
 		if (!_kick_engine_compile(pipeline)) {
@@ -8195,7 +8210,8 @@ bool RenderingDeviceDriverWebGPU::_start_engine_compile(PipelineInfo *p_pipeline
 		pipeline_claimed_keys.insert(p_pipeline->key);
 	}
 	g_engine_inflight++; // Until its compile finishes (or it is resolved otherwise).
-	if (p_defer || (precompile_max != 0 && precompiles_in_flight >= precompile_max)) {
+	const uint32_t demand_limit = p_defer ? precompile_max : _demand_limit();
+	if (p_defer || (demand_limit != 0 && precompiles_in_flight >= demand_limit)) {
 		p_pipeline->compile_queued = true;
 		engine_compile_queue.push_back(p_pipeline);
 		return true;
