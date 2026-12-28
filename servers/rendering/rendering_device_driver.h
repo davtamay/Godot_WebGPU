@@ -301,6 +301,11 @@ public:
 		uint64_t row_pitch = 0;
 	};
 
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+	// Called only for validated initial bytes before publishing a fresh RID.
+	// False means nothing was written and the transfer worker owns the copy.
+	virtual bool texture_write_initial(TextureID p_id, const TextureFormat &p_format, const Vector<uint8_t> &p_bytes) { return false; }
+#endif
 	virtual TextureID texture_create(const TextureFormat &p_format, const TextureView &p_view) = 0;
 	virtual TextureSamples texture_get_nearest_supported_samples(const TextureFormat &p_format) = 0;
 	virtual TextureID texture_create_from_extension(uint64_t p_native_texture, TextureType p_type, DataFormat p_format, uint32_t p_array_layers, bool p_depth_stencil, uint32_t p_mipmaps) = 0;

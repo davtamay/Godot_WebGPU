@@ -886,6 +886,7 @@ public:
 	virtual uint64_t buffer_get_device_address(BufferID p_buffer) override { ERR_FAIL_V_MSG(0, UNIMPLEMENTED); }
 	static void _apply_srgb_view_usage(WGPUTextureViewDescriptor &r_view_desc, const TextureInfo *p_original);
 	virtual TextureSamples texture_get_nearest_supported_samples(const TextureFormat &p_format) override { return p_format.samples == TEXTURE_SAMPLES_1 ? TEXTURE_SAMPLES_1 : TEXTURE_SAMPLES_4; }
+	virtual bool texture_write_initial(TextureID p_id, const TextureFormat &p_format, const Vector<uint8_t> &p_bytes) override;
 	virtual TextureID texture_create(const TextureFormat &p_format, const TextureView &p_view) override;
 	virtual TextureID texture_create_from_extension(uint64_t p_native_texture, TextureType p_type, DataFormat p_format, uint32_t p_array_layers, bool p_depth_stencil, uint32_t p_mipmaps) override;
 	virtual TextureID texture_create_shared(TextureID p_original_texture, const TextureView &p_view) override;
@@ -1224,6 +1225,7 @@ public:
 	bool use_diff_flush = true;
 	// Skip uploading zeros into buffers WebGPU already zeroed (?nozeroskip: off).
 	bool use_zero_skip = true;
+	bool use_initial_upload = false;
 	bool use_write_batching = true;
 	bool use_state_skip = true;
 	bool use_capture_gate = true;

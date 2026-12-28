@@ -1872,6 +1872,15 @@ RID RenderingDevice::texture_create(const TextureFormat &p_format, const Texture
 	set_resource_name(id, "RID:" + itos(id.get_id()));
 #endif
 
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
+	// There is no earlier user of this newly allocated texture. Keep all
+	// updates of existing resources on the ordered command-buffer path.
+	if (!immediate_flush && !texture_mutable_by_default && texture.draw_tracker == nullptr && data.size() == 1 &&
+			format.texture_type == TEXTURE_TYPE_2D && format.array_layers == 1 && format.depth == 1 && format.samples == TEXTURE_SAMPLES_1 &&
+			driver->texture_write_initial(texture.driver_id, format, data[0])) {
+		return id;
+	}
+#endif
 	if (data.size()) {
 		const bool use_general_in_copy_queues = driver->api_trait_get(RDD::API_TRAIT_USE_GENERAL_IN_COPY_QUEUES);
 		const RDD::TextureLayout dst_layout = use_general_in_copy_queues ? RDD::TEXTURE_LAYOUT_GENERAL : RDD::TEXTURE_LAYOUT_COPY_DST_OPTIMAL;

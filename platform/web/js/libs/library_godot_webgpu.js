@@ -352,6 +352,14 @@ const GodotWebGPU = {
 	},
 
 	// Paths are hints, never image bytes. Keep a strict, small UTF-8 budget.
+	godot_js_webgpu_initial_upload__proxy: 'sync',
+	godot_js_webgpu_initial_upload__sig: 'i',
+	godot_js_webgpu_initial_upload: function () {
+		const info = window['__godotWebGPUStartup'];
+		const live = info && info['uploadDevices'];
+		return live && live.has(Module['preinitializedWebGPUDevice']) && !(typeof GodotWebXR !== 'undefined' && GodotWebXR.session) ? 1 : 0;
+	},
+
 	godot_js_webgpu_image_plan__deps: ['$GodotRuntime'],
 	godot_js_webgpu_image_plan__proxy: 'sync',
 	godot_js_webgpu_image_plan__sig: 'iii',

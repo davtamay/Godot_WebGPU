@@ -165,6 +165,7 @@ int godot_js_webgpu_use_diff_flush();
 int godot_js_webgpu_use_zero_skip();
 // 0 when the page URL carries ?nowritebatch (benchmark A/B switch for
 // uploading staging regions at submission rather than as each copy is recorded).
+int godot_js_webgpu_initial_upload();
 int godot_js_webgpu_use_write_batching();
 // 0 when the page URL carries ?nostateskip (benchmark A/B switch for
 // skipping pipeline and buffer binds that repeat what is already bound).
@@ -514,6 +515,7 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	if (!use_in_pass_msaa_resolve) {
 		print_line("WebGPU: MSAA resolved in passes of its own (?classicmsaa).");
 	}
+	use_initial_upload = godot_js_webgpu_initial_upload() != 0;
 	use_write_batching = godot_js_webgpu_use_write_batching() != 0;
 	if (!use_write_batching) {
 		print_line("WebGPU: staging uploads per copy, not batched at submission (?nowritebatch).");
@@ -4207,6 +4209,74 @@ static WGPUTexelCopyTextureInfo _texel_copy_texture_info(WGPUTexture p_texture, 
 	// for arrays, so the two never collide.
 	info.origin = { (uint32_t)p_offset.x, (uint32_t)p_offset.y, (uint32_t)p_offset.z + p_layer };
 	return info;
+}
+
+bool RenderingDeviceDriverWebGPU::texture_write_initial(TextureID p_id, const TextureFormat &p_format, const Vector<uint8_t> &p_bytes) {
+	// Only the creation call has exclusive ownership. Imported handles,
+	// aliases, attachments, other threads and XR retain normal ordering.
+	if (!use_initial_upload || !emscripten_is_main_runtime_thread() || xr_import_epoch != 0 || !queue || !p_id.id || p_bytes.size() < 65536 ||
+			p_format.mipmaps == 0 || p_format.mipmaps > 16 || p_format.width == 0 || p_format.height == 0 || p_format.width > 32768 || p_format.height > 32768) {
+		return false;
+	}
+	TextureInfo *tex = (TextureInfo *)p_id.id;
+	if (!tex->owned || tex->borrowed || !tex->texture || tex->swizzle_expand != TextureInfo::SWIZZLE_EXPAND_NONE ||
+			!(tex->usage & WGPUTextureUsage_CopyDst) || (tex->usage & (WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_StorageBinding))) {
+		return false;
+	}
+
+	uint32_t block = 1;
+	uint32_t stride;
+	switch (tex->wgpu_format) {
+		case WGPUTextureFormat_R8Unorm:
+			stride = 1;
+			break;
+		case WGPUTextureFormat_RGBA8Unorm:
+		case WGPUTextureFormat_RGBA8UnormSrgb:
+			stride = 4;
+			break;
+		case WGPUTextureFormat_BC1RGBAUnorm:
+		case WGPUTextureFormat_BC1RGBAUnormSrgb:
+			block = 4;
+			stride = 8;
+			break;
+		case WGPUTextureFormat_BC5RGUnorm:
+			block = 4;
+			stride = 16;
+			break;
+		default:
+			return false;
+	}
+
+	// Validate the entire tightly packed chain before queueing any level.
+	// WebGPU writeTexture takes block rows, without staging's 256-byte pitch.
+	struct Level {
+		WGPUExtent3D extent;
+		uint32_t pitch;
+		uint32_t rows;
+		uint64_t end;
+	};
+	Level levels[16];
+	uint64_t total = 0;
+	for (uint32_t i = 0; i < p_format.mipmaps; i++) {
+		const uint32_t cols = (MAX(1u, p_format.width >> i) + block - 1) / block;
+		const uint32_t rows = (MAX(1u, p_format.height >> i) + block - 1) / block;
+		total += uint64_t(cols) * rows * stride;
+		levels[i] = { { cols * block, rows * block, 1 }, cols * stride, rows, total };
+	}
+	if (total != uint64_t(p_bytes.size()) || !godot_js_webgpu_initial_upload()) {
+		return false;
+	}
+	for (uint32_t i = 0; i < p_format.mipmaps; i++) {
+		const uint64_t offset = i == 0 ? 0 : levels[i - 1].end;
+		WGPUTexelCopyTextureInfo dst = _texel_copy_texture_info(tex->texture, i, Vector3i(), 0);
+		WGPUTexelCopyBufferLayout layout = {};
+		layout.bytesPerRow = levels[i].pitch;
+		layout.rowsPerImage = levels[i].rows;
+		// Queue writes copy from WASM before returning. No host address or
+		// GPU handle is retained and all later submits see the entire chain.
+		wgpuQueueWriteTexture(queue, &dst, p_bytes.ptr() + offset, levels[i].end - offset, &layout, &levels[i].extent);
+	}
+	return true;
 }
 
 void RenderingDeviceDriverWebGPU::command_copy_texture(CommandBufferID p_cmd_buffer, TextureID p_src_texture, TextureLayout p_src_texture_layout, TextureID p_dst_texture, TextureLayout p_dst_texture_layout, VectorView<TextureCopyRegion> p_regions) {

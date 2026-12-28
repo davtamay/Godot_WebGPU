@@ -287,6 +287,11 @@ const Engine = (function () {
 						const preparing = search.get('recordpipelines') === 'prepare' && !!me.config.pipelinePack;
 						const startup = window['__godotWebGPUStartup'];
 						if (startup && !me.config.requiresWebXR) {
+							if (!recording && search.get('first_upload') === '1' && device['lost']) {
+								const live = new WeakSet([device]);
+								startup['uploadDevices'] = live;
+								device['lost'].then(function () { live.delete(device); });
+							}
 							startup['recordImages'] = recording && search.get('record_images') === '1';
 							if (!recording && search.get('parallel_images') === '1') {
 								startup['imageHints'] = me.config.firstImageHints;
