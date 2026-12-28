@@ -23,3 +23,23 @@ for(const [name,data,camera] of cases())test(name,()=>{
  if(name==='all')assert.deepEqual(cpu,[[0,1],[0,1]]);
  if(['none','empty','cut'].includes(name))assert.deepEqual(cpu,[[],[]]);
 });
+
+test('admission accounts for the argument and readback buffers',()=>{
+ assert.equal(eligible(1,1,{...limits,maxStorageBufferBindingSize:31}),false);
+ assert.equal(eligible(1,1,{...limits,maxBufferSize:39}),false);
+ assert.equal(eligible(2,2,{...limits,maxBufferSize:47}),false);
+ assert.equal(eligible(2,2,{...limits,maxStorageBufferBindingSize:32,maxBufferSize:48}),true);
+});
+test('pipeline rejection balances the validation scope and retains the original error',async()=>{
+ const {verify}=await import('./indirect15.mjs');
+ let depth=0;
+ const failure=new Error('pipeline rejected');
+ const device={
+  pushErrorScope(kind){assert.equal(kind,'validation');depth++;},
+  createShaderModule(){return {};},
+  async createComputePipelineAsync(){throw failure;},
+  async popErrorScope(){depth--;return new Error('secondary');}
+ };
+ await assert.rejects(verify(device),error=>error===failure);
+ assert.equal(depth,0);
+});
