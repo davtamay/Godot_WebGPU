@@ -212,6 +212,17 @@ void SceneShaderForwardMobile::ShaderData::set_code(const String &p_code) {
 	stencil_compare = StencilCompare(stencil_comparei);
 	stencil_reference = stencil_referencei;
 
+#ifdef WEBGPU_ENABLED
+	// Only ordinary opaque alpha testing. Never double a fragment that
+	// writes custom depth, has a second discard, or defers its coverage.
+	can_prime_cutout = uses_alpha && uses_alpha_clip && !uses_alpha_pass() && !uses_discard &&
+			!uses_alpha_antialiasing && alpha_antialiasing_mode == ALPHA_ANTIALIASING_OFF &&
+			!uses_depth_prepass_alpha && !uses_point_size && !uses_particle_trails && !wireframe &&
+			!stencil_enabled && !unshaded && depth_draw == DEPTH_DRAW_OPAQUE && depth_test == DEPTH_TEST_ENABLED &&
+			gen_code.defines.has("#define ALPHA_SCISSOR_USED\n") && !gen_code.defines.has("#define ALPHA_HASH_USED\n") &&
+			!gen_code.defines.has("#define DEPTH_USED\n") && !gen_code.defines.has("#define USE_SHADOW_TO_OPACITY\n");
+#endif
+
 #ifdef DEBUG_ENABLED
 	if (uses_sss) {
 		WARN_PRINT_ONCE_ED("Subsurface scattering is only available when using the Forward+ renderer.");
@@ -425,6 +436,16 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 			// Unknown pipeline version.
 		}
 	}
+
+#ifdef WEBGPU_ENABLED
+	if (p_pipeline_key.shader_specialization.cutout_mask) {
+		RD::PipelineColorBlendState::Attachment &a = blend_state.attachments.write[0];
+		a.write_r = a.write_g = a.write_b = a.write_a = false;
+	} else if (p_pipeline_key.shader_specialization.cutout_equal) {
+		depth_stencil_state.depth_compare_operator = RD::COMPARE_OP_EQUAL;
+		depth_stencil_state.enable_depth_write = false;
+	}
+#endif
 
 	// Convert the specialization from the key to pipeline specialization constants.
 	Vector<RD::PipelineSpecializationConstant> specialization_constants;

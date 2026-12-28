@@ -7166,6 +7166,27 @@ void RenderingDeviceDriverWebGPU::one_time_work_done() {
 	}
 }
 
+bool RenderingDeviceDriverWebGPU::render_pipeline_try_exact(PipelineID p_pipeline) {
+	WEBGPU_MAIN_THREAD_GUARD(render_pipeline_try_exact(p_pipeline));
+	PipelineInfo *pipeline = (PipelineInfo *)p_pipeline.id;
+	if (!pipeline || pipeline->render_failed) {
+		return false;
+	}
+	if (pipeline->render_pipeline != nullptr) {
+		return true;
+	}
+	if (pipeline->render_pending && !pipeline->async_failed && !pipeline->async_ticket && !pipeline->kick_deferred && !pipeline->compile_queued) {
+		bool compiling = false;
+		if (_share_identical_pipeline(pipeline, compiling)) {
+			return true;
+		}
+		if (!compiling) {
+			_request_background_compile(pipeline);
+		}
+	}
+	return false;
+}
+
 bool RenderingDeviceDriverWebGPU::render_pipeline_is_ready(PipelineID p_pipeline) {
 	const PipelineInfo *pipeline = (const PipelineInfo *)p_pipeline.id;
 	return !g_compile_skip_enabled || pipeline->render_pipeline != nullptr || pipeline->render_failed || !pipeline->render_pending;

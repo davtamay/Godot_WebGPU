@@ -164,6 +164,9 @@ public:
 				// `2.0` if `true`, `1.0` if `false`.
 				uint32_t luminance_multiplier : 1;
 				uint32_t material_feedback : 1;
+				// Packed word 2, bits 2 and 3. Part of both the pipeline key and its hash.
+				uint32_t cutout_mask : 1;
+				uint32_t cutout_equal : 1;
 			};
 		};
 
@@ -297,6 +300,9 @@ public:
 		bool uses_alpha = false;
 		bool uses_blend_alpha = false;
 		bool uses_alpha_clip = false;
+#ifdef WEBGPU_ENABLED
+		bool can_prime_cutout = false;
+#endif
 		bool uses_alpha_antialiasing = false;
 		bool uses_depth_prepass_alpha = false;
 		bool uses_discard = false;

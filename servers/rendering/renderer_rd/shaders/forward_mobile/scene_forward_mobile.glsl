@@ -1350,6 +1350,14 @@ void main() {
 	}
 #endif // MODE_RENDER_MATERIAL
 #endif // ALPHA_SCISSOR_USED
+#if defined(ALPHA_SCISSOR_USED) && defined(WEBGPU_SCENE_BAKE) && !defined(UBERSHADER) && !defined(MODE_RENDER_DEPTH) && !defined(MODE_MULTIPLE_RENDER_TARGETS) && !defined(MODE_RENDER_MOTION_VECTORS)
+	// Same vertex path, sample positions and coverage. The mask pipeline
+	// writes depth only. The second pipeline retains this very same test.
+	if ((sc_packed_2() & 4u) != 0u) {
+		frag_color = vec4(0.0);
+		return;
+	}
+#endif
 
 #if defined(TEXTURE_STREAMING) && !defined(MODE_RENDER_DEPTH) && (defined(UV_USED) || defined(STREAMING_LOD_USED))
 	if (sc_material_feedback()) {
