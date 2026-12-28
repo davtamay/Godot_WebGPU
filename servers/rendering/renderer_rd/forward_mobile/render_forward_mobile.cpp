@@ -35,6 +35,7 @@
 #if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
 extern "C" int godot_js_webgpu_split_motion();
 extern "C" int godot_js_webgpu_prime_cutout();
+extern "C" int godot_js_webgpu_specialize_omni();
 extern "C" int godot_js_webgpu_deformed_first();
 #endif
 
@@ -1025,7 +1026,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 	// fill our render lists early so we can find out if we use various features
 	_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR);
 #ifdef WEBGPU_ENABLED
-	bool desktop_color = (prime_cutout || deformed_first) && !is_multiview && !is_reflection_probe && !scene_state.used_opaque_stencil &&
+	bool desktop_color = (prime_cutout || deformed_first || specialize_omni) && !is_multiview && !is_reflection_probe && !scene_state.used_opaque_stencil &&
 			p_render_data->scene_data->view_count == 1 && get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
 #ifndef XR_DISABLED
 	// XR may also draw one eye per render list.
@@ -1293,6 +1294,12 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 	_pre_opaque_render(p_render_data);
 
 	SceneShaderForwardMobile::ShaderSpecialization base_specialization = scene_shader.default_specialization;
+#ifdef WEBGPU_ENABLED
+	// LightStorage invalidates this scene-wide proof on light instance
+	// creation, removal and shadow switches. A shadow anywhere (even off
+	// camera) selects the general shader. Never infer it from atlas use.
+	base_specialization.omni_unshadowed = specialize_omni && desktop_color && !light_storage->has_omni_shadows();
+#endif
 
 	{
 		base_specialization.use_directional_soft_shadows = p_render_data->directional_light_count > 0 ? p_render_data->directional_light_soft_shadows : false;
@@ -2914,6 +2921,14 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 			pipeline_specialization.use_light_projector = inst->use_projector;
 			pipeline_specialization.use_light_soft_shadows = inst->use_soft_shadow;
 			pipeline_specialization.omni_lights = SceneShaderForwardMobile::ShaderCount(element_info.omni_lights);
+#ifdef WEBGPU_ENABLED
+			// Avoid multiplying depth, motion and unlit/no-light pipelines.
+			if constexpr (p_pass_mode != PASS_MODE_COLOR && p_pass_mode != PASS_MODE_COLOR_TRANSPARENT) {
+				pipeline_specialization.omni_unshadowed = 0;
+			} else if (element_info.omni_lights == 0 || surf->shader->unshaded) {
+				pipeline_specialization.omni_unshadowed = 0;
+			}
+#endif
 			pipeline_specialization.spot_lights = SceneShaderForwardMobile::ShaderCount(element_info.spot_lights);
 			pipeline_specialization.area_lights = SceneShaderForwardMobile::ShaderCount(element_info.area_lights);
 			pipeline_specialization.reflection_probes = SceneShaderForwardMobile::ShaderCount(element_info.reflection_probes);
@@ -4132,6 +4147,8 @@ RenderForwardMobile::RenderForwardMobile() {
 	print_line(vformat("WGPU_UPLOAD split_motion=%d", int(scene_state.split_motion)));
 	prime_cutout = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_prime_cutout();
 	print_line(vformat("WGPU_CUTOUT prime=%d", int(prime_cutout)));
+	specialize_omni = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_specialize_omni();
+	print_line(vformat("WGPU_LIGHT specialize_omni=%d", int(specialize_omni)));
 	deformed_first = scene_state.use_instance_slots && godot_js_webgpu_deformed_first();
 	print_line(vformat("WGPU_ORDER deformed=%d", int(deformed_first)));
 #endif

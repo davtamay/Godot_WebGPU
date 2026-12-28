@@ -85,9 +85,14 @@ bool sc_use_directional_soft_shadows() {
 	return ((sc_packed_0() >> 2) & 1U) != 0;
 }
 
-// The shared light functions ask these; the mobile renderer keeps its shadow paths.
+// Only specialize baked WebGPU color pipelines. A general ubershader
+// always evaluates the original per-light shadow test, including on reentry.
 bool sc_skip_omni_shadows() {
+#if defined(WEBGPU_SCENE_BAKE) && !defined(UBERSHADER) && !defined(MODE_RENDER_DEPTH) && !defined(MODE_RENDER_MOTION_VECTORS)
+	return (sc_packed_2() & 16u) != 0u;
+#else
 	return false;
+#endif
 }
 
 bool sc_skip_spot_shadows() {
