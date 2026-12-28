@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>Godot WebGPU capability probe</title>
+<h1>WebGPU capability probe</h1><p>Standalone device checks for sessions 10 and 14. This does not measure Godot frame times.</p>
+<pre id="output">Checking the available adapter…</pre>
+<script type="module">
+import {probe} from './gpu-probe.mjs';
+const out=document.querySelector('#output');
+try {out.textContent=JSON.stringify(await probe(navigator.gpu),null,2);}
+catch(e) {out.textContent=String(e);}
+</script>

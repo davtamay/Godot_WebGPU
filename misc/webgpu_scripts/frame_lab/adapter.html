@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>WebGPU adapter check</title>
+<h1>WebGPU adapter check</h1><pre id="report">Checking high-performance adapter…</pre>
+<script type="module">
+const report = document.querySelector('#report');
+try {
+  const adapter = await navigator.gpu?.requestAdapter({powerPreference:'high-performance'});
+  if (!adapter) throw Error('WebGPU unavailable. Check secure context and browser settings.');
+  const {vendor, architecture, device, description, isFallbackAdapter} = adapter.info ?? {};
+  const fallback = isFallbackAdapter ?? adapter.isFallbackAdapter ?? null;
+  const details = [vendor, architecture, device, description].join(' ');
+  const software = fallback === true || /swiftshader|llvmpipe|software|warp\b/i.test(details);
+  const verdict = software ? 'Reject software adapter' :
+    /RTX\s*5080\b/i.test(details) ? 'RTX 5080 reported. Check the engine adapter separately.' :
+    'Model unverified. Match device ID with browser diagnostics and nvidia-smi.';
+  report.textContent = JSON.stringify({verdict,vendor,architecture,device,description,fallback,userAgent:navigator.userAgent}, null, 2);
+} catch (e) { report.textContent = String(e); }
+</script></html>
