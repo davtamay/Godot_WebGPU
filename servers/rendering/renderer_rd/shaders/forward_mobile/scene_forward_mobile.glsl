@@ -1112,6 +1112,14 @@ void main() {
 	}
 #endif
 
+#if defined(WEBGPU_SCENE_BAKE) && !defined(UBERSHADER) && !defined(MODE_RENDER_DEPTH) && !defined(MODE_MULTIPLE_RENDER_TARGETS) && !defined(MODE_RENDER_MOTION_VECTORS)
+	// Only emitted for opaque triangles without fragment-defined coverage.
+	// Same vertex path and MSAA, no color writes.
+	if ((sc_packed_2() & 32u) != 0u) {
+		frag_color = vec4(0.0);
+		return;
+	}
+#endif
 	//lay out everything, whatever is unused is optimized away anyway
 	vec3 vertex = vertex_interp;
 #ifdef USE_MULTIVIEW

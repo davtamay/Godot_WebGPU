@@ -396,6 +396,12 @@ const GodotWebGPU = {
 		return new URLSearchParams(window.location.search).get('deformed_first') === '1' ? 1 : 0;
 	},
 
+	godot_js_webgpu_prime_deformed__proxy: 'sync',
+	godot_js_webgpu_prime_deformed__sig: 'i',
+	godot_js_webgpu_prime_deformed: function () {
+		return new URLSearchParams(window.location.search).get('prime_deformed') === '1' ? 1 : 0;
+	},
+
 	godot_js_webgpu_specialize_omni__proxy: 'sync',
 	godot_js_webgpu_specialize_omni__sig: 'i',
 	godot_js_webgpu_specialize_omni: function () {

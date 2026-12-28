@@ -83,6 +83,7 @@ private:
 #ifdef WEBGPU_ENABLED
 	bool prime_cutout = false;
 	bool specialize_omni = false;
+	bool prime_deformed = false;
 	bool deformed_first = false;
 #endif
 	// A draw since this was cleared may have been left out, its shaders not
@@ -157,6 +158,7 @@ private:
 		bool use_material_feedback = false;
 #ifdef WEBGPU_ENABLED
 		bool allow_cutout = false;
+		bool solid_prefix = false;
 #endif
 
 		RenderListParameters(GeometryInstanceSurfaceDataCache **p_elements, RenderElementInfo *p_element_info, int p_element_count, bool p_reverse_cull, PassMode p_pass_mode, RID p_render_pass_uniform_set, SceneShaderForwardMobile::ShaderSpecialization p_base_specialization, bool p_force_wireframe = false, const Vector2 &p_uv_offset = Vector2(), float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, uint32_t p_view_count = 1, bool p_use_material_feedback = false) {

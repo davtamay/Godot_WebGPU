@@ -169,6 +169,7 @@ public:
 				uint32_t cutout_equal : 1;
 				// Packed word 2, bit 4. No binding, instance or push layout change.
 				uint32_t omni_unshadowed : 1;
+				uint32_t solid_mask : 1;
 			};
 		};
 
@@ -176,7 +177,7 @@ public:
 		// family during compilation. Separate the shadowless variant so
 		// that it can never stand in when shadows become active.
 		uint32_t get_fallback_family() const {
-			return multimesh | multimesh_format_2d << 1 | multimesh_has_color << 2 | multimesh_has_custom_data << 3 | omni_unshadowed << 4;
+			return multimesh | multimesh_format_2d << 1 | multimesh_has_color << 2 | multimesh_has_custom_data << 3 | omni_unshadowed << 4 | solid_mask << 5;
 		}
 	};
 
@@ -306,6 +307,7 @@ public:
 		bool uses_alpha_clip = false;
 #ifdef WEBGPU_ENABLED
 		bool can_prime_cutout = false;
+		bool can_prime_solid = false;
 #endif
 		bool uses_alpha_antialiasing = false;
 		bool uses_depth_prepass_alpha = false;

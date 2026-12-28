@@ -36,6 +36,7 @@
 extern "C" int godot_js_webgpu_split_motion();
 extern "C" int godot_js_webgpu_prime_cutout();
 extern "C" int godot_js_webgpu_specialize_omni();
+extern "C" int godot_js_webgpu_prime_deformed();
 extern "C" int godot_js_webgpu_deformed_first();
 #endif
 
@@ -1026,7 +1027,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 	// fill our render lists early so we can find out if we use various features
 	_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR);
 #ifdef WEBGPU_ENABLED
-	bool desktop_color = (prime_cutout || deformed_first || specialize_omni) && !is_multiview && !is_reflection_probe && !scene_state.used_opaque_stencil &&
+	bool desktop_color = (prime_cutout || deformed_first || specialize_omni || prime_deformed) && !is_multiview && !is_reflection_probe && !scene_state.used_opaque_stencil &&
 			p_render_data->scene_data->view_count == 1 && get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
 #ifndef XR_DISABLED
 	// XR may also draw one eye per render list.
@@ -1432,6 +1433,34 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 
 			render_list_params.subpass = RD::get_singleton()->draw_list_get_current_pass(); // Should now always be 0.
 
+#ifdef WEBGPU_ENABLED
+			// Seed reverse-Z in the same pass, preserving the entire original
+			// color sequence and its GREATER_EQUAL tie winners. No persistent
+			// visibility state or dependency on previous frames. Feedback and
+			// nonstandard depth behavior anywhere in this list veto the prefix.
+			if (prime_deformed && desktop_color) {
+				bool safe = true;
+				bool deformed = false;
+				for (int j = 0; j < render_list_params.element_count; j++) {
+					const GeometryInstanceSurfaceDataCache *item = render_list_params.elements[j];
+					const auto *shader = item->shader;
+					if (shader->stencil_enabled || shader->wireframe || shader->uses_alpha_pass() ||
+							shader->depth_test != SceneShaderForwardMobile::ShaderData::DEPTH_TEST_ENABLED ||
+							shader->depth_draw != SceneShaderForwardMobile::ShaderData::DEPTH_DRAW_OPAQUE ||
+							(render_list_params.use_material_feedback && item->material->material_feedback_rid.is_valid())) {
+						safe = false;
+						break;
+					}
+					deformed |= item->owner->mesh_instance.is_valid() && shader->can_prime_solid;
+				}
+				if (safe && deformed) {
+					RenderListParameters prefix = render_list_params;
+					prefix.solid_prefix = true;
+					prefix.allow_cutout = false;
+					_render_list(draw_list, fb_format, &prefix, 0, prefix.element_count);
+				}
+			}
+#endif
 			_render_list(draw_list, fb_format, &render_list_params, 0, render_list_params.element_count);
 		}
 
@@ -2895,6 +2924,15 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 			continue;
 		}
 
+#ifdef WEBGPU_ENABLED
+		if constexpr (p_pass_mode == PASS_MODE_COLOR) {
+			if (p_params->solid_prefix && (!inst->mesh_instance.is_valid() || !surf->shader->can_prime_solid ||
+					inst->instance_count != 1 || repeat != 1 || element_info.uses_lightmap || surf->primitive != RSE::PRIMITIVE_TRIANGLES ||
+					(inst->base_flags & (INSTANCE_DATA_FLAG_MULTIMESH | INSTANCE_DATA_FLAG_PARTICLES | INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT)))) {
+				continue;
+			}
+		}
+#endif
 		SceneShaderForwardMobile::ShaderSpecialization pipeline_specialization = p_params->base_specialization;
 		pipeline_specialization.multimesh = bool(inst->flags_cache & INSTANCE_DATA_FLAG_MULTIMESH);
 		pipeline_specialization.multimesh_format_2d = bool(inst->flags_cache & INSTANCE_DATA_FLAG_MULTIMESH_FORMAT_2D);
@@ -3025,6 +3063,9 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 			uint64_t input_mask = shader->get_vertex_input_mask(pipeline_key.version, pipeline_key.ubershader);
 #ifdef WEBGPU_ENABLED
 			if (unlikely(input_mask == 0)) {
+				if (p_params->solid_prefix) {
+					break;
+				}
 				const int variant = SceneShaderForwardMobile::ShaderData::get_variant_index(pipeline_key.version, pipeline_key.ubershader);
 				if (shader->is_variant_late(variant)) {
 					if (pipeline_key.ubershader) {
@@ -3065,6 +3106,31 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 			pipeline_hash = pipeline_key.hash();
 
 			if (shader != prev_shader || pipeline_hash != prev_pipeline_hash) {
+#ifdef WEBGPU_ENABLED
+				if constexpr (p_pass_mode == PASS_MODE_COLOR) {
+					if (p_params->solid_prefix) {
+						// Never seed depth from a proxy. Reuse only an exact color
+						// pipeline and the corresponding exact no-write mask. The
+						// ordinary loop still handles demand and visible fallback.
+						auto &cache = shader->pipeline_hash_map;
+						const RID color = cache.get_pipeline(pipeline_key, pipeline_hash, false, RSE::PIPELINE_SOURCE_SPECIALIZATION);
+						if (color.is_null() || !RD::get_singleton()->render_pipeline_try_exact(color)) {
+							break;
+						}
+						auto mask = pipeline_key;
+						mask.shader_specialization.solid_mask = true;
+						pipeline_rd = cache.get_pipeline(mask, mask.hash(), false, RSE::PIPELINE_SOURCE_SPECIALIZATION);
+						if (pipeline_rd.is_null() || !RD::get_singleton()->render_pipeline_try_exact(pipeline_rd)) {
+							break;
+						}
+						prev_shader = shader;
+						prev_pipeline_hash = pipeline_hash;
+						prev_pipeline_key = pipeline_key;
+						pipeline_valid = true;
+						break;
+					}
+				}
+#endif
 				RSE::PipelineSource pipeline_source = pipeline_key.ubershader ? RSE::PIPELINE_SOURCE_DRAW : RSE::PIPELINE_SOURCE_SPECIALIZATION;
 				pipeline_rd = shader->pipeline_hash_map.get_pipeline(pipeline_key, pipeline_hash, pipeline_key.ubershader == (ubershader_iterations - 1), pipeline_source);
 
@@ -4147,6 +4213,8 @@ RenderForwardMobile::RenderForwardMobile() {
 	print_line(vformat("WGPU_UPLOAD split_motion=%d", int(scene_state.split_motion)));
 	prime_cutout = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_prime_cutout();
 	print_line(vformat("WGPU_CUTOUT prime=%d", int(prime_cutout)));
+	prime_deformed = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_prime_deformed();
+	print_line(vformat("WGPU_DEPTH prime_deformed=%d", int(prime_deformed)));
 	specialize_omni = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_specialize_omni();
 	print_line(vformat("WGPU_LIGHT specialize_omni=%d", int(specialize_omni)));
 	deformed_first = scene_state.use_instance_slots && godot_js_webgpu_deformed_first();
