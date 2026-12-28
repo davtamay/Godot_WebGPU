@@ -244,6 +244,13 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		firstImageHints: null,
 		/**
+		 * SHA-256 digests of the exported main pack's 8 MiB parts.
+		 * @ignore
+		 * @export
+		 * @type {?Array<string>}
+		 */
+		mainPackParts: null,
+		/**
 		 * Format of the precompressed copies the export wrote next to the
 		 * payloads, if any: the loader asks for those instead when the browser
 		 * can decode them itself.

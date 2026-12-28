@@ -401,7 +401,8 @@ const Engine = (function () {
 			 */
 			preloadMainPack: function (pack) {
 				preloader.setCompression(this.config.compression);
-				return preloader.preloadStreamed(pack, pack, this.config.fileSizes[pack], this.config.mainPackStart, this.config.mainPackScene);
+				const enable = this.config.experimentalWebGPU && !this.config.requiresWebXR && new URLSearchParams(window.location.search).get('pack_parts') === '1';
+				return preloader.preloadStreamed(pack, pack, this.config.fileSizes[pack], this.config.mainPackStart, this.config.mainPackScene, enable ? this.config.mainPackParts : null);
 			},
 
 			/**

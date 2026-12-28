@@ -611,12 +611,89 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	// worker resumes a broken download by itself.
 	const STREAM_WORKER = `
 onmessage = async function (event) {
-	const { file, extension, bytes, state, start, scene, stall, keep } = event.data;
+	const { file, extension, bytes, state, start, scene, stall, keep, parts } = event.data;
 	const kept = [];
 	let keptLength = 0;
 	let validator = '';
 	let decode = false;
 	let at = 0;
+	const partSize = 8 * 1024 * 1024;
+	const verified = !extension && Array.isArray(parts) && parts.length > 1 && parts.length <= 256 &&
+			parts.length === Math.ceil(bytes.length / partSize) && parts.every(h => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h)) &&
+			typeof crypto !== 'undefined' && crypto.subtle && !/[?#]/.test(file);
+	const checkPart = async function (data, i) {
+		const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+		if (data.length !== Math.min(partSize, bytes.length - i * partSize) ||
+				Array.from(digest, x => x.toString(16).padStart(2, '0')).join('') !== parts[i]) {
+			throw new Error('Wrong pack part');
+		}
+	};
+	const publish = function (chunk) {
+		if (at + chunk.length > bytes.length) {
+			throw new Error('Not the size the export recorded');
+		}
+		bytes.set(chunk, at);
+		const before = at;
+		at += chunk.length;
+		Atomics.store(state, 0, at);
+		if (before < start && at >= start) {
+			postMessage({ status: 'start' });
+		}
+		if (before < scene && at >= scene && at < bytes.length) {
+			postMessage({ status: 'scene' });
+		}
+	};
+	if (verified) {
+		// Let normal HTTP caching enforce private, no-store, Vary and
+		// revalidation. Never persist data in an application cache. The
+		// exporter gives each part the same access policy as the main pack.
+		const readPart = async function (i) {
+			const controller = new AbortController();
+			const timer = setTimeout(() => controller.abort(), stall);
+			try {
+				const resp = await fetch(file + '.' + parts[i] + '.pck', { signal: controller.signal });
+				if (resp.status !== 200 || !resp.body) {
+					throw new Error('Missing part');
+				}
+				const reader = resp.body.getReader();
+				const data = new Uint8Array(Math.min(partSize, bytes.length - i * partSize));
+				let pos = 0;
+				for (;;) {
+					const item = await reader.read();
+					if (item.done) {
+						break;
+					}
+					data.set(item.value, pos);
+					pos += item.value.length;
+				}
+				if (pos !== data.length) {
+					throw new Error('Short part');
+				}
+				await checkPart(data, i);
+				return data;
+			} catch (err) {
+				controller.abort();
+				return null;
+			} finally {
+				clearTimeout(timer);
+			}
+		};
+		// Bounded look-ahead, ordered publication into the original SAB.
+		for (let i = 0; i < parts.length; i += 3) {
+			const block = await Promise.all(parts.slice(i, i + 3).map((h, j) => readPart(i + j)));
+			if (block.includes(null)) {
+				break;
+			}
+			block.forEach(publish);
+		}
+		if (at === bytes.length) {
+			Atomics.store(state, 1, 1);
+			postMessage({ status: 'complete', parts: parts.length });
+			return;
+		}
+		// Missing or corrupt part. Retry the original full file, validating
+		// its remaining bytes against this export before publishing them.
+	}
 	const download = async function () {
 		const controller = new AbortController();
 		let timer = 0;
@@ -671,6 +748,8 @@ onmessage = async function (event) {
 				})).pipeThrough(new DecompressionStream('gzip'));
 			}
 			const reader = body.getReader();
+			let scratch = verified ? new Uint8Array(Math.min(partSize, bytes.length - at)) : null;
+			let pos = 0;
 			for (;;) {
 				const { done, value } = await reader.read();
 				if (done) {
@@ -683,18 +762,24 @@ onmessage = async function (event) {
 				}
 				const chunk = value.subarray(skip);
 				skip = 0;
-				if (at + chunk.length > bytes.length) {
-					throw new Error('Not the size the export recorded');
+				if (!verified) {
+					publish(chunk);
+					continue;
 				}
-				bytes.set(chunk, at);
-				const before = at;
-				at += chunk.length;
-				Atomics.store(state, 0, at);
-				if (before < start && at >= start) {
-					postMessage({ status: 'start' });
-				}
-				if (before < scene && at >= scene && at < bytes.length) {
-					postMessage({ status: 'scene' });
+				for (let off = 0; off < chunk.length;) {
+					const count = Math.min(scratch.length - pos, chunk.length - off);
+					if (!count) {
+						throw new Error('Excess pack bytes');
+					}
+					scratch.set(chunk.subarray(off, off + count), pos);
+					pos += count;
+					off += count;
+					if (pos === scratch.length) {
+						await checkPart(scratch, at / partSize);
+						publish(scratch);
+						scratch = new Uint8Array(Math.min(partSize, bytes.length - at));
+						pos = 0;
+					}
 				}
 			}
 			if (at !== bytes.length) {
@@ -713,9 +798,9 @@ onmessage = async function (event) {
 			return;
 		} catch (error) {
 			idle = at > before ? 0 : idle + 1;
-			if (at < scene || idle >= 8) {
+			if ((!verified && at < scene) || idle >= 8) {
 				Atomics.store(state, 1, 2);
-				postMessage({ status: 'failed', lost: at >= scene, validator: validator, gzip: decode, kept: kept, length: decode ? (kept.length ? keptLength : 0) : at });
+				postMessage({ status: 'failed', invalid: !!verified, lost: at >= scene, validator: validator, gzip: decode, kept: kept, length: decode ? (kept.length ? keptLength : 0) : at });
 				return;
 			}
 			const pause = Math.min(1000 * Math.pow(2, idle), 30000);
@@ -734,7 +819,7 @@ onmessage = async function (event) {
 	// Preloads a file into shared memory and resolves when its first `start`
 	// bytes are there; the engine's file system waits for the others if they are
 	// read before they arrive. Anything that prevents this preloads as usual.
-	this.preloadStreamed = function (file, path, fileSize, start, scene) {
+	this.preloadStreamed = function (file, path, fileSize, start, scene, parts) {
 		const me = this;
 		const sceneSize = scene > start && scene < fileSize ? scene : fileSize;
 		let bytes = new Uint8Array(0);
@@ -790,6 +875,15 @@ onmessage = async function (event) {
 			}
 			function failed(message) {
 				worker.terminate();
+				if (message['invalid']) {
+					const error = new Error('Failed to verify main pack');
+					if (started) {
+						fail(error);
+					} else {
+						reject(error);
+					}
+					return;
+				}
 				if (message['lost']) {
 					// The game goes on without what is missing.
 					console.error(`Failed loading the rest of file '${file}'`);
@@ -839,6 +933,9 @@ onmessage = async function (event) {
 				} else if (message['status'] === 'scene') {
 					playable();
 				} else if (message['status'] === 'complete') {
+					if (timing && message['parts']) {
+						timing['verified_parts'] = message['parts'];
+					}
 					complete();
 				} else {
 					failed(message);
@@ -855,6 +952,7 @@ onmessage = async function (event) {
 				'state': state,
 				'start': start,
 				'scene': sceneSize,
+				'parts': parts,
 				'stall': STALL_MS,
 				'keep': STREAM_KEEP_MAX,
 			});
