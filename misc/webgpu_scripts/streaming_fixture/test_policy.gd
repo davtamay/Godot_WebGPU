@@ -136,7 +136,13 @@ func run() -> void:
 	check(a.has_node("Box") and b.has_node("Box"),"unwrapped units preserve authored paths")
 	await shared.release("first")
 	check(shared.snapshot().packs==2 and b.has_node("Box"),"releasing one owner retains shared dependencies")
-	await shared.release("second")
+	var shutdown := load("res://stream_world.gd").new() as Node
+	root.add_child(shutdown)
+	shutdown.content = shared
+	shutdown.cells = {"second":{"area":"zone"}}
+	shared.release("second")
+	await shutdown.release_all()
+	shutdown.queue_free()
 	check(shared.snapshot().packs==0 and shared.snapshot().leases==0,"last owner releases dependency bookkeeping")
 	check(not ResourceLoader.has_cached("res://unit.tscn"),"prepared scene reference is released")
 	var mesh_script := load("res://lazy_mesh.gd")
