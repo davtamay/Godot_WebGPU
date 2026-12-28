@@ -31,6 +31,7 @@
 #pragma once
 
 #include "push_constant_slots_webgpu.h"
+#include "bundle_dependencies_webgpu.h"
 #include "rendering_context_driver_webgpu.h"
 #include "rendering_shader_container_webgpu.h"
 
@@ -101,6 +102,7 @@ private:
 	};
 
 	struct TextureInfo {
+		bool borrowed = false;
 		// WebGPU has no view component swizzle; the driver emulates the
 		// patterns the engine uses (LA8/L8/A8 images) by promoting the
 		// texture to RGBA8 and expanding texels at upload time.
@@ -513,6 +515,7 @@ private:
 	};
 
 	struct FramebufferInfo {
+		bool borrowed = false;
 		LocalVector<WGPUTextureView> views;
 		// Per attachment: the texture was created as a transient attachment,
 		// whose contents may not outlive the pass (see command_begin_render_pass).
@@ -1204,6 +1207,13 @@ public:
 	HashSet<WGPUBuffer> bundle_buffer_references;
 	void _invalidate_buffer_bundles(WGPUBuffer p_buffer);
 	bool use_render_bundles = true;
+	using Dependencies = BundleDependenciesWebGPU;
+	bool dependency_cache = false;
+	Dependencies dependency_journal;
+	HashMap<WGPUBindGroup, LocalVector<uint64_t>> group_dependencies;
+	HashMap<WGPURenderBundle, Dependencies::Filter> bundle_dependencies;
+	void _remember_bundle(WGPURenderBundle p_bundle, const CommandBufferInfo *p_cb);
+	void _release_group(WGPUBindGroup p_group);
 	bool use_pipeline_warm = true;
 	bool use_pipeline_gate = true;
 	bool use_bundle_fastpath = true;
@@ -1303,6 +1313,9 @@ public:
 	// page URL carries ?perfcounters. The parseable one-liner is the product
 	// surface every A/B switch reads its verdict from.
 	struct PerfCounters {
+		uint32_t dependency_kept = 0;
+		uint32_t dependency_invalidated = 0;
+		uint32_t dependency_fallback = 0;
 		uint32_t eligible = 0;
 		uint32_t epoch_rejects = 0;
 		uint32_t param_rejects = 0;
