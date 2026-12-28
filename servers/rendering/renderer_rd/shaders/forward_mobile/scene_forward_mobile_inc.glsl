@@ -243,6 +243,16 @@ bool sc_use_lightmap_specular() {
 	return ((sc_packed_1() >> 31) & 1U) != 0;
 }
 
+// On WebGPU a dynamic texture-array index expands into a switch
+// for every sample. Specialize only the slot, never the slice or SH data.
+uint sc_mobile_lightmap_slot(uint index) {
+#if defined(WEBGPU_SCENE_BAKE) && !defined(UBERSHADER) && !defined(MODE_RENDER_DEPTH) && !defined(MODE_RENDER_MOTION_VECTORS)
+	return (sc_packed_2() & 128u) != 0u ? 0u : index;
+#else
+	return index;
+#endif
+}
+
 half sc_luminance_multiplier() {
 	return ((sc_packed_2() >> 0) & 1U) != 0 ? half(2.0) : half(1.0);
 }

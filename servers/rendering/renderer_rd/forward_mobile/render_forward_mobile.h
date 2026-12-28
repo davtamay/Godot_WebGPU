@@ -84,6 +84,7 @@ private:
 	bool prime_cutout = false;
 	bool specialize_omni = false;
 	bool sun_facing = false;
+	bool single_lightmap = false;
 	uint8_t prime_deformed = 0;
 	bool deformed_first = false;
 #endif

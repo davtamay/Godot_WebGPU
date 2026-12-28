@@ -1756,7 +1756,7 @@ void main() {
 
 	} else if (bool(MOBILE_FLAGS(instance_index_interp) & INSTANCE_FLAGS_USE_LIGHTMAP)) { // has actual lightmap
 		bool uses_sh = bool(MOBILE_FLAGS(instance_index_interp) & INSTANCE_FLAGS_USE_SH_LIGHTMAP);
-		uint ofs = MOBILE_GI(instance_index_interp) & 0xFFFF;
+		uint ofs = sc_mobile_lightmap_slot(MOBILE_GI(instance_index_interp) & 0xFFFF);
 		uint slice = MOBILE_GI(instance_index_interp) >> 16;
 		vec3 uvw;
 		uvw.xy = uv2 * MOBILE_LIGHTMAP(instance_index_interp).zw + MOBILE_LIGHTMAP(instance_index_interp).xy;
@@ -2032,7 +2032,7 @@ void main() {
 		uint shadowmask_mode = LIGHTMAP_SHADOWMASK_MODE_NONE;
 
 		if (bool(MOBILE_FLAGS(instance_index_interp) & INSTANCE_FLAGS_USE_LIGHTMAP)) {
-			const uint ofs = MOBILE_GI(instance_index_interp) & 0xFFFF;
+			const uint ofs = sc_mobile_lightmap_slot(MOBILE_GI(instance_index_interp) & 0xFFFF);
 			shadowmask_mode = lightmaps.data[ofs].flags;
 
 			if (shadowmask_mode != LIGHTMAP_SHADOWMASK_MODE_NONE) {
