@@ -755,6 +755,9 @@ public:
 	// reflection probe's faces and layers, a sky's radiance).
 	virtual void one_time_work_done() {}
 
+	// An optional multi-draw replacement needs the exact objects, never a
+	// related specialization, a queued compile, or a terminal failure.
+	virtual bool render_pipeline_try_exact(PipelineID p_pipeline) { return false; }
 	// False when a draw with this pipeline may be left out because it is not
 	// compiled yet. Unlike the above, asking does not start anything.
 	virtual bool render_pipeline_is_ready(PipelineID p_pipeline) { return true; }

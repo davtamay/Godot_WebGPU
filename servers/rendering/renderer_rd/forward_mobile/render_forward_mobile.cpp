@@ -34,6 +34,7 @@
 
 #if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
 extern "C" int godot_js_webgpu_split_motion();
+extern "C" int godot_js_webgpu_prime_cutout();
 #endif
 
 #include "core/config/project_settings.h"
@@ -1022,6 +1023,14 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 
 	// fill our render lists early so we can find out if we use various features
 	_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR);
+#ifdef WEBGPU_ENABLED
+	bool desktop_color = prime_cutout && !is_multiview && !is_reflection_probe && !scene_state.used_opaque_stencil &&
+			p_render_data->scene_data->view_count == 1 && get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
+#ifndef XR_DISABLED
+	// XR may also draw one eye per render list.
+	desktop_color = desktop_color && (!XRServer::get_singleton() || XRServer::get_singleton()->get_primary_interface().is_null());
+#endif
+#endif
 	if (scene_state.used_opaque_stencil) {
 		render_list[RENDER_LIST_OPAQUE].sort_by_key_and_stencil();
 	} else {
@@ -1370,6 +1379,10 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 		if (render_list[RENDER_LIST_OPAQUE].elements.size() > 0) {
 			RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_COLOR, rp_uniform_set, base_specialization, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, !is_reflection_probe);
 			render_list_params.framebuffer_format = fb_format;
+#ifdef WEBGPU_ENABLED
+			render_list_params.allow_cutout = prime_cutout && desktop_color;
+#endif
+
 			render_list_params.subpass = RD::get_singleton()->draw_list_get_current_pass(); // Should now always be 0.
 
 			_render_list(draw_list, fb_format, &render_list_params, 0, render_list_params.element_count);
@@ -2786,6 +2799,42 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 	uint32_t pipeline_hash = 0;
 	uint32_t prev_pipeline_hash = 0;
 
+#ifdef WEBGPU_ENABLED
+	// Only adjacent, compatible indexed draws. Keep their order for depth
+	// ties. Nothing is held across a change of bindings or a render list.
+	struct MaskDraw {
+		RID vertex;
+		RID index;
+		uint32_t instance;
+		uint32_t count;
+	};
+	constexpr uint32_t max_masks = 32;
+	MaskDraw masks[max_masks];
+	uint32_t mask_count = 0;
+	RID mask_pipeline;
+	RID equal_pipeline;
+	RID original_pipeline;
+	auto finish_masks = [&]() {
+		if (!mask_count) {
+			return;
+		}
+		RD *rd = RD::get_singleton();
+		rd->draw_list_bind_render_pipeline(draw_list, equal_pipeline);
+		for (uint32_t j = 0; j < mask_count; j++) {
+			const MaskDraw &m = masks[j];
+			rd->draw_list_bind_vertex_array(draw_list, m.vertex);
+			rd->draw_list_bind_index_array(draw_list, m.index);
+			SceneState::PushConstant pc = {};
+			pc.base_index = m.instance;
+			rd->draw_list_set_push_constant(draw_list, &pc, sizeof(pc) - sizeof(SceneState::PushConstantUbershader));
+			rd->draw_list_draw(draw_list, true, m.count);
+		}
+		// Vertex and index bindings end exactly as in the ordinary loop.
+		rd->draw_list_bind_render_pipeline(draw_list, original_pipeline);
+		mask_count = 0;
+	};
+#endif
+
 	bool shadow_pass = (p_pass_mode == PASS_MODE_SHADOW) || (p_pass_mode == PASS_MODE_SHADOW_DP);
 
 	uint32_t repeat = 1;
@@ -2997,6 +3046,43 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 				index_array_rd = RID();
 			}
 
+#ifdef WEBGPU_ENABLED
+			bool priming = false;
+			if constexpr (p_pass_mode == PASS_MODE_COLOR) {
+				if (p_params->allow_cutout) {
+					if (pipeline_rd.is_valid()) {
+						finish_masks();
+						original_pipeline = pipeline_rd;
+						mask_pipeline = RID();
+						if (shader->can_prime_cutout && !pipeline_key.ubershader && !pipeline_key.wireframe &&
+								pipeline_key.version == SceneShaderForwardMobile::SHADER_VERSION_COLOR_PASS &&
+								pipeline_key.primitive_type == RSE::PRIMITIVE_TRIANGLES && !pipeline_specialization.material_feedback &&
+								!pipeline_specialization.multimesh && RD::get_singleton()->render_pipeline_try_exact(pipeline_rd)) {
+							auto mask = pipeline_key;
+							auto equal = pipeline_key;
+							mask.shader_specialization.cutout_mask = true;
+							equal.shader_specialization.cutout_equal = true;
+							RID depth = shader->pipeline_hash_map.get_pipeline(mask, mask.hash(), false, RSE::PIPELINE_SOURCE_SPECIALIZATION);
+							RID color = shader->pipeline_hash_map.get_pipeline(equal, equal.hash(), false, RSE::PIPELINE_SOURCE_SPECIALIZATION);
+							const bool depth_ready = depth.is_valid() && RD::get_singleton()->render_pipeline_try_exact(depth);
+							const bool color_ready = color.is_valid() && RD::get_singleton()->render_pipeline_try_exact(color);
+							if (depth_ready && color_ready) {
+								mask_pipeline = depth;
+								equal_pipeline = color;
+							}
+						}
+					}
+					priming = mask_pipeline.is_valid() && index_array_rd.is_valid() &&
+							!(inst->base_flags & (INSTANCE_DATA_FLAG_MULTIMESH | INSTANCE_DATA_FLAG_PARTICLES | INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT));
+					if (!priming || mask_count == max_masks || material_uniform_set != prev_material_uniform_set || xforms_uniform_set != prev_xforms_uniform_set) {
+						finish_masks();
+					}
+					if (priming && !mask_count) {
+						pipeline_rd = mask_pipeline;
+					}
+				}
+			}
+#endif
 			if (prev_vertex_array_rd != vertex_array_rd) {
 				RD::get_singleton()->draw_list_bind_vertex_array(draw_list, vertex_array_rd);
 				prev_vertex_array_rd = vertex_array_rd;
@@ -3063,10 +3149,23 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 			} else if (indirect) {
 				RD::get_singleton()->draw_list_draw_indirect(draw_list, index_array_rd.is_valid(), mesh_storage->_multimesh_get_command_buffer_rd_rid(surf->owner->data->base), surf->surface_index * sizeof(uint32_t) * mesh_storage->INDIRECT_MULTIMESH_COMMAND_STRIDE, 1, 0);
 			} else {
+#ifdef WEBGPU_ENABLED
+				if constexpr (p_pass_mode == PASS_MODE_COLOR) {
+					if (priming) {
+						masks[mask_count++] = { vertex_array_rd, index_array_rd, push_constant.base_index, instance_count };
+					}
+				}
+#endif
 				RD::get_singleton()->draw_list_draw(draw_list, index_array_rd.is_valid(), instance_count);
 			}
 		}
 	}
+
+#ifdef WEBGPU_ENABLED
+	if constexpr (p_pass_mode == PASS_MODE_COLOR) {
+		finish_masks();
+	}
+#endif
 
 	// Make the actual redraw request
 	if (should_request_redraw) {
@@ -3991,6 +4090,8 @@ RenderForwardMobile::RenderForwardMobile() {
 	static_assert(INSTANCE_DATA_BUFFER_MIN_SIZE == InstancePlanesWebGPU::PAGE);
 	scene_state.split_motion = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_split_motion();
 	print_line(vformat("WGPU_UPLOAD split_motion=%d", int(scene_state.split_motion)));
+	prime_cutout = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_prime_cutout();
+	print_line(vformat("WGPU_CUTOUT prime=%d", int(prime_cutout)));
 #endif
 
 	disable_ubershaders = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;

@@ -1416,6 +1416,7 @@ public:
 	virtual PipelineID render_pipeline_create(ShaderID p_shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants) override;
 	virtual bool render_pipeline_is_compiled(PipelineID p_pipeline) override;
 	virtual void one_time_work_done() override;
+	virtual bool render_pipeline_try_exact(PipelineID p_pipeline) override;
 	virtual bool render_pipeline_is_ready(PipelineID p_pipeline) override;
 	virtual void render_pipeline_set_surface_key(PipelineID p_pipeline, uint64_t p_key, uint32_t p_instance_layout) override;
 	virtual void scene_material_noted(uint32_t p_material, bool p_used) override final;
