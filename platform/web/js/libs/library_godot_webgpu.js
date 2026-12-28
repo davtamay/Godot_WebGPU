@@ -406,7 +406,7 @@ const GodotWebGPU = {
 			console.log('WebGPU: render bundles are off on WebKit (bug 325413); add ?bundles to the URL to force them on.'); // eslint-disable-line no-console
 			return 0;
 		}
-		return 1;
+		return new URLSearchParams(search).has('dep_cache') ? 3 : 1;
 	},
 
 	godot_js_webgpu_has_transient_attachments__sig: 'i',

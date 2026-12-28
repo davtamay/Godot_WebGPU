@@ -432,7 +432,9 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	queue = wgpuDeviceGetQueue(device);
 	ERR_FAIL_NULL_V(queue, ERR_CANT_CREATE);
 	WebGPUShaderFallback::initialize();
-	use_render_bundles = godot_js_webgpu_use_bundles() != 0;
+	const int bundle_mode = godot_js_webgpu_use_bundles();
+	use_render_bundles = (bundle_mode & 1) != 0;
+	dependency_cache = (bundle_mode & 2) != 0;
 	use_deferred_destroy = godot_js_webgpu_use_deferred_destroy() != 0;
 	if (!use_deferred_destroy) {
 		print_line("WebGPU: freed textures and buffers are only released (?nodestroy).");
@@ -697,6 +699,8 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 				perf.bundle_fastpath_hits, perf.bundle_hash_hits, perf.bundle_builds, perf.bundle_direct,
 				perf.indirect_param_writes, perf.bind_groups_created, perf.pipelines_created, perf.native_subgroup_modules, sync_compiles_during_background_total);
 		if (perf_counters_enabled) {
+			print_line(vformat("WGPUDEPS enabled=%d kept=%d invalidated=%d fallback=%d groups=%d filters=%d",
+					int(dependency_cache), perf.dependency_kept, perf.dependency_invalidated, perf.dependency_fallback, group_dependencies.size(), bundle_dependencies.size()));
 			print_line(vformat("WGPUPERF frames=%d wb_calls=%d wb_kb=%d fastpath=%d hash_hit=%d builds=%d direct=%d param_writes=%d bg_new=%d pipe_new=%d sg_new=%d sync_bg=%d",
 					perf.frames, perf.write_buffer_calls, (int)(perf.write_buffer_bytes / 1024),
 					perf.bundle_fastpath_hits, perf.bundle_hash_hits, perf.bundle_builds, perf.bundle_direct,
@@ -1626,6 +1630,47 @@ static uint32_t _wgpu_sample_count(RenderingDeviceCommons::TextureSamples p_samp
 	return p_samples == RenderingDeviceCommons::TEXTURE_SAMPLES_1 ? 1u : 4u;
 }
 
+// Only inspect the command stream when a new bundle is published. A
+// missing group, a borrowed target, or exhaustion leaves the entry on the
+// original global-epoch path. Sampler, shader and pipeline frees are barriers.
+void RenderingDeviceDriverWebGPU::_remember_bundle(WGPURenderBundle p_bundle, const CommandBufferInfo *p_cb) {
+	if (bundle_dependencies.size() >= Dependencies::MAX_BUNDLES || p_cb->render_framebuffer->borrowed) {
+		return;
+	}
+	Dependencies::Filter filter;
+	for (const RenderCommandRecord &rec : p_cb->render_records) {
+		switch (rec.type) {
+			case RenderCommandRecord::TYPE_SET_BIND_GROUP: {
+				const LocalVector<uint64_t> *inputs = group_dependencies.getptr(rec.set_bind_group.group);
+				if (inputs == nullptr) {
+					return;
+				}
+				filter.add(Dependencies::key(Dependencies::GROUP, uintptr_t(rec.set_bind_group.group)));
+				for (uint64_t id : *inputs) {
+					filter.add(id);
+				}
+			} break;
+			case RenderCommandRecord::TYPE_SET_VERTEX_BUFFER:
+				filter.add(Dependencies::key(Dependencies::BUFFER, uintptr_t(rec.set_vertex_buffer.buffer)));
+				break;
+			case RenderCommandRecord::TYPE_SET_INDEX_BUFFER:
+				filter.add(Dependencies::key(Dependencies::BUFFER, uintptr_t(rec.set_index_buffer.buffer)));
+				break;
+			case RenderCommandRecord::TYPE_DRAW_INDIRECT:
+			case RenderCommandRecord::TYPE_DRAW_INDEXED_INDIRECT:
+				filter.add(Dependencies::key(Dependencies::BUFFER, uintptr_t(rec.draw_indirect.buffer)));
+				break;
+			case RenderCommandRecord::TYPE_SET_PIPELINE:
+			case RenderCommandRecord::TYPE_DRAW:
+			case RenderCommandRecord::TYPE_DRAW_INDEXED:
+				break;
+			default:
+				return;
+		}
+	}
+	bundle_dependencies.insert(p_bundle, filter);
+}
+
 void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_buffer) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);
@@ -1679,6 +1724,25 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 		bool matched = false;
 		BundleCacheEntry *replaced = nullptr;
 		bool give_push_slots = false;
+		// Refresh all slots before any push-slot release or replacement decision.
+		// The exact stream, draw-parameter, per-submit and push checks below
+		// are still mandatory even when every retirement was unrelated.
+		if (dependency_cache) {
+			for (BundleCacheEntry &entry : framebuffer->bundle_cache) {
+				if (entry.bundle && entry.epoch != resource_epoch) {
+					const Dependencies::Filter *filter = bundle_dependencies.getptr(entry.bundle);
+					if (dependency_journal.compatible(filter, entry.epoch, resource_epoch)) {
+						entry.epoch = resource_epoch;
+						perf.dependency_kept++;
+					} else if (filter) {
+						bundle_dependencies.erase(entry.bundle);
+						perf.dependency_invalidated++;
+					} else {
+						perf.dependency_fallback++;
+					}
+				}
+			}
+		}
 		// Several entries can match: passes that repeat in a frame with other
 		// parameters or push constants, like shadow cascades with the same
 		// objects, need one each.
@@ -1861,6 +1925,9 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 					perf.bundle_builds++;
 					BundleCacheEntry &evict = *replaced;
 					if (evict.bundle != nullptr) {
+						if (dependency_cache) {
+							bundle_dependencies.erase(evict.bundle);
+						}
 						wgpuRenderBundleRelease(evict.bundle);
 					}
 					if (evict.params_buffer != nullptr) {
@@ -1872,6 +1939,9 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 					evict.hash = stream_hash;
 					evict.epoch = resource_epoch;
 					evict.bundle = bundle;
+					if (dependency_cache) {
+						_remember_bundle(bundle, cb_info);
+					}
 					evict.params_buffer = indirect_ok ? params_buffer : nullptr;
 					evict.params_baked = !indirect_ok;
 					evict.last_param_frame = present_count;
@@ -2762,8 +2832,11 @@ void RenderingDeviceDriverWebGPU::_index_arena_release(int32_t p_chunk, uint64_t
 }
 
 void RenderingDeviceDriverWebGPU::_invalidate_buffer_bundles(WGPUBuffer p_buffer) {
-	if (bundle_buffer_references.erase(p_buffer)) {
+	if (bundle_buffer_references.erase(p_buffer) || dependency_cache) {
 		resource_epoch++;
+		if (dependency_cache) {
+			dependency_journal.retire(resource_epoch, Dependencies::BUFFER, uintptr_t(p_buffer));
+		}
 		perf.bundle_buffer_invalidations++;
 	} else {
 		perf.bundle_buffer_unreferenced_frees++;
@@ -2779,6 +2852,9 @@ void RenderingDeviceDriverWebGPU::buffer_free(BufferID p_buffer) {
 		// range holds at execution time. Invalidating here would drop every
 		// cached bundle each time a small mesh buffer is freed.
 		_invalidate_buffer_bundles(((BufferInfo *)p_buffer.id)->buffer);
+	} else if (dependency_cache) {
+		// A range can be recycled. Conservatively invalidate the entire chunk.
+		dependency_journal.retire(++resource_epoch, Dependencies::BUFFER, uintptr_t(((BufferInfo *)p_buffer.id)->buffer));
 	}
 	{
 		BufferInfo *freed = (BufferInfo *)p_buffer.id;
@@ -3455,6 +3531,7 @@ RenderingDeviceDriver::TextureID RenderingDeviceDriverWebGPU::texture_create_fro
 	texture->texture = wgpu_texture;
 	texture->view = wgpu_view;
 	texture->view_dimension = view_desc.dimension;
+	texture->borrowed = true;
 	texture->usage = wgpuTextureGetUsage(wgpu_texture);
 	texture->wgpu_format = _data_format_to_wgpu(p_format);
 	texture->format = p_format;
@@ -3572,6 +3649,7 @@ RenderingDeviceDriver::TextureID RenderingDeviceDriverWebGPU::texture_create_sha
 
 	TextureInfo *texture = memnew(TextureInfo);
 	texture->texture = original->texture;
+	texture->borrowed = original->borrowed;
 	texture->view = view;
 	texture->view_dimension = view_desc.dimension;
 	texture->usage = original->usage;
@@ -3616,6 +3694,7 @@ RenderingDeviceDriver::TextureID RenderingDeviceDriverWebGPU::texture_create_sha
 
 	TextureInfo *texture = memnew(TextureInfo);
 	texture->texture = original->texture;
+	texture->borrowed = original->borrowed;
 	texture->view = view;
 	texture->view_dimension = view_desc.dimension;
 	texture->usage = original->usage;
@@ -3637,13 +3716,18 @@ void RenderingDeviceDriverWebGPU::texture_free(TextureID p_texture) {
 		perf.attachment_only_frees++;
 	}
 #ifdef WEBGPU_SKIP_UNBINDABLE_EPOCH
-	if (!unbindable)
+	constexpr bool skip_unbindable = true;
+#else
+	constexpr bool skip_unbindable = false;
 #endif
-	{
+	if (!skip_unbindable || !unbindable) {
 		perf.bundle_texture_invalidations++;
 		resource_epoch++;
 	}
 	wgpuTextureViewRelease(texture->view);
+	if (dependency_cache && texture->owned && texture->usage != 0 && (!unbindable || !skip_unbindable)) {
+		dependency_journal.retire(resource_epoch, Dependencies::TEXTURE, uintptr_t(texture->texture));
+	}
 	if (texture->depth_only_view != nullptr) {
 		wgpuTextureViewRelease(texture->depth_only_view);
 	}
@@ -5318,7 +5402,7 @@ void RenderingDeviceDriverWebGPU::shader_free(ShaderID p_shader) {
 		}
 	}
 	if (shader->push_constant_bind_group != nullptr) {
-		wgpuBindGroupRelease(shader->push_constant_bind_group);
+		_release_group(shader->push_constant_bind_group);
 	}
 	memdelete(shader);
 }
@@ -5633,6 +5717,7 @@ RenderingDeviceDriver::FramebufferID RenderingDeviceDriverWebGPU::framebuffer_cr
 	framebuffer->height = p_height;
 	for (uint32_t i = 0; i < p_attachments.size(); i++) {
 		const TextureInfo *texture = (const TextureInfo *)p_attachments[i].id;
+		framebuffer->borrowed |= texture->borrowed;
 		framebuffer->views.push_back(texture->view);
 		framebuffer->transient.push_back((texture->usage & (WGPUTextureUsage)WGPUTextureUsage_TransientAttachment) != 0);
 	}
@@ -5664,6 +5749,9 @@ void RenderingDeviceDriverWebGPU::framebuffer_free(FramebufferID p_framebuffer) 
 	for (BundleCacheEntry &entry : framebuffer->bundle_cache) {
 		push_constant_slots.release_owned(entry.push_owner, entry.push_offsets);
 		if (entry.bundle != nullptr) {
+			if (dependency_cache) {
+				bundle_dependencies.erase(entry.bundle);
+			}
 			wgpuRenderBundleRelease(entry.bundle);
 		}
 		if (entry.params_buffer != nullptr) {
@@ -5794,6 +5882,14 @@ void RenderingDeviceDriverWebGPU::_free_sampler_bias_buffers() {
 	sampler_bias_buffers.clear();
 }
 
+void RenderingDeviceDriverWebGPU::_release_group(WGPUBindGroup p_group) {
+	if (dependency_cache) {
+		group_dependencies.erase(p_group);
+		dependency_journal.retire(++resource_epoch, Dependencies::GROUP, uintptr_t(p_group));
+	}
+	wgpuBindGroupRelease(p_group);
+}
+
 void RenderingDeviceDriverWebGPU::_uniform_set_cache_group(UniformSetInfo *p_set, WGPUBindGroupLayout p_layout, WGPUBindGroup p_group) {
 	DEV_ASSERT(!p_set->layout_groups.has(p_layout));
 	p_set->layout_groups.insert(p_layout, p_group);
@@ -5802,7 +5898,7 @@ void RenderingDeviceDriverWebGPU::_uniform_set_cache_group(UniformSetInfo *p_set
 
 void RenderingDeviceDriverWebGPU::_uniform_set_clear_groups(UniformSetInfo *p_set) {
 	for (const KeyValue<WGPUBindGroupLayout, WGPUBindGroup> &kv : p_set->layout_groups) {
-		wgpuBindGroupRelease(kv.value);
+		_release_group(kv.value);
 		HashSet<UniformSetInfo *> &users = layout_uniform_sets[kv.key];
 		users.erase(p_set);
 		if (users.is_empty()) {
@@ -5821,7 +5917,7 @@ void RenderingDeviceDriverWebGPU::_uniform_sets_drop_layout(WGPUBindGroupLayout 
 		return;
 	}
 	for (UniformSetInfo *set : *users) {
-		wgpuBindGroupRelease(set->layout_groups[p_layout]);
+		_release_group(set->layout_groups[p_layout]);
 		set->layout_groups.erase(p_layout);
 		if (set->last_layout == p_layout) {
 			set->last_layout = nullptr;
@@ -5838,6 +5934,18 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 	ERR_FAIL_COND_V(p_set_index >= shader->bind_group_layouts.size(), nullptr);
 
 	LocalVector<WGPUBindGroupEntry> entries;
+	LocalVector<uint64_t> inputs;
+	bool track = dependency_cache && group_dependencies.size() < Dependencies::MAX_GROUPS;
+	const auto texture_input = [&](const TextureInfo *p_texture) {
+		if (track) {
+			if (p_texture->borrowed || !p_texture->texture || inputs.size() >= Dependencies::MAX_BINDINGS) {
+				track = false;
+			} else {
+				inputs.push_back(Dependencies::key(Dependencies::TEXTURE, uintptr_t(p_texture->texture)));
+			}
+		}
+		return p_texture;
+	};
 	uint32_t combined_before = 0;
 	for (uint32_t i = 0; i < p_uniforms.size(); i++) {
 		const BoundUniform &uniform = p_uniforms[i];
@@ -5868,7 +5976,7 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 					if (uniform.type == UNIFORM_TYPE_SAMPLER) {
 						entry.sampler = (WGPUSampler)uniform.ids[0].id;
 					} else {
-						entry.textureView = _texture_view_for_slot(shader, p_set_index, remapped_binding, (const TextureInfo *)uniform.ids[0].id);
+						entry.textureView = _texture_view_for_slot(shader, p_set_index, remapped_binding, texture_input((const TextureInfo *)uniform.ids[0].id));
 					}
 					entries.push_back(entry);
 					continue;
@@ -5891,7 +5999,7 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 						if (uniform.type == UNIFORM_TYPE_SAMPLER) {
 							element_entry.sampler = shader->nonfiltering_samplers.has(((uint64_t)p_set_index << 32) | element_entry.binding) ? _get_nonfiltering_sampler() : (WGPUSampler)uniform.ids[element].id;
 						} else {
-							element_entry.textureView = _texture_view_for_slot(shader, p_set_index, element_entry.binding, (const TextureInfo *)uniform.ids[element].id);
+							element_entry.textureView = _texture_view_for_slot(shader, p_set_index, element_entry.binding, texture_input((const TextureInfo *)uniform.ids[element].id));
 						}
 						entries.push_back(element_entry);
 					}
@@ -5910,7 +6018,7 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 						entry.sampler = (WGPUSampler)uniform.ids[0].id;
 					}
 				} else {
-					const TextureInfo *bound_texture = (const TextureInfo *)uniform.ids[0].id;
+					const TextureInfo *bound_texture = texture_input((const TextureInfo *)uniform.ids[0].id);
 					const bool bound_depth = bound_texture->wgpu_format == WGPUTextureFormat_Depth16Unorm || bound_texture->wgpu_format == WGPUTextureFormat_Depth24Plus || bound_texture->wgpu_format == WGPUTextureFormat_Depth32Float || bound_texture->wgpu_format == WGPUTextureFormat_Depth24PlusStencil8 || bound_texture->wgpu_format == WGPUTextureFormat_Depth32FloatStencil8;
 					if (bound_depth && !shader->depth_declared_bindings.has(((uint64_t)p_set_index << 32) | remapped_binding) && !shader->load_only_float_bindings.has(((uint64_t)p_set_index << 32) | remapped_binding)) {
 						// A depth texture bound where the shader samples float
@@ -5969,6 +6077,7 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 				// ids are [sampler, texture] pairs; the split remap places the
 				// texture at the remapped binding and the sampler right after.
 				TextureInfo *combined_texture = (TextureInfo *)uniform.ids[1].id;
+				texture_input(combined_texture);
 				if (combined_texture->wgpu_format == WGPUTextureFormat_Depth24PlusStencil8 || combined_texture->wgpu_format == WGPUTextureFormat_Depth32FloatStencil8) {
 					// Combined depth/stencil needs a DepthOnly-aspect view in
 					// sampled bindings (the default view has both aspects).
@@ -6029,6 +6138,16 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_uniform_set_build(VectorView<BoundUn
 	perf.bind_groups_created++;
 	WGPUBindGroup bind_group = wgpuDeviceCreateBindGroup(device, &bind_group_desc);
 	ERR_FAIL_NULL_V_MSG(bind_group, nullptr, vformat("Failed to create a bind group for set %d.", p_set_index));
+	if (track && entries.size() <= Dependencies::MAX_BINDINGS) {
+		for (const WGPUBindGroupEntry &binding : entries) {
+			if (binding.buffer) {
+				inputs.push_back(Dependencies::key(Dependencies::BUFFER, uintptr_t(binding.buffer)));
+			}
+		}
+		if (inputs.size() <= Dependencies::MAX_BINDINGS) {
+			group_dependencies.insert(bind_group, inputs);
+		}
+	}
 	return bind_group;
 }
 
@@ -6056,7 +6175,9 @@ RenderingDeviceDriver::UniformSetID RenderingDeviceDriverWebGPU::uniform_set_cre
 void RenderingDeviceDriverWebGPU::uniform_set_free(UniformSetID p_uniform_set) {
 	WEBGPU_MAIN_THREAD_GUARD(uniform_set_free(p_uniform_set));
 	perf.bundle_uniform_invalidations++;
-	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
+	if (!dependency_cache) {
+		resource_epoch++;
+	} // Otherwise _uniform_set_clear_groups retires the actual handles.
 	UniformSetInfo *uniform_set = (UniformSetInfo *)p_uniform_set.id;
 	_uniform_set_clear_groups(uniform_set);
 	memdelete(uniform_set);
@@ -6221,7 +6342,7 @@ void RenderingDeviceDriverWebGPU::_flush_bind_groups(CommandBufferInfo *p_cb_inf
 		} else if (i == 0) {
 			if (unlikely(shader->push_constant_bind_group != nullptr && shader->push_constant_bind_group_epoch != push_constant_epoch)) {
 				ShaderInfo *mutable_shader = const_cast<ShaderInfo *>(shader);
-				wgpuBindGroupRelease(mutable_shader->push_constant_bind_group);
+				_release_group(mutable_shader->push_constant_bind_group);
 				mutable_shader->push_constant_bind_group = _shader_build_push_constant_bind_group(shader);
 				mutable_shader->push_constant_bind_group_epoch = push_constant_epoch;
 			}
@@ -8577,7 +8698,11 @@ WGPUBindGroup RenderingDeviceDriverWebGPU::_shader_build_push_constant_bind_grou
 	pc_group_desc.layout = p_shader->bind_group_layouts[0];
 	pc_group_desc.entryCount = 1;
 	pc_group_desc.entries = &pc_group_entry;
-	return wgpuDeviceCreateBindGroup(device, &pc_group_desc);
+	WGPUBindGroup group = wgpuDeviceCreateBindGroup(device, &pc_group_desc);
+	if (dependency_cache && group && group_dependencies.size() < Dependencies::MAX_GROUPS) {
+		group_dependencies[group].push_back(Dependencies::key(Dependencies::BUFFER, uintptr_t(push_constant_buffer)));
+	}
+	return group;
 }
 
 bool RenderingDeviceDriverWebGPU::_push_constants_lost(const CommandBufferInfo *p_cb_info) const {
