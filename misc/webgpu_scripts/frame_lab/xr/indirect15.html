@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Indirect visibility parity</title>
+<h1>Indirect visibility parity</h1><pre id="report">Checking GPU…</pre>
+<script type="module">
+import {verify} from './indirect15.mjs';
+const report=document.querySelector('#report');
+let device;
+try {
+ const a=await navigator.gpu?.requestAdapter();
+ if(!a)throw Error('No WebGPU adapter. Use CPU fallback.');
+ device=await a.requestDevice();
+ report.textContent=JSON.stringify(await verify(device),null,2);
+} catch(e) { report.textContent=String(e); }
+finally { device?.destroy(); }
+</script>
