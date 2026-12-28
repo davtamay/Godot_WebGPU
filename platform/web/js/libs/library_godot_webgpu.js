@@ -403,6 +403,12 @@ const GodotWebGPU = {
 		return mode === '2' ? 2 : (mode === '1' ? 1 : 0);
 	},
 
+	godot_js_webgpu_sun_facing__proxy: 'sync',
+	godot_js_webgpu_sun_facing__sig: 'i',
+	godot_js_webgpu_sun_facing: function () {
+		return new URLSearchParams(window.location.search).get('sun_facing') === '1' ? 1 : 0;
+	},
+
 	godot_js_webgpu_specialize_omni__proxy: 'sync',
 	godot_js_webgpu_specialize_omni__sig: 'i',
 	godot_js_webgpu_specialize_omni: function () {

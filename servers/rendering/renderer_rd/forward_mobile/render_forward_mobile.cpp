@@ -36,6 +36,7 @@
 extern "C" int godot_js_webgpu_split_motion();
 extern "C" int godot_js_webgpu_prime_cutout();
 extern "C" int godot_js_webgpu_specialize_omni();
+extern "C" int godot_js_webgpu_sun_facing();
 extern "C" int godot_js_webgpu_prime_deformed();
 extern "C" int godot_js_webgpu_deformed_first();
 #endif
@@ -1027,7 +1028,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 	// fill our render lists early so we can find out if we use various features
 	_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR);
 #ifdef WEBGPU_ENABLED
-	bool desktop_color = (prime_cutout || deformed_first || specialize_omni || prime_deformed) && !is_multiview && !is_reflection_probe && !scene_state.used_opaque_stencil &&
+	bool desktop_color = (prime_cutout || deformed_first || specialize_omni || prime_deformed || sun_facing) && !is_multiview && !is_reflection_probe && !scene_state.used_opaque_stencil &&
 			p_render_data->scene_data->view_count == 1 && get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
 #ifndef XR_DISABLED
 	// XR may also draw one eye per render list.
@@ -1299,6 +1300,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 	// LightStorage invalidates this scene-wide proof on light instance
 	// creation, removal and shadow switches. A shadow anywhere (even off
 	// camera) selects the general shader. Never infer it from atlas use.
+	base_specialization.sun_facing = sun_facing && desktop_color && p_render_data->directional_light_count > 0;
 	base_specialization.omni_unshadowed = specialize_omni && desktop_color && !light_storage->has_omni_shadows();
 #endif
 
@@ -4259,6 +4261,10 @@ RenderForwardMobile::RenderForwardMobile() {
 	print_line(vformat("WGPU_CUTOUT prime=%d", int(prime_cutout)));
 	prime_deformed = (scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings()) ? godot_js_webgpu_prime_deformed() : 0;
 	print_line(vformat("WGPU_DEPTH prime_deformed=%d", int(prime_deformed)));
+	sun_facing = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_sun_facing();
+	if (sun_facing) {
+		print_line("WGPU_LIGHT sun_facing=1");
+	}
 	specialize_omni = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_specialize_omni();
 	print_line(vformat("WGPU_LIGHT specialize_omni=%d", int(specialize_omni)));
 	deformed_first = scene_state.use_instance_slots && godot_js_webgpu_deformed_first();
