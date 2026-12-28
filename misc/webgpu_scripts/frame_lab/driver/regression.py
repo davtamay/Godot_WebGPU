@@ -22,7 +22,7 @@ template<typename T> struct Vec:std::vector<T> {T* ptr(){return this->data();}};
 '''+grab(h,'struct RenderCommandRecord {','struct RenderPassInfo;')+grab(s,'static inline bool _block64_differs','// Whether every byte is zero')+r'''
 struct Commands {Vec<RenderCommandRecord> render_records; Vec<DrawParams> render_draw_params;};
 struct Entry {Vec<DrawParams> params; bool params_baked=false; int params_buffer=0; int last_param_frame=0;};
-struct {uint32_t indirect_param_writes=0,bundle_texture_invalidations=0,attachment_only_frees=0;} perf;
+struct {uint32_t param_rejects=0,indirect_param_writes=0,bundle_texture_invalidations=0,attachment_only_frees=0;} perf;
 bool perf_counters_enabled=true;
 struct TextureInfo {bool owned; uint32_t usage;};
 constexpr int WGPUTextureUsage_TextureBinding=4,WGPUTextureUsage_StorageBinding=8;
@@ -58,7 +58,8 @@ int run(bool indexed,bool feature,bool nonzero,unsigned n,unsigned at,bool baked
 '''+('' if base else grab(s,'const auto can_encode_indirect =','const auto hash_stream ='))+r'''
     do {
 '''+grab(s,'const bool drawn_this_frame =','matched = true;')+r'''
-        if(!same_params && (entry.params_baked || drawn_this_frame)) continue;
+        bool give_push_slots = false;
+'''+grab(s,'if (!same_params && (entry.params_baked || drawn_this_frame))', 'const PushConstantSlotsWebGPU::Reuse reuse =')+r'''
 '''+grab(s[s.index('const bool drawn_this_frame ='):],'if (!same_params) {','bundle = entry.bundle;')+r'''
         assert(!memcmp(output.data(),cb.render_draw_params.ptr(),param_bytes));
         assert(!memcmp(entry.params.ptr(),cb.render_draw_params.ptr(),param_bytes));
@@ -118,6 +119,61 @@ bool replay_first_instance(bool indexed, bool device_has_indirect_first_instance
     assert(!memcmp(gpu.ptr(), expected.data(), param_bytes));
     return replay;
 }
+
+// Reuse a nonzero cached stream across frames, including sparse byte changes
+// near block boundaries. A partial write must reconstruct the full new stream.
+void check_updates(unsigned n) {
+    Commands cb;
+    auto *cb_info = &cb;
+    Entry entry;
+    for (unsigned i = 0; i < n; ++i) {
+        RenderCommandRecord rec{};
+        rec.type = RenderCommandRecord::TYPE_DRAW_INDEXED;
+        rec.draw_indexed.param_index = i;
+        cb.render_records.push_back(rec);
+        entry.params.push_back({{3, 1, i, 0, 1}});
+    }
+    const bool device_has_indirect_first_instance = true, use_indirect_params = true;
+    const uint64_t param_bytes = n * sizeof(DrawParams);
+    auto gpu = entry.params;
+    unsigned writes = 0;
+    auto _counted_write_buffer = [&](int, uint64_t offset, const void *data, uint64_t bytes) {
+        ++writes;
+        assert(writes == 1 && bytes && !(offset % 4) && !(bytes % 4));
+        assert(offset < param_bytes && bytes <= param_bytes - offset);
+#ifndef WEBGPU_TRIM_INDIRECT_UPLOADS
+        assert(offset == 0 && bytes == param_bytes);
+#endif
+        memcpy(reinterpret_cast<uint8_t *>(gpu.ptr()) + offset, data, bytes);
+    };
+'''+('' if base else grab(s,'const auto can_encode_indirect =','const auto hash_stream ='))+r'''
+    auto submit = [&](int present_count, bool changed) {
+        writes = 0;
+        do {
+'''+grab(s,'const bool drawn_this_frame =','matched = true;')+r'''
+            assert(same_params != changed && !drawn_this_frame);
+'''+grab(s[s.index('const bool drawn_this_frame ='):],'if (!same_params) {','bundle = entry.bundle;')+r'''
+            entry.last_param_frame = present_count;
+        } while (false);
+        assert(writes == unsigned(changed));
+        assert(!memcmp(gpu.ptr(), cb.render_draw_params.ptr(), param_bytes));
+        assert(!memcmp(entry.params.ptr(), gpu.ptr(), param_bytes));
+    };
+    cb.render_draw_params = entry.params;
+    auto *bytes = reinterpret_cast<uint8_t *>(cb.render_draw_params.ptr());
+    int frame = 1;
+    submit(frame++, false);
+    for (uint64_t i = 0; i < param_bytes; ++i) {
+        bytes[i] ^= 0x80;
+        submit(frame++, true);
+        submit(frame++, false);
+    }
+    bytes[0] ^= 1;
+    bytes[param_bytes - 1] ^= 1;
+    submit(frame++, true);
+    for (uint64_t i = 0; i < param_bytes; ++i) bytes[i] ^= 0xff;
+    submit(frame++, true);
+}
 int main(int argc, char **) {
     for (bool feature : {false, true}) {
         for (bool indexed : {false, true}) {
@@ -134,6 +190,15 @@ int main(int argc, char **) {
         }
     }
     if (argc > 1) return 0;
+    for (unsigned n : {1, 3, 4, 16, 17, 65}) check_updates(n);
+    for (unsigned usage = 0; usage < 32; ++usage) {
+        assert(freed(false, usage) == 1);
+#ifdef WEBGPU_SKIP_UNBINDABLE_EPOCH
+        assert(freed(true, usage) == int(!usage || (usage & 12) != 0));
+#else
+        assert(freed(true, usage) == 1);
+#endif
+    }
     int bad=0;
     for(bool indexed:{false,true}){
         bad+=run(indexed,false,true,3,2)>0;
@@ -166,8 +231,11 @@ int main(int argc, char **) {
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)/'test.cpp'
     p.write_text(code)
-    for opts in ([['-DOLD']] if base else [[],['-DWEBGPU_SKIP_UNBINDABLE_EPOCH','-DWEBGPU_TRIM_INDIRECT_UPLOADS']]):
-        subprocess.run(['g++','-std=c++17','-O2','-fsanitize=undefined',*opts,str(p),'-o',d+'/test'],check=True)
+    skip = '-DWEBGPU_SKIP_UNBINDABLE_EPOCH'
+    trim = '-DWEBGPU_TRIM_INDIRECT_UPLOADS'
+    for opts in ([['-DOLD']] if base else [[], [skip], [trim], [skip, trim]]):
+        print('Testing', ' '.join(opts) or 'control', flush=True)
+        subprocess.run(['g++','-std=c++17','-O2','-fsanitize=undefined','-fno-sanitize-recover=undefined',*opts,str(p),'-o',d+'/test'],check=True)
         if '--pixels' in sys.argv[2:]:
             routes = subprocess.check_output([d+'/test', '--routes'], text=True)
             subprocess.run(['node', Path(__file__).with_name('first-instance.mjs'), routes], check=True)
