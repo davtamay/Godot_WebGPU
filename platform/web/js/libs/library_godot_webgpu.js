@@ -390,6 +390,12 @@ const GodotWebGPU = {
 		};
 	},
 
+	godot_js_webgpu_deformed_first__proxy: 'sync',
+	godot_js_webgpu_deformed_first__sig: 'i',
+	godot_js_webgpu_deformed_first: function () {
+		return new URLSearchParams(window.location.search).get('deformed_first') === '1' ? 1 : 0;
+	},
+
 	godot_js_webgpu_prime_cutout__proxy: 'sync',
 	godot_js_webgpu_prime_cutout__sig: 'i',
 	godot_js_webgpu_prime_cutout: function () {
