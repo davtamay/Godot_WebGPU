@@ -372,6 +372,9 @@ public:
 	};
 
 	int indexer_update_iterations = 0;
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
+	bool webgpu_fast_bounds = false;
+#endif
 
 	mutable RID_Owner<Scenario, true> scenario_owner;
 
