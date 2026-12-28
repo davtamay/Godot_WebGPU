@@ -866,6 +866,24 @@ const GodotWebGPU = {
 		return search.indexOf('rasterglow') >= 0 || GodotWebGPUTiled() ? 1 : 0;
 	},
 
+	godot_js_webgpu_boot_slots__deps: ['$GodotWebGPUTiled'],
+	godot_js_webgpu_boot_slots__proxy: 'sync',
+	godot_js_webgpu_boot_slots__sig: 'i',
+	godot_js_webgpu_boot_slots: function () {
+		// Only the covered engine demand queue may use additional slots.
+		const options = new URLSearchParams(window.location.search);
+		if (options.get('boot_opt') !== '1' || options.has('precompilemax') || GodotWebGPUTiled()) {
+			return 0;
+		}
+		const device = Module['preinitializedWebGPUDevice'];
+		const info = device && device['adapterInfo'];
+		const cores = navigator.hardwareConcurrency;
+		if (!info || info.vendor !== 'nvidia' || info.isFallbackAdapter || !Number.isInteger(cores) || cores < 16) {
+			return 0;
+		}
+		return Math.min(20, cores - 4);
+	},
+
 	godot_js_webgpu_precompile_max__sig: 'i',
 	godot_js_webgpu_precompile_max: function () {
 		// ?precompilemax=N caps the recorded pipelines compiling at once
