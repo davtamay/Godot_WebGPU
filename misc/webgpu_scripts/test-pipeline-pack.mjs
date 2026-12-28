@@ -113,3 +113,64 @@ assert.equal((await save()).body.pipelines.length, 1, 'Preparation recording inc
 await assert.rejects(prep.createComputePipelineAsync({ label: 'reject', layout: 'auto', compute: { module: prepModule } }));
 assert.equal((await save()).body.pipelines.length, 1, 'Failed preparation is excluded');
 console.log('PASS: bound sync/async compute, render passes, bundles, rejection, deduplication, reference compaction, incremental save and device isolation');
+
+// A shader override called "label" affects the output. Only descriptor labels
+// are metadata. Check both recording and runtime lookup against a real pack.
+const variants = device();
+context.Pack.record(variants, true);
+const shaderCode = 'override label: u32 = 0u; @compute @workgroup_size(1) fn main() { let v = label; }';
+function variantFactory(gpu) {
+    const module = gpu.createShaderModule({ code: shaderCode });
+    const layout = gpu.createPipelineLayout({ bindGroupLayouts: [] });
+    return (value, label) => ({ label, layout, compute: { module, entryPoint: 'main', constants: { label: value } } });
+}
+const variant = variantFactory(variants);
+variants.createComputePipeline(variant(1, 'debug'));
+variants.createComputePipeline(variant(1, 'renamed'));
+await variants.createComputePipelineAsync(variant(2, 'debug'));
+const recorded = window.__godotWebGPUGetPipelineRecording().pack;
+const savedVariants = JSON.parse(recorded.split('\n')[1]).pipelines;
+assert.deepEqual(savedVariants.map(p => p.desc.compute.constants.label), [1, 2]);
+const gpu = device();
+context.TextDecoder = TextDecoder;
+context.performance = performance;
+window.location = { search: '' };
+await context.Pack.compile(gpu, 'variants', '', async () => new TextEncoder().encode(recorded));
+const request = variantFactory(gpu);
+for (const value of [1, 2, 3]) {
+    const desc = request(value, 'runtime');
+    assert.equal((await gpu.createComputePipelineAsync(desc)).desc.compute.constants.label, value);
+    assert.equal(gpu.createComputePipeline(desc).desc.compute.constants.label, value);
+}
+assert.equal(window.__godotWebGPUPackStats.compiled, 2);
+assert.equal(window.__godotWebGPUPackStats.reused, 4);
+assert.equal(window.__godotWebGPUPackPending, 0);
+console.log('PASS: exact variant keys, debug label deduplication and unknown variant fallback');
+
+const renderVariants = device();
+context.Pack.record(renderVariants, true);
+function renderFactory(device) {
+    const vertex = device.createShaderModule({ code: 'override label: f32 = 0.; @vertex fn vs() -> @builtin(position) vec4f { return vec4f(label, 0., 0., 1.); }' });
+    const fragment = device.createShaderModule({ code: 'override label: f32 = 0.; @fragment fn fs() -> @location(0) vec4f { return vec4f(label, 0., 0., 1.); }' });
+    const layout = device.createPipelineLayout({ bindGroupLayouts: [] });
+    return (x, red) => ({
+        layout,
+        vertex: { module: vertex, entryPoint: 'vs', constants: { label: x } },
+        fragment: { module: fragment, entryPoint: 'fs', constants: { label: red }, targets: [{ format: 'bgra8unorm' }] },
+    });
+}
+const makeRender = renderFactory(renderVariants);
+for (const [x, red] of [[0, 0], [0, 1], [1, 0]]) {
+    renderVariants.createRenderPipeline(makeRender(x, red));
+}
+const renderPack = window.__godotWebGPUGetPipelineRecording().pack;
+const replayDevice = device();
+await context.Pack.compile(replayDevice, 'render', '', async () => new TextEncoder().encode(renderPack));
+const replayRender = renderFactory(replayDevice);
+for (const [x, red] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
+    const { desc } = await replayDevice.createRenderPipelineAsync(replayRender(x, red));
+    assert.equal(desc.vertex.constants.label, x);
+    assert.equal(desc.fragment.constants.label, red);
+}
+assert.equal(window.__godotWebGPUPackStats.reused, 3);
+console.log('PASS: independent vertex and fragment overrides across render variants');
