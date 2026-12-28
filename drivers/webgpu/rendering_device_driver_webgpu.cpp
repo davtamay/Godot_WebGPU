@@ -629,6 +629,10 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 		const LocalVector<uint32_t> &push_constant_spans = push_constant_slots.take_dirty_spans();
 		for (uint32_t i = 0; i < push_constant_spans.size(); i += 2) {
 			const uint32_t begin = push_constant_spans[i];
+			if (perf_counters_enabled) {
+				perf.push_spans++;
+				perf.push_bytes += push_constant_spans[i + 1] - begin;
+			}
 			_counted_write_buffer(push_constant_buffer, begin, push_constant_slots.get_shadow() + begin, push_constant_spans[i + 1] - begin);
 		}
 		// Persistent-map writes have no flush on coherent-memory platforms;
@@ -697,6 +701,8 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 					perf.frames, perf.write_buffer_calls, (int)(perf.write_buffer_bytes / 1024),
 					perf.bundle_fastpath_hits, perf.bundle_hash_hits, perf.bundle_builds, perf.bundle_direct,
 					perf.indirect_param_writes, perf.bind_groups_created, perf.pipelines_created, perf.native_subgroup_modules, perf.sync_compiles_during_background));
+			print_line(vformat("WGPUATTR0 eligible=%d epoch_rejects=%d param_rejects=%d push_rejects=%d push_calls=%d push_spans=%d", perf.eligible, perf.epoch_rejects, perf.param_rejects, perf.push_rejects, perf.push_calls, perf.push_spans));
+			print_line(vformat("WGPUATTR1 push_bytes=%d push_reuses=%d pass_binds=%d bundle_binds=%d attachment_only_frees=%d", perf.push_bytes, perf.push_reuses, perf.pass_binds, perf.bundle_binds, perf.attachment_only_frees));
 			print_line(vformat("WGPUBUNDLE_EPOCH diagnostic=references-v2 epoch=%d buffer=%d unreferenced_buffer=%d texture=%d sampler=%d shader=%d uniform=%d pipeline=%d",
 					resource_epoch, perf.bundle_buffer_invalidations, perf.bundle_buffer_unreferenced_frees,
 					perf.bundle_texture_invalidations, perf.bundle_sampler_invalidations, perf.bundle_shader_invalidations,
@@ -1332,6 +1338,9 @@ void RenderingDeviceDriverWebGPU::_pass_set_pipeline(const CommandBufferInfo *p_
 }
 
 void RenderingDeviceDriverWebGPU::_pass_set_bind_group(const CommandBufferInfo *p_cb_info, WGPURenderPassEncoder p_pass, uint32_t p_index, WGPUBindGroup p_group, size_t p_offset_count, const uint32_t *p_offsets) {
+	if (perf_counters_enabled) {
+		perf.pass_binds++;
+	}
 	if (!use_js_ops) {
 		p_pass = _render_pass_open(p_cb_info);
 		wgpuRenderPassEncoderSetBindGroup(p_pass, p_index, p_group, p_offset_count, p_offsets);
@@ -1539,6 +1548,9 @@ void RenderingDeviceDriverWebGPU::_replay_render_records(const CommandBufferInfo
 					offsets = push_offsets;
 				}
 				if (p_bundle_encoder != nullptr) {
+					if (perf_counters_enabled) {
+						perf.bundle_binds++;
+					}
 					wgpuRenderBundleEncoderSetBindGroup(p_bundle_encoder, rec.set_bind_group.index, rec.set_bind_group.group, rec.set_bind_group.offset_count, offsets);
 				} else {
 					_pass_set_bind_group(p_cb_info, p_pass_encoder, rec.set_bind_group.index, rec.set_bind_group.group, rec.set_bind_group.offset_count, offsets);
@@ -1636,6 +1648,23 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 		FramebufferInfo *framebuffer = cb_info->render_framebuffer;
 		const uint64_t record_bytes = (uint64_t)cb_info->render_records.size() * sizeof(RenderCommandRecord);
 		const uint64_t param_bytes = (uint64_t)cb_info->render_draw_params.size() * sizeof(DrawParams);
+		if (perf_counters_enabled) {
+			perf.eligible++;
+		}
+		// A cached indirect bundle may have been built when all firstInstance
+		// values were zero. A later parameter upload must satisfy the same
+		// feature constraint as the original recording.
+		const auto can_encode_indirect = [&]() {
+			if (!device_has_indirect_first_instance) {
+				for (const RenderCommandRecord &rec : cb_info->render_records) {
+					if ((rec.type == RenderCommandRecord::TYPE_DRAW && cb_info->render_draw_params[rec.draw.param_index].args[3] != 0) ||
+							(rec.type == RenderCommandRecord::TYPE_DRAW_INDEXED && cb_info->render_draw_params[rec.draw_indexed.param_index].args[4] != 0)) {
+						return false;
+					}
+				}
+			}
+			return true;
+		};
 		const auto hash_stream = [&]() {
 			uint64_t hash = _fnv1a64_append(0xcbf29ce484222325ULL, cb_info->render_records.ptr(), record_bytes);
 			if (!use_indirect_params) {
@@ -1655,6 +1684,9 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 		// objects, need one each.
 		for (uint32_t slot = 0; slot < bundle_slot_count && bundle == nullptr; slot++) {
 			BundleCacheEntry &entry = framebuffer->bundle_cache[slot];
+			if (perf_counters_enabled && entry.bundle != nullptr && entry.epoch != resource_epoch) {
+				perf.epoch_rejects++;
+			}
 			if (entry.bundle == nullptr || entry.epoch != resource_epoch) {
 				continue;
 			}
@@ -1673,13 +1705,17 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 			// Records match; reconcile the draw parameters and push constants
 			// (excluded from the identity by construction).
 			const bool drawn_this_frame = entry.last_param_frame == present_count;
-			const bool same_params = param_bytes == 0 || _first_difference((const uint8_t *)entry.params.ptr(), (const uint8_t *)cb_info->render_draw_params.ptr(), param_bytes) >= param_bytes;
-			if (!same_params && !use_indirect_params) {
+			const uint64_t first_change = param_bytes == 0 ? 0 : _first_difference((const uint8_t *)entry.params.ptr(), (const uint8_t *)cb_info->render_draw_params.ptr(), param_bytes);
+			const bool same_params = first_change >= param_bytes;
+			if (!same_params && (!use_indirect_params || (!entry.params_baked && !can_encode_indirect()))) {
 				continue;
 			}
 			matched = true;
 			stream_hash = entry.hash;
 			if (!same_params && (entry.params_baked || drawn_this_frame)) {
+				if (perf_counters_enabled) {
+					perf.param_rejects++;
+				}
 				// Literal-draw bundle, or this entry already executed this
 				// frame with other parameters (queue writes land before the
 				// whole submit): it cannot draw these.
@@ -1687,6 +1723,9 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 				continue;
 			}
 			const PushConstantSlotsWebGPU::Reuse reuse = _push_constants_reuse_bundle(cb_info, entry);
+			if (perf_counters_enabled && reuse != PushConstantSlotsWebGPU::REUSE_OK) {
+				perf.push_rejects++;
+			}
 			if (reuse != PushConstantSlotsWebGPU::REUSE_OK) {
 				// Build one with slots where the constants can change, in place
 				// of this one unless it is needed for another pass.
@@ -1697,8 +1736,21 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 				continue;
 			}
 			if (!same_params) {
-				_counted_write_buffer(entry.params_buffer, 0, cb_info->render_draw_params.ptr(), param_bytes);
-				memcpy(entry.params.ptr(), cb_info->render_draw_params.ptr(), param_bytes);
+				uint64_t begin = 0;
+				uint64_t end = param_bytes;
+				const uint8_t *incoming = (const uint8_t *)cb_info->render_draw_params.ptr();
+				uint8_t *cached = (uint8_t *)entry.params.ptr();
+#ifdef WEBGPU_TRIM_INDIRECT_UPLOADS
+				// Keep one queue write. first_change can be the start of a
+				// differing word or a byte in the tail. Both offsets must
+				// be four-byte aligned. Trim unchanged suffixes in blocks.
+				begin = first_change & ~uint64_t(3);
+				while (end - begin > 64 && memcmp(incoming + end - 64, cached + end - 64, 64) == 0) {
+					end -= 64;
+				}
+#endif
+				_counted_write_buffer(entry.params_buffer, begin, incoming + begin, end - begin);
+				memcpy(cached + begin, incoming + begin, end - begin);
 				perf.indirect_param_writes++;
 			}
 			bundle = entry.bundle;
@@ -1759,16 +1811,7 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 				// structurally identical frames replay it with a single call.
 				// Draws go through an indirect-args buffer where legal, so
 				// parameter-only changes keep hitting this entry.
-				bool indirect_ok = use_indirect_params && param_bytes > 0;
-				if (indirect_ok && !device_has_indirect_first_instance) {
-					for (const RenderCommandRecord &rec : cb_info->render_records) {
-						if ((rec.type == RenderCommandRecord::TYPE_DRAW && cb_info->render_draw_params[rec.draw.param_index].args[3] != 0) ||
-								(rec.type == RenderCommandRecord::TYPE_DRAW_INDEXED && cb_info->render_draw_params[rec.draw_indexed.param_index].args[4] != 0)) {
-							indirect_ok = false;
-							break;
-						}
-					}
-				}
+				bool indirect_ok = use_indirect_params && param_bytes > 0 && can_encode_indirect();
 				WGPUBuffer params_buffer = nullptr;
 				if (indirect_ok) {
 					WGPUBufferDescriptor params_desc = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -3585,9 +3628,21 @@ RenderingDeviceDriver::TextureID RenderingDeviceDriverWebGPU::texture_create_sha
 
 void RenderingDeviceDriverWebGPU::texture_free(TextureID p_texture) {
 	WEBGPU_MAIN_THREAD_GUARD(texture_free(p_texture));
-	perf.bundle_texture_invalidations++;
-	resource_epoch++; // Invalidates cached render bundles (see BundleCacheEntry).
 	TextureInfo *texture = (TextureInfo *)p_texture.id;
+	// A render bundle cannot encode attachments. Only engine-owned textures
+	// whose actual usage excludes both binding modes are eligible. Imported
+	// handles, aliases and unknown usage retain conservative invalidation.
+	const bool unbindable = texture->owned && texture->usage != 0 && (texture->usage & (WGPUTextureUsage_TextureBinding | WGPUTextureUsage_StorageBinding)) == 0;
+	if (perf_counters_enabled && unbindable) {
+		perf.attachment_only_frees++;
+	}
+#ifdef WEBGPU_SKIP_UNBINDABLE_EPOCH
+	if (!unbindable)
+#endif
+	{
+		perf.bundle_texture_invalidations++;
+		resource_epoch++;
+	}
 	wgpuTextureViewRelease(texture->view);
 	if (texture->depth_only_view != nullptr) {
 		wgpuTextureViewRelease(texture->depth_only_view);
@@ -6011,6 +6066,9 @@ void RenderingDeviceDriverWebGPU::command_bind_push_constants(CommandBufferID p_
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	const uint32_t data_size = p_data.size() * sizeof(uint32_t);
 	ERR_FAIL_COND(data_size > PUSH_CONSTANT_SLOT_SIZE);
+	if (perf_counters_enabled) {
+		perf.push_calls++;
+	}
 	cb_info->push_constant_dirty = true;
 	if (cb_info->render_pass_encoder != nullptr && cb_info->render_bundleable) {
 		LocalVector<uint32_t> &words = cb_info->render_push_words;
@@ -6099,6 +6157,9 @@ PushConstantSlotsWebGPU::Reuse RenderingDeviceDriverWebGPU::_push_constants_reus
 		if (reuse != PushConstantSlotsWebGPU::REUSE_OK) {
 			return reuse;
 		}
+	}
+	if (perf_counters_enabled) {
+		perf.push_reuses += p_entry.push_offsets.size();
 	}
 	return PushConstantSlotsWebGPU::REUSE_OK;
 }

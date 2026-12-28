@@ -40,7 +40,8 @@ struct RenderingDeviceDriverWebGPU {
     struct CommandBufferInfo { std::vector<RenderCommandRecord> render_records; std::vector<DrawParams> render_draw_params; std::vector<uint32_t> render_push_offsets; };
     HashSet<WGPUBuffer> bundle_buffer_references;
     uint64_t resource_epoch = 0;
-    struct { uint32_t bundle_buffer_invalidations=0, bundle_buffer_unreferenced_frees=0; } perf;
+    bool perf_counters_enabled = true;
+    struct { uint32_t bundle_buffer_invalidations=0, bundle_buffer_unreferenced_frees=0, bundle_binds=0; } perf;
     void _invalidate_buffer_bundles(WGPUBuffer);
     void _replay_render_records(const CommandBufferInfo *, WGPURenderPassEncoder, WGPURenderBundleEncoder, WGPUBuffer);
     template<class... A> void _pass_set_pipeline(A...) {}
