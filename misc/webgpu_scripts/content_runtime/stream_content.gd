@@ -295,6 +295,12 @@ func _fail(id: String, reason: String) -> Node:
 
 func release(id: String) -> void:
 	while state(id) == "loading": await get_tree().process_frame
+	if state(id) == "releasing":
+		# Join only this lease, even if the ID is reused on release.
+		var retiring: Dictionary = _slots[id]
+		while is_same(_slots.get(id), retiring):
+			await get_tree().process_frame
+		return
 	if state(id) not in ["ready", "prepared", "failed"]: return
 	var slot: Dictionary = _slots[id]
 	slot.state = "releasing"
