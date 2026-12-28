@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 KEYS = "schema_version scene count seed frames warmup backend device headless resolution xr browser".split()
-MATCH_FIELDS = "camera camera_path aa quality effects lighting refresh_hz render_scale workload".split()
+MATCH_FIELDS = "camera camera_path aa quality effects lighting refresh_hz render_scale workload texture_fingerprint reference_workload hdr fog lod gpu_timing_source".split()
 METRICS = "frame_ms cpu_update_ms cpu_setup_ms cpu_render_ms gpu_ms draw_calls primitives objects memory_bytes".split()
 
 def percentile(values, p):
@@ -53,12 +53,20 @@ def compare(runs):
             'matched_settings':{key:runs[0][key] for key in matched},
             'unreported_settings':[key for key in MATCH_FIELDS if key not in matched],
             'groups':[{k:r[k] for k in ('build','engine','telemetry')} for r in runs[:2]],
-            'measurements':summaries,'paired_delta_B_minus_A':{}}
+            'measurements':summaries,'incomplete_metrics':{},'paired_delta_B_minus_A':{}}
     for key in METRICS:
+        # Retain per-run observations, but never drop frames or pairs to form a delta.
+        counts = [s[key]['n'] for s in summaries]
+        complete = all(n == runs[0]['frames'] for n in counts)
+        if any(counts) and not complete:
+            report['incomplete_metrics'][key] = counts
         for stat in ('p50','p95','p99','peak'):
+            if not complete:
+                report['paired_delta_B_minus_A'][key+'.'+stat] = None
+                continue
             values=[s[key][stat] for s in summaries]
-            diff=[b-a for a,b in zip(values[::2],values[1::2]) if a is not None and b is not None]
-            report['paired_delta_B_minus_A'][key+'.'+stat]=None if not diff else {
+            diff=[b-a for a,b in zip(values[::2],values[1::2])]
+            report['paired_delta_B_minus_A'][key+'.'+stat] = {
                 'n':len(diff),'median':statistics.median(diff),'min':min(diff),'max':max(diff),
                 'sample_sd':statistics.stdev(diff) if len(diff)>1 else None}
     return report
