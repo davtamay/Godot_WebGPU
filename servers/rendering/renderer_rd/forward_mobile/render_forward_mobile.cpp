@@ -1441,6 +1441,14 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 			if (prime_deformed && desktop_color) {
 				bool safe = true;
 				bool deformed = false;
+				// Optional work only. The estimate never controls visibility, LOD
+				// or color draws. Keep a small, stable prefix in render-list order.
+				constexpr uint32_t max_candidates = 64;
+				uint32_t candidates[max_candidates];
+				uint32_t count = 0;
+				int next_group = 0;
+				const bool bounded = prime_deformed == 2;
+				const float min_size = render_list_params.lod_distance_multiplier * (1.0f / 32.0f);
 				for (int j = 0; j < render_list_params.element_count; j++) {
 					const GeometryInstanceSurfaceDataCache *item = render_list_params.elements[j];
 					const auto *shader = item->shader;
@@ -1451,11 +1459,39 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 						safe = false;
 						break;
 					}
-					deformed |= item->owner->mesh_instance.is_valid() && shader->can_prime_solid;
+					const auto *owner = item->owner;
+					if (!bounded) {
+						deformed |= owner->mesh_instance.is_valid() && shader->can_prime_solid;
+						continue;
+					}
+
+					if (j < next_group || count == max_candidates) {
+						continue;
+					}
+					const RenderElementInfo &info = render_list_params.element_info[j];
+					next_group = j + info.repeat;
+					if (!owner->mesh_instance.is_valid() || !shader->can_prime_solid || !item->surface ||
+							info.repeat != 1 || info.uses_lightmap || owner->instance_count != 1 || item->primitive != RSE::PRIMITIVE_TRIANGLES ||
+							(owner->base_flags & (INSTANCE_DATA_FLAG_MULTIMESH | INSTANCE_DATA_FLAG_PARTICLES | INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT))) {
+						continue;
+					}
+					// Rest extent is just a cheap proxy for coverage. Use the
+					// current bounds center, not sort depth or a previous camera.
+					const AABB bounds = RendererRD::MeshStorage::get_singleton()->mesh_surface_get_aabb(item->surface);
+					const float extent = bounds.get_longest_axis_size() * owner->lod_model_scale;
+					const float range_sq = p_render_data->scene_data->cam_orthogonal ? 1.0f :
+							p_render_data->scene_data->cam_transform.origin.distance_squared_to(owner->transformed_aabb.get_center());
+					if (extent > 0.0f && min_size > 0.0f && extent * extent >= range_sq * min_size * min_size) {
+						candidates[count++] = j;
+					}
 				}
-				if (safe && deformed) {
+				if (safe && (bounded ? count != 0 : deformed)) {
 					RenderListParameters prefix = render_list_params;
 					prefix.solid_prefix = true;
+					if (bounded) {
+						prefix.solid_indices = candidates;
+						prefix.element_count = count;
+					}
 					prefix.allow_cutout = false;
 					_render_list(draw_list, fb_format, &prefix, 0, prefix.element_count);
 				}
@@ -2915,8 +2951,16 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 
 	uint32_t repeat = 1;
 	for (uint32_t i = p_from_element; i < p_to_element; i += repeat) {
-		const GeometryInstanceSurfaceDataCache *surf = p_params->elements[i];
-		const RenderElementInfo &element_info = p_params->element_info[i];
+		uint32_t source = i;
+#ifdef WEBGPU_ENABLED
+		if constexpr (p_pass_mode == PASS_MODE_COLOR) {
+			if (p_params->solid_indices) {
+				source = p_params->solid_indices[i];
+			}
+		}
+#endif
+		const GeometryInstanceSurfaceDataCache *surf = p_params->elements[source];
+		const RenderElementInfo &element_info = p_params->element_info[source];
 		repeat = MIN(element_info.repeat, p_to_element - i);
 		const GeometryInstanceForwardMobile *inst = surf->owner;
 
@@ -4213,7 +4257,7 @@ RenderForwardMobile::RenderForwardMobile() {
 	print_line(vformat("WGPU_UPLOAD split_motion=%d", int(scene_state.split_motion)));
 	prime_cutout = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_prime_cutout();
 	print_line(vformat("WGPU_CUTOUT prime=%d", int(prime_cutout)));
-	prime_deformed = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_prime_deformed();
+	prime_deformed = (scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings()) ? godot_js_webgpu_prime_deformed() : 0;
 	print_line(vformat("WGPU_DEPTH prime_deformed=%d", int(prime_deformed)));
 	specialize_omni = scene_state.use_instance_slots && RendererRD::LightStorage::uses_compact_scene_bindings() && godot_js_webgpu_specialize_omni();
 	print_line(vformat("WGPU_LIGHT specialize_omni=%d", int(specialize_omni)));
