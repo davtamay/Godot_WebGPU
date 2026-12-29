@@ -80,6 +80,7 @@ func _exercise_menu() -> void:
     (addon / "plugin.cfg").write_text(original.replace('script="plugin.gd"', 'script="editor_fixture.gd"'))
     build = run(editor, "--headless", "--path", project, "--editor", "--quit-after", "1200", cwd=work)
     assert "WORLD_STREAM_MENU_FINISHED" in build and "Verified world manifest res://stream/world.json" in build, build[-850:]
+    assert "STREAM_BOUNDS " in build and "STREAM_FIDELITY " in build, build[-850:]
     (addon / "plugin.cfg").write_text(original)
     harness.unlink()
     run(editor, "--headless", "--path", project, "--editor", "--import", cwd=work)
