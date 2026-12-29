@@ -148,6 +148,37 @@ enum MissingShaders {
 	MISSING_SHADERS_COMPILE,
 };
 static constexpr const char *MAIN_PACK_SCENE = "main pack scene";
+static constexpr const char *MAIN_PACK_PARTS = "main pack parts";
+
+// Match the worker's bounded part layout. Keep the original PCK as a fallback.
+// Reusing an existing content-addressed part also requires checking its bytes.
+static Error _export_webgpu_parts(const String &p_path, Array &r_parts) {
+	constexpr uint64_t part_size = 8 * 1024 * 1024;
+	Ref<FileAccess> input = FileAccess::open(p_path, FileAccess::READ);
+	ERR_FAIL_COND_V(input.is_null(), ERR_FILE_CANT_READ);
+	const uint64_t size = input->get_length();
+	if (size <= part_size || size > 256 * part_size) {
+		return OK;
+	}
+	Vector<uint8_t> data;
+	data.resize(part_size);
+	for (uint64_t at = 0; at < size; at += part_size) {
+		const uint64_t length = MIN(part_size, size - at);
+		ERR_FAIL_COND_V(input->get_buffer(data.ptrw(), length) != length, ERR_FILE_CANT_READ);
+		uint8_t digest[32];
+		ERR_FAIL_COND_V(CryptoCore::sha256(data.ptr(), length, digest) != OK, FAILED);
+		const String hash = String::hex_encode_buffer(digest, 32);
+		const String target = p_path + "." + hash + ".pck";
+		if (!FileAccess::exists(target) || FileAccess::get_sha256(target) != hash) {
+			Ref<FileAccess> output = FileAccess::open(target, FileAccess::WRITE);
+			ERR_FAIL_COND_V(output.is_null() || !output->store_buffer(data.ptr(), length), ERR_FILE_CANT_WRITE);
+			output.unref();
+			ERR_FAIL_COND_V(FileAccess::get_sha256(target) != hash, ERR_FILE_CANT_WRITE);
+		}
+		r_parts.push_back(hash);
+	}
+	return OK;
+}
 
 static uint64_t _align(uint64_t p_value, uint64_t p_alignment) {
 	return (p_value + p_alignment - 1) / p_alignment * p_alignment;
@@ -796,6 +827,11 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	const String shader_module_version = file_sizes.get(SHADER_MODULE_VERSION, String());
 	file_sizes.erase(SHADER_MODULE_VERSION);
 	file_sizes.erase(MAIN_PACK_SCENE);
+	if (file_sizes.has(MAIN_PACK_PARTS)) {
+		config["mainPackParts"] = file_sizes[MAIN_PACK_PARTS];
+		config["webgpuStreamParts"] = true;
+		file_sizes.erase(MAIN_PACK_PARTS);
+	}
 	config["fileSizes"] = file_sizes;
 	{
 		// Tells the loader that precompressed copies exist, so it can ask
@@ -831,6 +867,14 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 		// The loader must pre-initialize the (async-only) WebGPU device
 		// before the engine starts.
 		config["experimentalWebGPU"] = true;
+		if (!(bool)p_preset->get("webxr/uses_webxr")) {
+			if (p_preset->get("webgpu/initial_texture_upload")) {
+				config["webgpuInitialUpload"] = true;
+			}
+			if (p_preset->get("webgpu/prepare_device")) {
+				config["webgpuPrepareDevice"] = true;
+			}
+		}
 		if (p_preset->get("webxr/uses_webxr")) {
 			// Immersive sessions decide the driver at boot (a canvas is
 			// locked to its first context type); see initWebGPUDevice.
@@ -1113,6 +1157,9 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_mobile"), false)); // ETC or ETC2, depending on renderer
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false)); // Bake shaders (required by the WebGPU driver).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "shader_baker/missing_shaders", PROPERTY_HINT_ENUM, "Report an Error,Compile in the Browser"), MISSING_SHADERS_COMPILE)); // WebGPU only.
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webgpu/prepare_device"), false));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webgpu/initial_texture_upload"), false));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webgpu/stream_pack_parts"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webxr/uses_webxr"), false)); // Keep a WebXR-capable driver on browsers where WebGPU cannot render immersive sessions.
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "fast_start/enabled"), false)); // Start with the part of the engine a recorded run used.
@@ -1302,6 +1349,21 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		_order_pack_for_start(p_preset, pck_path, (bool)p_preset->get("variant/thread_support") && shared_objects.is_empty(), start, scene);
 		file_sizes[MAIN_PACK_START] = start;
 		file_sizes[MAIN_PACK_SCENE] = scene;
+		if ((bool)p_preset->get("webgpu/stream_pack_parts") && !(bool)p_preset->get("webxr/uses_webxr")) {
+			Array parts;
+			if (start > 0 && start < FileAccess::get_size(pck_path) && int(p_preset->get_or_env("compression/mode", ENV_COMPRESSION_MODE)) == COMPRESSION_DISABLED) {
+				error = _export_webgpu_parts(pck_path, parts);
+				if (error != OK) {
+					add_message(EXPORT_MESSAGE_ERROR, TTR("WebGPU"), TTR("Could not write verified pack parts."));
+					return error;
+				}
+			}
+			if (!parts.is_empty()) {
+				file_sizes[MAIN_PACK_PARTS] = parts;
+			} else {
+				add_message(EXPORT_MESSAGE_WARNING, TTR("WebGPU"), TTR("Verified pack parts need an uncompressed, streamable threaded pack larger than 8 MiB and no larger than 2 GiB. Using the original pack."));
+			}
+		}
 	}
 	Ref<FileAccess> f = FileAccess::open(pck_path, FileAccess::READ);
 	if (f.is_valid()) {
