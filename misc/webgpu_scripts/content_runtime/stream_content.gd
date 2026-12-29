@@ -77,6 +77,11 @@ func state(id: String) -> String:
 func scene(id: String) -> Node:
 	return _slots.get(id, {}).get("node")
 
+func scene_roots(id: String) -> Array:
+	# Borrowed only while this lease is ready. Never expose the backing array.
+	if state(id) != "ready": return []
+	return _slots[id].roots.duplicate()
+
 func is_prepared(id: String) -> bool:
 	return state(id) in ["prepared", "ready"]
 
