@@ -24,6 +24,9 @@ const Store = preload("stream_content.gd")
 @export var index_movement := false
 ## Keep demand and leases in the per-frame loop while still planning all cells.
 @export var compact_plans := false
+## On dense single-view plans, scan live leases at capacity to leave time for retirement.
+## Requires Prioritize Required Cells. The full plan still governs admission and visibility.
+@export var index_leases := false
 @export var enable_gates := true
 @export var gpu_bridge: Node
 var world: Node
@@ -73,6 +76,7 @@ func _ready() -> void:
 	data.settings.prioritize_required_cells = prioritize_required_cells
 	data.settings.index_movement = index_movement
 	data.settings.compact_plans = compact_plans
+	data.settings.index_leases = index_leases
 	_store = Store.new()
 	add_child(_store)
 	world = Scheduler.new()

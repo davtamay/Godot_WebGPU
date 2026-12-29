@@ -18,6 +18,11 @@ var _plan_prefetch := ""
 var visibility_camera: Camera3D
 var content: Node
 var _rows: Array = []
+# Keep the order of the published plan. Slot state remains owned by the store.
+var _lease_rank: Dictionary = {}
+var _visible_count := 0
+var _required_count := 0
+var _prediction_count := 0
 var _plan_committed := false
 var _compact := false
 var _plan_compact := false
@@ -90,6 +95,7 @@ func prepare_view(variant: String = "") -> void:
 	_warming_view = true
 	_view_status = {"ready":false,"required":0,"resident":0,"seconds":0.0,"generation":_view_generation}
 	_rows.clear()
+	_lease_rank.clear()
 	_plan_committed = false
 	_planning = false
 	_tick = 0.0
@@ -137,6 +143,39 @@ func _required_now(cell: Dictionary, frustum: Array, current_sources: Array, rad
 		if _distance(cell.box,stream_source.position) <= radius: return true
 	return false
 
+func _use_lease_index() -> bool:
+	return not _lease_rank.is_empty() and settings.get("index_leases",false) and _prioritize_required_cells()
+
+func _publish_rows(available: Dictionary) -> void:
+	_plan_rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return a.priority > b.priority)
+	var indexed: bool = settings.get("index_leases",false) and _prioritize_required_cells() \
+		and _plan_rows.size() > int(settings.get("max_prepared_cells",96)) and content.has_method("lease_ids")
+	_lease_rank.clear()
+	_visible_count = 0
+	_required_count = 0
+	_prediction_count = 0
+	for rank in _plan_rows.size():
+		var row: Dictionary = _plan_rows[rank]
+		row.transfer_ready = true
+		for bundle in cells[row.id].bundles:
+			if not available.get(bundle,false): row.transfer_ready = false
+		if indexed:
+			_lease_rank[row.id] = rank
+			if row.visible: _visible_count += 1
+			if row.required: _required_count += 1
+			if row.predicted: _prediction_count += 1
+	_rows = _plan_rows
+
+# Match priority order, including ties. No stale node, material or slot references.
+func _lease_rows() -> Array:
+	var ranks: Array[int] = []
+	for id in content.lease_ids():
+		if _lease_rank.has(id): ranks.append(_lease_rank[id])
+	ranks.sort()
+	var rows := []
+	for rank in ranks: rows.append(_rows[rank])
+	return rows
+
 func _update_view() -> void:
 	_visible_missing = 0
 	_predicted_cells = 0
@@ -145,13 +184,23 @@ func _update_view() -> void:
 	var current_frustum: Array = visibility_camera.get_frustum() if _warming_view and is_instance_valid(visibility_camera) else []
 	var current_sources: Array = sources.values() if _warming_view else []
 	var radius := _activation_distance(_prioritize_required_cells()) if _warming_view else 0.0
-	for row in _rows:
-		var ready: bool = content.state(row.id) == "ready" and not _invalidated.has(row.id)
-		if row.visible and not ready: _visible_missing += 1
-		if row.predicted: _predicted_cells += 1
-		if not _warming_view and row.required:
-			required += 1
-			if ready: resident += 1
+	if _use_lease_index():
+		_visible_missing = _visible_count
+		_predicted_cells = _prediction_count
+		if not _warming_view: required = _required_count
+		for id in content.lease_ids():
+			if not _lease_rank.has(id) or content.state(id) != "ready" or _invalidated.has(id): continue
+			var row: Dictionary = _rows[_lease_rank[id]]
+			if row.visible: _visible_missing -= 1
+			if not _warming_view and row.required: resident += 1
+	else:
+		for row in _rows:
+			var ready: bool = content.state(row.id) == "ready" and not _invalidated.has(row.id)
+			if row.visible and not ready: _visible_missing += 1
+			if row.predicted: _predicted_cells += 1
+			if not _warming_view and row.required:
+				required += 1
+				if ready: resident += 1
 	# Never accept an old compact working set as evidence of current coverage.
 	if _warming_view and _plan_committed:
 		for id in cells:
@@ -422,12 +471,7 @@ func _advance_plan(deadline_usec: int) -> void:
 				_last_priorities[bundle] = _plan_priorities[bundle]
 			if _plan_demand.has(bundle): available[bundle] = content.prepare_dependency(bundle,_plan_priorities[bundle])
 		content.commit_transfer_plan()
-		for row in _plan_rows:
-			row.transfer_ready = true
-			for bundle in cells[row.id].bundles:
-				if not available.get(bundle,false): row.transfer_ready = false
-		_plan_rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return a.priority > b.priority)
-		_rows = _plan_rows
+		_publish_rows(available)
 		if settings.get("index_movement", false) and _grid_ids.is_empty() and _grid_build_ids.is_empty():
 			_grid_build_ids = _plan_ids
 			_grid_radius = settings.get("required_distance", 6.0)
@@ -515,7 +559,9 @@ func _process(delta: float) -> void:
 	var limit: int = settings.get("max_prepared_cells",96)
 	var retiring := false
 	var waiting: Dictionary = {}
-	for row in _rows:
+	var indexed := _use_lease_index()
+	var occupied := _lease_rows() if indexed else _rows
+	for row in occupied:
 		var state: String = content.state(row.id)
 		if state in ["prepared","ready","loading"]:
 			live += 1
@@ -523,12 +569,20 @@ func _process(delta: float) -> void:
 			if state == "releasing":
 				live += 1
 				retiring = true
-			elif row.required and waiting.is_empty() and _can_prepare(row,state,true):
+			elif not indexed and row.required and waiting.is_empty() and _can_prepare(row,state,true):
 				waiting = row
+	if indexed:
+		for row in _rows:
+			if row.required and _can_prepare(row,content.state(row.id),true):
+				waiting = row
+				break
 	# Reserve the next free slot for actual demand. Only displace a unit
 	# when the store is full and no other release is already in flight.
 	var reclaim := not waiting.is_empty() and live >= limit and not retiring and _preparing < 2
-	for row in _rows:
+	# When full, absent rows cannot prepare or activate. Spend this budget on
+	# the same ordered live candidates, then give the old cells time to retire.
+	var work := occupied if live >= limit else _rows
+	for row in work:
 		var state: String = content.state(row.id)
 		if live < limit and _preparing < 2 and (row.required or waiting.is_empty()) and _can_prepare(row,state,prioritize_required):
 			var fits: bool = snapshot.gpu_texture_bytes+snapshot.gpu_buffer_bytes+_reserved_bytes+float(_memory_cost.get(row.id,1048576.0)) <= float(settings.get("gpu_budget_bytes",335544320))
@@ -562,8 +616,8 @@ func _process(delta: float) -> void:
 		var frustum: Array
 		var current_sources: Array
 		var radius := 0.0
-		for index in range(_rows.size()-1,-1,-1):
-			var row: Dictionary = _rows[index]
+		for index in range(occupied.size()-1,-1,-1):
+			var row: Dictionary = occupied[index]
 			if content.state(row.id) not in ["prepared","ready"] or row.required: continue
 			if row.activate and not (_budget_pressure or reclaim): continue
 			if row.visible and content.state(row.id) == "ready": continue

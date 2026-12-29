@@ -131,6 +131,10 @@ func progress_text(id: String, bundle_ids: Array = []) -> String:
 	if data.get("phase", "") == "loading": return "Preparing next area: %d%%" % (100.0*data.get("fraction",0))
 	return "Connecting to next area... The current area stays playable."
 
+# Snapshot keys only. Borrow neither the mutable slot table nor any scene resources.
+func lease_ids() -> Array:
+	return _slots.keys()
+
 func snapshot() -> Dictionary:
 	var pack_bytes := 0
 	var resident: Array[String] = []
