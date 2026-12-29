@@ -966,7 +966,8 @@ public:
 	void _pump_precompiles();
 	void _replay_if_recorded(PipelineInfo *p_pipeline);
 	void _record_pipeline_key(PipelineInfo *p_pipeline);
-	void _load_pipeline_keys();
+	bool standby_hint_applied = false;
+	void _load_pipeline_keys(bool p_allow_standby);
 	void _publish_pipeline_keys();
 	bool _ensure_render_pipeline(PipelineInfo *p_pipeline);
 	bool _kick_pipeline_async(PipelineInfo *p_pipeline);

@@ -87,11 +87,17 @@ const WebGPUPipelinePack = (function () {
 		const pipelines = [];
 		const seen = new Set();
 		const pipelineEntries = new WeakMap();
+		let group = '';
+		if (window.location && /[?&]pack_groups=1(?:&|$)/.test(window.location.search)) {
+			window['__godotWebGPUSetPipelineGroup'] = function (name) {
+				group = typeof name === 'string' && name.length <= 96 ? name : '';
+			};
+		}
 		const remember = function (entry) {
 			const key = JSON.stringify(entry);
 			if (!seen.has(key)) {
 				seen.add(key);
-				pipelines.push(entry);
+				pipelines.push(group ? Object.assign({ 'group': group }, entry) : entry);
 			}
 		};
 		const refOf = function (v) {
@@ -310,6 +316,7 @@ const WebGPUPipelinePack = (function () {
 	function compile(device, url, compression, download, trackDemand) {
 		// This evidence belongs to one explicit pack and one GPUDevice. Never
 		// carry it across a loss, a new device, or another preparation.
+		delete window['__godotWebGPUPrepareGroup'];
 		const proof = trackDemand ? { 'expected': 0, 'requested': 0 } : null;
 		if (proof) {
 			const owners = new WeakMap();
@@ -352,6 +359,9 @@ const WebGPUPipelinePack = (function () {
 			window['__godotWebGPUPackPending'] = pending;
 			if (pending === 0) {
 				stats['finished_ms'] = performance.now();
+				if (stats['groups'] && !stats['boot_finished_ms']) {
+					stats['boot_finished_ms'] = stats['finished_ms'];
+				}
 				if (!checked && typeof setTimeout === 'function') {
 					checked = true;
 					setTimeout(checkUse, 10000);
@@ -515,6 +525,9 @@ const WebGPUPipelinePack = (function () {
 				deviceLost = true;
 				if (proof) {
 					proof['expected'] = 0;
+					if (window['__godotWebGPUPackStats'] === stats) {
+						delete window['__godotWebGPUPrepareGroup'];
+					}
 				}
 				prepared.clear();
 				codeIndex.clear();
@@ -632,7 +645,7 @@ const WebGPUPipelinePack = (function () {
 				});
 				return desc;
 			};
-			pack['pipelines'].forEach(function (entry, index) {
+			const prepare = function (entry, index) {
 				// Pipelines drawing to the recording's canvas format are of no
 				// use on a device with another one.
 				const text = JSON.stringify(entry['desc']);
@@ -704,7 +717,52 @@ const WebGPUPipelinePack = (function () {
 					return null;
 				});
 				prepared.set(key, cached);
+				return cached.promise;
+			};
+			// First-bind groups only schedule speculation. A request before its
+			// group (or after a failed compile) still follows ordinary demand.
+			// Keep the complete descriptor and trim indexing for that fallback.
+			const groupReplay = proof && !deviceLost && canvas === header['canvas'] && new URLSearchParams(window.location.search).get('pack_groups') === '1';
+			const groups = new Map();
+			pack['pipelines'].forEach(function (entry, index) {
+				const name = entry['group'];
+				if (!groupReplay || typeof name !== 'string' || !name.length || name.length > 96) {
+					prepare(entry, index);
+					return;
+				}
+				if (!groups.has(name)) {
+					groups.set(name, []);
+				}
+				groups.get(name).push(index);
 			});
+			if (groups.size) {
+				stats['groups'] = groups.size;
+				stats['boot_submitted'] = timings.length;
+				stats['groups_started'] = 0;
+				const batches = new Map();
+				window['__godotWebGPUPrepareGroup'] = function (name) {
+					if (deviceLost || window['__godotWebGPUPackStats'] !== stats) {
+						return Promise.resolve(false);
+					}
+					if (batches.has(name)) {
+						return batches.get(name);
+					}
+					const indices = groups.get(name);
+					if (!indices) {
+						return Promise.resolve(false);
+					}
+					groups.delete(name);
+					stats['groups_started']++;
+					const batch = Promise.all(indices.map(function (index) {
+						return prepare(pack['pipelines'][index], index);
+					})).then(function (results) {
+						return !deviceLost && window['__godotWebGPUPackStats'] === stats && results.every(Boolean);
+					});
+					batches.set(name, batch);
+					report();
+					return batch;
+				};
+			}
 			if (proof && !deviceLost && canvas === header['canvas']) {
 				proof['expected'] = pack['pipelines'].length;
 			}

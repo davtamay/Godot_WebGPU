@@ -920,7 +920,11 @@ const GodotWebGPU = {
 	godot_js_webgpu_use_pipeline_keys: function () {
 		// ?nopipelinekeys ignores the recorded pipeline list
 		// (res://webgpu_pipelines.keys) for A/B of the first-visit curve.
-		return window.location.search.indexOf('nopipelinekeys') >= 0 ? 0 : 1;
+		if (window.location.search.indexOf('nopipelinekeys') >= 0) {
+			return 0;
+		}
+		const owners = window['__godotWebGPUWarmOwners'];
+		return owners && owners.has(Module['preinitializedWebGPUDevice']) && new URLSearchParams(window.location.search).get('pack_standby') === '1' ? 2 : 1;
 	},
 
 	godot_js_webgpu_use_in_pass_msaa_resolve__sig: 'i',

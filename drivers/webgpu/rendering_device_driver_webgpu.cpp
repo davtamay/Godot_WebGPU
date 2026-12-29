@@ -456,8 +456,9 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	if (record_pipelines) {
 		print_line("WebGPU: recording the pipelines this session binds (?recordpipelines); read window.__godotWebGPUPipelineKeys.");
 	}
-	if (godot_js_webgpu_use_pipeline_keys() != 0) {
-		_load_pipeline_keys();
+	const int key_mode = godot_js_webgpu_use_pipeline_keys();
+	if (key_mode != 0) {
+		_load_pipeline_keys(key_mode == 2 && !record_pipelines);
 	}
 	// Held at start-up while the pipelines the engine has created compile,
 	// with or without a recorded list (see wants_frame_hold).
@@ -7512,6 +7513,10 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 		PipelineInfo **own = use_held_fallbacks && pipeline->render_pipeline == nullptr && !pipeline->fallback_released ? pipelines_by_surface.getptr(_pipeline_surface(pipeline)) : nullptr;
 		const bool standby = use_held_fallbacks && pipeline->render_pipeline == nullptr && !pipeline->fallback_released && !fallback_standby_keys.is_empty() && _pipeline_key(pipeline) && fallback_standby_keys.has(pipeline->key);
 		if (own != nullptr || standby) {
+			if (standby && !own && !standby_hint_applied) {
+				standby_hint_applied = true;
+				print_line("WebGPU: held a recorded fallback until first demand.");
+			}
 			pipeline->fallback_standby = own == nullptr;
 			fallbacks_held.push_back(pipeline);
 			fallback_queue.remove_at(0);
@@ -8344,16 +8349,26 @@ static const char *PIPELINE_KEYS_ENGINE = "# engine ";
 // Prefix of the key of a fallback the recording had no use for.
 static const char *PIPELINE_KEYS_STANDBY = "standby:";
 
-void RenderingDeviceDriverWebGPU::_load_pipeline_keys() {
+void RenderingDeviceDriverWebGPU::_load_pipeline_keys(bool p_allow_standby) {
 	WebGPURecordedShaders::clear();
 	// The startup probe initializes a driver before the engine has set up
 	// file access or the project path.
-	if (ProjectSettings::get_singleton() == nullptr || FileAccess::get_create_func(FileAccess::ACCESS_RESOURCES) == nullptr || !FileAccess::exists(PIPELINE_KEYS_PATH)) {
+	if (ProjectSettings::get_singleton() == nullptr || FileAccess::get_create_func(FileAccess::ACCESS_RESOURCES) == nullptr) {
 		return;
 	}
-	const Vector<String> lines = FileAccess::get_file_as_string(PIPELINE_KEYS_PATH).split("\n", false);
+	// A browser pack without a native queue can still carry the recorder's
+	// unused-fallback hints. Never enable any other replay from this sidecar.
+	const bool standby_only = !FileAccess::exists(PIPELINE_KEYS_PATH);
+	if (standby_only && !p_allow_standby) {
+		return;
+	}
+	const char *path = standby_only ? "res://webgpu_pipelines.standby" : PIPELINE_KEYS_PATH;
+	if (standby_only && !FileAccess::exists(path)) {
+		return;
+	}
+	const Vector<String> lines = FileAccess::get_file_as_string(path).split("\n", false);
 	if (lines.is_empty() || (lines[0].strip_edges() != PIPELINE_KEYS_HEADER && lines[0].strip_edges() != PIPELINE_KEYS_HEADER_V1)) {
-		WARN_PRINT(vformat("WebGPU: ignoring %s: it does not start with \"%s\" (written by another engine version?).", PIPELINE_KEYS_PATH, PIPELINE_KEYS_HEADER));
+		WARN_PRINT(vformat("WebGPU: ignoring %s: it does not start with \"%s\" (written by another engine version?).", path, PIPELINE_KEYS_HEADER));
 		return;
 	}
 	// A recording adds to the list it started from, so one play-through that
@@ -8365,6 +8380,9 @@ void RenderingDeviceDriverWebGPU::_load_pipeline_keys() {
 		if (lines[i].begins_with(PIPELINE_KEYS_ENGINE)) {
 			same_build = lines[i].substr(String(PIPELINE_KEYS_ENGINE).length()).strip_edges() == GODOT_VERSION_HASH;
 		}
+	}
+	if (standby_only && (!same_build || String(GODOT_VERSION_HASH).is_empty())) {
+		return;
 	}
 	const bool seed_recording = record_pipelines && same_build && godot_js_webgpu_record_pipelines() != 2;
 	for (int i = 1; i < lines.size(); i++) {
@@ -8383,7 +8401,7 @@ void RenderingDeviceDriverWebGPU::_load_pipeline_keys() {
 			}
 			continue;
 		}
-		if (!_parse_hex64(fields[0], key)) {
+		if (standby_only || !_parse_hex64(fields[0], key)) {
 			continue;
 		}
 		pipeline_replay_keys.insert(key);
