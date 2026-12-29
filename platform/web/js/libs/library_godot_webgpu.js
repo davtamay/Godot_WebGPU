@@ -207,7 +207,7 @@ const GodotWebGPU = {
 		},
 	},
 
-	godot_js_webgpu_device_import__deps: ['$WebGPU', '$GodotWebGPUXR', '$GodotWebGPULoss', '$GodotWebGPUHold', '$GodotWebGPUStream'],
+	godot_js_webgpu_device_import__deps: ['$WebGPU', '$GodotWebGPUXR', '$GodotWebGPULoss', '$GodotWebGPUHold', '$GodotWebGPUStream', '$MainLoop'],
 	godot_js_webgpu_device_import__sig: 'p',
 	godot_js_webgpu_device_import: function () {
 		const device = Module['preinitializedWebGPUDevice'];
@@ -216,6 +216,35 @@ const GodotWebGPU = {
 		}
 		// The page shows its own screen until the download is complete.
 		GodotWebGPUStream.when_complete(GodotWebGPUHold.show);
+		// Route only this module's covered main loop through the verified
+		// scheduler. Never change the global browser RAF function or XR.
+		const owner = window['__godotWebGPUWarmOwners']?.get(device);
+		if (owner?.['watch'] && !window['__godotXRSession']) {
+			const original = MainLoop.requestAnimationFrame;
+			const schedule = function (callback) {
+				const resume = () => original.call(MainLoop, callback);
+				const prime = window['__godotPrimeFrames'];
+				const current = window['__godotWebGPUWarmOwners']?.get(device) === owner;
+				if (current && typeof prime === 'function' && callback === MainLoop.runner && MainLoop.timingValue === 1
+						&& !window['__godotXRSession'] && !(typeof GodotWebXR !== 'undefined' && GodotWebXR.session)) {
+					const run = () => {
+						if (MainLoop.runner === callback && MainLoop.requestAnimationFrame === schedule) {
+							callback();
+						} else {
+							resume();
+						}
+					};
+					if (prime(device, run, resume)) {
+						return;
+					}
+				}
+				if ((!current || (!owner['watch'] && !owner['cover'])) && MainLoop.requestAnimationFrame === schedule) {
+					MainLoop.requestAnimationFrame = original;
+				}
+				return resume();
+			};
+			MainLoop.requestAnimationFrame = schedule;
+		}
 		// These are emdawnwebgpu port internals, not standardized API, and
 		// the device key is already deprecated upstream. When an Emscripten
 		// upgrade renames one, the failure otherwise surfaces as "undefined
@@ -393,12 +422,24 @@ const GodotWebGPU = {
 	godot_js_webgpu_use_first_images__deps: ['$GodotWebGPUStream'],
 	godot_js_webgpu_use_first_images__sig: 'i',
 	godot_js_webgpu_use_first_images: function () {
-		// Not while their files are still arriving: it is asked again then.
-		if (GodotWebGPUStream.waiting || window.location.search.indexOf('nofirstimages') >= 0) {
+		const startup = window['__godotWebGPUStartup'];
+		const device = Module['preinitializedWebGPUDevice'];
+		const live = startup?.['fallbackDevices']?.has(device) && !window['__godotXRSession']
+				&& !(typeof GodotWebXR !== 'undefined' && GodotWebXR.session);
+		const wide = live && startup['desktopQueue'] === true && !document.hidden;
+		const state = GodotWebGPUStream.state;
+		// The worker may have verified every part while the main thread
+		// is busy. The ordinary fallback never writes this completion word.
+		const count = window['__godotReadyPlan']?.['parts'];
+		const verified = wide && state?.length === 3 && count > 0
+				&& Atomics.load(state, 2) === count && Atomics.load(state, 1) === 1;
+		if ((GodotWebGPUStream.waiting && !verified) || window.location.search.indexOf('nofirstimages') >= 0) {
 			return 0;
 		}
-		const live = window['__godotWebGPUStartup']?.['fallbackDevices'];
-		return live && live.has(Module['preinitializedWebGPUDevice']) && !(typeof GodotWebXR !== 'undefined' && GodotWebXR.session) ? 2 : 1;
+		if (GodotWebGPUStream.waiting && verified && startup['firstOrder']) {
+			startup['firstOrder']['ahead'] = true;
+		}
+		return wide ? 3 : (live ? 2 : 1);
 	},
 
 	// See js/engine/first_images.js.
@@ -614,13 +655,16 @@ const GodotWebGPU = {
 				hold.clean_frames = 0;
 			}
 			hold.last_frame = time;
-			if (hold.pending(time) > 0) {
+			const device = Module['preinitializedWebGPUDevice'];
+			const watch = window['__godotWebGPUWarmOwners']?.get(device)?.['watch'];
+			if (hold.pending(time) > 0 && !watch?.['permit'](hold, device, GodotWebGPUStream.waiting)) {
 				hold.clean_frames = 0;
 				return;
 			}
 			hold.clean_frames++;
 			hold.one_time++;
 			if (hold.clean_frames >= hold.SMOOTH_FRAMES || (Math.min(hold.clean_frames, hold.one_time) > hold.FLIGHT_FRAMES && !hold.long)) {
+				watch?.['close']();
 				hold.clean_reveal = true;
 				hold.finish();
 			}
@@ -800,7 +844,14 @@ const GodotWebGPU = {
 	godot_js_webgpu_loading_shown__sig: 'i',
 	godot_js_webgpu_loading_shown: function () {
 		// The start-up loading screen is still up (GodotWebGPUHold).
-		return GodotWebGPUHold.timer || GodotWebGPUStream.waiting ? 1 : 0;
+		if (!GodotWebGPUHold.timer && !GodotWebGPUStream.waiting) {
+			return 0;
+		}
+		if (GodotWebGPUHold.timer && !GodotWebGPUStream.waiting && typeof window !== 'undefined'
+				&& window['__godotPrimeFrames']?.['warmBudget']?.()) {
+			return 2;
+		}
+		return 1;
 	},
 
 	godot_js_webgpu_report_compiles_pending__deps: ['$GodotWebGPUHold'],
@@ -811,6 +862,8 @@ const GodotWebGPU = {
 		window['__godotWebGPUCompilesPending'] = pipelines + lateShaders;
 		// What waits for such a shader is left out of the picture, so the
 		// loading screen does not stay for it.
+		const owner = window['__godotWebGPUWarmOwners']?.get(Module['preinitializedWebGPUDevice']);
+		owner?.['watch']?.['event'](pipelines, lateShaders);
 		GodotWebGPUHold.compiles = Math.max(0, pipelines);
 	},
 

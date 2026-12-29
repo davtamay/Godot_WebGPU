@@ -29,6 +29,11 @@ const Engine = (function () {
 	function Engine(initConfig) { // eslint-disable-line no-shadow
 		this.config = new InternalConfig(initConfig);
 		this.rtenv = null;
+		// Start on construction so WASM fetch, feature detection and the
+		// application's own loading UI can overlap device acquisition.
+		if (this.config.webgpuPrepareDevice && canPrepareDevice(this.config)) {
+			prepareDevice(this);
+		}
 	}
 
 	/**
@@ -78,6 +83,111 @@ const Engine = (function () {
 	const PIPELINE_PACK_WAIT_MS = 300;
 
 	// Resolves to the WebGPU device the engine will use, or nothing (WebGL).
+	function usePackParts(config, query) {
+		const mode = query.get('pack_parts');
+		return config.experimentalWebGPU && !config.requiresWebXR && (mode === '1' || (mode === null && config.webgpuStreamParts));
+	}
+
+	function canPrepareDevice(config) {
+		return config.experimentalWebGPU && !config.requiresWebXR && typeof window !== 'undefined'
+			&& typeof navigator !== 'undefined' && navigator['gpu'] && !window['__godotXRSession']
+			&& !document.hidden && !new URLSearchParams(window.location.search).has('recordpipelines');
+	}
+
+	// A device belongs to one Engine instance. Expiring an unused request
+	// also retires a late resolution. A changed XR mode always requests anew.
+	const preparedDevices = new WeakMap();
+	function prepareDevice(engine) {
+		const pending = initWebGPUDevice(engine.config);
+		preparedDevices.set(engine, pending);
+		setTimeout(function () {
+			if (preparedDevices.get(engine) === pending) {
+				preparedDevices.delete(engine);
+				pending.then((device) => device?.destroy());
+			}
+		}, 3000);
+	}
+
+	function takeDevice(engine) {
+		const pending = preparedDevices.get(engine);
+		if (pending) {
+			preparedDevices.delete(engine);
+			if (engine.config.webgpuPrepareDevice && canPrepareDevice(engine.config)) {
+				return pending.then((device) => device || initWebGPUDevice(engine.config));
+			}
+			pending.then((device) => device?.destroy());
+		}
+		return initWebGPUDevice(engine.config);
+	}
+
+	// Extra startup images are prioritization hints only. The normal PCK verifier
+	// and CTEX loader own all data and still decide whether a worker result is usable.
+	function orderRecordedImages(env, device, startup, config, query, plan) {
+		if (!startup || !plan || !config.experimentalWebGPU || config.requiresWebXR || !device.lost ||
+			!env.crypto?.subtle || env.__godotXRSession || startup.recordImages || startup.fallbackDevices ||
+			query.has('nofirstimages') || query.has('recordpipelines') || query.get('boot_fast') === '1' ||
+			!usePackParts(config, query) || query.get('parallel_images') !== '1' || query.get('first_order') !== '1' ||
+			typeof plan.data !== 'string' || plan.data.length > 32768 || !Array.isArray(startup.imageHints)) return;
+		const paths = startup.imageHints,
+			parts = config.mainPackParts,
+			text = plan.data,
+			code = plan.sha;
+		if (!Array.isArray(parts) || parts.length < 1 || parts.length > 256) return;
+		let active = true,
+			applied = null;
+		const restore = () => {
+			active = false;
+			if (applied && startup.imageHints === applied) {
+				startup.imageHints = paths;
+				startup.fallbackDevices?.delete(device)
+			}
+			env.removeEventListener('pagehide', restore);
+		};
+		env.addEventListener('pagehide', restore, {
+			once: true
+		});
+		device.lost.then(restore, restore);
+		return env.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(bytes => {
+			if (Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('') !== code) return;
+			const v = JSON.parse(text);
+			if (v.v !== 1 || v.length !== config.fileSizes[v.file] || config.mainPackScene !== v.length ||
+				!Array.isArray(v.parts) || parts.length !== v.parts.length || v.parts.length !== Math.ceil(v.length / 8388608) ||
+				!v.parts.every((h, i) => typeof h === 'string' && /^[0-9a-f]{64}$/.test(h) && h === parts[i]) ||
+				!Array.isArray(v.prefix) || !v.prefix.length || v.prefix.length > 32 || new Set(v.prefix).size !== v.prefix.length ||
+				!v.prefix.every(p => typeof p === 'string' && p.length <= 255 && /^res:\/\/\.godot\/imported\/[A-Za-z0-9_. -]+\.ctex$/.test(
+					p) && !p.includes('..') && !paths.includes(p))) return;
+			const next = v.prefix.concat(paths);
+			if (next.length > 128 || next.join('\n').length >= 16383 || !active || env.__godotXRSession ||
+				env.__godotWebGPUStartup !== startup || startup.imageHints !== paths || startup.fallbackDevices ||
+				config.mainPackParts !== parts || plan !== env.__godotImageOrder || plan.sha !== code || plan.data !== text) return;
+			applied = next;
+			startup.imageHints = next;
+			startup.firstOrder = {
+				prefix: v.prefix.length,
+				hints: next.length
+			};
+			if (!device.features || device.features.has('texture-compression-etc2') || !Array.isArray(v.fallback) ||
+				!v.fallback.length || v.fallback.length > 64 || new Set(v.fallback).size !== v.fallback.length ||
+				!v.fallback.every(p => typeof p === 'string' && p.length <= 255 &&
+					/^res:\/\/\.godot\/imported\/[A-Za-z0-9_. -]+\.etc2\.ctex$/.test(p) && !p.includes('..') && !next.includes(p))) return;
+			const all = next.concat(v.fallback);
+			if (all.length > 128 || all.join('\n').length >= 16383) return;
+			const owners = new WeakSet([device]);
+			device.lost.then(() => owners.delete(device));
+			startup.fallbackDevices = owners;
+			startup.imageHints = applied = all;
+			startup.firstOrder.extra = v.fallback.length;
+			const info = device.adapterInfo;
+			startup.desktopQueue = !!(query.get('desktop_queue') === '1' && query.get('verified_frame') === '1' && env.__godotReadyPlan
+				?.parts === parts.length &&
+				info && !info.isFallbackAdapter && env.__godotReadyPlan?.profile?.arch === info.architecture &&
+				!!info.architecture && env.__godotReadyPlan.blocks?.every((v, i) => v === parts[i]) &&
+				navigator.hardwareConcurrency >= 12 && navigator.deviceMemory >= 8 &&
+				device.limits.maxBufferSize >= 268435456 && env.crossOriginIsolated);
+			startup.firstOrder.wide = startup.desktopQueue;
+		}).catch(() => {});
+	}
+
 	function initWebGPUDevice(config) {
 		if (!config.experimentalWebGPU || !navigator['gpu']) {
 			if (config.experimentalWebGPU) {
@@ -274,7 +384,16 @@ const Engine = (function () {
 				// The device is requested now rather than once the engine has
 				// downloaded, so a pipeline pack compiles during the download
 				// (see WebGPUPipelinePack).
-				const devicePromise = initWebGPUDevice(this.config).then(function (device) {
+				const options = new URLSearchParams(window.location.search);
+				const url = me.config.pipelinePack;
+				const plan = window['__webgpuFirstRender'];
+				let aheadPack = null;
+				if (url && plan && canPrepareDevice(me.config) && options.get('verified_frame') === '1'
+						&& options.get('ready_overlap') === '1' && options.get('desktop_queue') === '1'
+						&& options.get('pack_focus') === '1' && !options.has('notrim')) {
+					aheadPack = WebGPUPipelinePack['readBoot'](preloader.fetchFile(url), plan);
+				}
+				const devicePromise = takeDevice(this).then(function (device) {
 					WebGPUStartup['mark']('device_ready');
 					if (!device && me.config.experimentalWebGPU && navigator['gpu'] && !Features.isWebGLAvailable(2)) {
 						// The page leaves this check to the fallback (see
@@ -301,7 +420,7 @@ const Engine = (function () {
 								startup['clusterDevices'] = owners;
 								device['lost'].then(function () { owners.delete(device); });
 							}
-							if (!recording && search.get('first_upload') === '1' && device['lost']) {
+							if (!recording && (search.get('first_upload') === '1' || (!search.has('first_upload') && me.config.webgpuInitialUpload)) && device['lost']) {
 								const live = new WeakSet([device]);
 								startup['uploadDevices'] = live;
 								device['lost'].then(function () { live.delete(device); });
@@ -309,6 +428,7 @@ const Engine = (function () {
 							startup['recordImages'] = recording && search.get('record_images') === '1';
 							if (!recording && search.get('parallel_images') === '1') {
 								startup['imageHints'] = me.config.firstImageHints;
+								orderRecordedImages(window, device, startup, me.config, search, window['__godotImageOrder']);
 								// The exporter records verified dependency paths in demand order.
 								const extra = window['__fallbackPaths'];
 								if (search.get('boot_fast') === '1' && device['lost'] && device.features &&
@@ -328,7 +448,7 @@ const Engine = (function () {
 						if (me.config.pipelinePack && (!recording || preparing)) {
 							WebGPUPipelinePack['compile'](device, me.config.pipelinePack, me.config.compression, function (url) {
 								return preloader.fetchFile(url);
-							}, !me.config.requiresWebXR && !recording && search.get('pack_focus') === '1');
+							}, !me.config.requiresWebXR && !recording && search.get('pack_focus') === '1', url === me.config.pipelinePack ? aheadPack : null);
 						}
 					}
 					return device;
@@ -425,7 +545,7 @@ const Engine = (function () {
 			 */
 			preloadMainPack: function (pack) {
 				preloader.setCompression(this.config.compression);
-				const enable = this.config.experimentalWebGPU && !this.config.requiresWebXR && new URLSearchParams(window.location.search).get('pack_parts') === '1';
+				const enable = usePackParts(this.config, new URLSearchParams(window.location.search));
 				return preloader.preloadStreamed(pack, pack, this.config.fileSizes[pack], this.config.mainPackStart, this.config.mainPackScene, enable ? this.config.mainPackParts : null);
 			},
 
@@ -455,6 +575,12 @@ const Engine = (function () {
 					return WebFirstImages.ready();
 				}).then(function () {
 					return WebGPUPipelinePack['ready'](PIPELINE_PACK_WAIT_MS);
+				}).then(function () {
+					const startup = window['__godotWebGPUStartup'];
+					if (startup?.desktopQueue && me.config.experimentalWebGPU && !me.config.requiresWebXR) {
+						return WebGPUPipelinePack['waitForInitial']();
+					}
+					return undefined;
 				}).then(function () {
 					if (!me.rtenv) {
 						return Promise.reject(new Error('The engine must be initialized before it can be started'));
@@ -661,6 +787,15 @@ const Engine = (function () {
 	// Closure compiler exported static methods.
 	SafeEngine['load'] = Engine.load;
 	SafeEngine['unload'] = Engine.unload;
+	SafeEngine['verifyWebGPUZone'] = function (bytes, size, digest, signal) {
+		return WebGPUZone.verify(bytes, size, digest, signal);
+	};
+	SafeEngine['prepareWebGPUGroup'] = function (name, signal) {
+		return window['__godotWebGPUPrepareGroup']?.(name, signal) || Promise.resolve(false);
+	};
+	SafeEngine['updateWebGPUApproach'] = function (name, metres, verified, generation) {
+		window['__godotWebGPUApproach']?.(name, metres, verified, generation);
+	};
 
 	// Feature-detection utilities.
 	SafeEngine['isWebGLAvailable'] = Features.isWebGLAvailable;

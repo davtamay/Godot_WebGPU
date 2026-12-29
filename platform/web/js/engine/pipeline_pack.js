@@ -25,6 +25,553 @@
  * and which stages of which pipeline they replace.
  */
 const WebGPUPipelinePack = (function () {
+	// Optional covered-start verifier. Instantiate only for a single immutable startup
+	// pose with its own opaque application cover. No adjustments to ordinary holds.
+	// Do not keep the verification closure alive through GPUDevice.lost.
+	function lossRelay(slot) {
+		return () => slot.fn?.()
+	}
+	// Only the engine's own main loop may ask for a covered render iteration.
+	// The application's immutable scene contract supplies an active opaque cover
+	// and frozen simulation. Return to display scheduling before live interaction.
+	// Never patch window.requestAnimationFrame or change the application's clock.
+	function primeCoveredFrames(host, gpu, owner, scene, plan) {
+		const startup = host.__godotWebGPUStartup;
+		if (!scene || scene.device !== gpu || !startup || !gpu.lost || !gpu.queue?.onSubmittedWorkDone ||
+			host.__godotPrimeFrames || host.__godotXRSession || host.document.hidden || !scene.current()) return;
+		const stats = {
+			runs: 0,
+			begin: performance.now(),
+			reason: '',
+			generation: scene.generation
+		};
+		if (startup.primeFrames) startup.primeFrames.next = stats;
+		else startup.primeFrames = stats;
+		const relay = {
+			fn: null
+		};
+		let busy = false,
+			stopped = false;
+
+		function stop(reason) {
+			if (stopped) return;
+			stopped = true;
+			relay.fn = null;
+			stats.reason = reason;
+			stats.end = performance.now();
+			if (host.__godotPrimeFrames === pump) delete host.__godotPrimeFrames;
+			host.removeEventListener('pagehide', exit);
+			host.document.removeEventListener('visibilitychange', exit);
+			gpu.removeEventListener('uncapturederror', exit);
+		}
+		const exit = () => stop('interrupted');
+
+		function current(device) {
+			try {
+				return !stopped && device === gpu && host.__godotPrimeFrames === pump &&
+					host.__godotWebGPUWarmOwners?.get(device) === owner && host.__godotReadyPlan === plan &&
+					host.__godotWebGPUStartup === startup && owner.stats === host.__godotWebGPUPackStats &&
+					!host.__godotXRSession && !host.document.hidden && !owner.stats.failed && !owner.stats.trim_failed &&
+					stats.runs < (scene.generation === 1 ? 96 : 64) && performance.now() - stats.begin < 1500 && scene.current();
+			} catch {
+				return false
+			}
+		}
+
+		function pump(device, run, resume) {
+			if (!current(device) || busy) {
+				stop('inactive');
+				return false;
+			}
+			busy = true;
+			let settled = false;
+			const done = (ok) => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
+				busy = false;
+				if (!ok || !current(device)) {
+					stop(ok ? 'inactive' : 'fence');
+					resume();
+					return;
+				}
+				stats.runs++;
+				run();
+			};
+			const timer = setTimeout(() => done(false), 200);
+			try {
+				// Limit the GPU backlog even if the JavaScript scheduler runs faster
+				// than the renderer. The application's final fence is independent.
+				const ready = (stats.runs + 1) % 3 === 0 ? device.queue.onSubmittedWorkDone() : Promise.resolve();
+				const start = performance.now();
+				const begin = async () => {
+					if (scene.generation !== 1 || stats.runs !== 0) return;
+					const records = host.__godotWebGPUPipelineTimings;
+					if (!Array.isArray(records)) return;
+					const pending = records.filter(r => r.index >= 0 && r.index < plan.requests && !r.end_ms);
+					while (pending.some(r => !r.end_ms) && current(device) && performance.now() - start < 152) await new Promise(resolve =>
+						setTimeout(resolve, 2));
+					stats.drain = performance.now() - start;
+				};
+				Promise.all([ready, begin()]).then(() => {
+					if (typeof host.scheduler?.postTask === 'function') {
+						host.scheduler.postTask(() => done(true), {
+							priority: 'user-visible'
+						}).catch(() => done(false));
+					} else setTimeout(() => done(true), 0);
+				}, () => done(false));
+			} catch {
+				done(false)
+			}
+			return true;
+		}
+		// The device driver may borrow slots only while this exact cover owns
+		// the device. On interruption or an ordinary release it gets the default.
+		if (scene.generation === 1 && startup.desktopQueue === true) {
+			pump.warmBudget = () => {
+				if (!current(gpu) || !owner.watch || owner.stats.overlap_status !== 'verified' ||
+					!startup.marks?.main_pack_complete || owner.expected !== plan.expected) return false;
+				stats.widePumps = (stats.widePumps || 0) + 1;
+				return true;
+			};
+		}
+		host.__godotPrimeFrames = pump;
+		host.addEventListener('pagehide', exit, {
+			once: true
+		});
+		host.document.addEventListener('visibilitychange', exit);
+		gpu.addEventListener('uncapturederror', exit);
+		relay.fn = exit;
+		const notify = lossRelay(relay);
+		gpu.lost.then(notify, notify);
+	}
+
+	function coveredFrame(env, d, owner, plan) {
+		const now = () => performance.now(),
+			s = owner.stats,
+			startup = env.__godotWebGPUStartup;
+		const info = env.__firstFrameStats = {
+			state: 'collecting',
+			requests: 0,
+			passes: 0,
+			settled: 0,
+			submitted: 0,
+			post: [],
+			started: now()
+		};
+		const undo = [],
+			q = d.queue;
+		const slot = {},
+			targets = new Set();
+		Object.assign(info, {
+			allocations: 0,
+			releases: 0,
+			detached: false
+		});
+		let deadline = null;
+		let scene = null,
+			h = null,
+			view = null,
+			cmds = 0,
+			active = true,
+			locked = false,
+			ended = false;
+		let draw = 0,
+			sign = 0,
+			lastDraw = 0,
+			certified = false,
+			limit = 0;
+		let origin = 0,
+			frames = 0,
+			busy = false;
+		const keys = [],
+			views = new WeakSet(),
+			tickets = new WeakMap();
+		let stage = null,
+			total = 0;
+		const hash = async data => Array.from(new Uint8Array(await env.crypto.subtle.digest('SHA-256', data)), i => i.toString(16).padStart(2, '0'))
+			.join('');
+		const stamp = () => ({
+			at: now(),
+			submit: cmds,
+			draw,
+			frames
+		});
+		const same = () => env.__godotWebGPUWarmOwners?.get(d) === owner && owner.watch === api && env.__godotReadyPlan === plan && owner.stats ===
+			s && s === env.__godotWebGPUPackStats &&
+			env.__godotWebGPUStartup === startup && env.__firstFrameStats === info && !env.__godotXRSession && !env.document.hidden;
+		const pristine = () => same() && scene && scene.current() && scene.device === d && targets.has(plan.profile.color) && targets.has(plan
+				.profile.depth) && scene.generation === info.generation && scene.sample() === plan.sample &&
+			h && h.shown_at === origin && !h.seen_hold && !h.hold && !h.long && !s.failed && !s.trim_failed &&
+			owner.expected === plan.expected && s.overlap_status === 'verified' && s.overlap_done === plan.late.length &&
+			s.compiled === plan.expected + plan.late.length && s.reused >= plan.requests &&
+			owner.requested === plan.requests && startup.marks?.main_pack_complete > 0 &&
+			startup.downloads?.some(v => v.file === plan.file && v.verified_parts === plan.parts);
+		const idle = () => !busy && !env.__godotWebGPUWarmPending && !h.compiles && !env.__godotWebGPUHoldPending && env
+			.__godotWebGPUCompilesPending === 0 && env.__godotWebGPUPackPending === 0;
+
+		function detach() {
+			while (undo.length) {
+				try {
+					undo.pop()()
+				} catch {}
+			}
+			keys.length = 0;
+			view = null;
+		}
+
+		function dispose() {
+			if (stage) {
+				const b = stage;
+				stage = null;
+				try {
+					if (b.mapState === 'mapped') b.unmap()
+				} catch {}
+				try {
+					b.destroy();
+					info.releases++
+				} catch {
+					info.releaseError = true
+				}
+			}
+		}
+
+		function finish(reason) {
+			if (!active) return;
+			active = false;
+			slot.fn = null;
+			clearTimeout(deadline);
+			scene = null;
+			h = null;
+			info.detached = true;
+			info.end = stamp();
+			info.state = reason;
+			detach();
+			dispose();
+			if (owner.watch === api) delete owner.watch;
+			if (reason === 'ordinary' && info.reason !== 'lost or interrupted') owner.prefetchMore?.();
+			if (reason === 'verified-visible') {
+				owner.cover = next => {
+					if (!next || !Number.isSafeInteger(next.generation) || next.generation <= info.generation ||
+						next.device !== d || env.__godotReadyPlan !== plan || owner.stats !== s || owner.watch ||
+						env.__godotWebGPUWarmOwners?.get(d) !== owner || typeof next.current !== 'function') return;
+					primeCoveredFrames(env, d, owner, next, plan);
+				};
+			}
+			d.removeEventListener('uncapturederror', fault);
+			env.removeEventListener('pagehide', fault);
+			env.document.removeEventListener('visibilitychange', fault);
+		}
+
+		function abort(reason) {
+			if (!active) return;
+			info.reason = reason;
+			if (ended || certified) info.restoreUntil = limit;
+			finish('ordinary');
+		}
+		const fault = () => abort('lost or interrupted');
+
+		function install(o, k, call) {
+			const prev = o[k],
+				own = Object.hasOwn(o, k);
+			if (typeof prev !== 'function') throw Error(k);
+			const f = function(...args) {
+				const v = prev.apply(this, args);
+				if (active) try {
+					call(v, args)
+				} catch {
+					abort('unsupported ' + k)
+				}
+				return v;
+			};
+			o[k] = f;
+			if (o[k] !== f) throw Error(k);
+			undo.push(() => {
+				if (o[k] === f) {
+					if (own) o[k] = prev;
+					else delete o[k]
+				}
+			});
+		}
+
+		function request(kind, entry, make) {
+			if (!active) return;
+			try {
+				if (!same()) return abort('owner');
+				const index = entry?.timing?.index;
+				if (ended) {
+					if (kind !== 'render' || !entry?.pipeline || index !== plan.late[info.post.length]) return abort('unexpected late request');
+					info.post.push(index);
+					return;
+				}
+				if (locked || info.requests >= plan.lookups) return abort('changed demand');
+				const key = kind + ':' + make();
+				total += key.length;
+				if (total > 8388608) return abort('signature budget');
+				keys.push(key);
+				info.requests++;
+			} catch {
+				abort('unrecognized demand')
+			}
+		}
+
+		function event(pipelines, shaders) {
+			if (!active) return;
+			if (shaders > 0 || pipelines > 0) {
+				info.lastPending = now();
+				sign = 0;
+				if (shaders || locked && !ended) return abort('late compile');
+				if (ended && (pipelines !== 1 || info.post.length >= plan.late.length || busy)) return abort('unexpected pending');
+				busy = true;
+			} else busy = false;
+		}
+
+		function guard() {
+			return active && pristine() && idle() && h.timer && !ended && now() < limit && h.shown_at > 0;
+		}
+		async function verify() {
+			if (!guard()) return abort('before fence');
+			const bytes = 4 * view.width * view.height;
+			const b = stage = d.createBuffer({
+				size: bytes,
+				usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST
+			});
+			info.allocations++;
+			const e = d.createCommandEncoder();
+			e.copyTextureToBuffer({
+				texture: view
+			}, {
+				buffer: b,
+				bytesPerRow: 4 * view.width
+			}, [view.width, view.height]);
+			q.submit([e.finish()]);
+			info.bytes = bytes;
+			info.fence = stamp();
+			const done = q.onSubmittedWorkDone();
+			const digest = hash(new TextEncoder().encode(JSON.stringify(keys.sort()))).catch(() => null);
+			keys.length = 0;
+			await done;
+			if (!guard()) return abort('fence invalid');
+			info.completed = stamp();
+			await b.mapAsync(GPUMapMode.READ);
+			if (!guard()) return abort('mapping invalid');
+			const pixels = await hash(b.getMappedRange());
+			dispose();
+			info.signature = await digest;
+			info.pixels = pixels;
+			if (!guard()) return abort('stale result');
+			if (!info.signature || info.releaseError) return abort('digest or release failure');
+			if (info.signature !== plan.signature || pixels !== plan.pixels) return abort('evidence mismatch');
+			info.verified = stamp();
+			info.attachments = [...targets];
+			info.originalDemand = owner.requested;
+			certified = true;
+			info.state = 'verified';
+		}
+
+		function permit(hold, device, waiting) {
+			if (!active) return false;
+			try {
+				if (device !== d || !same() || hold.seen_hold || hold.hold || !hold.timer || hold.long || waiting) {
+					info.decline = {
+						other: device !== d || !same(),
+						seen: hold.seen_hold,
+						hold: hold.hold,
+						timer: !!hold.timer,
+						long: hold.long,
+						waiting
+					};
+					abort('identity or hold');
+					return false;
+				}
+				if (!h) {
+					h = hold;
+					origin = h.shown_at;
+					limit = origin + h.FIRST_HOLD_MS;
+					clearTimeout(deadline);
+					deadline = setTimeout(() => abort('ordinary deadline'), Math.max(0, limit - now()));
+					deadline.unref?.();
+				}
+				if (hold !== h || h.shown_at !== origin || now() >= limit) {
+					abort('ordinary deadline');
+					return false
+				}
+				frames++;
+				if (!guard()) {
+					sign = 0;
+					if (locked) abort('pending after evidence');
+					return false;
+				}
+				if (draw === lastDraw) {
+					if (locked) abort('missing draw');
+					sign = 0;
+					return false
+				}
+				lastDraw = draw;
+				if (certified) {
+					info.settled++;
+					return true
+				}
+				if (!locked && keys.length === plan.lookups && ++sign > h.FLIGHT_FRAMES) {
+					locked = true;
+					info.candidate = stamp();
+					verify().catch(() => abort('readback or fence failure')).finally(dispose);
+				}
+			} catch {
+				abort('verification exception')
+			}
+			return false;
+		}
+
+		function close() {
+			if (!active) return;
+			try {
+				if (!certified || !guard() || info.settled <= h.FLIGHT_FRAMES || h.clean_frames <= h.FLIGHT_FRAMES) {
+					abort('ordinary finish');
+					return
+				}
+			} catch {
+				return abort('stale finish')
+			}
+			info.state = 'covered';
+			info.accepted = stamp();
+			ended = true;
+		}
+
+		function veto() {
+			try {
+				if (active && ended) {
+					if (!pristine() || env.__godotWebGPUWarmPending) abort('stale release');
+					else if (!idle() || busy || info.post.length !== plan.late.length || s.overlap_hits !== plan.late.length) {
+						if (now() < limit) return true;
+						abort('late demand incomplete');
+					}
+				}
+				return !!info.restoreUntil && now() < info.restoreUntil;
+			} catch {
+				abort('stale application');
+				return now() < limit
+			}
+		}
+
+		function attach(token) {
+			if (!active) return;
+			try {
+				if (scene || !token || token.device !== d || !Number.isSafeInteger(token.generation) || token.generation <= 0 || !token.current())
+					return abort('scene generation');
+			} catch {
+				return abort('unsupported scene')
+			}
+			scene = token;
+			info.generation = token.generation;
+			primeCoveredFrames(env, d, owner, scene, plan);
+		}
+		const api = {
+			request,
+			event,
+			permit,
+			close,
+			veto,
+			attach,
+			abort,
+			visible() {
+				if (ended && active && !veto()) finish('verified-visible');
+				else abort('ordinary visible')
+			}
+		};
+		owner.watch = api;
+		try {
+			if (!Array.isArray(plan.late) || !plan.late.every((value, i) => value === -4096 - i) ||
+				!Number.isSafeInteger(plan.requests) || plan.requests < 1 || plan.requests > plan.lookups ||
+				!Number.isSafeInteger(plan.expected) || plan.expected < plan.requests ||
+				!same() || !q || !d.lost || plan.format !== 'rgba8unorm' || !plan.profile || plan.profile.samples !== 4 ||
+				typeof plan.profile.color !== 'string' || typeof plan.profile.depth !== 'string' || !Object.isFrozen(plan) ||
+				!Object.isFrozen(plan.blocks) || !Object.isFrozen(plan.late) || !Object.isFrozen(plan.profile) ||
+				((!Array.isArray(plan.blocks) || plan.blocks.length !== plan.parts ||
+					![plan.signature, plan.pixels, plan.pack, ...plan.blocks].every(v => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)))) ||
+				!Number.isInteger(plan.lookups) || plan.lookups < 1 || plan.lookups > 192 || !plan.late.length ||
+				!Number.isSafeInteger(plan.width) || !Number.isSafeInteger(plan.height) || plan.width < 64 || plan.width % 64 || plan.height < 1 ||
+				plan.width * plan.height > 2097152 || !env.crypto?.subtle || !env.isSecureContext || !env.crossOriginIsolated) throw Error(
+				'unsupported');
+			slot.fn = fault;
+			const notify = lossRelay(slot);
+			d.lost.then(notify, notify);
+			deadline = setTimeout(() => abort('unobserved startup'), 60000);
+			deadline.unref?.();
+			d.addEventListener('uncapturederror', fault);
+			env.addEventListener('pagehide', fault);
+			env.document.addEventListener('visibilitychange', fault);
+			install(d, 'createTexture', t => {
+				if (t.width === plan.width && t.height === plan.height && t.sampleCount === plan.profile.samples && (t.usage & 16) &&
+					(t.format === plan.profile.color || t.format === plan.profile.depth)) targets.add(t.format);
+				if (t.width !== plan.width || t.height !== plan.height || t.format !== plan.format || !(t.usage & 1) || !(t.usage & 16) || t
+					.sampleCount !== 1 || t.depthOrArrayLayers !== 1) return;
+				if (view) return abort('ambiguous target');
+				view = t;
+				install(t, 'createView', v => views.add(v));
+				install(t, 'destroy', () => abort('retired target'));
+			});
+			install(d, 'createCommandEncoder', enc => {
+				if (!scene || ended) return;
+				const work = {
+					token: scene,
+					draw: false,
+					issued: false
+				};
+				// Short-lived encoder objects belong only to this verification interval.
+				const begin = enc.beginRenderPass,
+					done = enc.finish;
+				enc.beginRenderPass = function(...args) {
+					const p = begin.apply(this, args);
+					try {
+						if (active && args[0]?.colorAttachments?.some(x => views.has(x?.view))) {
+							info.passes++;
+							let wrote = false;
+							for (const k of ['draw', 'drawIndexed', 'executeBundles']) {
+								const f = p[k];
+								p[k] = function(...a) {
+									const r = f.apply(this, a);
+									if (k === 'executeBundles' ? a[0]?.length : a[0] && (a[1] ?? 1)) wrote = true;
+									return r
+								};
+							}
+							const end = p.end;
+							p.end = function(...a) {
+								const r = end.apply(this, a);
+								if (wrote) work.draw = true;
+								return r
+							};
+						}
+					} catch {
+						abort('unsupported pass')
+					}
+					return p;
+				};
+				enc.finish = function(...args) {
+					const cb = done.apply(this, args);
+					if (work.draw) tickets.set(cb, work);
+					return cb
+				};
+			});
+			install(q, 'submit', (_, args) => {
+				cmds++;
+				if (!scene) return;
+				for (const command of args[0]) {
+					const w = tickets.get(command);
+					if (w && w.token === scene && !w.issued) {
+						draw++;
+						w.issued = true;
+						info.submitted++;
+						tickets.delete(command)
+					}
+				}
+			});
+		} catch {
+			abort('unsupported')
+		}
+		return api;
+	}
+
 	// Features that change which shaders, formats or layouts the engine
 	// uses: a pack recorded with a different set would only compile
 	// pipelines nobody asks for. (Features that change only a few pipeline
@@ -313,7 +860,784 @@ const WebGPUPipelinePack = (function () {
 	// requests reuse the prepared objects (see the file comment).
 	// `download`, when given, returns the pack's bytes (the engine passes its
 	// own loader, which survives a bad connection); otherwise one fetch.
-	function compile(device, url, compression, download, trackDemand) {
+	// Additional created-but-unbound compute descriptors. Opt-in only. Never
+	// update pack coverage, trimming, frame ranks, hold or readiness rules.
+	function extrasAllowed(query, tracking, plan) {
+		return !!(tracking && plan && query.get('early_compute') === '1' &&
+			!query.has('recordpipelines') && !query.has('notrim') &&
+			query.get('pack_focus') === '1' && query.get('pack_groups') === '1');
+	}
+	async function checkExtras(text, plan, subtle) {
+		if (!plan || typeof text !== 'string' || typeof plan.data !== 'string' ||
+			plan.data.length > 2 * 1024 * 1024 || text.length > 32 * 1024 * 1024 || !subtle) return null;
+		try {
+			const bytes = new TextEncoder();
+			const sha = async s => Array.from(new Uint8Array(await subtle.digest('SHA-256', bytes.encode(s))),
+				x => x.toString(16).padStart(2, '0')).join('');
+			const snapshot = plan.data;
+			const valid = await Promise.all([sha(text), sha(snapshot)]);
+			if (valid[0] !== plan.pack || valid[1] !== plan.sha) return null;
+			return JSON.parse(snapshot);
+		} catch (_) {
+			return null;
+		}
+	}
+
+	function extraRows(pack, info, header) {
+		if (!info || info.v !== 1 || info.engine !== header.engine || info.canvas !== header.canvas ||
+			JSON.stringify(info.features) !== JSON.stringify(header.features)) return null;
+		const {
+			modules,
+			bgls,
+			pls,
+			rows
+		} = info;
+		const list = (a, n) => Array.isArray(a) && a.length > 0 && a.length <= n;
+		const idx = (a, i) => Number.isSafeInteger(i) && i >= 0 && i < a.length;
+		if (!list(rows, 48) || !list(modules, 48) || !list(pls, 48) || !list(bgls, 128) ||
+			!modules.every(v => typeof v === 'string' && v.length > 0 && v.length <= 131072 && !pack.modules.includes(v)) ||
+			new Set(modules).size !== modules.length ||
+			!bgls.every(v => Array.isArray(v) && v.length <= 128) ||
+			!pls.every(v => list(v, 8) && v.every(x => idx(bgls, x)))) return null;
+		const ready = [];
+		for (const row of rows) {
+			const c = row?.desc?.compute,
+				l = row?.desc?.layout;
+			if (row?.kind !== 'compute' || !c || !l || Object.keys(row.desc).length !== 2 ||
+				!idx(pls, l.p) || !idx(modules, c.module?.m) || Object.keys(l).length !== 1 ||
+				typeof c.entryPoint !== 'string' || !c.entryPoint || !Object.keys(c).every(k => k === 'entryPoint' || k === 'module')) return null;
+			ready.push({
+				kind: 'compute',
+				desc: {
+					layout: {
+						p: l.p + pack.pls.length
+					},
+					compute: {
+						entryPoint: c.entryPoint,
+						module: {
+							m: c.module.m + pack.modules.length
+						}
+					}
+				}
+			});
+		}
+		return {
+			ready,
+			modules,
+			bgls,
+			pls: pls.map(v => v.map(x => ({
+				g: x + pack.bgls.length
+			})))
+		};
+	}
+
+	function exactLayout(d, set) {
+		return (d.immediateSize === undefined || d.immediateSize === 0) &&
+			Object.keys(d).every(k => k === 'label' || k === 'bindGroupLayouts' || k === 'immediateSize') &&
+			Array.isArray(d.bindGroupLayouts) && d.bindGroupLayouts.every(g => set.has(g));
+	}
+
+	function exactCompute(d, layouts, shaders) {
+		return d && layouts.has(d.layout) && d.compute && shaders.has(d.compute.module) &&
+			Object.keys(d).every(k => k === 'layout' || k === 'compute' || k === 'label') &&
+			Object.keys(d.compute).every(k => k === 'entryPoint' || k === 'module' || (k === 'constants' && d.compute.constants === undefined));
+	}
+	// Fingerprinted, untrimmed, post-fence engine requests. Never add to pack coverage.
+	function lateLayoutRows(extra, header, pack) {
+		if (!extra || extra.v !== 1 || header.version !== 1 || header.engine !== extra.engine ||
+			extra.canvas !== header.canvas || JSON.stringify(header.features) !== JSON.stringify(extra.features) ||
+			!Array.isArray(extra.rows) || !extra.rows.length || extra.rows.length > 4) return null;
+		const newModules = [],
+			groups = [],
+			layouts = [],
+			seen = new Set();
+		const unique = (a, k) => {
+			let i = a.indexOf(k);
+			if (i === -1) {
+				i = a.length;
+				a.push(k)
+			}
+			return i
+		};
+		const entries = [];
+		for (const x of extra.rows) {
+			if (!x || !Array.isArray(x.layout) || !x.layout.length || x.layout.length > 8 || !x.vertex ||
+				!Object.keys(x).every(k => ['vertex', 'fragment', 'layout', 'primitive', 'multisample', 'depthStencil'].includes(k))) return null;
+			const pl = [];
+			for (const g of x.layout) {
+				if (!Array.isArray(g) || g.length > 128) return null;
+				pl.push({
+					g: pack.bgls.length + unique(groups, JSON.stringify(g))
+				});
+			}
+			const d = {
+				...x,
+				layout: {
+					p: pack.pls.length + unique(layouts, JSON.stringify(pl))
+				}
+			};
+			for (const stage of ['vertex', 'fragment'])
+				if (x[stage]) {
+					const c = x[stage].module;
+					if (typeof c !== 'string' || c.length === 0 || c.length > 262144 || pack.modules.includes(c) || typeof x[stage].entryPoint !==
+						'string') return null;
+					d[stage] = {
+						...x[stage],
+						module: {
+							m: pack.modules.length + unique(newModules, c)
+						}
+					};
+				}
+			const key = JSON.stringify(d);
+			if (seen.has(key)) return null;
+			seen.add(key);
+			entries.push({
+				kind: 'render',
+				desc: d
+			});
+		}
+		return {
+			entries,
+			modules: newModules,
+			groups: groups.map(s => JSON.parse(s)),
+			layouts: layouts.map(s => JSON.parse(s))
+		};
+	}
+
+	function lateExact(d, layouts, shaders) {
+		return !!d && layouts.has(d.layout) && !!d.vertex && shaders.has(d.vertex.module) &&
+			(!d.fragment || shaders.has(d.fragment.module)) &&
+			Object.keys(d).every(k => ['vertex', 'fragment', 'layout', 'primitive', 'multisample', 'depthStencil', 'label'].includes(k));
+	}
+	// Optional versioned companion to an existing verified pack. One resident
+	// group. No speculation until the application's explicit group request.
+	// Samples are observed distances in metres, using a monotonic wall clock.
+	// Neither simulation tick rate nor future waypoints enter this estimator.
+	function gatePredictor(calibration, manifest, start, revoke, now) {
+		let prev = null,
+			ahead = 0,
+			stalled = 0,
+			speed = 0,
+			sent = false;
+
+		function reset() {
+			prev = null;
+			ahead = 0;
+			speed = 0;
+			stalled = 0;
+			sent = false;
+			revoke();
+		}
+		return function observe(name, distance, verified, epoch) {
+			const item = typeof name === 'string' && Object.hasOwn(manifest.groups, name) && manifest.groups[name];
+			const profile = item && calibration?.base === manifest.base && calibration.entries?.[item.sha];
+			if (!profile || !(profile.ms > 0 && profile.ms < 15000) || !Number.isFinite(profile.ms) ||
+				!Number.isFinite(profile.margin) || profile.margin < 0 || profile.margin > 5000 ||
+				!Number.isFinite(distance) || distance < 0 || !Number.isSafeInteger(epoch) || !verified) {
+				reset();
+				return;
+			}
+			const t = now();
+			if (prev && (prev.name !== name || prev.epoch !== epoch || prev.sha !== item.sha || t - prev.t > 750 || t < prev.t)) reset();
+			const current = {
+				name,
+				distance,
+				epoch,
+				sha: item.sha,
+				t
+			};
+			if (!prev) {
+				prev = current;
+				return
+			}
+			const dt = t - prev.t;
+			if (dt < 75) return;
+			const closing = (prev.distance - distance) * 1000 / dt;
+			prev = current;
+			// Require consecutive closing samples, ignore tracking jitter and reject teleports.
+			if (closing < -.12 || closing > 20) {
+				reset();
+				return
+			}
+			if (closing < .1) {
+				ahead = 0;
+				speed = 0;
+				stalled += dt;
+				if (stalled >= 650) reset();
+				return;
+			}
+			stalled = 0;
+			speed = ahead ? .65 * speed + .35 * closing : closing;
+			ahead++;
+			const eta = 1000 * distance / speed;
+			if (!sent && ahead >= 2 && eta <= profile.ms + profile.margin) {
+				sent = start(name, eta);
+			}
+		};
+	}
+
+	// Share the limit across generations of one loader. Retiring an owner never
+	// returns a slot until its submitted work settles. No validation scope crosses
+	// an await, so foreground rendering cannot land in a speculative error scope.
+	function pipelineSlots(device, metrics, cap) {
+		const pending = new Set();
+		return async function submit(rows, issue, current, job) {
+			const own = [];
+			let failed = false;
+			for (const row of rows) {
+				while (pending.size >= cap && current() && !failed) await Promise.race(pending);
+				if (failed || !current()) break;
+				if (job.hint) {
+					await new Promise(resolve => {
+						let timer, frame;
+						const wake = () => {
+							clearTimeout(timer);
+							if (frame !== undefined) cancelAnimationFrame(frame);
+							job.abort.signal.removeEventListener('abort', wake);
+							resolve();
+						};
+						job.abort.signal.addEventListener('abort', wake, {
+							once: true
+						});
+						timer = setTimeout(wake, 50);
+						if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(() => {
+							if (job.abort.signal.aborted) return;
+							clearTimeout(timer);
+							timer = setTimeout(wake, 1);
+						});
+					});
+				}
+				if (failed || !current()) break;
+				device.pushErrorScope('validation');
+				let value, scope;
+				try {
+					value = issue(row)
+				} catch {
+					failed = true;
+					value = Promise.resolve(false)
+				} finally {
+					scope = device.popErrorScope()
+				}
+				job.issued++;
+				metrics.issued++;
+				metrics.active++;
+				metrics.peak = Math.max(metrics.peak, metrics.active);
+				const p = Promise.allSettled([value, scope]).then(([result, error]) => {
+					pending.delete(p);
+					metrics.active--;
+					const ok = result.status === 'fulfilled' && !!result.value && error.status === 'fulfilled' && !error.value;
+					if (!ok) failed = true;
+					return ok;
+				});
+				pending.add(p);
+				own.push(p);
+			}
+			const completed = await Promise.all(own);
+			return current() && own.length === rows.length && completed.every(Boolean);
+		};
+	}
+
+	function installRenderGroups(env, owner, manifest, header, parent, alive, build, bounded = false) {
+		const previous = env.__godotWebGPUPrepareGroup;
+		const metrics = env.__godotRenderGroupStats = {
+			starts: 0,
+			bytes: 0,
+			issued: 0,
+			complete: 0,
+			hits: 0,
+			miss: 0,
+			canceled: 0,
+			fail: 0
+		};
+		let batch = null;
+		const base = manifest.base;
+		const previousHint = env.__godotWebGPUApproach;
+		if (bounded) Object.assign(metrics, {
+			bounded: true,
+			active: 0,
+			peak: 0,
+			hints: 0,
+			wasted: 0,
+			unusedBytes: 0,
+			unusedMs: 0,
+			withdrawn: 0,
+			joins: 0
+		});
+		const live = () => alive() && !env.__godotXRSession && env.__godotRenderGroups === manifest &&
+			env.__godotWebGPUPackStats === owner.stats && env.__godotWebGPUPrepareGroup === load && !owner.watch;
+		const valid = b => b === batch && !b.abort.signal.aborted && live() && (!bounded ||
+			(base === manifest.base && b.sha === manifest.groups?.[b.name]?.sha && b.bytes === manifest.groups?.[b.name]?.bytes));
+		const retire = b => {
+			if (!bounded || !b.hint || b.retired) return;
+			b.retired = true;
+			metrics.wasted += b.issued;
+			metrics.withdrawn += Math.max(0, (b.rows || 0) - b.issued);
+			metrics.unusedBytes += b.read;
+			metrics.unusedMs += performance.now() - b.start;
+		};
+		const cancel = () => {
+			const b = batch;
+			batch = null;
+			if (b) {
+				retire(b);
+				if (!b.ready || b.hint) metrics.canceled++;
+				b.abort.abort();
+				b.hit = null
+			}
+		};
+		const shutdown = () => {
+			cancel();
+			env.removeEventListener('pagehide', shutdown);
+			if (bounded && env.__godotWebGPUApproach === observe) {
+				if (previousHint) env.__godotWebGPUApproach = previousHint;
+				else delete env.__godotWebGPUApproach;
+			}
+			env.document?.removeEventListener?.('visibilitychange', hide);
+			if (env.__godotWebGPUPrepareGroup === load) {
+				if (previous) env.__godotWebGPUPrepareGroup = previous;
+				else delete env.__godotWebGPUPrepareGroup;
+			}
+		};
+		async function fetchGroup(b, item) {
+			try {
+				const n = item.bytes;
+				if (!Number.isSafeInteger(n) || n <= 0 || n > 16 * 1024 * 1024 || !/^[a-f0-9]{64}$/.test(item.sha)) throw Error('index');
+				const address = new URL('group-' + item.sha + '.json', new URL(parent, env.document.baseURI));
+				if (address.origin !== env.location.origin) throw Error('origin');
+				const response = await env.fetch(address, {
+					signal: b.abort.signal,
+					mode: 'same-origin',
+					redirect: 'error'
+				});
+				if (!valid(b) || response.status !== 200) throw Error('response');
+				const data = new Uint8Array(n),
+					reader = response.body.getReader();
+				let p = 0;
+				for (;;) {
+					const {
+						value,
+						done
+					} = await reader.read();
+					if (done) break;
+					if (p + value.length > n || !valid(b)) {
+						reader.cancel().catch(() => {});
+						throw Error('size')
+					}
+					data.set(value, p);
+					p += value.length;
+					b.read = p;
+				}
+				if (n !== p) throw Error('truncated');
+				const hash = Array.from(new Uint8Array(await env.crypto.subtle.digest('SHA-256', data)), x => x.toString(16).padStart(2, '0'))
+					.join('');
+				if (!valid(b) || hash !== item.sha) throw Error('digest');
+				metrics.bytes += n;
+				metrics.downloaded = performance.now();
+				if (b.hint && typeof env.requestAnimationFrame === 'function') {
+					// Digest completion can coincide with the next presentation. Yield
+					// before decoding and validating a multi-megabyte descriptor set.
+					await new Promise(resolve => {
+						let frame, timer;
+
+						function resume() {
+							env.clearTimeout(timer);
+							if (frame !== undefined) env.cancelAnimationFrame(frame);
+							b.abort.signal.removeEventListener('abort', resume);
+							resolve();
+						}
+						b.abort.signal.addEventListener('abort', resume, {
+							once: true
+						});
+						timer = env.setTimeout(resume, 64);
+						frame = env.requestAnimationFrame(resume);
+					});
+					if (!valid(b)) throw Error('retired');
+				}
+				const g = JSON.parse(new TextDecoder('utf-8', {
+						fatal: true
+					}).decode(data)),
+					h = g.header;
+				if (g.v !== 1 || g.group !== b.name || g.base !== manifest.base || h.engine !== header.engine ||
+					header.version !== 1 || h.version !== 1 || header.canvas !== h.canvas || JSON.stringify(header.features) !== JSON.stringify(h
+						.features) ||
+					!Array.isArray(g.rows) || !g.rows.length || g.rows.length > 128 || g.modules.length > 256 || g.trim.length > 256 || g.layouts
+					.length > 128) throw Error('version');
+				metrics.parsed = performance.now();
+				b.rows = g.rows.length;
+				b.hit = await build(g, metrics, () => valid(b), b);
+				if (!valid(b) || !b.hit) throw Error('invalid');
+				b.ready = true;
+				metrics.finished = performance.now();
+				return true;
+			} catch (e) {
+				if (batch === b) {
+					retire(b);
+					metrics.fail++;
+					metrics.reason = String(e);
+					batch = null;
+					b.abort.abort()
+				}
+				return false;
+			}
+		}
+
+		function load(name, signal, hint = false) {
+			if (!live() || typeof name !== 'string' || !name || name.length > 96 || signal?.aborted) return Promise.resolve(false);
+			if (batch && !valid(batch)) cancel();
+			if (batch?.name === name) {
+				if (!hint) {
+					if (batch.hint) metrics.joins++;
+					batch.hint = false;
+					batch.shared = true;
+				}
+				return batch.promise;
+			}
+			if (hint && batch && !batch.hint) return Promise.resolve(false);
+			const item = Object.hasOwn(manifest.groups, name) && manifest.groups[name];
+			if (!item) {
+				if (batch && (!batch.ready || batch.hint)) cancel();
+				return previous ? previous(name) : Promise.resolve(false);
+			}
+			cancel();
+			const b = batch = {
+				name,
+				abort: new AbortController(),
+				ready: false,
+				hit: null,
+				hint,
+				sha: item.sha,
+				bytes: item.bytes,
+				issued: 0,
+				read: 0,
+				start: performance.now()
+			};
+			metrics.starts++;
+			metrics.started = performance.now();
+			const stop = () => {
+				if (batch === b && !b.shared) cancel()
+			};
+			signal?.addEventListener('abort', stop, {
+				once: true
+			});
+			const timer = env.setTimeout(() => {
+				if (batch === b) cancel()
+			}, 15000);
+			b.promise = Promise.race([fetchGroup(b, item), new Promise(resolve => b.abort.signal.addEventListener('abort', () => resolve(false), {
+				once: true
+			}))]).finally(() => {
+				env.clearTimeout(timer);
+				signal?.removeEventListener('abort', stop);
+			});
+			return b.promise;
+		}
+		const revoke = () => {
+			if (batch?.hint) cancel()
+		};
+		const observe = gatePredictor(env.__godotGateProfile, manifest, (name, eta) => {
+			if (!live() || env.document?.hidden || batch && !batch.hint) return false;
+			metrics.hints++;
+			metrics.etaMs = eta;
+			load(name, undefined, true);
+			return true;
+		}, revoke, () => performance.now());
+		const hide = () => {
+			if (env.document?.hidden) observe('', 0, false, 0)
+		};
+		if (bounded) {
+			env.__godotWebGPUApproach = observe;
+			env.document?.addEventListener?.('visibilitychange', hide);
+		}
+		env.__godotWebGPUPrepareGroup = load;
+		env.addEventListener('pagehide', shutdown, {
+			once: true
+		});
+		return {
+			shutdown,
+			lookup(d) {
+				if (batch?.hint && !valid(batch)) cancel();
+				if (!batch?.ready || batch.hint || !valid(batch)) return;
+				let entry;
+				try {
+					entry = batch.hit(d)
+				} catch {}
+				if (entry) metrics.hits++;
+				else metrics.miss++;
+				return entry;
+			}
+		};
+	}
+	// Match by the original stage source and complete explicit descriptor, even
+	// when the exporter has already removed dead branches from this variant.
+	function buildRenderGroup(device, createModule, make, codes, layouts, allowedLayouts, allowedShaders) {
+		let slots;
+		return async function(g, m, current, b) {
+			const ids = new Map(g.modules.map((c, i) => [c, i]));
+			if (ids.size !== g.modules.length || !g.modules.every(x => typeof x === 'string' && x)) return;
+			const index = new Map(),
+				modules = new Map(),
+				groups = new Map(),
+				pls = new Map();
+			const original = code => ids.has(code) ? 'm' + ids.get(code) : null;
+			const key = d => JSON.stringify(canonical(d, () => undefined));
+			const list = g.layouts.map(row => {
+				if (!Array.isArray(row) || row.length > 8 || !row.every(v => Array.isArray(v) && v.length <= 128)) throw Error(
+					'layout');
+				return 'l' + key(row);
+			});
+			const prepared = g.rows.map(({
+				d,
+				stages
+			}, i) => {
+				const desc = {
+					...d,
+					layout: list[d.layout]
+				};
+				if (!desc.layout || !d.vertex || typeof stages !== 'object') throw Error('fields');
+				for (const k of ['vertex', 'fragment'])
+					if (d[k]) {
+						const module = original(g.modules[d[k].module]);
+						if (!module || typeof d[k].entryPoint !== 'string') throw Error('module');
+						if (stages[k] && (!g.trim[stages[k].m] || typeof stages[k].entryPoint !== 'string')) throw Error('trim');
+						desc[k] = {
+							...d[k],
+							module
+						};
+					}
+				const text = key(desc);
+				if (index.has(text)) throw Error('duplicate');
+				index.set(text, null);
+				return {
+					text,
+					d,
+					stages,
+					i
+				};
+			});
+			const unique = (map, k, f) => {
+				if (!map.has(k)) map.set(k, f());
+				return map.get(k)
+			};
+			const layout = i => unique(pls, i, () => device.createPipelineLayout({
+				bindGroupLayouts: g.layouts[i].map(entries =>
+					unique(groups, key(entries), () => device.createBindGroupLayout({
+						entries
+					})))
+			}));
+			const issue = ({
+				d,
+				stages,
+				text,
+				i
+			}) => {
+				const desc = {
+					...d,
+					layout: layout(d.layout)
+				};
+				for (const k of ['vertex', 'fragment'])
+					if (d[k]) {
+						const cut = stages[k],
+							code = cut ? g.trim[cut.m] : g.modules[d[k].module];
+						const module = unique(modules, code, () => createModule({
+							code
+						}));
+						desc[k] = {
+							...d[k],
+							module,
+							...cut ? {
+								constants: {},
+								entryPoint: cut.entryPoint
+							} : {}
+						};
+					}
+				const entry = {
+					pipeline: null,
+					timing: {
+						index: -8192 - i,
+						requests: 0
+					}
+				};
+				entry.promise = make(desc).then(p => {
+					entry.pipeline = p;
+					index.set(text, entry);
+					return p
+				}, () => null);
+				return entry.promise;
+			};
+			if (m.bounded) {
+				slots ??= pipelineSlots(device, m, 6);
+				// Keep exact descriptors and identities. Spread unusually large stages
+				// across compilation opportunities instead of submitting them together.
+				if (b.hint) {
+					const heavy = [],
+						light = [];
+					for (const row of prepared) {
+						const size = ['vertex', 'fragment'].reduce((n, k) => {
+							const id = row.d[k]?.module,
+								stage = row.stages[k];
+							return n + (stage ? g.trim[stage.m] : g.modules[id] || '').length;
+						}, 0);
+						(size > 128 * 1024 ? heavy : light).push(row);
+					}
+					const mixed = [];
+					while (heavy.length || light.length) {
+						if (heavy.length) mixed.push(heavy.shift());
+						if (light.length) mixed.push(...light.splice(0, 2));
+					}
+					prepared.splice(0, prepared.length, ...mixed);
+				}
+				if (!await slots(prepared, issue, current, b)) return;
+			} else {
+				const jobs = [];
+				device.pushErrorScope('validation');
+				try {
+					for (const row of prepared) {
+						if (!current()) break;
+						jobs.push(issue(row));
+						m.issued++;
+					}
+				} finally {
+					jobs.push(device.popErrorScope().then(e => !e, () => false))
+				}
+				const result = await Promise.all(jobs);
+				if (!current() || !result.every(Boolean)) return;
+			}
+			m.complete += index.size;
+			return d => {
+				if (!allowedLayouts.has(d.layout) || !d.vertex || d.layout === 'auto' ||
+					!Object.keys(d).every(k => ['vertex', 'fragment', 'layout', 'primitive', 'multisample', 'depthStencil', 'label']
+						.includes(k)) ||
+					![d.vertex, d.fragment].every(x => !x || (codes.has(x.module) && allowedShaders.has(x.module)))) return;
+				const k = JSON.stringify(canonical(d, v => codes.has(v) ? original(codes.get(v)) : layouts.get(v)));
+				return index.get(k);
+			};
+		};
+	}
+
+	// Scheduling is a hint bound to the pack and the recorded first view.
+	// Reject the entire hint on any mismatch. Never defer a synchronous
+	// dependency, a required prefix entry or an independently named group.
+	function initialSchedule(plan, extra, rows) {
+		const hint = plan?.schedule;
+		if (!hint || !Object.isFrozen(plan) || !Object.isFrozen(hint) || !Array.isArray(hint.deferred) ||
+			!Object.isFrozen(hint.deferred) || plan.pack !== extra.pack || plan.renderPlan !== extra.sha ||
+			!Number.isSafeInteger(hint.sync) || hint.sync < 1 || hint.sync > 32 ||
+			!Number.isSafeInteger(plan.requests) || plan.requests < hint.sync ||
+			!Number.isSafeInteger(plan.expected) || plan.expected < plan.requests ||
+			plan.expected + hint.deferred.length !== rows.length || hint.deferred.length > 128 ||
+			new Set(hint.deferred).size !== hint.deferred.length || rows.some(row => row.group) ||
+			!hint.deferred.every(i => Number.isSafeInteger(i) && i >= plan.requests && i < rows.length)) return null;
+		return hint;
+	}
+
+	// Resolve fixed overrides only for an exporter-produced late-stage table
+	// bound to these exact descriptors. Malformed data uses original modules.
+	function appendLateTrim(info, late, trim, pack, codes) {
+		const table = info?.trim;
+		if (!table || !Array.isArray(table.modules) || !Array.isArray(table.stages) ||
+			!table.modules.length || table.modules.length > 8 || !table.modules.every(x => typeof x === 'string' && x.length > 0 && x.length <=
+				524288) ||
+			table.stages.length !== late.entries.length) return false;
+		const offset = trim.modules.length;
+		const compiled = [];
+		const sources = new Set();
+		for (const [i, stages] of table.stages.entries()) {
+			if (!stages || typeof stages !== 'object' || Array.isArray(stages)) return false;
+			const mapped = {};
+			for (const [key, stage] of Object.entries(stages)) {
+				if (!['vertex', 'fragment'].includes(key) || !stage || !Number.isSafeInteger(stage.m) || stage.m < 0 ||
+					stage.m >= table.modules.length || typeof stage.entryPoint !== 'string' || !stage.entryPoint.length ||
+					!late.entries[i].desc[key]) return false;
+				const index = late.entries[i].desc[key].module.m - pack.modules.length;
+				if (index < 0 || index >= late.modules.length) return false;
+				mapped[key] = {
+					m: offset + stage.m,
+					entryPoint: stage.entryPoint
+				};
+				sources.add(late.modules[index]);
+			}
+			compiled.push(mapped);
+		}
+		trim.modules.push(...table.modules);
+		for (const code of sources) codes.add(code);
+		compiled.forEach((stages, i) => {
+			trim.pipelines[-4096 - i] = stages
+		});
+		return true;
+	}
+
+	function waitForInitial() {
+		const stats = window['__godotWebGPUPackStats'];
+		const rows = window['__godotWebGPUPipelineTimings'];
+		const count = stats?.initialCount;
+		if (!count || !Array.isArray(rows) || stats.overlap_status !== 'verified') return;
+		const required = rows.filter(row => row.index >= 0 && row.index < count);
+		if (required.length !== count || new Set(required.map(row => row.index)).size !== count) return;
+		const start = performance.now();
+		return new Promise(resolve => {
+			function next() {
+				const used = performance.now() - start;
+				if (used >= 400 || stats !== window['__godotWebGPUPackStats'] || stats.failed || stats.trim_failed ||
+					window['__godotXRSession'] || document.hidden || required.every(row => row.end_ms)) {
+					stats.drain_ms = used;
+					resolve();
+				} else setTimeout(next, 4);
+			}
+			next();
+		});
+	}
+
+	function unpack(text) {
+		const split = text.indexOf('\n');
+		if (split < 0) {
+
+			return;
+		}
+		const header = JSON.parse(text.slice(0, split));
+		// An exporter with the trimming tools adds a third line.
+		const second = text.indexOf('\n', split + 1);
+		const pack = JSON.parse(text.slice(split + 1, second < 0 ? undefined : second));
+		const extra = second < 0 ? null : JSON.parse(text.slice(second + 1));
+		return {
+			header,
+			pack,
+			extra,
+			text
+		};
+	}
+	// One promise per launch. Device and feature checks stay on the owning device.
+	function readBoot(bytes, source) {
+		const plan = {
+			pack: source.pack,
+			sha: source.sha,
+			data: source.data
+		};
+		return bytes.then(async value => {
+			const text = new TextDecoder().decode(value);
+			const valid = checkExtras(text, plan, window.crypto?.subtle);
+			const result = unpack(text);
+			return result ? {
+				...result,
+				plan,
+				info: await valid
+			} : null;
+		}).catch(() => null);
+	}
+
+ function compile(device, url, compression, download, trackDemand, preflight) {
+		let companion = null;
+		const manifest = window.__godotRenderGroups;
+		const plan = window['__earlyCompute'];
+		const extraEnabled = extrasAllowed(new URLSearchParams(window.location.search), trackDemand, plan);
+		const latePlan = window['__webgpuFirstRender'];
+		const lateQuery = new URLSearchParams(window.location.search);
+		const overlap = !!(latePlan && trackDemand && device['lost'] && lateQuery.get('ready_overlap') === '1' &&
+			lateQuery.get('pack_focus') === '1' && !lateQuery.has('recordpipelines') && !lateQuery.has('notrim'));
+		const hasGroups = !!(trackDemand && device.lost && manifest?.v === 1 && manifest.groups &&
+			lateQuery.get('group_exact') === '1' && lateQuery.get('pack_groups') === '1' &&
+			!lateQuery.has('recordpipelines') && !window.__godotXRSession && window.crypto?.subtle);
+		const allowedGroups = (extraEnabled || overlap || hasGroups) && new WeakSet();
+		const allowedLayouts = (extraEnabled || overlap || hasGroups) && new WeakSet();
+		const allowedShaders = (extraEnabled || overlap || hasGroups) && new WeakSet();
 		// This evidence belongs to one explicit pack and one GPUDevice. Never
 		// carry it across a loss, a new device, or another preparation.
 		delete window['__godotWebGPUPrepareGroup'];
@@ -335,6 +1659,11 @@ const WebGPUPipelinePack = (function () {
 			proof['stats'] = stats;
 		}
 		window['__godotWebGPUPackStats'] = stats;
+  if (overlap && proof && window['__godotReadyPlan'] && lateQuery.get('verified_frame')==='1' &&
+      window['__godotReadyPlan'].pack===latePlan.pack && window['__godotReadyPlan'].renderPlan===latePlan.sha &&
+      lateQuery.get('clean_reveal')==='1' && lateQuery.get('stable_cover')==='1' && lateQuery.get('delivery')!=='1' && lateQuery.get('early_compute')!=='1' && !extraEnabled && !window['__godotXRSession']) {
+   try { coveredFrame(window,device,proof,window['__godotReadyPlan']); } catch (_) {}
+  }
 		window['__godotWebGPUPipelineTimings'] = timings;
 		if (window['__godotWebGPUStartup']) {
 			// Keep the phone startup record small. Full per-pipeline records
@@ -379,8 +1708,12 @@ const WebGPUPipelinePack = (function () {
 			stats['slowest'].length = Math.min(8, stats['slowest'].length);
 		};
 		const requested = function (entry) {
+   if(!proof?.watch&&proof?.prefetchMore&&entry.timing.index>=proof.followAt){
+    proof.prefetchMore();
+   }
 			if (entry.timing['requests']++ === 0) {
-				if (proof) {
+				// Both optional plans use negative indices. Only original pack demand is coverage.
+				if (proof && entry.timing.index >= 0) {
 					proof['requested']++;
 				}
 				entry.timing['first_request_ms'] = performance.now();
@@ -434,7 +1767,9 @@ const WebGPUPipelinePack = (function () {
 		};
 		device['createShaderModule'] = function (desc) {
 			if (desc && trimmedCodes.has(desc['code']) && !deviceLost) {
-				return standIn(desc);
+				const held=standIn(desc);
+    if(companion&&Object.keys(desc).every(k=>k==='label'||k==='code'))allowedShaders.add(held);
+    return held;
 			}
 			// Reuse only validated, unnamed modules from this device's pack.
 			// Named modules and compilation hints retain their normal API path.
@@ -445,16 +1780,20 @@ const WebGPUPipelinePack = (function () {
 					&& (desc['compilationHints'] === undefined || (Array.isArray(desc['compilationHints']) && desc['compilationHints'].length === 0))
 					&& Object.keys(desc).every(function (key) { return key === 'code' || key === 'label' || key === 'compilationHints'; })) {
 				stats['modules_reused']++;
-				return cached.module;
+				if(companion&&Object.keys(desc).every(k=>k==='label'||k==='code'))allowedShaders.add(cached.module);
+    return cached.module;
 			}
 			const module = createModule(desc);
 			codes.set(module, desc['code']);
+			if ((extraEnabled || overlap || hasGroups) && Object.keys(desc).every(k=>k==='label'||k==='code') && !desc.compilationHints) allowedShaders.add(module);
 			return module;
 		};
 		wrapMethod(device, 'createBindGroupLayout', function (desc, layout) {
 			bglEntries.set(layout, canonical(desc['entries'], engineRef));
+			if ((extraEnabled || overlap || hasGroups) && Object.keys(desc).every(k=>k==='label'||k==='entries') && Array.isArray(desc.entries)) allowedGroups.add(layout);
 		});
 		wrapMethod(device, 'createPipelineLayout', function (desc, layout) {
+			if ((extraEnabled || overlap || hasGroups) && exactLayout(desc,allowedGroups)) allowedLayouts.add(layout);
 			layouts.set(layout, `l${JSON.stringify(desc['bindGroupLayouts'].map(function (g) {
 				return bglEntries.get(g);
 			}))}`);
@@ -463,9 +1802,32 @@ const WebGPUPipelinePack = (function () {
 			// Auto layouts are exclusive to their pipeline. Only explicitly
 			// described, group-equivalent layouts can share prepared objects.
 			if (!desc['layout'] || desc['layout'] === 'auto') {
+				proof?.watch?.request(kind,null,()=>{if(desc.layout!=='auto')throw Error('unsupported');for(const e of [desc.compute,desc.vertex,desc.fragment])if(e&&!codes.has(e.module))throw Error('untracked auto module');return JSON.stringify(canonical(desc,v=>codes.get(v)))});
 				return undefined;
 			}
-			return prepared.get(kind + JSON.stringify(canonical(desc, engineRef)));
+			const entry = prepared.get(kind + JSON.stringify(canonical(desc, engineRef)));
+   if(!entry&&kind==='render'&&companion&&!proof.watch){
+    const match=companion.lookup(desc);
+    if(match)return match;
+   }
+   proof?.watch?.request(kind,entry,()=>{
+    if(!allowedLayouts?.has(desc.layout))throw Error('unknown layout');
+    for(const stage of [desc.compute,desc.vertex,desc.fragment]){
+     if(stage&&!codes.has(stage.module))throw Error('unknown shader');
+    }
+    return JSON.stringify(canonical(desc,v=>codes.has(v)?codes.get(v):layouts.get(v)));
+   });
+			if (entry && entry.timing.index <= -4096) {
+				if (!overlap || deviceLost || proof.stats!==window['__godotWebGPUPackStats'] ||
+					!lateExact(desc,allowedLayouts,allowedShaders)) return undefined;
+				stats['overlap_requests']++;
+				if (entry.pipeline) stats['overlap_hits']++;
+			} else if (entry && entry.timing.index < 0) {
+				if (deviceLost || proof.stats!==window['__godotWebGPUPackStats'] ||
+						!exactCompute(desc,allowedLayouts,allowedShaders)) return undefined;
+				stats['early_requests']++;
+			}
+			return entry;
 		};
 		// Demand tracking is disabled on XR, recording and incompatible devices.
 		if (proof && new URLSearchParams(window.location.search).get('pack_adopt') === '1') {
@@ -523,6 +1885,7 @@ const WebGPUPipelinePack = (function () {
 		if (device['lost']) {
 			device['lost'].then(function () {
 				deviceLost = true;
+    companion?.shutdown();companion=null;
 				if (proof) {
 					proof['expected'] = 0;
 					if (window['__godotWebGPUPackStats'] === stats) {
@@ -540,7 +1903,11 @@ const WebGPUPipelinePack = (function () {
 		// The gzip copy the export wrote, decoded here (as the preloader does
 		// for the game files); a host serving brotli negotiates it itself.
 		const gzip = compression === 'gzip' && typeof DecompressionStream !== 'undefined';
-		const text = download ? download(url).then(function (bytes) {
+		let ahead=null;
+  const text = preflight ? preflight.then(parsed=>{
+   ahead=parsed;
+   return parsed?.text||download(url).then(bytes=>new TextDecoder().decode(bytes));
+  }) : download ? download(url).then(function (bytes) {
 			return new TextDecoder().decode(bytes);
 		}) : fetch(gzip ? `${url}.gz` : url).then(function (response) {
 			if (!response.ok) {
@@ -551,28 +1918,61 @@ const WebGPUPipelinePack = (function () {
 			}
 			return response.text();
 		});
-		submitted = text.then(function (text) {
+		submitted = text.then(async function (text) {
 			stats['download_end_ms'] = performance.now();
 			if (deviceLost) {
 				report();
 				return;
 			}
-			const split = text.indexOf('\n');
-			if (split < 0) {
-				report();
-				return;
-			}
-			const header = JSON.parse(text.slice(0, split));
-			// An exporter with the trimming tools adds a third line.
-			const second = text.indexOf('\n', split + 1);
-			const pack = JSON.parse(text.slice(split + 1, second < 0 ? undefined : second));
-			const extra = second < 0 ? null : JSON.parse(text.slice(second + 1));
-			if (header['features'].join() !== shaderFeatures(device).join()) {
+			const parsed=ahead || unpack(text);
+   if(!parsed){report();return}
+   const {header,pack,extra}=parsed;
+   if(ahead)stats.unpack_ahead=1;
+   if (header['features'].join() !== shaderFeatures(device).join()) {
 				console.log('WebGPU: the pipeline pack was recorded on a device with other features; compiling as the game needs instead.'); // eslint-disable-line no-console
 				report();
 				return;
 			}
 			const canvas = navigator['gpu']['getPreferredCanvasFormat']();
+			let late = null, lateInfo = null;
+			if (overlap && header.canvas===canvas && pack && extra) {
+				const info=ahead&&ahead.plan.pack===latePlan.pack&&ahead.plan.sha===latePlan.sha&&ahead.plan.data===latePlan.data?
+     ahead.info:await checkExtras(text,latePlan,window.crypto?.subtle);
+				if (deviceLost || window['__godotWebGPUPackStats']!==stats) return;
+				try { late = lateLayoutRows(info,header,pack); lateInfo=info; } catch (_) { late = null; }
+				stats['overlap_status']=late ? 'verified':'ordinary';
+				if(!late)proof?.watch?.abort('unverified descriptors');
+			}
+			// Groups also work without a recorded first frame. Verify the
+			// exact pack before trusting its exported companion.
+			let groupsVerified = hasGroups && header.canvas===canvas && late && manifest.base===latePlan.pack;
+			if (hasGroups && header.canvas===canvas && !groupsVerified && /^[a-f0-9]{64}$/.test(manifest.base)) {
+				try {
+					const digest = await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+					const hash = Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
+					groupsVerified = hash===manifest.base;
+				} catch (_) {
+					groupsVerified = false;
+				}
+				if(deviceLost || window.__godotWebGPUPackStats!==stats)return;
+			}
+			let added = null;
+			if (extraEnabled && header['canvas']===canvas && pack && extra) {
+				const info = await checkExtras(text, plan, window.crypto?.subtle);
+				if (deviceLost || window['__godotWebGPUPackStats'] !== stats) return;
+				// Optional render entries are appended before compute. Derive the
+				// compute offsets against that final prefix without changing the
+				// original pack, group ordinals, or the digest inputs.
+				try {
+					const prefix = late ? {
+						modules: pack.modules.concat(late.modules),
+						bgls: pack.bgls.concat(late.groups),
+						pls: pack.pls.concat(late.layouts),
+					} : pack;
+					added = extraRows(prefix,info,header);
+				} catch (_) { added = null; }
+				stats['early_status'] = added ? 'verified' : 'ordinary';
+			}
 			codeIndex = new Map(pack['modules'].map(function (code, i) {
 				return [code, i];
 			}));
@@ -600,12 +2000,16 @@ const WebGPUPipelinePack = (function () {
 					trimmedCodes.delete(code);
 				});
 			}
-			const trimmedModules = [];
+			const trimmedModules = [], sharedCode=new Map();
 			const trimmed = function (desc, stages) {
 				const result = Object.assign({}, withModules(desc, stages));
 				Object.keys(stages).forEach(function (stage) {
 					const i = stages[stage]['m'];
-					trimmedModules[i] = trimmedModules[i] || createModule({ 'code': trim['modules'][i] });
+					if(!trimmedModules[i]){
+                    const code=trim.modules[i];
+                    if(!sharedCode.has(code))sharedCode.set(code,createModule({code}));
+                    trimmedModules[i]=sharedCode.get(code);
+                   }
 					result[stage] = Object.assign({}, desc[stage], { 'module': trimmedModules[i], 'entryPoint': stages[stage]['entryPoint'], 'constants': {} });
 				});
 				return result;
@@ -753,10 +2157,61 @@ const WebGPUPipelinePack = (function () {
 				});
 			};
 			const groups = new Map();
-			pack['pipelines'].forEach(function (entry, index) {
+			const planForBoot = window['__godotReadyPlan'];
+			const schedule = late && proof?.watch && sameCanvas && trim && groupReplay &&
+				initialSchedule(planForBoot, latePlan, pack.pipelines);
+			const sentSync = !!schedule;
+			if (sentSync) {
+				stats.initialCount = schedule.sync;
+				for (let i = 0; i < schedule.sync; i++) prepare(pack.pipelines[i], i);
+				await Promise.race([device.queue.onSubmittedWorkDone().catch(() => {}), new Promise(resolve => setTimeout(resolve, 18))]);
+				if (deviceLost || window.__godotWebGPUPackStats !== stats) return;
+			}
+			// Submit the long post-fence stage after dispatching the synchronous set. The learned entries keep
+			// ordinary compilation, full stage code, exact lookup and error handling.
+			if (late && proof && !deviceLost && window['__godotWebGPUPackStats'] === stats) {
+				stats['overlap_requests'] = stats['overlap_hits'] = stats['overlap_done'] = stats['overlap_submitted'] = 0;
+				if (trim && appendLateTrim(lateInfo, late, trim, pack, trimmedCodes)) stats.postTrimmed = late.entries.length;
+				for (const code of late.modules) {
+					codeIndex.set(code, pack.modules.length);
+					pack.modules.push(code);
+				}
+				pack.bgls.push(...late.groups);
+				pack.pls.push(...late.layouts);
+				[...late.entries.keys()].reverse().forEach(n => {
+					const entry = late.entries[n];
+					const job = prepare(entry, -4096 - n);
+					if (job) {
+						stats['overlap_submitted']++;
+						job.then(pipe => {
+							if (pipe && !deviceLost && window['__godotWebGPUPackStats'] === stats) stats['overlap_done']++
+						});
+					}
+				});
+			}
+			const reserve = schedule ? schedule.deferred : [];
+			if (reserve.length && proof.watch) {
+				proof.followAt = planForBoot.requests;
+				const start = () => {
+					if (!proof.prefetchMore || deviceLost || window.__godotXRSession || window.document.hidden ||
+						window.__godotWebGPUWarmOwners?.get(device) !== proof || proof.stats !== window.__godotWebGPUPackStats) return;
+					delete proof.prefetchMore;
+					stats.followStart = performance.now();
+					const promises = reserve.map(i => prepare(pack.pipelines[i], i));
+					report();
+					Promise.all(promises).then(p => {
+						stats.followEnd = performance.now();
+						stats.followCount = p.filter(Boolean).length
+					});
+				};
+				proof.prefetchMore = start;
+			}
+			pack['pipelines'].forEach(function(entry, index) {
+				if (proof?.prefetchMore && reserve.includes(index)) return;
+				if (sentSync && index < schedule.sync) return;
 				const name = entry['group'];
-				if (!groupReplay || typeof name !== 'string' || !name.length || name.length > 96
-						|| (!sameCanvas && (!offscreen || !name.trim() || !offscreenPass(entry)))) {
+				if (!groupReplay || typeof name !== 'string' || !name.length || name.length > 96 ||
+					(!sameCanvas && (!offscreen || !name.trim() || !offscreenPass(entry)))) {
 					prepare(entry, index);
 					return;
 				}
@@ -796,8 +2251,34 @@ const WebGPUPipelinePack = (function () {
 					return batch;
 				};
 			}
+			if (added && proof && !deviceLost && window['__godotWebGPUPackStats'] === stats) {
+				stats['early_submitted'] = 0;
+				stats['early_requests'] = 0;
+				stats['early_ready'] = 0;
+				for (const code of added.modules) {
+					codeIndex.set(code,pack.modules.length);
+					pack.modules.push(code);
+				}
+				pack.bgls.push(...added.bgls);
+				pack.pls.push(...added.pls);
+				added.ready.forEach(function (item,i) {
+					const job = prepare(item,-1-i);
+					if (job) {
+						stats['early_submitted']++;
+						job.then(function (ready) {
+							if (ready && !deviceLost) stats['early_ready']++;
+						});
+					}
+				});
+			}
 			if (proof && !deviceLost && canvas === header['canvas']) {
-				proof['expected'] = pack['pipelines'].length;
+				proof['expected'] = pack['pipelines'].length-reserve.length;
+				if (groupsVerified && groupReplay && sameCanvas && !stats.groups && !window.__godotXRSession && window.__godotRenderGroups === manifest) {
+					companion = installRenderGroups(window, proof, manifest, header, url,
+						() => !deviceLost && window.__godotWebGPUWarmOwners?.get(device) === proof,
+						buildRenderGroup(device, createModule, create.createRenderPipelineAsync, codes, layouts, allowedLayouts, allowedShaders),
+						lateQuery.get('gate_prepare') === '1');
+				}
 			}
 			report();
 		}).catch(function (err) {
@@ -818,5 +2299,5 @@ const WebGPUPipelinePack = (function () {
 		})]) : Promise.resolve();
 	}
 
-	return { 'record': record, 'compile': compile, 'share': share, 'ready': ready };
+	return { 'waitForInitial': waitForInitial, 'readBoot':readBoot, 'record': record, 'compile': compile, 'share': share, 'ready': ready };
 }());

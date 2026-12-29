@@ -250,6 +250,12 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 * @type {?Array<string>}
 		 */
 		mainPackParts: null,
+
+		// Opt-in settings written by the Web export preset. Custom templates
+		// may also supply them when creating their Engine instance.
+		webgpuStreamParts: false,
+		webgpuInitialUpload: false,
+		webgpuPrepareDevice: false,
 		/**
 		 * Format of the precompressed copies the export wrote next to the
 		 * payloads, if any: the loader asks for those instead when the browser

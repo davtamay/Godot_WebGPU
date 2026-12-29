@@ -1,0 +1,198 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+// Exercise the actual production closure without test-only exports.
+const source = fs.readFileSync(new URL('../../platform/web/js/engine/pipeline_pack.js', import.meta.url), 'utf8');
+const entry = source.lastIndexOf("return { 'waitForInitial'");
+assert(entry > 0);
+const {
+	primeCoveredFrames
+} = Function(source.slice(0, entry) + 'return {primeCoveredFrames}; }());return WebGPUPipelinePack;')();
+const install = primeCoveredFrames;
+
+function make(generation = 1) {
+	const lost = Promise.withResolvers(),
+		gpu = Object.assign(new EventTarget(), {
+			lost: lost.promise
+		});
+	const owner = {
+			stats: {}
+		},
+		startup = {},
+		plan = {},
+		doc = new EventTarget(),
+		calls = [];
+	const host = Object.assign(new EventTarget(), {
+		document: doc,
+		__godotReadyPlan: plan,
+		__godotWebGPUWarmOwners: new WeakMap([
+			[gpu, owner]
+		]),
+		__godotWebGPUStartup: startup,
+		__godotWebGPUPackStats: owner.stats
+	});
+	const scene = {
+		device: gpu,
+		generation,
+		current: () => true
+	};
+	const fence = Promise.withResolvers();
+	gpu.queue = {
+		onSubmittedWorkDone: () => {
+			calls.push('queue');
+			return fence.promise
+		}
+	};
+	host.scheduler = {
+		postTask: cb => Promise.resolve().then(cb)
+	};
+	const start = () => {
+		install(host, gpu, owner, scene, plan);
+		if (generation === 1 && startup.primeFrames) startup.primeFrames.runs = 2;
+	};
+	const run = () => host.__godotPrimeFrames(gpu, () => calls.push('frame'), () => calls.push('ordinary'));
+	return {
+		host,
+		gpu,
+		owner,
+		scene,
+		doc,
+		calls,
+		run,
+		start,
+		fence,
+		lost,
+		startup
+	};
+}
+const tick = () => new Promise(ok => setImmediate(ok));
+for (const [name, apply] of Object.entries({
+		live: t => t.scene.current = () => false,
+		hidden: t => t.doc.hidden = true,
+		XR: t => t.host.__godotXRSession = {},
+		plan: t => t.host.__godotReadyPlan = {},
+		device: t => t.host.__godotWebGPUWarmOwners.delete(t.gpu),
+		failed: t => t.owner.stats.failed = 1,
+		page: t => t.host.dispatchEvent(new Event('pagehide')),
+		error: t => t.gpu.dispatchEvent(new Event('uncapturederror')),
+		lost: t => t.lost.resolve(),
+		startup: t => t.host.__godotWebGPUStartup = {},
+		timeout: t => t.startup.primeFrames.begin -= 1550,
+		limit: t => t.startup.primeFrames.runs = 96,
+		rejected: t => t.fence.reject(new Error('gone')),
+		stale: t => t.scene.current = () => {
+			throw Error('stale')
+		}
+	})) {
+	test('covered callback retires once on ' + name, async () => {
+		const t = make();
+		t.start();
+		assert(t.run());
+		apply(t);
+		t.fence.resolve();
+		await tick();
+		assert.deepEqual(t.calls, ['queue', 'ordinary']);
+		assert(!t.host.__godotPrimeFrames);
+	});
+}
+test('no ownership without frozen scene or when XR active', () => {
+	const t = make();
+	t.scene.current = () => false;
+	t.start();
+	assert(!t.host.__godotPrimeFrames);
+	t.scene.current = () => true;
+	t.host.__godotXRSession = {};
+	t.start();
+	assert(!t.host.__godotPrimeFrames);
+});
+test('startup fences each third iteration and returns scheduling on visibility', async () => {
+	const t = make();
+	t.start();
+	assert(t.run());
+	assert.deepEqual(t.calls, ['queue']);
+	t.fence.resolve();
+	await tick();
+	t.scene.current = () => false;
+	assert(!t.run());
+	assert.deepEqual(t.calls, ['queue', 'frame']);
+});
+test('covered zone waits at third iteration and rejects stale owner', async () => {
+	const t = make(2);
+	t.start();
+	for (let i = 0; i < 3; i++) {
+		assert(t.run());
+		await tick()
+	}
+	assert.deepEqual(t.calls, ['frame', 'frame', 'queue']);
+	t.scene.current = () => false;
+	t.fence.resolve();
+	await tick();
+	assert.equal(t.calls.at(-1), 'ordinary');
+});
+test('stalled fence and late completion schedule exactly one ordinary frame', async () => {
+	const t = make();
+	t.start();
+	t.run();
+	await new Promise(ok => setTimeout(ok, 230));
+	t.fence.resolve();
+	await tick();
+	assert.deepEqual(t.calls, ['queue', 'ordinary']);
+	assert.equal(t.startup.primeFrames.reason, 'fence');
+});
+
+test('warm budget is restricted to the verified initial cover', () => {
+	const t = make();
+	t.startup.desktopQueue = true;
+	t.startup.marks = {
+		main_pack_complete: 1
+	};
+	t.owner.watch = {};
+	t.owner.expected = t.host.__godotReadyPlan.expected = 49;
+	t.owner.stats.overlap_status = 'verified';
+	t.start();
+	const budget = t.host.__godotPrimeFrames.warmBudget;
+	assert.equal(budget(), true);
+	t.owner.watch = null;
+	assert(!budget());
+	t.owner.watch = {};
+	t.host.__godotXRSession = {};
+	assert(!budget());
+	t.host.__godotXRSession = null;
+	t.scene.current = () => false;
+	assert(!budget());
+	t.doc.dispatchEvent(new Event('visibilitychange'));
+	assert(!budget());
+	const u = make(2);
+	u.startup.desktopQueue = true;
+	u.start();
+	assert(!u.host.__godotPrimeFrames.warmBudget);
+	const v = make();
+	v.start();
+	assert(!v.host.__godotPrimeFrames.warmBudget);
+});
+test('first two covered frames yield without a fence, third frame waits', async () => {
+	const t = make();
+	t.start();
+	t.startup.primeFrames.runs = 0;
+	for (let i = 0; i < 3; i++) {
+		assert(t.run());
+		await tick()
+	}
+	assert.deepEqual(t.calls, ['frame', 'frame', 'queue']);
+	t.doc.hidden = true;
+	t.fence.resolve();
+	await tick();
+	assert.equal(t.calls.at(-1), 'ordinary');
+});
+test('invalidating a draining startup retires its callback once', async () => {
+	const t = make();
+	t.start();
+	t.startup.primeFrames.runs = 0;
+	t.host.__godotWebGPUPipelineTimings = [{
+		index: 5
+	}];
+	assert(t.run());
+	t.doc.hidden = true;
+	await new Promise(r => setTimeout(r, 21));
+	assert.deepEqual(t.calls, ['ordinary']);
+});

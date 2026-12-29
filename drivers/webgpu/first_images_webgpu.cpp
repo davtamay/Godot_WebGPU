@@ -77,6 +77,9 @@ static Mutex first_images_mutex;
 static HashMap<String, FirstImage *> first_images_started;
 static List<FirstImage *> first_images_waiting;
 static uint64_t first_images_memory = 0;
+// A larger decoded queue is opt-in for recorded desktop WebGPU loads.
+// Preserve the per-image cap and the ordinary 64 MiB queue everywhere else.
+static uint64_t first_images_limit = MEMORY_LIMIT;
 static bool first_images_active = false;
 static bool record_images = false;
 static bool replay_images = false;
@@ -140,7 +143,7 @@ static void _unpack(void *p_first_image) {
 static void _start_waiting() {
 	while (!first_images_waiting.is_empty()) {
 		FirstImage *first = first_images_waiting.front()->get();
-		if (first_images_memory + first->size > MEMORY_LIMIT) {
+		if (first_images_memory + first->size > first_images_limit) {
 			return; // Continues when the scene has taken some.
 		}
 		first_images_waiting.pop_front();
@@ -220,7 +223,9 @@ void WebGPUFirstImages::start() {
 	images_taken = 0;
 	fallback_taken = 0;
 #ifdef MODULE_ETCPAK_ENABLED
-	if (replay_images && godot_js_webgpu_use_first_images() == 2) {
+	const int mode = replay_images ? godot_js_webgpu_use_first_images() : 0;
+	first_images_limit = mode == 3 ? 3 * MEMORY_LIMIT : MEMORY_LIMIT;
+	if (mode == 2 || mode == 3) {
 		fallback_enabled.set();
 	}
 #endif
@@ -320,6 +325,7 @@ void WebGPUFirstImages::finish() {
 			return;
 		}
 		first_images_active = false;
+		first_images_limit = MEMORY_LIMIT;
 		if (fallback_enabled.clear_if_set()) {
 			print_line(vformat("WGPU_FALLBACK consumed=%d", fallback_taken));
 		}

@@ -132,6 +132,7 @@ const recorded = window.__godotWebGPUGetPipelineRecording().pack;
 const savedVariants = JSON.parse(recorded.split('\n')[1]).pipelines;
 assert.deepEqual(savedVariants.map(p => p.desc.compute.constants.label), [1, 2]);
 const gpu = device();
+context.URLSearchParams = URLSearchParams;
 context.TextDecoder = TextDecoder;
 context.performance = performance;
 window.location = { search: '' };

@@ -7604,7 +7604,13 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	// stall-free first interaction matters more than main-thread headroom
 	// (async creates do not block the Dawn wire the way the old eager sync
 	// creation burst did) - then drop to a trickle.
-	const uint32_t warm_per_frame = present_count < 900 ? 16u : 2u;
+	// Only the initial frozen desktop cover can return mode 2. This
+	// budget applies to speculative work inside this pump, never to
+	// synchronous demand, later scenes or the user precompilemax setting.
+	const bool covered_boot = boot_slots && focus_browser_pack && g_compile_skip_enabled &&
+			g_pipeline_hold_enabled && present_count < 900 && godot_js_webgpu_loading_shown() == 2;
+	const uint32_t warm_limit = covered_boot ? 48u : precompile_max;
+	const uint32_t warm_per_frame = covered_boot ? 32u : (present_count < 900 ? 16u : 2u);
 	uint32_t kicked = 0;
 	// Recorded pipelines compile first: the general warm would otherwise
 	// fill the browser's compile workers with pipelines this game may never
@@ -7651,7 +7657,7 @@ void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
 	// is compiled again synchronously alongside everything else in flight
 	// (239 warm compiles were pending when Glowline's first 3D frame,
 	// without its list, compiled 38 effects synchronously).
-	while (warm && g_replay_inflight == 0 && kicked < warm_per_frame && pipeline_warm_queue.size() > 0 && (precompile_max == 0 || g_warm_inflight - MIN(g_warm_inflight, msaa_twins_in_flight) < precompile_max)) {
+	while (warm && g_replay_inflight == 0 && kicked < warm_per_frame && pipeline_warm_queue.size() > 0 && (warm_limit == 0 || g_warm_inflight - MIN(g_warm_inflight, msaa_twins_in_flight) < warm_limit)) {
 		int64_t pick = warm_scene_only ? -1 : 0;
 		for (uint32_t i = 0; i < pipeline_warm_queue.size(); i++) {
 			const ShaderInfo *shader = pipeline_warm_queue[i]->shader;

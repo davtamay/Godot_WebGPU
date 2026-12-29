@@ -1,0 +1,493 @@
+globalThis.requestAnimationFrame = cb => setImmediate(cb);
+globalThis.cancelAnimationFrame = clearImmediate;
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {
+	createHash
+} from 'node:crypto';
+// Exercise the actual production closure without test-only exports.
+const source = fs.readFileSync(new URL('../../platform/web/js/engine/pipeline_pack.js', import.meta.url), 'utf8');
+const entry = source.lastIndexOf("return { 'waitForInitial'");
+assert(entry > 0);
+const {
+	installRenderGroups,
+	buildRenderGroup,
+	gatePredictor
+} = Function(source.slice(0, entry) + 'return {installRenderGroups,buildRenderGroup,gatePredictor}; }());return WebGPUPipelinePack;')();
+const sha = b => createHash('sha256').update(b).digest('hex');
+
+function setup(bounded = true, rows = 1) {
+	const header = {
+		engine: 'a'.repeat(40),
+		canvas: 'bgra8unorm',
+		version: 1,
+		features: ['shader-f16']
+	};
+	const layout = {},
+		shader = {},
+		template = {
+			vertex: {
+				entryPoint: 'main',
+				module: 0,
+				constants: {
+					label: 1
+				}
+			},
+			layout: 0
+		};
+	const body = {
+		group: 'later',
+		v: 1,
+		base: 'b'.repeat(64),
+		header,
+		modules: ['A'],
+		trim: ['B'],
+		layouts: [
+			[
+				[]
+			]
+		],
+		rows: [{
+			d: template,
+			stages: {
+				vertex: {
+					m: 0,
+					entryPoint: 'cut'
+				}
+			}
+		}]
+	};
+	for (let i = 1; i < rows; i++) body.rows.push({
+		d: {
+			...template,
+			multisample: {
+				mask: i
+			}
+		},
+		stages: {}
+	});
+	const owner = {
+		stats: {}
+	};
+	const env = Object.assign(new EventTarget(), {
+		setTimeout,
+		clearTimeout,
+		location: {
+			origin: 'https://a.invalid'
+		},
+		document: {
+			baseURI: 'https://a.invalid/sub/'
+		},
+		crypto,
+		__godotWebGPUPackStats: owner.stats
+	});
+	const manifest = env.__godotRenderGroups = {
+		v: 1,
+		base: body.base,
+		groups: {}
+	};
+	const t = {
+		owner,
+		env,
+		active: true,
+		desc: {
+			...template,
+			vertex: {
+				...template.vertex,
+				module: shader
+			},
+			layout
+		},
+		layout,
+		shader,
+		headers: header,
+		manifest,
+		body,
+		issued: [],
+		reads: 0
+	};
+	t.sign = () => {
+		const b = Buffer.from(JSON.stringify(body));
+		manifest.groups.later = {
+			sha: sha(b),
+			bytes: b.length
+		};
+		t.payload = b
+	};
+	t.sign();
+	env.fetch = async (url, {
+		signal
+	}) => {
+		t.reads++;
+		assert(!signal.aborted);
+		await t.wait;
+		return new Response(t.payload)
+	};
+	const device = {
+		pushErrorScope() {},
+		async popErrorScope() {
+			return t.error
+		},
+		createBindGroupLayout(x) {
+			return x
+		},
+		createPipelineLayout(x) {
+			return x
+		}
+	};
+	const builder = buildRenderGroup(device, x => x, async d => {
+			t.issued.push(d);
+			if (t.fail) throw Error();
+			await t.compiling;
+			return {
+				d
+			}
+		},
+		new WeakMap([
+			[shader, 'A']
+		]), new WeakMap([
+			[layout, 'l[[]]']
+		]), new WeakSet([layout]), new WeakSet([shader]));
+	env.__godotGateProfile = {
+		base: manifest.base,
+		entries: {
+			[manifest.groups.later.sha]: {
+				ms: 4100,
+				margin: 950
+			}
+		}
+	};
+	Object.assign(t, installRenderGroups(env, owner, manifest, header, 'index.pipelines.pack', () => t.active, builder, bounded));
+	t.run = (...a) => env.__godotWebGPUPrepareGroup(...a);
+	t.stats = env.__godotRenderGroupStats;
+	t.hint = (distance, epoch = 1) => env.__godotWebGPUApproach('later', distance, true, epoch);
+	return t;
+}
+test('lazy single flight, compiled executable and exact stage constants', async () => {
+	const t = setup();
+	assert(!await t.run('else'));
+	assert(!t.reads);
+	const p = t.run('later');
+	assert.equal(t.run('later'), p);
+	assert(await p);
+	assert.equal(t.reads, 1);
+	assert.equal(t.lookup(t.desc).pipeline.d.vertex.module.code, 'B');
+	assert(t.lookup({
+		...t.desc,
+		label: 'B'
+	}));
+	assert(!t.lookup({
+		...t.desc,
+		layout: {}
+	}));
+	assert(!t.lookup({
+		...t.desc,
+		layout: 'auto'
+	}));
+	assert(!t.lookup({
+		...t.desc,
+		vertex: {
+			...t.desc.vertex,
+			constants: {
+				label: 2
+			}
+		}
+	}));
+	assert(!t.lookup({
+		...t.desc,
+		vertex: {
+			...t.desc.vertex,
+			module: {}
+		}
+	}));
+	assert(!t.lookup({
+		...t.desc,
+		multisample: {
+			count: 4
+		}
+	}));
+	assert(!t.lookup({
+		...t.desc,
+		future: 1
+	}));
+	assert(await t.run('later'));
+	assert.equal(t.issued.length, 1);
+	t.env.__godotXRSession = true;
+	assert(!t.lookup(t.desc));
+	assert(!await t.run('later'));
+	t.shutdown();
+	assert(!t.lookup(t.desc));
+	assert.equal(t.env.__godotWebGPUPrepareGroup, undefined)
+});
+for (const [k, change] of Object.entries({
+		'stale': t => t.body.base = 'wrong',
+		'other revision': t => t.body.header = {
+			...t.headers,
+			engine: 'other'
+		},
+		'canvas mismatch': t => t.body.header = {
+			...t.headers,
+			canvas: 'rgba8unorm'
+		},
+		'feature mismatch': t => t.body.header = {
+			...t.headers,
+			features: []
+		},
+		'bad layout': t => t.body.rows[0].d.layout = 3,
+		'bad stage': t => t.body.rows[0].d.vertex.module = 2,
+		'duplicate': t => t.body.rows.push(t.body.rows[0]),
+		'count bound': t => t.body.rows = Array(129).fill(t.body.rows[0])
+	})) test(k + ' -> ordinary', async () => {
+	let t = setup();
+	change(t);
+	t.sign();
+	assert(!await t.run('later'));
+	assert(!t.lookup(t.desc));
+	assert.equal(t.issued.length, 0)
+});
+for (const [k, change] of Object.entries({
+		'corrupt': t => t.payload[3] ^= 16,
+		'size': t => t.manifest.groups.later.bytes--,
+		'cap': t => t.manifest.groups.later.bytes = 1e8,
+		'validation': t => t.error = {
+			message: 'bad'
+		},
+		'compile': t => t.fail = true
+	})) test(k + ' -> retry', async () => {
+	let t = setup();
+	change(t);
+	assert(!await t.run('later'));
+	assert(!t.lookup(t.desc));
+	t.sign();
+	t.error = null;
+	t.fail = false;
+	assert(await t.run('later'));
+	assert(t.lookup(t.desc));
+});
+test('cancel, reverse during fetch, reenter', async () => {
+	let t = setup(),
+		u = new AbortController(),
+		p;
+	const {
+		promise,
+		resolve
+	} = Promise.withResolvers();
+	t.wait = promise;
+	p = t.run('later', u.signal);
+	u.abort();
+	assert(!await p);
+	p = t.run('later');
+	await t.run('other');
+	resolve();
+	assert(!await p);
+	assert(await t.run('later'));
+	assert.equal(t.issued.length, 1);
+});
+test('join survives first consumer cancellation', async () => {
+	let t = setup(),
+		ac = new AbortController();
+	let a = t.run('later', ac.signal),
+		b = t.run('later');
+	ac.abort();
+	assert(await a && await b);
+	assert.equal(t.issued.length, 1)
+});
+for (const [k, change] of Object.entries({
+		'lost': t => {
+			t.active = false;
+			t.shutdown()
+		},
+		'replaced': t => t.env.__godotWebGPUPackStats = {},
+		'XR': t => t.env.__godotXRSession = {},
+		'verifying': t => t.owner.watch = {}
+	}))
+	test(k + ' while pending cannot publish', async () => {
+		let t = setup();
+		const {
+			promise,
+			resolve
+		} = Promise.withResolvers();
+		t.compiling = promise;
+		let p = t.run('later');
+		while (!t.issued.length) await new Promise(r => setTimeout(r, 1));
+		change(t);
+		resolve();
+		assert(!await p);
+		assert(!t.lookup(t.desc))
+	});
+
+const tick = () => new Promise(r => setTimeout(r, 1));
+async function until(condition) {
+	for (let i = 0; i < 500; i++) {
+		if (condition()) return;
+		await tick()
+	}
+	assert.fail('did not settle')
+}
+
+function sample(t, distances, epoch = 1) {
+	const old = performance.now;
+	let clock = t.clock || 0;
+	try {
+		performance.now = () => clock;
+		for (const d of distances) {
+			clock += 100;
+			t.hint(d, epoch)
+		}
+		t.clock = clock;
+	} finally {
+		performance.now = old
+	}
+}
+test('no hook and baseline submission when off', async () => {
+	const t = setup(false, 9);
+	assert.equal(t.env.__godotWebGPUApproach, undefined);
+	assert(await t.run('later'));
+	assert.equal(t.issued.length, 9);
+	t.shutdown()
+});
+test('idle, single approach, missed turn, teleport, unverified, stale calibration', async () => {
+	const t = setup();
+	sample(t, [6, 6, 6, 5.9, 6.1, 6.2, 6.3, 2, .5, 6, 6]);
+	for (let i = 0; i < 6; i++) t.env.__godotWebGPUApproach('later', 6 - i, false, 1);
+	t.env.__godotGateProfile.base = 'stale';
+	sample(t, [7, 6.8, 6.6]);
+	assert.equal(t.reads, 0);
+	t.shutdown()
+});
+test('early at sprint speed, late at walking speed and no ready publication until demand', async () => {
+	const t = setup(true, 15);
+	sample(t, [9, 8.9, 8.8]);
+	assert.equal(t.reads, 0);
+	sample(t, [9, 8.6, 8.2, 7.8]);
+	await until(() => t.stats.complete === 15);
+	assert(t.stats.peak <= 6);
+	assert.equal(t.stats.active, 0);
+	assert(!t.lookup(t.desc));
+	assert(await t.run('later'));
+	assert(t.lookup(t.desc));
+	assert.equal(t.stats.joins, 1);
+	assert.equal(t.reads, 1);
+	t.shutdown()
+});
+for (const how of ['reverse', 'idle', 'owner', 'XR', 'epoch', 'hidden', 'pagehide', 'replaced digest', 'ready lost']) {
+	test(how + ' stops subsequent batches', async () => {
+		const t = setup(true, 52),
+			block = Promise.withResolvers();
+		t.compiling = block.promise;
+		sample(t, [5, 4.8, 4.6]);
+		await until(() => t.issued.length === 6);
+		if (how === 'reverse') sample(t, [5, 5.5]);
+		if (how === 'idle') sample(t, Array(9).fill(4.6));
+		if (how === 'owner') t.active = false;
+		if (how === 'XR') t.env.__godotXRSession = true;
+		if (how === 'epoch') sample(t, [4.4], 2);
+		if (how === 'hidden') {
+			t.env.document.hidden = true;
+			sample(t, [6])
+		}
+		if (how === 'pagehide') t.env.dispatchEvent(new Event('pagehide'));
+		if (how === 'replaced digest') t.manifest.groups.later.sha = '0'.repeat(64);
+		if (how === 'ready lost') t.env.__godotWebGPUApproach('later', 4.4, false, 1);
+		block.resolve();
+		await until(() => !t.stats.active);
+		await tick();
+		assert.equal(t.issued.length, 6);
+		assert.equal(t.stats.complete, 0);
+		assert(!t.lookup(t.desc));
+		assert.equal(t.stats.wasted, 6);
+		assert.equal(t.stats.withdrawn, 46);
+		assert.equal(t.stats.unusedBytes, t.payload.length);
+		t.shutdown();
+	})
+}
+test('foreground survives turn and avoids duplicate work', async () => {
+	const t = setup(true, 18),
+		block = Promise.withResolvers();
+	t.compiling = block.promise;
+	sample(t, [5, 4.8, 4.6]);
+	await until(() => t.issued.length === 6);
+	const joined = t.run('later');
+	sample(t, [4.9, 5, 5.2]);
+	block.resolve();
+	assert(await joined);
+	assert(t.lookup(t.desc));
+	assert.equal(t.stats.starts, 1);
+	assert.equal(t.stats.issued, 18);
+	t.shutdown()
+});
+test('reentry cannot borrow occupied slots, late results never count as hits', async () => {
+	const t = setup(true, 12),
+		block = Promise.withResolvers();
+	t.compiling = block.promise;
+	sample(t, [5, 4.8, 4.6]);
+	await until(() => t.issued.length === 6);
+	sample(t, [5]);
+	const next = t.run('later');
+	await until(() => t.reads === 2);
+	await tick();
+	assert.equal(t.stats.active, 6);
+	block.resolve();
+	assert(await next);
+	assert.equal(t.stats.issued, 18);
+	assert.equal(t.stats.complete, 12);
+	assert.equal(t.stats.peak, 6);
+	assert.equal(t.stats.withdrawn, 6);
+	t.shutdown();
+});
+test('stale generation after a completed hint removes the ready map', async () => {
+	const t = setup(true, 12);
+	sample(t, [5, 4.8, 4.6]);
+	await until(() => !!t.stats.finished);
+	sample(t, [4.4], 2);
+	assert.equal(t.stats.wasted, 12);
+	assert(await t.run('later'));
+	assert.equal(t.reads, 2);
+	t.shutdown()
+});
+test('compilation rejection stops further issue and allows fresh demand', async () => {
+	const t = setup(true, 12);
+	t.fail = true;
+	assert(!await t.run('later'));
+	assert.equal(t.issued.length, 6);
+	assert.equal(t.stats.active, 0);
+	t.fail = false;
+	assert(await t.run('later'));
+	assert.equal(t.stats.complete, 12);
+	t.shutdown()
+});
+
+test('no more than one speculative issue until frame and no stale resume after abort', async () => {
+	const old = requestAnimationFrame;
+	let resume;
+	try {
+		globalThis.requestAnimationFrame = f => {
+			resume = f;
+			return null
+		};
+		const t = setup(true, 12);
+		sample(t, [5, 4.8, 4.6]);
+		await until(() => !!resume);
+		assert.equal(t.stats.issued, 0);
+		const first = resume;
+		resume = null;
+		first();
+		await until(() => !!resume);
+		assert.equal(t.stats.issued, 1);
+		const cb = resume;
+		resume = null;
+		cb();
+		await until(() => !!resume);
+		assert.equal(t.stats.issued, 2);
+		sample(t, [5]);
+		resume();
+		await tick();
+		assert.equal(t.stats.issued, 2);
+		assert.equal(t.stats.withdrawn, 10);
+		assert.equal(t.stats.wasted, 2);
+		t.shutdown()
+	} finally {
+		globalThis.requestAnimationFrame = old
+	}
+});

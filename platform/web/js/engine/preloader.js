@@ -678,16 +678,27 @@ onmessage = async function (event) {
 				clearTimeout(timer);
 			}
 		};
-		// Bounded look-ahead, ordered publication into the original SAB.
-		for (let i = 0; i < parts.length; i += 3) {
-			const block = await Promise.all(parts.slice(i, i + 3).map((h, j) => readPart(i + j)));
-			if (block.includes(null)) {
+		// Refill after each ordered publication, without waiting for a
+		// whole batch. At most three unpublished 8 MiB parts are resident.
+		const pending = new Map();
+		for (let next = 0; next < parts.length; next++) {
+			while (pending.size < 3 && next + pending.size < parts.length) {
+				const index = next + pending.size;
+				pending.set(index, readPart(index));
+			}
+			const data = await pending.get(next);
+			pending.delete(next);
+			if (!data) {
+				await Promise.all(pending.values());
 				break;
 			}
-			block.forEach(publish);
+			publish(data);
 		}
 		if (at === bytes.length) {
 			Atomics.store(state, 1, 1);
+			if (state.length >= 3) {
+				Atomics.store(state, 2, parts.length);
+			}
 			postMessage({ status: 'complete', parts: parts.length });
 			return;
 		}
@@ -829,7 +840,7 @@ onmessage = async function (event) {
 		if (start > 0 && start < fileSize && window['crossOriginIsolated'] && typeof SharedArrayBuffer !== 'undefined' && typeof Worker !== 'undefined' && window.location.search.indexOf('nostreampack') < 0) {
 			try {
 				bytes = new Uint8Array(new SharedArrayBuffer(fileSize));
-				state = new Int32Array(new SharedArrayBuffer(8));
+				state = new Int32Array(new SharedArrayBuffer(12));
 				source = URL.createObjectURL(new Blob([STREAM_WORKER], { 'type': 'text/javascript' }));
 				worker = new Worker(source);
 			} catch (e) {
