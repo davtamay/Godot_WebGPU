@@ -11,7 +11,7 @@ header = (ROOT / 'drivers/webgpu/rendering_device_driver_webgpu.h').read_text()
 records = header[header.index('\tstruct RenderCommandRecord {'):header.index('\tstruct RenderPassInfo;', header.index('\tstruct RenderCommandRecord {'))]
 replay = source[source.index('void RenderingDeviceDriverWebGPU::_replay_render_records('):source.index('// Defined with the dynamic-buffer upload below.')]
 invalidate = source[source.index('void RenderingDeviceDriverWebGPU::_invalidate_buffer_bundles('):source.index('void RenderingDeviceDriverWebGPU::buffer_free(')]
-fixture = r'''
+fixture = (ROOT / 'drivers/webgpu/bundle_dependencies_webgpu.h').read_text() + r'''
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -39,6 +39,9 @@ struct RenderingDeviceDriverWebGPU {
 '''+records+r'''
     struct CommandBufferInfo { std::vector<RenderCommandRecord> render_records; std::vector<DrawParams> render_draw_params; std::vector<uint32_t> render_push_offsets; };
     HashSet<WGPUBuffer> bundle_buffer_references;
+    using Dependencies = BundleDependenciesWebGPU;
+    bool dependency_cache = false;
+    Dependencies dependency_journal;
     uint64_t resource_epoch = 0;
     bool perf_counters_enabled = true;
     struct { uint32_t bundle_buffer_invalidations=0, bundle_buffer_unreferenced_frees=0, bundle_binds=0; } perf;
@@ -89,6 +92,15 @@ int main() {
     assert(driver.resource_epoch==6);
     for(uintptr_t i=100;i<10100;i++)driver._invalidate_buffer_bundles(handle(i));
     assert(driver.resource_epoch==6 && driver.bundle_buffer_references.size()==3);
+    // Journal mode must also retire a handle absent from the direct set.
+    using Dependencies = RenderingDeviceDriverWebGPU::Dependencies;
+    Dependencies::Filter used, empty;
+    used.add(Dependencies::key(Dependencies::BUFFER, 31));
+    driver.dependency_cache=true;
+    driver._invalidate_buffer_bundles(handle(31));
+    assert(driver.resource_epoch==7);
+    assert(!driver.dependency_journal.compatible(&used,6,7));
+    assert(driver.dependency_journal.compatible(&empty,6,7));
 }
 '''
 with tempfile.TemporaryDirectory() as directory:
