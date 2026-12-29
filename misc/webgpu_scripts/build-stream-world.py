@@ -234,7 +234,16 @@ if __name__ == '__main__':
     result = build(args.project, json.loads(args.plan.read_text()), args.output)
     if args.editor:
         script = Path(__file__).with_name('content_runtime')/'measure_stream_bounds.gd'
-        subprocess.run([str(args.editor),'--headless','--path',str(args.project),'--script',str(script),'--','res://'+args.output+'/world.json',str(args.plan.resolve())],check=True)
+        # A nested Windows editor may lose the menu worker's inherited output
+        # handles. Forward its actual measurement before recording provenance.
+        measured = subprocess.run(
+            [str(args.editor), '--headless', '--path', str(args.project), '--script', str(script),
+             '--', 'res://' + args.output + '/world.json', str(args.plan.resolve())],
+            capture_output=True, text=True)
+        output = measured.stdout + measured.stderr
+        if measured.returncode or 'ERROR:' in output or 'STREAM_BOUNDS ' not in measured.stdout:
+            raise RuntimeError('World bounds measurement failed.\n' + output[-3000:])
+        print(output.strip())
         receipt = args.project/args.output/'provenance.json'
         evidence = json.loads(receipt.read_text())
         name = args.output+'/world.json'
