@@ -32,6 +32,7 @@
 
 #include "instance_planes_webgpu.h"
 #include "drivers/webgpu/cluster_visibility_webgpu.h"
+#include "drivers/webgpu/instance_visibility_webgpu.h"
 
 #if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
 extern "C" int godot_js_webgpu_split_motion();
@@ -518,7 +519,7 @@ bool RenderForwardMobile::_render_buffers_can_be_storage() {
 	return false;
 }
 
-RID RenderForwardMobile::_setup_render_pass_uniform_set(RenderListType p_render_list, const RenderDataRD *p_render_data, bool p_is_multiview, RID p_radiance_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, bool p_use_directional_shadow_atlas, uint32_t p_pass_offset) {
+RID RenderForwardMobile::_setup_render_pass_uniform_set(RenderListType p_render_list, const RenderDataRD *p_render_data, bool p_is_multiview, RID p_radiance_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, bool p_use_directional_shadow_atlas, uint32_t p_pass_offset, RID p_visible_slots) {
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
 
@@ -575,7 +576,7 @@ RID RenderForwardMobile::_setup_render_pass_uniform_set(RenderListType p_render_
 		if (scene_state.slot_list_buffer[p_render_list].get_size(0u) == 0u) {
 			scene_state.upload_slot_list(p_render_list);
 		}
-		u.append_id(scene_state.slot_list_buffer[p_render_list]._get(0u));
+		u.append_id(p_visible_slots.is_valid() ? p_visible_slots : scene_state.slot_list_buffer[p_render_list]._get(0u));
 		uniforms.push_back(u);
 	}
 
@@ -1399,7 +1400,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 			RENDER_TIMESTAMP("Render Opaque");
 		}
 
-		RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, p_render_data, is_multiview, radiance_texture, samplers, true);
+		RID visible_slots;
 
 		// Set clear colors.
 		Vector<Color> c;
@@ -1431,7 +1432,42 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 #ifndef XR_DISABLED
 		ordinary_view = ordinary_view && (!XRServer::get_singleton() || XRServer::get_singleton()->get_primary_interface().is_null());
 #endif
-		if (ordinary_view && WebGPUClusters::begin()) {
+		// Keep the existing merge boundaries and original order. A rejected or
+		// incomplete fill must never expose the compacted slot list to a direct draw.
+		const auto &opaque = render_list[RENDER_LIST_OPAQUE];
+		const auto &order = scene_state.slot_list[RENDER_LIST_OPAQUE];
+		if (ordinary_view && !prime_deformed && scene_state.use_instance_slots && order.size() == opaque.elements.size() &&
+				WebGPUInstances::begin(camera->cam_projection * Projection(camera->cam_transform.affine_inverse()), order.ptr(), order.size())) {
+			bool valid = true;
+			for (uint32_t i = 0; i < order.size() && valid;) {
+				const auto *item = opaque.elements[i];
+				const uint32_t count = opaque.element_info[i].repeat;
+				if (!count || count > order.size() - i) {
+					valid = false;
+					break;
+				}
+				if (count > 1 && !opaque.element_info[i].lod_index && item->shader->cluster_static &&
+						item->primitive == RSE::PRIMITIVE_TRIANGLES && !item->material->material_feedback_rid.is_valid() &&
+						WebGPUInstances::bucket(item->surface, i, count)) {
+					for (uint32_t j = i; j < i + count; j++) {
+						auto *current = opaque.elements[j];
+						const auto *owner = current->owner;
+						if (current->surface != item->surface || current->shader != item->shader || owner->instance_count != 1 ||
+								owner->mesh_instance.is_valid() || !owner->store_transform_cache || opaque.element_info[j].instance_index != j ||
+								(owner->base_flags & (INSTANCE_DATA_FLAG_MULTIMESH | INSTANCE_DATA_FLAG_PARTICLES | INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT)) ||
+								!WebGPUInstances::append(j, current->instance_slots[RENDER_LIST_OPAQUE], current->visibility_generation, owner->transform_version, owner->transform)) {
+							valid = false;
+							break;
+						}
+					}
+				}
+				i += count;
+			}
+			if (valid && WebGPUInstances::submit()) {
+				visible_slots = WebGPUInstances::slots();
+			}
+		}
+		if (!visible_slots.is_valid() && ordinary_view && WebGPUClusters::begin()) {
 			const Projection clip = camera->cam_projection * Projection(camera->cam_transform.affine_inverse());
 			const auto &list = render_list[RENDER_LIST_OPAQUE];
 			bool valid = true;
@@ -1457,6 +1493,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 			cluster_draws = valid && WebGPUClusters::dispatch();
 		}
 #endif
+		RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, p_render_data, is_multiview, radiance_texture, samplers, true, 0u, visible_slots);
 		RD::DrawListID draw_list = RD::get_singleton()->draw_list_begin(framebuffer, load_color ? RD::DRAW_CLEAR_DEPTH : (RD::DRAW_CLEAR_COLOR_0 | RD::DRAW_CLEAR_DEPTH), c, 0.0f, 0, p_render_data->render_region, breadcrumb);
 		RD::FramebufferFormatID fb_format = RD::get_singleton()->framebuffer_get_format(framebuffer);
 
@@ -1478,6 +1515,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 			render_list_params.allow_cutout = prime_cutout && desktop_color;
 #ifdef WEBGPU_CLUSTER_VISIBILITY
 			render_list_params.cluster_draws = cluster_draws;
+			render_list_params.visible_instances = visible_slots.is_valid();
 #endif
 #endif
 
@@ -2970,6 +3008,7 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 		uint32_t instance;
 		uint32_t count;
 		int cluster_slot = -1;
+		int visibility_run = -1;
 	};
 	constexpr uint32_t max_masks = 32;
 	MaskDraw masks[max_masks];
@@ -3003,6 +3042,11 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 			SceneState::PushConstant pc = {};
 			pc.base_index = m.instance;
 #ifdef WEBGPU_CLUSTER_VISIBILITY
+			if (m.visibility_run >= 0) {
+				rd->draw_list_set_push_constant(draw_list, &pc, sizeof(pc) - sizeof(SceneState::PushConstantUbershader));
+				rd->draw_list_draw_indirect(draw_list, true, WebGPUInstances::commands(), m.visibility_run * 32, 1, 0);
+				continue;
+			}
 			if (m.cluster_slot >= 0) {
 				draw_clusters(pc, sizeof(pc) - sizeof(SceneState::PushConstantUbershader), m.cluster_slot, m.count);
 				continue;
@@ -3380,6 +3424,19 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 			}
 
 #ifdef WEBGPU_CLUSTER_VISIBILITY
+			if constexpr (p_pass_mode == PASS_MODE_COLOR) {
+				if (p_params->visible_instances && repeat > 1) {
+					const int run = WebGPUInstances::command(source, repeat);
+					if (run >= 0) {
+						if (priming) {
+							masks[mask_count++] = { vertex_array_rd, index_array_rd, push_constant.base_index, repeat, -1, run };
+						}
+						RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);
+						RD::get_singleton()->draw_list_draw_indirect(draw_list, true, WebGPUInstances::commands(), run * 32, 1, 0);
+						continue;
+					}
+				}
+			}
 			if (cluster_slot >= 0) {
 				if (priming) {
 					masks[mask_count++] = { vertex_array_rd, index_array_rd, push_constant.base_index, repeat, cluster_slot };
@@ -4446,6 +4503,7 @@ RenderForwardMobile::RenderForwardMobile() {
 
 RenderForwardMobile::~RenderForwardMobile() {
 #ifdef WEBGPU_CLUSTER_VISIBILITY
+	WebGPUInstances::finish();
 	WebGPUClusters::finish();
 #endif
 	RSG::light_storage->directional_shadow_atlas_set_size(0);

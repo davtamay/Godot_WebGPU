@@ -161,6 +161,7 @@ private:
 #ifdef WEBGPU_ENABLED
 		bool allow_cutout = false;
 		bool cluster_draws = false;
+		bool visible_instances = false;
 		bool solid_prefix = false;
 		// Frame-local, non-owning. Only set during synchronous prefix encoding.
 		const uint32_t *solid_indices = nullptr;
@@ -194,7 +195,7 @@ private:
 
 	/* Render Scene */
 
-	RID _setup_render_pass_uniform_set(RenderListType p_render_list, const RenderDataRD *p_render_data, bool p_is_multiview, RID p_radiance_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, bool p_use_directional_shadow_atlas = false, uint32_t p_pass_offset = 0u);
+	RID _setup_render_pass_uniform_set(RenderListType p_render_list, const RenderDataRD *p_render_data, bool p_is_multiview, RID p_radiance_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, bool p_use_directional_shadow_atlas = false, uint32_t p_pass_offset = 0u, RID p_visible_slots = RID());
 	void _pre_opaque_render(RenderDataRD *p_render_data);
 
 	uint64_t lightmap_texture_array_version = 0xFFFFFFFF;
@@ -607,6 +608,9 @@ protected:
 		GeometryInstanceForwardMobile *owner = nullptr;
 		uint32_t instance_slots[RENDER_LIST_MAX] = { InstanceSlots::NO_SLOT, InstanceSlots::NO_SLOT, InstanceSlots::NO_SLOT };
 
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(PROXY_TO_PTHREAD_ENABLED) && !defined(REAL_T_IS_DOUBLE)
+		uint64_t visibility_generation = 0;
+#endif
 		SelfList<GeometryInstanceSurfaceDataCache> compilation_dirty_element;
 		SelfList<GeometryInstanceSurfaceDataCache> compilation_all_element;
 

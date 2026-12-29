@@ -1,4 +1,5 @@
 #include "cluster_visibility_webgpu.h"
+#include "instance_visibility_webgpu.h"
 
 #ifdef WEBGPU_CLUSTER_VISIBILITY
 #include "core/os/thread.h"
@@ -37,7 +38,11 @@ static HashMap<uint32_t, int> slots;
 void add(void *p_surface, int p_vertices, int p_count, const Vector<uint8_t> &p_positions, const Vector<uint8_t> &p_indices, const AABB *p_box) {
 	if (p_count < 3 * 1024 || p_count > int(3 * TRIANGLES * 1024) || p_count % 3 || p_vertices <= 0 ||
 			p_positions.size() / (p_box ? 8 : 12) < p_vertices || p_indices.size() != p_count * (p_vertices <= 65536 ? 2 : 4) ||
-			!Thread::is_main_thread() || !godot_js_cluster_accept(p_count)) {
+			!Thread::is_main_thread()) {
+		return;
+	}
+	const bool instances = WebGPUInstances::wants(p_count);
+	if (!instances && !godot_js_cluster_accept(p_count)) {
 		return;
 	}
 	// Imported triangle order is authoritative, including shared edges and ties.
@@ -80,12 +85,17 @@ void add(void *p_surface, int p_vertices, int p_count, const Vector<uint8_t> &p_
 		memcpy(bounds + 4, &extent, 12);
 		bounds[3] = bounds[7] = 0;
 	}
+	if (instances) {
+		WebGPUInstances::add(p_surface, dst + p_count, groups, p_count);
+		return;
+	}
 	if (godot_js_cluster_add(p_surface, dst, words.size(), p_count)) {
 		surfaces.insert(p_surface, p_count);
 	}
 }
 
 void remove(void *p_surface) {
+	WebGPUInstances::remove(p_surface);
 	if (surfaces.erase(p_surface)) {
 		godot_js_cluster_remove(p_surface);
 	}
