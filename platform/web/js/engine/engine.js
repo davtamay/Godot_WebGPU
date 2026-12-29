@@ -304,6 +304,16 @@ const Engine = (function () {
 							startup['recordImages'] = recording && search.get('record_images') === '1';
 							if (!recording && search.get('parallel_images') === '1') {
 								startup['imageHints'] = me.config.firstImageHints;
+								// The exporter records verified dependency paths in demand order.
+								const extra = window['__fallbackPaths'];
+								if (search.get('boot_fast') === '1' && device['lost'] && device.features &&
+										!device.features.has('texture-compression-etc2') && Array.isArray(extra) &&
+										extra.length && extra.length <= 64 && Array.isArray(me.config.firstImageHints)) {
+									const live = new WeakSet([device]);
+									startup['fallbackDevices'] = live;
+									device['lost'].then(function () { live.delete(device); });
+									startup['imageHints'] = me.config.firstImageHints.concat(extra);
+								}
 							}
 						}
 						WebGPUPipelinePack['share'](device);

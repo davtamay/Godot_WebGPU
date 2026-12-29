@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include "core/io/image.h"
+
 // Unpacks the lossless images of the main scene on worker threads while the
 // renderer starts. A web game is one download: the images are in memory from
 // the first moment, but the scene that uses them loads only once the renderer
@@ -37,6 +39,7 @@
 class WebGPUFirstImages {
 public:
 	static void start();
+	static Ref<Image> take_fallback(const Ref<Image> &p_source, Image::Format p_format);
 	// Drops the images nothing asked for.
 	static void finish();
 };

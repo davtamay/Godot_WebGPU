@@ -394,7 +394,11 @@ const GodotWebGPU = {
 	godot_js_webgpu_use_first_images__sig: 'i',
 	godot_js_webgpu_use_first_images: function () {
 		// Not while their files are still arriving: it is asked again then.
-		return !GodotWebGPUStream.waiting && window.location.search.indexOf('nofirstimages') < 0 ? 1 : 0;
+		if (GodotWebGPUStream.waiting || window.location.search.indexOf('nofirstimages') >= 0) {
+			return 0;
+		}
+		const live = window['__godotWebGPUStartup']?.['fallbackDevices'];
+		return live && live.has(Module['preinitializedWebGPUDevice']) && !(typeof GodotWebXR !== 'undefined' && GodotWebXR.session) ? 2 : 1;
 	},
 
 	// See js/engine/first_images.js.

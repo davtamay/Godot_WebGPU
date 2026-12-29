@@ -47,6 +47,9 @@
 #include "scene/resources/compressed_texture.h"
 
 #include "modules/webp/webp_common.h"
+#ifdef MODULE_ETCPAK_ENABLED
+#include "modules/etcpak/image_decompress_etcpak.h"
+#endif
 
 extern "C" {
 int godot_js_webgpu_use_first_images();
@@ -65,6 +68,8 @@ struct FirstImage {
 	String path;
 	uint64_t size = 0;
 	Ref<Image> image;
+	Ref<Image> fallback;
+	Image::Format encoded = Image::FORMAT_MAX;
 	WorkerThreadPool::TaskID task = WorkerThreadPool::INVALID_TASK_ID;
 };
 
@@ -77,12 +82,57 @@ static bool record_images = false;
 static bool replay_images = false;
 static uint32_t images_taken = 0;
 
+// One handoff from the CTEX reader to the actual RD format fallback. Retain a
+// COW snapshot, not a path or recycled object pointer. Consume at most once.
+static SafeFlag fallback_enabled;
+static uint32_t fallback_taken = 0;
+struct PendingFallback {
+	Vector<uint8_t> blocks;
+	Ref<Image> output;
+	Image::Format encoded = Image::FORMAT_MAX;
+};
+static PendingFallback handoff;
+
+Ref<Image> WebGPUFirstImages::take_fallback(const Ref<Image> &p_source, Image::Format p_format) {
+	if (!fallback_enabled.is_set()) {
+		return Ref<Image>();
+	}
+	MutexLock lock(first_images_mutex);
+	if (!first_images_active || handoff.output.is_null() || p_source->ptr() != handoff.blocks.ptr() ||
+			p_source->get_data_size() != handoff.blocks.size() || p_source->get_format() != handoff.encoded ||
+			p_format != handoff.output->get_format() || p_source->get_width() != handoff.output->get_width() ||
+			p_source->get_height() != handoff.output->get_height() || p_source->has_mipmaps() != handoff.output->has_mipmaps()) {
+		return Ref<Image>();
+	}
+	Ref<Image> result = handoff.output;
+	handoff = PendingFallback();
+	fallback_taken++;
+	return result;
+}
+
 static void _unpack(void *p_first_image) {
 	FirstImage *first = static_cast<FirstImage *>(p_first_image);
 	Ref<FileAccess> f = FileAccess::open(first->path, FileAccess::READ);
 	if (f.is_valid()) {
 		f->seek(CompressedTexture2D::IMAGE_OFFSET);
 		first->image = CompressedTexture2D::load_image_from_file(f);
+#ifdef MODULE_ETCPAK_ENABLED
+		const Ref<Image> &source = first->image;
+		if (first->encoded != Image::FORMAT_MAX && source.is_valid() && source->get_format() == first->encoded) {
+			// Same decoder and target as duplicate_decompress_and_convert. Do not
+			// mutate the compressed resource or depend on late module registration.
+			Ref<Image> tmp = Image::create_from_data(source->get_width(), source->get_height(), source->has_mipmaps(), first->encoded, source->get_data());
+			if (tmp.is_valid()) {
+				_decompress_etc(tmp.ptr());
+				if (tmp->get_format() == Image::FORMAT_RGBA8) {
+					if (first->encoded == Image::FORMAT_ETC2_RG11) {
+						tmp->convert(Image::FORMAT_RG8);
+					}
+					first->fallback = tmp;
+				}
+			}
+		}
+#endif
 	}
 }
 
@@ -131,6 +181,11 @@ static Ref<Image> _take(const String &p_path) {
 	if (replay_images && image.is_valid()) {
 		images_taken++;
 	}
+	if (first_images_active && first->fallback.is_valid() && image.is_valid()) {
+		handoff.blocks = image->get_data();
+		handoff.output = first->fallback;
+		handoff.encoded = first->encoded;
+	}
 	first_images_memory -= first->size;
 	memdelete(first);
 	_start_waiting();
@@ -163,6 +218,12 @@ void WebGPUFirstImages::start() {
 	record_images = length == -1;
 	replay_images = length > 0 && length < plan.size();
 	images_taken = 0;
+	fallback_taken = 0;
+#ifdef MODULE_ETCPAK_ENABLED
+	if (replay_images && godot_js_webgpu_use_first_images() == 2) {
+		fallback_enabled.set();
+	}
+#endif
 	if (replay_images) {
 		for (const String &path : String::utf8(plan.ptr(), length).split("\n", false)) {
 			pending.push_back(path);
@@ -202,14 +263,38 @@ void WebGPUFirstImages::start() {
 				continue;
 			}
 			f->seek(CompressedTexture2D::IMAGE_OFFSET);
-			if (f->get_32() != CompressedTexture2D::DATA_FORMAT_WEBP) {
+			const uint32_t type = f->get_32();
+			const bool raw = type == CompressedTexture2D::DATA_FORMAT_IMAGE && imported && fallback_enabled.is_set();
+			if (!raw && type != CompressedTexture2D::DATA_FORMAT_WEBP) {
 				continue;
 			}
+			const int w = f->get_16();
+			const int h = f->get_16();
+			uint64_t budget = uint64_t(w) * h * 6;
+			Image::Format encoded = Image::FORMAT_MAX;
+			if (raw) {
+				const uint32_t levels = f->get_32();
+				const uint32_t fmt = f->get_32();
+				if (w < 128 || w > 2048 || h != w || (w & (w - 1)) != 0 ||
+						(levels && levels != uint32_t(Image::get_image_required_mipmaps(w, h, Image::FORMAT_RGBA8))) ||
+						(fmt != Image::FORMAT_ETC2_RG11 && fmt != Image::FORMAT_ETC2_RGB8 && fmt != Image::FORMAT_ETC2_RGBA8)) {
+					continue;
+				}
+				encoded = Image::Format(fmt);
+				const uint64_t bytes = Image::get_image_data_size(w, h, encoded, levels != 0);
+				if (f->get_length() != f->get_position() + bytes) {
+					continue;
+				}
+				// Include the compressed input, RGBA scratch, and any RG conversion.
+				budget = bytes + Image::get_image_data_size(w, h, Image::FORMAT_RGBA8, levels != 0);
+				if (encoded == Image::FORMAT_ETC2_RG11) {
+					budget += Image::get_image_data_size(w, h, Image::FORMAT_RG8, levels != 0);
+				}
+			}
 			FirstImage *first = memnew(FirstImage);
+			first->encoded = encoded;
 			first->path = file;
-			first->size = f->get_16();
-			first->size *= f->get_16();
-			first->size *= 6; // 4 bytes a pixel, and mipmaps.
+			first->size = budget;
 			if (!first->size) {
 				memdelete(first);
 				continue;
@@ -235,6 +320,10 @@ void WebGPUFirstImages::finish() {
 			return;
 		}
 		first_images_active = false;
+		if (fallback_enabled.clear_if_set()) {
+			print_line(vformat("WGPU_FALLBACK consumed=%d", fallback_taken));
+		}
+		handoff = PendingFallback();
 		for (FirstImage *first : first_images_waiting) {
 			memdelete(first);
 		}
@@ -260,6 +349,7 @@ void WebGPUFirstImages::finish() {
 #else
 
 void WebGPUFirstImages::start() {}
+Ref<Image> WebGPUFirstImages::take_fallback(const Ref<Image> &, Image::Format) { return Ref<Image>(); }
 void WebGPUFirstImages::finish() {}
 
 #endif

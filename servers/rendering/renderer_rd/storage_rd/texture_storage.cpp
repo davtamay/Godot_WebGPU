@@ -31,6 +31,9 @@
 #include "texture_storage.h"
 
 #include "core/config/engine.h"
+#if defined(WEBGPU_ENABLED) && defined(WEB_ENABLED)
+#include "drivers/webgpu/first_images_webgpu.h"
+#endif
 #include "servers/rendering/renderer_rd/effects/copy_effects.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
@@ -2387,6 +2390,13 @@ static Ref<Image> duplicate_and_convert(const Ref<Image> &p_source_image, Image:
 }
 
 static Ref<Image> duplicate_decompress_and_convert(const Ref<Image> &p_source_image, Image::Format p_format) {
+#if defined(WEBGPU_ENABLED) && defined(WEB_ENABLED)
+	// Only enter here after the renderer actually rejected the source format.
+	Ref<Image> ready = WebGPUFirstImages::take_fallback(p_source_image, p_format);
+	if (ready.is_valid()) {
+		return ready;
+	}
+#endif
 	Ref<Image> image = p_source_image->duplicate();
 	image->decompress();
 	image->convert(p_format);
