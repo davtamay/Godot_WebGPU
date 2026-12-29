@@ -6714,6 +6714,62 @@ void RenderingDeviceDriverWebGPU::command_render_draw_indexed(CommandBufferID p_
 	_pass_draw_indexed(cb_info, cb_info->render_pass_encoder, p_index_count, p_instance_count, p_first_index + cb_info->bound_index_first, vertex_offset, p_first_instance);
 }
 
+uint64_t RenderingDeviceDriverWebGPU::get_resource_native_handle(DriverResource p_type, ID p_driver_id) {
+	// Expose standalone buffers to the module's WebGPU bridge. An arena
+	// allocation has no independently bindable handle at offset zero.
+	if (p_type == DRIVER_RESOURCE_BUFFER && p_driver_id.id) {
+		const BufferInfo *buffer = (const BufferInfo *)p_driver_id.id;
+		return buffer->arena_chunk < 0 ? uintptr_t(buffer->buffer) : 0;
+	}
+	return 0;
+}
+
+void RenderingDeviceDriverWebGPU::command_render_draw_indexed_indirect(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride) {
+	CommandBufferInfo *cb = (CommandBufferInfo *)p_cmd_buffer.id;
+	ERR_FAIL_NULL(cb->render_pass_encoder);
+	if (cb->render_skip_draws || _push_constants_lost(cb)) {
+		return;
+	}
+	const BufferInfo *args = (const BufferInfo *)p_indirect_buffer.id;
+	const uint64_t stride = p_stride ? p_stride : 20;
+	ERR_FAIL_COND(p_draw_count && (p_offset > args->size || (p_draw_count - 1) * stride + 20 > args->size - p_offset));
+	cb->render_pass_has_work = true;
+	_flush_bind_groups(cb);
+	_bind_arena_vertex_buffers(cb, false);
+	// A GPU-produced firstIndex is relative to the allocation. Temporarily
+	// bind at its real offset, then restore the arena's direct-draw state.
+	auto bind_index = [&](uint64_t p_at) {
+		if (cb->render_bundleable) {
+			RenderCommandRecord rec = {};
+			rec.type = RenderCommandRecord::TYPE_SET_INDEX_BUFFER;
+			rec.set_index_buffer.buffer = cb->bound_index_buffer;
+			rec.set_index_buffer.format = cb->bound_index_format;
+			rec.set_index_buffer.offset = p_at;
+			_record_render_command(cb, rec);
+		} else {
+			_pass_set_index_buffer(cb, cb->render_pass_encoder, cb->bound_index_buffer, cb->bound_index_format, p_at, WGPU_WHOLE_SIZE);
+		}
+	};
+	if (cb->bound_index_first) {
+		bind_index(uint64_t(cb->bound_index_first) * (cb->bound_index_format == WGPUIndexFormat_Uint16 ? 2 : 4));
+	}
+	for (uint32_t i = 0; i < p_draw_count; i++) {
+		const uint64_t at = args->base + p_offset + i * stride;
+		if (cb->render_bundleable) {
+			RenderCommandRecord rec = {};
+			rec.type = RenderCommandRecord::TYPE_DRAW_INDEXED_INDIRECT;
+			rec.draw_indirect.buffer = args->buffer;
+			rec.draw_indirect.offset = at;
+			_record_render_command(cb, rec);
+		} else {
+			_pass_draw_indexed_indirect(cb, cb->render_pass_encoder, args->buffer, at);
+		}
+	}
+	if (cb->bound_index_first) {
+		bind_index(cb->bound_index_offset);
+	}
+}
+
 void RenderingDeviceDriverWebGPU::command_render_draw_indirect(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride) {
 	CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffer.id;
 	ERR_FAIL_NULL(cb_info->render_pass_encoder);

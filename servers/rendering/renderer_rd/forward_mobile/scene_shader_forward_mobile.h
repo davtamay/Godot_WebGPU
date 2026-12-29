@@ -310,6 +310,7 @@ public:
 		bool uses_alpha_clip = false;
 #ifdef WEBGPU_ENABLED
 		bool can_prime_cutout = false;
+		bool cluster_static = false;
 		bool can_prime_solid = false;
 #endif
 		bool uses_alpha_antialiasing = false;

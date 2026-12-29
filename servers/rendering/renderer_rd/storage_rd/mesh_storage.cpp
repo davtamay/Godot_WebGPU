@@ -30,6 +30,8 @@
 
 #include "mesh_storage.h"
 
+#include "drivers/webgpu/cluster_visibility_webgpu.h"
+
 #include "servers/rendering/renderer_viewport.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_types.h"
@@ -513,6 +515,14 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 
 	s->material = new_surface.material;
 
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+	if (s->primitive == RSE::PRIMITIVE_TRIANGLES && !use_as_storage && !requested_storage_buffer &&
+			!(s->format & (RSE::ARRAY_FLAG_USE_2D_VERTICES | RSE::ARRAY_FLAG_USE_DYNAMIC_UPDATE | RSE::ARRAY_FORMAT_BONES)) &&
+			(s->format & RSE::ARRAY_FORMAT_VERTEX) && s->index_array.is_valid()) {
+		WebGPUClusters::add(s, s->vertex_count, s->index_count, new_surface.vertex_data, new_surface.index_data, (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) ? &s->aabb : nullptr);
+	}
+#endif
+
 	mesh->surfaces = (Mesh::Surface **)memrealloc(mesh->surfaces, sizeof(Mesh::Surface *) * (mesh->surface_count + 1));
 	mesh->surfaces[mesh->surface_count] = s;
 	mesh->surface_count++;
@@ -534,6 +544,9 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 
 void MeshStorage::_mesh_surface_clear(Mesh *p_mesh, int p_surface) {
 	Mesh::Surface &s = *p_mesh->surfaces[p_surface];
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+	WebGPUClusters::remove(&s);
+#endif
 
 	if (s.vertex_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(s.vertex_buffer); // Clears arrays as dependency automatically, including all versions.
@@ -596,6 +609,9 @@ void MeshStorage::mesh_surface_update_vertex_region(RID p_mesh, int p_surface, i
 	uint64_t data_size = p_data.size();
 	const uint8_t *r = p_data.ptr();
 
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+	WebGPUClusters::remove(mesh->surfaces[p_surface]);
+#endif
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->vertex_buffer, p_offset, data_size, r);
 }
 
@@ -635,6 +651,9 @@ void RendererRD::MeshStorage::mesh_surface_update_index_region(RID p_mesh, int p
 	uint64_t data_size = p_data.size();
 	const uint8_t *r = p_data.ptr();
 
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+	WebGPUClusters::remove(mesh->surfaces[p_surface]);
+#endif
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->index_buffer, p_offset, data_size, r);
 }
 

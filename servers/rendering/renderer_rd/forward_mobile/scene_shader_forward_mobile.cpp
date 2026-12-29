@@ -223,6 +223,10 @@ void SceneShaderForwardMobile::ShaderData::set_code(const String &p_code) {
 			!gen_code.defines.has("#define ALPHA_HASH_USED\n") && !gen_code.defines.has("#define DEPTH_USED\n") &&
 			!gen_code.defines.has("#define USE_SHADOW_TO_OPACITY\n");
 
+	cluster_static = !uses_vertex && !writes_modelview_or_projection && !uses_world_coordinates && !uses_vertex_time &&
+			!uses_particle_trails && !uses_point_size && !stencil_enabled && !wireframe && !uses_alpha_pass() &&
+			!gen_code.defines.has("#define OVERRIDE_POSITION\n") && !gen_code.defines.has("#define SKIP_TRANSFORM_USED\n");
+
 	// Only ordinary opaque alpha testing. Never double a fragment that
 	// writes custom depth, has a second discard, or defers its coverage.
 	can_prime_cutout = uses_alpha && uses_alpha_clip && !uses_alpha_pass() && !uses_discard &&

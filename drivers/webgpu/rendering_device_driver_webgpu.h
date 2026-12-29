@@ -1412,7 +1412,7 @@ public:
 	virtual void command_bind_render_uniform_sets(CommandBufferID p_cmd_buffer, VectorView<UniformSetID> p_uniform_sets, ShaderID p_shader, uint32_t p_first_set_index, uint32_t p_set_count, uint32_t p_dynamic_offsets) override;
 	virtual void command_render_draw(CommandBufferID p_cmd_buffer, uint32_t p_vertex_count, uint32_t p_instance_count, uint32_t p_base_vertex, uint32_t p_first_instance) override;
 	virtual void command_render_draw_indexed(CommandBufferID p_cmd_buffer, uint32_t p_index_count, uint32_t p_instance_count, uint32_t p_first_index, int32_t p_vertex_offset, uint32_t p_first_instance) override;
-	virtual void command_render_draw_indexed_indirect(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride) override { ERR_FAIL_MSG(UNIMPLEMENTED); }
+	virtual void command_render_draw_indexed_indirect(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride) override;
 	virtual void command_render_draw_indexed_indirect_count(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, BufferID p_count_buffer, uint64_t p_count_buffer_offset, uint32_t p_max_draw_count, uint32_t p_stride) override { ERR_FAIL_MSG(UNIMPLEMENTED); }
 	virtual void command_render_draw_indirect(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride) override;
 	virtual void command_render_draw_indirect_count(CommandBufferID p_cmd_buffer, BufferID p_indirect_buffer, uint64_t p_offset, BufferID p_count_buffer, uint64_t p_count_buffer_offset, uint32_t p_max_draw_count, uint32_t p_stride) override { ERR_FAIL_MSG(UNIMPLEMENTED); }
@@ -1472,7 +1472,7 @@ public:
 	virtual void begin_segment(uint32_t p_frame_index, uint32_t p_frames_drawn) override;
 	virtual void end_segment() override;
 	virtual void set_object_name(ObjectType p_type, ID p_driver_id, const String &p_name) override {}
-	virtual uint64_t get_resource_native_handle(DriverResource p_type, ID p_driver_id) override { ERR_FAIL_V_MSG(0, UNIMPLEMENTED); }
+	virtual uint64_t get_resource_native_handle(DriverResource p_type, ID p_driver_id) override;
 	// WebGPU exposes no memory statistics.
 	virtual uint64_t get_total_memory_used() override { return 0; }
 	virtual uint64_t get_lazily_memory_used() override { return 0; }

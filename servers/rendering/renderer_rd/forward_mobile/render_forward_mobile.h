@@ -160,6 +160,7 @@ private:
 		bool use_material_feedback = false;
 #ifdef WEBGPU_ENABLED
 		bool allow_cutout = false;
+		bool cluster_draws = false;
 		bool solid_prefix = false;
 		// Frame-local, non-owning. Only set during synchronous prefix encoding.
 		const uint32_t *solid_indices = nullptr;

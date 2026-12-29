@@ -58,6 +58,7 @@ if env.editor_build:
     sys_env.AddJSLibraries(["js/libs/library_godot_editor.js"])
 if env["webgpu"]:
     sys_env.AddJSLibraries(["js/libs/library_godot_webgpu.js"])
+    sys_env.AddJSLibraries(["js/libs/library_godot_clusters.js"])
 
 sys_env.AddJSExterns([
     "js/libs/library_godot_webgl2.externs.js",

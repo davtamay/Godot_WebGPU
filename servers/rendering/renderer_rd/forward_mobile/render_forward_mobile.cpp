@@ -31,6 +31,7 @@
 #include "render_forward_mobile.h"
 
 #include "instance_planes_webgpu.h"
+#include "drivers/webgpu/cluster_visibility_webgpu.h"
 
 #if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
 extern "C" int godot_js_webgpu_split_motion();
@@ -1419,6 +1420,43 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 			}
 		}
 
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+		// A reflected, jittered or stereo camera needs its own conservative
+		// visibility union. Keep all other passes, especially shadows, intact.
+		bool cluster_draws = false;
+		const auto *camera = p_render_data->scene_data;
+		bool ordinary_view = !is_multiview && !is_reflection_probe && camera->view_count == 1 && !scene_state.used_opaque_stencil &&
+				camera->taa_jitter == Vector2() && !camera->cam_orthogonal && !camera->calculate_motion_vectors &&
+				get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
+#ifndef XR_DISABLED
+		ordinary_view = ordinary_view && (!XRServer::get_singleton() || XRServer::get_singleton()->get_primary_interface().is_null());
+#endif
+		if (ordinary_view && WebGPUClusters::begin()) {
+			const Projection clip = camera->cam_projection * Projection(camera->cam_transform.affine_inverse());
+			const auto &list = render_list[RENDER_LIST_OPAQUE];
+			bool valid = true;
+			for (uint32_t i = 0; i < list.elements.size() && valid;) {
+				const auto *item = list.elements[i];
+				const uint32_t count = list.element_info[i].repeat;
+				if (WebGPUClusters::accepts(item->surface, count) && !list.element_info[i].lod_index && item->shader->cluster_static &&
+						item->primitive == RSE::PRIMITIVE_TRIANGLES && !item->material->material_feedback_rid.is_valid()) {
+					for (uint32_t j = i; j < i + count; j++) {
+						const auto *current = list.elements[j];
+						const auto *owner = current->owner;
+						if (current->surface != item->surface || owner->instance_count != 1 || owner->mesh_instance.is_valid() ||
+								!owner->store_transform_cache || list.element_info[j].instance_index != j ||
+								(owner->base_flags & (INSTANCE_DATA_FLAG_MULTIMESH | INSTANCE_DATA_FLAG_PARTICLES | INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT)) ||
+								!WebGPUClusters::append(item->surface, clip * Projection(owner->transform), j)) {
+							valid = false;
+							break;
+						}
+					}
+				}
+				i += count;
+			}
+			cluster_draws = valid && WebGPUClusters::dispatch();
+		}
+#endif
 		RD::DrawListID draw_list = RD::get_singleton()->draw_list_begin(framebuffer, load_color ? RD::DRAW_CLEAR_DEPTH : (RD::DRAW_CLEAR_COLOR_0 | RD::DRAW_CLEAR_DEPTH), c, 0.0f, 0, p_render_data->render_region, breadcrumb);
 		RD::FramebufferFormatID fb_format = RD::get_singleton()->framebuffer_get_format(framebuffer);
 
@@ -1438,6 +1476,9 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 			render_list_params.framebuffer_format = fb_format;
 #ifdef WEBGPU_ENABLED
 			render_list_params.allow_cutout = prime_cutout && desktop_color;
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+			render_list_params.cluster_draws = cluster_draws;
+#endif
 #endif
 
 			render_list_params.subpass = RD::get_singleton()->draw_list_get_current_pass(); // Should now always be 0.
@@ -2928,6 +2969,7 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 		RID index;
 		uint32_t instance;
 		uint32_t count;
+		int cluster_slot = -1;
 	};
 	constexpr uint32_t max_masks = 32;
 	MaskDraw masks[max_masks];
@@ -2935,6 +2977,19 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 	RID mask_pipeline;
 	RID equal_pipeline;
 	RID original_pipeline;
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+	auto draw_clusters = [&](SceneState::PushConstant &p_push, size_t p_size, int p_slot, uint32_t p_count) {
+		// Preserve the original order of merged instances and every per-slot
+		// transform/light lookup. firstInstance remains zero on every device.
+		RD *rd = RD::get_singleton();
+		const uint32_t first = p_push.base_index;
+		for (uint32_t j = 0; j < p_count; j++) {
+			p_push.base_index = first + j;
+			rd->draw_list_set_push_constant(draw_list, &p_push, p_size);
+			rd->draw_list_draw_indirect(draw_list, true, WebGPUClusters::arguments(), (p_slot + j) * 32, 1, 0);
+		}
+	};
+#endif
 	auto finish_masks = [&]() {
 		if (!mask_count) {
 			return;
@@ -2947,6 +3002,12 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 			rd->draw_list_bind_index_array(draw_list, m.index);
 			SceneState::PushConstant pc = {};
 			pc.base_index = m.instance;
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+			if (m.cluster_slot >= 0) {
+				draw_clusters(pc, sizeof(pc) - sizeof(SceneState::PushConstantUbershader), m.cluster_slot, m.count);
+				continue;
+			}
+#endif
 			rd->draw_list_set_push_constant(draw_list, &pc, sizeof(pc) - sizeof(SceneState::PushConstantUbershader));
 			rd->draw_list_draw(draw_list, true, m.count);
 		}
@@ -3258,6 +3319,17 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 				}
 			}
 #endif
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+			int cluster_slot = -1;
+			if constexpr (p_pass_mode == PASS_MODE_COLOR) {
+				if (p_params->cluster_draws && !p_params->solid_prefix && index_array_rd.is_valid() && !emulate_point_size) {
+					cluster_slot = WebGPUClusters::slot(source);
+					if (cluster_slot >= 0) {
+						index_array_rd = WebGPUClusters::indices();
+					}
+				}
+			}
+#endif
 			if (prev_vertex_array_rd != vertex_array_rd) {
 				RD::get_singleton()->draw_list_bind_vertex_array(draw_list, vertex_array_rd);
 				prev_vertex_array_rd = vertex_array_rd;
@@ -3307,6 +3379,15 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 				push_constant_size = sizeof(SceneState::PushConstant) - sizeof(SceneState::PushConstantUbershader);
 			}
 
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+			if (cluster_slot >= 0) {
+				if (priming) {
+					masks[mask_count++] = { vertex_array_rd, index_array_rd, push_constant.base_index, repeat, cluster_slot };
+				}
+				draw_clusters(push_constant, push_constant_size, cluster_slot, repeat);
+				continue;
+			}
+#endif
 			RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);
 
 			uint32_t instance_count = surf->owner->instance_count > 1 ? surf->owner->instance_count : repeat;
@@ -4364,6 +4445,9 @@ RenderForwardMobile::RenderForwardMobile() {
 }
 
 RenderForwardMobile::~RenderForwardMobile() {
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+	WebGPUClusters::finish();
+#endif
 	RSG::light_storage->directional_shadow_atlas_set_size(0);
 
 	if (ltc.lut_texture.is_valid()) {
