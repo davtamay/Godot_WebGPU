@@ -1,0 +1,9 @@
+# Optional exact WebGPU pack transport
+
+Use `python build-loader.py loader.mjs` in a fresh export staging directory, specifying the script path. Import `createVerifiedPackLoader` from the generated module. Supply `enabled` and `trim` callbacks, disabled by default in the caller. Restrict selection to an ordinary WebGPU session with cross-origin isolation, workers, createImageBitmap and VideoFrame. Keep the original manifest and pack available.
+
+Call `select(manifest)` before the request. Only call `demand` with the exact validated chain selected from that same manifest. Supply verified private blocks or a fresh array, an AbortSignal, a block reader that checks content hashes, a whole-buffer SHA-256 hex digest function, a progress callback and a report with reused set to zero and decoded set to an empty array. Abort on retirement. Use the original pack after failure. Register private blocks only if the producer has sole ownership. Retain original generation and request IDs across awaits.
+
+The Web runtime supports `own_pack=1` outside XR and recording. After whole-file verification and a final generation and ownership check, call `engine.rtenv.claimVerifiedPack(path, ticket)` for a new /tmp/name.pck. The ticket must have exclusive set to true, a whole Uint8Array in bytes and the exact byte count in length. The call consumes the buffer on success. On rejection, use the current ticket.bytes for ordinary copying. Never transfer a shared or speculative request.
+
+For recorded boot imports, `parallel_images=1&boot_fast=1` enables fallback workers with up to 64 trusted imported CTEX paths supplied by the export via window.__fallbackPaths. Keep both flags off to use the standard loader. Native ETC2 and unsupported paths retain their original decoding. No generated game path list or revision stamp ships with these tools.

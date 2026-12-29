@@ -125,6 +125,7 @@ const GodotFS = {
 	$GodotFS__postset: [
 		'Module["initFS"] = GodotFS.init;',
 		'Module["copyToFS"] = GodotFS.copy_to_fs;',
+		'Module["claimVerifiedPack"] = GodotFS.claim_verified_pack;',
 	].join(''),
 	$GodotFS: {
 		// ERRNO_CODES works every odd version of emscripten, but this will break too eventually.
@@ -217,6 +218,41 @@ const GodotFS = {
 		},
 
 		// Copies a buffer to the internal file system. Creating directories recursively.
+		// The producer must verify the complete payload and revoke any shared lease.
+		// Rejection preserves ticket.bytes, including after a failed exclusive write.
+		claim_verified_pack: function (path, ticket) {
+			const startup = typeof window !== 'undefined' && window['__godotWebGPUStartup'];
+			const owners = startup && startup['packFileDevices'];
+			if (!owners || !owners.has(Module['preinitializedWebGPUDevice'])) {
+				return false;
+			}
+			const a=ticket?.bytes;
+			if(!ticket?.exclusive||!(a instanceof Uint8Array)||a.length<104||a.length!==ticket.length||
+						a.byteOffset!==0||a.byteLength!==a.buffer.byteLength||!(a.buffer instanceof ArrayBuffer)||
+						typeof a.buffer.transferToFixedLength!=='function'||a.buffer===HEAPU8.buffer||
+						!/^\/tmp\/[A-Za-z0-9_-]+\.pck$/.test(path)||typeof MEMFS==='undefined'||
+						(typeof ENVIRONMENT_IS_PTHREAD!=='undefined'&&ENVIRONMENT_IS_PTHREAD)||
+						(typeof GodotWebXR!=='undefined'&&GodotWebXR.session))return false;
+			let f,node,ok=false;
+			try{
+				// Existing files, other mounts and read-only configurations use FileAccess.
+				if(FS.lookupPath('/tmp').node.mount.type!==MEMFS)return false;
+				f=FS.open(path,193); // O_EXCL | O_CREAT | O_WRONLY
+				node=f.node;
+				if(node.mount.type!==MEMFS||node.usedBytes)return false;
+				const moved=ticket.bytes=new Uint8Array(a.buffer.transferToFixedLength());
+				if(FS.write(f,moved,0,moved.length,0,true)!==moved.length||
+							node.contents?.buffer!==moved.buffer||node.contents.byteOffset!==0||
+							node.usedBytes!==moved.length)return false;
+				FS.close(f); f=null; ok=true; ticket.bytes=null;
+				return true
+			}catch(_){return false}
+			finally{
+				if(f)try{FS.close(f)}catch(_){}
+				if(node&&!ok)try{if(FS.lookupPath(path).node===node)FS.unlink(path)}catch(_){}
+			}
+		},
+
 		copy_to_fs: function (path, buffer) {
 			const idx = path.lastIndexOf('/');
 			let dir = '/';
