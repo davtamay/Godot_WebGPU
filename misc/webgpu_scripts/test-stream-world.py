@@ -34,3 +34,11 @@ with tempfile.TemporaryDirectory(prefix='godot-stream-policy-') as directory:
     print(sparse.stdout,end='');print(sparse.stderr,end='')
     if sparse.returncode or 'SPARSE_TEST passed=true' not in sparse.stdout or 'ERROR:' in sparse.stderr:
         raise RuntimeError('Sparse world checks failed')
+
+    shutil.copy2(here/'streaming_fixture/test_dense.gd', project/'test_dense.gd')
+    dense = subprocess.run([sys.argv[1], '--headless', '--fixed-fps', '60', '--path', str(project),
+                            '--script', 'res://test_dense.gd'], capture_output=True, text=True, timeout=30)
+    print(dense.stdout, end='')
+    print(dense.stderr, end='')
+    if dense.returncode or 'DENSE_END ' not in dense.stdout or 'ERROR:' in dense.stderr:
+        raise RuntimeError('Dense lease order, lifecycle or movement checks failed')

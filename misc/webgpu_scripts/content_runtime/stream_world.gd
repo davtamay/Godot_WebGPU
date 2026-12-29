@@ -18,6 +18,11 @@ var _plan_prefetch := ""
 var visibility_camera: Camera3D
 var content: Node
 var _rows: Array = []
+# Keep the order of the published plan. Slot state remains owned by the store.
+var _lease_rank: Dictionary = {}
+var _visible_count := 0
+var _required_count := 0
+var _prediction_count := 0
 var _plan_committed := false
 var _compact := false
 var _plan_compact := false
@@ -73,6 +78,234 @@ var _turn_frusta: Array = []
 var _visible_missing := 0
 var _predicted_cells := 0
 
+# Incremental publication is only for dense local manifests. A remote store
+# requires one atomic transfer-priority transaction with live availability.
+var _slicing := false
+var _abandon := false
+var _slice_generation := 0
+var _slice_camera: Camera3D
+var _slice_direction := Vector3.ZERO
+var _phase := 0
+var _order: Array[int] = []
+var _stack: Array[Vector3i] = []
+var _part: Vector3i
+var _left := 0
+var _right := 0
+var _pivot := 0
+var _value := 0.0
+var _from_right := false
+var _rank_cursor := 0
+var _staged: Array = []
+var _ranks: Dictionary = {}
+var _demand_ids: Dictionary = {}
+var _published_demand: Dictionary = {}
+var _have_demand := false
+var _counts := Vector3i.ZERO
+var _last_sequence: Array = []
+var _sequence: Array = []
+var _can_reuse := false
+var slice_commits := 0
+var slice_reorders := 0
+var slice_cancelled := 0
+
+func _eligible() -> bool:
+	return settings.get("incremental_publication",false) and settings.get("index_leases",false) \
+		and settings.get("compact_plans",false) and _prioritize_required_cells() \
+		and not _warming_view and cells.size() > int(settings.get("max_prepared_cells",96)) \
+		and content.get_script() == preload("stream_content.gd") and content.local_plan_only()
+
+func _cancel_slice() -> void:
+	if _slicing:
+		slice_cancelled += 1
+		_planning = false
+		_tick = 0.0
+	_slicing = false
+	_phase = 0
+	_abandon = false
+	_staged = []
+	_ranks = {}
+	_order = []
+	_stack = []
+	_sequence = []
+	_demand_ids = {}
+
+func _valid_slice() -> bool:
+	if _abandon or _slice_generation != _view_generation or not _eligible(): return false
+	if visibility_camera != _slice_camera: return false
+	return not is_instance_valid(visibility_camera) or _slice_direction.dot(visibility_camera.global_basis.z) > 0.0
+
+func _start_slice() -> void:
+	_slicing = _eligible()
+	if not _slicing: return
+	_slice_generation = _view_generation
+	_slice_camera = visibility_camera
+	_slice_direction = visibility_camera.global_basis.z if is_instance_valid(visibility_camera) else Vector3.ZERO
+	_phase = 0
+	_stack = []
+	_order = []
+	_ranks = {}
+	_staged = []
+	_rank_cursor = 0
+	_sequence = []
+	_can_reuse = not _last_sequence.is_empty()
+	_counts = Vector3i.ZERO
+	_demand_ids = {}
+
+# Same descending comparison, median, original pivot guard, partition and
+# 16-element threshold as core/templates/sort_array.h. A stable mergesort
+# would change admission order on ties. Never mutate the public rows.
+# The native introsort depth guard finishes its subrange with a heap.
+# Build or remove one element per iteration. Equal children prefer the right.
+var _parent := -1
+var _length := 0
+var heap_count := 0
+
+func _heap_adjust(base: int, start: int, value: int) -> void:
+	var hole := start
+	var child := 2*hole+2
+	while child < _length:
+		if _plan_rows[_order[base+child]].priority > _plan_rows[_order[base+child-1]].priority:
+			child -= 1
+		_order[base+hole] = _order[base+child]
+		hole = child
+		child = 2*hole+2
+	if child == _length:
+		_order[base+hole] = _order[base+child-1]
+		hole = child-1
+	while hole > start:
+		var parent := (hole-1)>>1
+		if _plan_rows[_order[base+parent]].priority <= _plan_rows[value].priority: break
+		_order[base+hole] = _order[base+parent]
+		hole = parent
+	_order[base+hole] = value
+
+func _heap_one() -> void:
+	var base := _part.x
+	if _parent >= 0:
+		_heap_adjust(base,_parent,_order[base+_parent])
+		_parent -= 1
+	else:
+		_length -= 1
+		var value := _order[base+_length]
+		_order[base+_length] = _order[base]
+		_heap_adjust(base,0,value)
+		if _length == 1: _phase = 1
+
+func _sort_turn(until: int) -> bool:
+	while Time.get_ticks_usec() < until:
+		if _phase == 4:
+			_heap_one()
+			continue
+		if _phase == 1:
+			if _stack.is_empty():
+				_phase = 3
+				return true
+			_part = _stack.pop_back()
+			var lo := _part.x
+			var hi := _part.y
+			if hi-lo <= 16:
+				for i in range(lo+1,hi):
+					var key := _order[i]
+					var v: float = _plan_rows[key].priority
+					var j := i
+					while j > lo and v > _plan_rows[_order[j-1]].priority:
+						_order[j] = _order[j-1]
+						j -= 1
+					_order[j] = key
+				continue
+			if _part.z == 0:
+				# Preserve the engine's heap fallback on adversarial orders.
+				_length = hi-lo
+				_parent = (_length-2)>>1
+				heap_count += 1
+				_phase = 4
+				continue
+			var mid := (lo+hi)>>1
+			var a: float = _plan_rows[_order[lo]].priority
+			var b: float = _plan_rows[_order[mid]].priority
+			var c: float = _plan_rows[_order[hi-1]].priority
+			if a > b:
+				_pivot = mid if b > c else (hi-1 if a > c else lo)
+			else:
+				_pivot = lo if a > c else (hi-1 if b > c else mid)
+			_value = _plan_rows[_order[_pivot]].priority
+			_left = lo
+			_right = hi-1
+			_from_right = false
+			_phase = 2
+		# Even one long partition shares the scan deadline.
+		for j in 32:
+			if not _from_right:
+				if _left != _pivot and _plan_rows[_order[_left]].priority > _value:
+					_left += 1
+					continue
+				_from_right = true
+			if _right != _pivot and _value > _plan_rows[_order[_right]].priority:
+				_right -= 1
+				continue
+			if _left >= _right:
+				_stack.append(Vector3i(_part.x,_left,_part.z-1))
+				_stack.append(Vector3i(_left,_part.y,_part.z-1))
+				_phase = 1
+				break
+			var tmp := _order[_left]
+			_order[_left] = _order[_right]
+			_order[_right] = tmp
+			_left += 1
+			_right -= 1
+			_from_right = false
+	return false
+
+func _stage_rows(until: int) -> bool:
+	var size := _plan_rows.size()
+	if _phase == 0:
+		_can_reuse = _can_reuse and _last_sequence.size() == size and _lease_rank.size() == size
+		if _can_reuse:
+			_phase = 3
+		else:
+			var depth := 0
+			var n := size
+			while n > 1:
+				depth += 2
+				n >>= 1
+			_stack.append(Vector3i(0,size,depth))
+			_phase = 1
+		_staged.resize(size)
+	if _phase != 3:
+		if not _sort_turn(until): return false
+	while _rank_cursor < size and Time.get_ticks_usec() < until:
+		var row: Dictionary = _plan_rows[_rank_cursor if _can_reuse else _order[_rank_cursor]]
+		var rank: int = _lease_rank[row.id] if _can_reuse else _rank_cursor
+		_staged[rank] = row
+		if not _can_reuse: _ranks[row.id] = rank
+		row.transfer_ready = true
+		if not row.needed:
+			for bundle in cells[row.id].bundles:
+				if not _plan_demand.has(bundle): row.transfer_ready = false
+		else:
+			_demand_ids[row.id] = true
+		if row.visible: _counts.x += 1
+		if row.required: _counts.y += 1
+		if row.predicted: _counts.z += 1
+		_rank_cursor += 1
+	if _rank_cursor != size: return false
+	if not _valid_slice():
+		_cancel_slice()
+		return false
+	# No awaits, callbacks, or resource transfers across this swap.
+	if not _can_reuse: _lease_rank = _ranks
+	else: slice_reorders += 1
+	_last_sequence = _sequence
+	_published_demand = _demand_ids
+	_have_demand = true
+	_visible_count = _counts.x
+	_required_count = _counts.y
+	_prediction_count = _counts.z
+	_rows = _staged
+	slice_commits += 1
+	return true
+
+
 func prepare_view(variant: String = "") -> void:
 	# Opt-in: applications can activate the opening view behind their menu.
 	# A new selection invalidates only instantiated units; prepared resources
@@ -89,7 +322,11 @@ func prepare_view(variant: String = "") -> void:
 	_view_started = _clock
 	_warming_view = true
 	_view_status = {"ready":false,"required":0,"resident":0,"seconds":0.0,"generation":_view_generation}
+	_cancel_slice()
+	_have_demand = false
+	_last_sequence = []
 	_rows.clear()
+	_lease_rank.clear()
 	_plan_committed = false
 	_planning = false
 	_tick = 0.0
@@ -137,6 +374,39 @@ func _required_now(cell: Dictionary, frustum: Array, current_sources: Array, rad
 		if _distance(cell.box,stream_source.position) <= radius: return true
 	return false
 
+func _use_lease_index() -> bool:
+	return not _lease_rank.is_empty() and settings.get("index_leases",false) and _prioritize_required_cells()
+
+func _publish_rows(available: Dictionary) -> void:
+	_plan_rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return a.priority > b.priority)
+	var indexed: bool = settings.get("index_leases",false) and _prioritize_required_cells() \
+		and _plan_rows.size() > int(settings.get("max_prepared_cells",96)) and content.has_method("lease_ids")
+	_lease_rank.clear()
+	_visible_count = 0
+	_required_count = 0
+	_prediction_count = 0
+	for rank in _plan_rows.size():
+		var row: Dictionary = _plan_rows[rank]
+		row.transfer_ready = true
+		for bundle in cells[row.id].bundles:
+			if not available.get(bundle,false): row.transfer_ready = false
+		if indexed:
+			_lease_rank[row.id] = rank
+			if row.visible: _visible_count += 1
+			if row.required: _required_count += 1
+			if row.predicted: _prediction_count += 1
+	_rows = _plan_rows
+
+# Match priority order, including ties. No stale node, material or slot references.
+func _lease_rows() -> Array:
+	var ranks: Array[int] = []
+	for id in content.lease_ids():
+		if _lease_rank.has(id): ranks.append(_lease_rank[id])
+	ranks.sort()
+	var rows := []
+	for rank in ranks: rows.append(_rows[rank])
+	return rows
+
 func _update_view() -> void:
 	_visible_missing = 0
 	_predicted_cells = 0
@@ -145,13 +415,23 @@ func _update_view() -> void:
 	var current_frustum: Array = visibility_camera.get_frustum() if _warming_view and is_instance_valid(visibility_camera) else []
 	var current_sources: Array = sources.values() if _warming_view else []
 	var radius := _activation_distance(_prioritize_required_cells()) if _warming_view else 0.0
-	for row in _rows:
-		var ready: bool = content.state(row.id) == "ready" and not _invalidated.has(row.id)
-		if row.visible and not ready: _visible_missing += 1
-		if row.predicted: _predicted_cells += 1
-		if not _warming_view and row.required:
-			required += 1
-			if ready: resident += 1
+	if _use_lease_index():
+		_visible_missing = _visible_count
+		_predicted_cells = _prediction_count
+		if not _warming_view: required = _required_count
+		for id in content.lease_ids():
+			if not _lease_rank.has(id) or content.state(id) != "ready" or _invalidated.has(id): continue
+			var row: Dictionary = _rows[_lease_rank[id]]
+			if row.visible: _visible_missing -= 1
+			if not _warming_view and row.required: resident += 1
+	else:
+		for row in _rows:
+			var ready: bool = content.state(row.id) == "ready" and not _invalidated.has(row.id)
+			if row.visible and not ready: _visible_missing += 1
+			if row.predicted: _predicted_cells += 1
+			if not _warming_view and row.required:
+				required += 1
+				if ready: resident += 1
 	# Never accept an old compact working set as evidence of current coverage.
 	if _warming_view and _plan_committed:
 		for id in cells:
@@ -187,6 +467,9 @@ func configure(manifest: Dictionary, parent: Node, store: Node = null) -> void:
 	set_process(true)
 
 func source(id: String, position: Vector3, velocity: Vector3) -> void:
+	if _slicing and sources.has(id):
+		var radius := _activation_distance(true)
+		if radius > 0 and position.distance_squared_to(sources[id].position) > radius*radius: _abandon = true
 	var previous: Dictionary = sources.get(id, {})
 	var heading: Vector3 = previous.get("heading", Vector3.FORWARD)
 	# A jump beyond the activation radius can invalidate the entire prefetch
@@ -200,6 +483,7 @@ func source(id: String, position: Vector3, velocity: Vector3) -> void:
 	sources[id] = {"position":position, "velocity":velocity, "heading":heading}
 
 func remove_source(id: String) -> void:
+	if _slicing: _abandon = true
 	sources.erase(id)
 
 func cell_roots(id: String) -> Array:
@@ -335,8 +619,9 @@ func _begin_plan() -> void:
 	_planning = true
 	_plan_ids = cells.keys()
 	_plan_compact = settings.get("compact_plans",false) and _single_view()
-	_previous_demand.clear()
-	if _plan_compact:
+	_start_slice()
+	_previous_demand = _published_demand if _slicing and _have_demand else {}
+	if _plan_compact and not (_slicing and _have_demand):
 		# The old plan can start a lease after its cell has been visited in
 		# this incremental scan. Keep that row for at least one handoff.
 		for row in _rows:
@@ -407,10 +692,25 @@ func _advance_plan(deadline_usec: int) -> void:
 		# Only dormant cells with no possible lease are outside the frame loop.
 		if not _plan_compact or needed or _previous_demand.has(id) or content.state(id) != "absent":
 			_plan_rows.append({"id":id,"distance":distance,"needed":needed,"activate":required or predicted,"required":required,"visible":visible,"predicted":predicted,"priority":priority})
+			if _slicing:
+				if _can_reuse:
+					var old_rank: int = _lease_rank.get(id,-1)
+					if old_rank < 0 or _sequence.size() >= _last_sequence.size() or _last_sequence[_sequence.size()] != id or _rows[old_rank].priority != priority:
+						_can_reuse = false
+				_order.append(_sequence.size())
+				_sequence.append(id)
 		for bundle in cell.bundles:
 			_plan_priorities[bundle] = maxf(_plan_priorities.get(bundle,-INF),priority)
 			if needed: _plan_demand[bundle] = true
 	if _plan_cursor == _plan_ids.size():
+		if _slicing and _plan_rows.size() > int(settings.get("max_prepared_cells",96)):
+			if not _stage_rows(deadline_usec): return
+			_slicing = false
+			_complete_plan()
+			return
+		_slicing = false
+		_have_demand = false
+		_last_sequence = []
 		var available: Dictionary = {}
 		for bundle in _plan_priorities:
 			# Skip updates for transfers this scheduler has never
@@ -422,18 +722,16 @@ func _advance_plan(deadline_usec: int) -> void:
 				_last_priorities[bundle] = _plan_priorities[bundle]
 			if _plan_demand.has(bundle): available[bundle] = content.prepare_dependency(bundle,_plan_priorities[bundle])
 		content.commit_transfer_plan()
-		for row in _plan_rows:
-			row.transfer_ready = true
-			for bundle in cells[row.id].bundles:
-				if not available.get(bundle,false): row.transfer_ready = false
-		_plan_rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return a.priority > b.priority)
-		_rows = _plan_rows
-		if settings.get("index_movement", false) and _grid_ids.is_empty() and _grid_build_ids.is_empty():
-			_grid_build_ids = _plan_ids
-			_grid_radius = settings.get("required_distance", 6.0)
-		_plan_committed = true
-		_compact = _plan_compact
-		_planning = false
+		_publish_rows(available)
+		_complete_plan()
+
+func _complete_plan() -> void:
+	if settings.get("index_movement", false) and _grid_ids.is_empty() and _grid_build_ids.is_empty():
+		_grid_build_ids = _plan_ids
+		_grid_radius = settings.get("required_distance", 6.0)
+	_plan_committed = true
+	_compact = _plan_compact
+	_planning = false
 
 func _prepare(id: String, priority: float) -> void:
 	_preparing += 1
@@ -491,10 +789,16 @@ func _process(delta: float) -> void:
 	# initial plan is complete. Even saturated frames then make progress.
 	if not _grid_build_ids.is_empty() and settings.get("index_movement", false):
 		_advance_index(start + int(budget * 100.0))
+	if _slicing and not _valid_slice(): _cancel_slice()
 	if _tick <= 0.0 and not _planning:
 		_tick = 0.15
 		_begin_plan()
-	if _planning: _advance_plan(start+int(budget*400.0))
+	if _planning:
+		# While no rows are live, no lease work competes with the first plan.
+		var share := 400.0
+		if _slicing:
+			share = 735.0 if _rows.is_empty() else (230.0 if _preparing or _graphics_idle_frames < 2 else 360.0)
+		_advance_plan(start+int(budget*share))
 	# Rebuild selected variants incrementally. Never keep old pruned instances
 	# or create a second hierarchy while their deferred deletion is pending.
 	if not _invalidated.is_empty():
@@ -515,7 +819,9 @@ func _process(delta: float) -> void:
 	var limit: int = settings.get("max_prepared_cells",96)
 	var retiring := false
 	var waiting: Dictionary = {}
-	for row in _rows:
+	var indexed := _use_lease_index()
+	var occupied := _lease_rows() if indexed else _rows
+	for row in occupied:
 		var state: String = content.state(row.id)
 		if state in ["prepared","ready","loading"]:
 			live += 1
@@ -523,12 +829,31 @@ func _process(delta: float) -> void:
 			if state == "releasing":
 				live += 1
 				retiring = true
-			elif row.required and waiting.is_empty() and _can_prepare(row,state,true):
+			elif not indexed and row.required and waiting.is_empty() and _can_prepare(row,state,true):
 				waiting = row
+	if indexed:
+		for row in _rows:
+			if row.required and _can_prepare(row,content.state(row.id),true):
+				waiting = row
+				break
 	# Reserve the next free slot for actual demand. Only displace a unit
 	# when the store is full and no other release is already in flight.
 	var reclaim := not waiting.is_empty() and live >= limit and not retiring and _preparing < 2
-	for row in _rows:
+	# When full, absent rows cannot prepare or activate. Spend this budget on
+	# the same ordered live candidates, then give the old cells time to retire.
+	var fast := indexed and _have_demand and _eligible()
+	var work := occupied if live >= limit or (fast and _preparing >= 2) else _rows
+	# A single vacancy can only be filled by the first eligible required row.
+	# Merge that candidate with the ranked live list, never skip a live activation.
+	if fast and live == limit - 1 and _preparing < 2 and not waiting.is_empty():
+		work = occupied
+		if content.state(waiting.id) == "absent":
+			work = occupied.duplicate()
+			var place := 0
+			while place < work.size() and _lease_rank[work[place].id] < _lease_rank[waiting.id]:
+				place += 1
+			work.insert(place,waiting)
+	for row in work:
 		var state: String = content.state(row.id)
 		if live < limit and _preparing < 2 and (row.required or waiting.is_empty()) and _can_prepare(row,state,prioritize_required):
 			var fits: bool = snapshot.gpu_texture_bytes+snapshot.gpu_buffer_bytes+_reserved_bytes+float(_memory_cost.get(row.id,1048576.0)) <= float(settings.get("gpu_budget_bytes",335544320))
@@ -537,6 +862,10 @@ func _process(delta: float) -> void:
 				live += 1
 		var elapsed_ms := (Time.get_ticks_usec()-start)/1000.0
 		if elapsed_ms >= budget: break
+		# No unleased row can activate. If this turn just filled the slots,
+		# stop after the last active rank, retaining its original order.
+		if fast and (live >= limit or _preparing >= 2) and not is_same(work,occupied) and (occupied.is_empty() or _lease_rank[row.id] > _lease_rank[occupied.back().id]):
+			break
 		var may_activate: bool = activating or (_warming_view and row.required)
 		if may_activate and row.activate and state == "prepared" and (row.required or (not _budget_pressure and not reclaim)):
 			if not graphics_ready:
@@ -562,8 +891,8 @@ func _process(delta: float) -> void:
 		var frustum: Array
 		var current_sources: Array
 		var radius := 0.0
-		for index in range(_rows.size()-1,-1,-1):
-			var row: Dictionary = _rows[index]
+		for index in range(occupied.size()-1,-1,-1):
+			var row: Dictionary = occupied[index]
 			if content.state(row.id) not in ["prepared","ready"] or row.required: continue
 			if row.activate and not (_budget_pressure or reclaim): continue
 			if row.visible and content.state(row.id) == "ready": continue
@@ -607,6 +936,8 @@ func metrics() -> Dictionary:
 
 func release_all() -> void:
 	paused = true
+	_cancel_slice()
+	_planning = false
 	while _preparing > 0: await get_tree().process_frame
 	for id in cells:
 		# Join releases already in flight without notifying their consumers twice.

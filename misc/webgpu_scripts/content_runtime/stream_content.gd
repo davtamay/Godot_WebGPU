@@ -101,6 +101,9 @@ func prioritize(bundle_ids: Array, priority: float) -> void:
 	if _store == null: return
 	for id in bundle_ids: _store.prioritize(id, priority)
 
+func local_plan_only() -> bool:
+	return _store == null
+
 func begin_transfer_plan() -> void:
 	if _store != null: _store.beginPlan()
 
@@ -130,6 +133,10 @@ func progress_text(id: String, bundle_ids: Array = []) -> String:
 	if data.get("phase", "") == "verifying": return "Checking downloaded area..."
 	if data.get("phase", "") == "loading": return "Preparing next area: %d%%" % (100.0*data.get("fraction",0))
 	return "Connecting to next area... The current area stays playable."
+
+# Snapshot keys only. Borrow neither the mutable slot table nor any scene resources.
+func lease_ids() -> Array:
+	return _slots.keys()
 
 func snapshot() -> Dictionary:
 	var pack_bytes := 0
@@ -223,10 +230,16 @@ func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 		_fail(id, "Resource request failed: %d" % error)
 		return false
 	var load_progress: Array = []
-	while ResourceLoader.load_threaded_get_status(resource, load_progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	var status := ResourceLoader.load_threaded_get_status(resource, load_progress)
+	while status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		slot.progress = {"phase":"loading", "fraction":load_progress[0] if not load_progress.is_empty() else 0.0}
 		await get_tree().process_frame
-	if ResourceLoader.load_threaded_get_status(resource) != ResourceLoader.THREAD_LOAD_LOADED:
+		status = ResourceLoader.load_threaded_get_status(resource, load_progress)
+	if status != ResourceLoader.THREAD_LOAD_LOADED:
+		# A failed request still owns one reference to the path's load token.
+		# Collect only our result before _fail can signal a same-path retry.
+		if status == ResourceLoader.THREAD_LOAD_FAILED:
+			ResourceLoader.load_threaded_get(resource)
 		_fail(id, "Resource load failed")
 		return false
 	var packed := ResourceLoader.load_threaded_get(resource) as PackedScene

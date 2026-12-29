@@ -4,6 +4,8 @@ const Plan = preload("res://addons/world_stream/plan.gd")
 @onready var host := get_node("World")
 @onready var observer := get_node("Player")
 var activated := 0
+var pipeline_samples: Array = []
+var pipeline_demands: Array = []
 var retiring := 0
 var borrowed: Node
 var failed := false
@@ -42,6 +44,12 @@ func _ready() -> void:
 	invalid.cells["door_000"].dependencies.append("missing")
 	check(not Plan.validate(invalid,false).is_empty(),"Unknown dependency")
 	var gate := host.get_node("Gate")
+	check(gate.pipeline_group.is_empty(),"Pipeline preparation defaults off")
+	gate.pipeline_group = "export-group"
+	host.pipeline_sample.connect(func(group,distance,valid,epoch):
+		pipeline_samples.append([group,distance,valid,epoch])
+	)
+	host.pipeline_demand.connect(func(group): pipeline_demands.append(group))
 	check(is_inf(gate.deadline(Vector3.ZERO,Vector3.BACK,30.0)),"Reject moving away")
 	check(is_inf(gate.deadline(Vector3.ZERO,Vector3.FORWARD,0.0)),"Reject early demand")
 	check(is_finite(gate.deadline(Vector3.ZERO,Vector3.FORWARD,4.0)),"Anticipate a slow transfer")
@@ -62,6 +70,28 @@ func _ready() -> void:
 	host.world.paused = false
 	check(await reach("door_000","prepared"),"Gate must prepare the off-axis destination")
 	check(host.world.cell_roots("door_000").is_empty() and activated==0,"Gate may not reveal remote content")
+	for i in 100:
+		if not pipeline_samples.is_empty(): break
+		await get_tree().process_frame
+	check(not pipeline_samples.is_empty(),"Sample after store preparation")
+	if not pipeline_samples.is_empty():
+		check(pipeline_samples[0].slice(0,3) == ["export-group",0.5,true],"Verified demand sample")
+	check(pipeline_demands.is_empty(),"No pipeline publication before demand")
+	host.world.paused = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(host.stream_metrics().pipeline_group.is_empty(),"Pause withdraws pipeline work")
+	host.world.paused = false
+	for i in 100:
+		if not host.stream_metrics().pipeline_group.is_empty(): break
+		await get_tree().process_frame
+	check(host.stream_metrics().pipeline_group == "export-group","Restore a newly sampled plan")
+	# Synthetic activation tests the same callback without changing scene lifetime.
+	host._pipeline_activation("other","other")
+	check(pipeline_demands.is_empty(),"Unrelated activation is ignored")
+	host._pipeline_activation("door_000","door")
+	check(pipeline_demands == ["export-group"],"Only the corresponding group may publish")
+	gate.pipeline_group = ""
 	observer.position = Vector3(100,0,0)
 	check(await reach("door_000","ready"),"Teleport destination ready")
 	var roots: Array = host.world.cell_roots("door_000")
@@ -80,5 +110,19 @@ func _ready() -> void:
 	await host.stop()
 	check(store.snapshot().leases==0 and store.snapshot().packs==0,"No leases after shutdown")
 	check(host.stream_metrics().is_empty(),"Clean shutdown")
+	var history: Array = host.stream_history()
+	check(history.size() == 12 and history[0].seq > 0,"History wrapped at its limit")
+	var previous: Dictionary = {}
+	var phases: Array = []
+	for event in history:
+		if not previous.is_empty():
+			check(event.seq == previous.seq + 1 and event.time_us >= previous.time_us,"History order")
+		previous = event
+		if event.cell == "door_000": phases.append(event.phase)
+	check(phases.has("prepared") and phases.has("ready") and phases.has("released"),"Cell lifecycle recorded")
+	check(history.back().leases == 0 and history.back().pack_bytes == 0,"Trace includes shutdown")
+	history[0].seq = -1
+	check(host.stream_history()[0].seq >= 0,"No caller mutation of history")
+	print("WORLD_STREAM_TRACE ",JSON.stringify(host.stream_history()))
 	print("WORLD_STREAM_TEST baked=",baked," activations=",activated," ok=",not failed)
 	get_tree().quit(1 if failed else 0)

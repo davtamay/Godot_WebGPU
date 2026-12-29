@@ -132,6 +132,7 @@ func run() -> void:
 	await world.release_all()
 	check(fake.states.is_empty(),"shutdown releases all leases")
 	var shared := root.get_node("SharedContent")
+	await check_load_retry(shared)
 	var spec := {"bundle":"fixture_scenes","dependencies":["fixture_assets"],"scene":"res://unit.tscn"}
 	check(await shared.prepare("first",spec),"first real scene prepares")
 	check(await shared.prepare("second",spec),"second real scene shares dependencies")
@@ -302,6 +303,47 @@ func check_immediate_preparation(fake: Node) -> void:
 	fake.preparation_ms=0.0
 	await world.release_all()
 	world.queue_free()
+
+func check_load_retry(shared: Node) -> void:
+	# test-stream-world.py runs this fixture in a disposable project.
+	var path := "res://retry.tscn"
+	if FileAccess.file_exists(path):
+		check(false, "retry fixture requires an unused path")
+		return
+	var spec := {"bundle":"retry", "dependencies":["common"], "scene":path}
+	var diagnostics := Engine.print_error_messages
+	# Only silence the expected missing-file diagnostics in this test project.
+	Engine.print_error_messages = false
+	var first: bool = await shared.prepare("retry", spec)
+	Engine.print_error_messages = diagnostics
+	check(not first and shared.state("retry") == "failed", "missing scene fails closed")
+	check(ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE, "failed request is collected before retry")
+	await shared.release("retry")
+
+	# A second consumer must keep its own reference to a shared failed request.
+	Engine.print_error_messages = false
+	var requested := ResourceLoader.load_threaded_request(path, "PackedScene", false)
+	var prepared: bool = await shared.prepare("retry", spec)
+	Engine.print_error_messages = diagnostics
+	check(requested == OK and not prepared and shared.state("retry") == "failed", "missing scene fails for both owners")
+	check(ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_FAILED, "independent consumer can still collect its failure")
+	check(ResourceLoader.load_threaded_get(path) == null, "no partial resource returned")
+	check(ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE, "both consumers collected exactly once")
+	await shared.release("retry")
+	check(shared.snapshot().packs == 0 and shared.snapshot().leases == 0, "failure releases the scene and dependencies")
+
+	# Reuse the same path without restarting Godot or flushing its caches.
+	var saved := DirAccess.copy_absolute("res://unit.tscn", path)
+	check(saved == OK, "restore the missing scene")
+	if saved != OK:
+		return
+	check(await shared.prepare("retry", spec), "retry loads the restored scene")
+	var restored: Node = shared.activate("retry", root)
+	check(restored != null and restored.has_node("Box"), "retry activates the complete scene")
+	await shared.release("retry")
+	check(shared.snapshot().packs == 0 and shared.snapshot().leases == 0, "retry balances all leases")
+	check(not ResourceLoader.has_cached(path), "retry releases the packed scene")
+	check(DirAccess.remove_absolute(path) == OK, "clean up the retry fixture")
 
 func check_view_and_turns(fake: Node) -> void:
 	root.size = Vector2i(800,800)

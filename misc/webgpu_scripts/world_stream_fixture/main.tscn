@@ -16,6 +16,7 @@ observer = NodePath("../Player")
 prioritize_required_cells = true
 index_movement = true
 compact_plans = true
+trace_capacity = 12
 
 [node name="Gate" type="Marker3D" parent="World"]
 position = Vector3(0, 0, -4)

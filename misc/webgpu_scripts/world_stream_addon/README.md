@@ -42,12 +42,15 @@ Await `host.stop()` before removing the scene to drain pending preparations and 
 
 ## Large worlds
 
-Two independent settings on WorldStream3D default to off. When using the scheduler directly, put the corresponding booleans in the world manifest's `settings` object. The host uses its Inspector values.
+Three large-world settings on WorldStream3D default to off. When using the scheduler directly, put the corresponding booleans in the world manifest's `settings` object. The host uses its Inspector values.
 
 - **Compact Plans** (`compact_plans`) still evaluates every authored cell in budgeted planning turns. Only current demand, recently requested cells and outstanding leases need the per-frame preparation and retirement loops. A one-plan overlap keeps late preparations visible across a handoff. Transfer priority still considers shared dependencies. On XR cameras and XR viewports, new plans use the complete set. Camera readiness during warmup checks all current bounds.
 - **Index Movement** (`index_movement`) builds a 32 m XZ grid across frames after the first completed plan. This is a conservative filter for `blocking_cell` and `entry_ready`, independent of final visibility. Exact 3D distances, live lease state, invalidation and motion away from missing cells still decide access. Oversized entries remain in an ordered spill list. Missing, stale-radius or dense index queries fall back to the full scan. The index never owns scene nodes. Keep the manifest IDs, order and bounds immutable after configuration. Stop and rebuild the host to change the layout.
+- **Index Leases** (`index_leases`) requires **Prioritize Required Cells**. For single-view plans larger than the prepared-cell cap, the scheduler indexes the priority order and counts visible, predicted and required rows when publishing each plan. It still chooses new demand from the full sorted plan. When the store fills, scanning only live slots for activation and retirement gives stale cells a chance to leave before the frame budget expires. The store owns every lease. The index owns only IDs and ranks. Current demand still protects eviction and the movement guard always checks readiness. XR, small plans and stores without `lease_ids()` keep the original walk. Disable the switch to roll back.
 
-Compare `scheduled_cells`, `indexed_cells`, `compact` and `budget_overruns` from `stream_metrics()` alongside actual frame intervals and memory. The grid costs memory and build time. On small maps or dense stacks of floors the full scan may be cheaper. Neither option reduces content, texture quality or draw distance.
+The index costs memory per scheduled row and work at publication. A camera can see more required cells than the limit permits. This change cannot make that entire view ready or guarantee a hard time bound for publication. Check first movement, view readiness and budget overruns separately when sizing a world.
+
+Compare `scheduled_cells`, `indexed_cells`, `compact` and `budget_overruns` from `stream_metrics()` alongside actual frame intervals and memory. The grid costs memory and build time. On small maps or dense stacks of floors the full scan may be cheaper. All three options preserve content, texture quality and draw distance.
 
 ## Reproduce
 

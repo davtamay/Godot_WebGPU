@@ -5,6 +5,8 @@ extends Marker3D
 	set(value):
 		target_cell = value
 		update_configuration_warnings()
+## Optional exact pipeline group in the matching web export. Empty disables preparation.
+@export var pipeline_group := ""
 @export_range(0.5,500.0,0.5,"suffix:m") var approach_distance := 18.0
 @export_range(0.0,10.0,0.1,"suffix:s") var safety_seconds := 1.0
 
