@@ -6,9 +6,45 @@ const source = fs.readFileSync(new URL('../../platform/web/js/engine/pipeline_pa
 const entry = source.lastIndexOf("return { 'waitForInitial'");
 assert(entry > 0);
 const {
-	primeCoveredFrames
-} = Function(source.slice(0, entry) + 'return {primeCoveredFrames}; }());return WebGPUPipelinePack;')();
+	primeCoveredFrames, initialSchedule, appendLateTrim
+} = Function(source.slice(0, entry) + 'return {primeCoveredFrames, initialSchedule, appendLateTrim}; }());return WebGPUPipelinePack;')();
 const install = primeCoveredFrames;
+
+test('only a frozen, matching profile can defer noncritical rows', () => {
+	const extra = { pack: 'base', sha: 'late' };
+	const rows = [{}, {}, {}, {}];
+	const plan = (deferred, sync = 1) => Object.freeze({
+		pack: 'base', renderPlan: 'late', requests: 2, expected: 4 - deferred.length,
+		schedule: Object.freeze({ sync, deferred: Object.freeze(deferred) }),
+	});
+	const valid = plan([3]);
+	assert.equal(initialSchedule(valid, extra, rows), valid.schedule);
+	for (const bad of [{ ...valid }, plan([1]), plan([4]), plan([3, 3]), plan([3], 3)]) {
+		assert.equal(initialSchedule(bad, extra, rows), null);
+	}
+	assert.equal(initialSchedule(valid, { ...extra, sha: 'other' }, rows), null);
+	assert.equal(initialSchedule(valid, extra, [...rows, {}]), null);
+	rows[2].group = 'outside';
+	assert.equal(initialSchedule(valid, extra, rows), null);
+});
+
+test('late shader overrides validate all stages before changing any module', () => {
+	const desc = { vertex: { module: { m: 1 } } };
+	const late = { entries: [{ desc }, { desc }], modules: ['original'] };
+	const trim = { modules: ['base'], pipelines: {} };
+	const pack = { modules: ['base'] };
+	const codes = new Set();
+	const stage = { vertex: { m: 0, entryPoint: 'vs' } };
+	const info = { trim: { modules: ['specialized'], stages: [stage, { vertex: { m: 7, entryPoint: 'vs' } }] } };
+	assert.equal(appendLateTrim(info, late, trim, pack, codes), false);
+	assert.deepEqual(trim, { modules: ['base'], pipelines: {} });
+	assert.equal(codes.size, 0);
+	info.trim.stages[1] = stage;
+	assert.equal(appendLateTrim(info, late, trim, pack, codes), true);
+	assert.deepEqual(trim.modules, ['base', 'specialized']);
+	assert.equal(trim.pipelines[-4097].vertex.m, 1);
+	assert.deepEqual([...codes], ['original']);
+});
 
 function make(generation = 1) {
 	const lost = Promise.withResolvers(),

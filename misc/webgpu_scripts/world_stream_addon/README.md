@@ -52,6 +52,29 @@ The index costs memory per scheduled row and work at publication. A camera can s
 
 Compare `scheduled_cells`, `indexed_cells`, `compact` and `budget_overruns` from `stream_metrics()` alongside actual frame intervals and memory. The grid costs memory and build time. On small maps or dense stacks of floors the full scan may be cheaper. All three options preserve content, texture quality and draw distance.
 
+## Publication, gate prediction and diagnostics
+
+When using **Index Leases** with **Prioritize Required Cells**, enable **Incremental Publication** to spread preparation of the next plan across scheduler turns. Measure time to readiness as well as worst frame duration. A positive trace_capacity retains a bounded history of streaming transitions. The default is zero.
+
+Set a WorldStreamGate3D node's pipeline_group to a group from your Web build. Leave it empty to keep ordinary rendering. WorldStream3D emits pipeline_sample and pipeline_demand for custom integrations. The matching Web engine can consume these events through the built-in browser bridge. See [WebGPU export and capture](../REUSABLE-WEBGPU.md) for the recording and calibration steps.
+
+## Optional interior lighting
+
+For rooms with static baked light and moving actors that receive insufficient indirect light, use a room-local Environment copy and explicitly select actors. Keep the helper alive for the visit. Tune the ambient values for the room. This changes ambient lighting for the whole environment and disables GI only for the selected meshes.
+
+```gdscript
+var lighting = preload("res://addons/world_stream/interior_light.gd").new()
+
+func enter_room(room: WorldEnvironment, actor: Node3D) -> void:
+    if lighting.enter(room, Color(0.91, 0.83, 0.73), 0.55):
+        lighting.include_actor(actor)
+
+func leave_room() -> void:
+    lighting.release()
+```
+
+Include newly spawned actors separately. Call release() before unloading or replacing the room to restore the original environment and actor settings.
+
 ## Reproduce
 
 Run `python3 misc/webgpu_scripts/test-world-stream-addon.py /path/to/godot` and `python3 misc/webgpu_scripts/test-stream-world.py /path/to/godot`. The first uses disposable projects, measured bounds and a fidelity check. It exercises the editor menu callback, the gate, external pause, retirement, ID reuse and setting errors. It also uses Linux and Web preset pack exports and reloads each standalone pack in a headless editor after removing the temporary source project. Test the actual browser and GPU separately.

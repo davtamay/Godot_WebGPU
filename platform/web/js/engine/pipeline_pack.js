@@ -1623,7 +1623,7 @@ const WebGPUPipelinePack = (function () {
 		}).catch(() => null);
 	}
 
- function compile(device, url, compression, download, trackDemand, preflight) {
+	function compile(device, url, compression, download, trackDemand, preflight) {
 		let companion = null;
 		const manifest = window.__godotRenderGroups;
 		const plan = window['__earlyCompute'];
@@ -1641,7 +1641,10 @@ const WebGPUPipelinePack = (function () {
 		// This evidence belongs to one explicit pack and one GPUDevice. Never
 		// carry it across a loss, a new device, or another preparation.
 		delete window['__godotWebGPUPrepareGroup'];
-		const proof = trackDemand ? { 'expected': 0, 'requested': 0 } : null;
+		const proof = trackDemand ? {
+			'expected': 0,
+			'requested': 0
+		} : null;
 		if (proof) {
 			const owners = new WeakMap();
 			owners.set(device, proof);
@@ -1653,17 +1656,30 @@ const WebGPUPipelinePack = (function () {
 		// referenced only by finished promises can be collected during download.
 		const prepared = new Map();
 		const create = {};
-		const stats = { 'compiled': 0, 'reused': 0, 'sync_reused': 0, 'failed': 0, 'modules_reused': 0, 'started_ms': performance.now(), 'module_call_ms': 0, 'submit_call_ms': 0, 'slowest': [] };
+		const stats = {
+			'compiled': 0,
+			'reused': 0,
+			'sync_reused': 0,
+			'failed': 0,
+			'modules_reused': 0,
+			'started_ms': performance.now(),
+			'module_call_ms': 0,
+			'submit_call_ms': 0,
+			'slowest': []
+		};
 		const timings = [];
 		if (proof) {
 			proof['stats'] = stats;
 		}
 		window['__godotWebGPUPackStats'] = stats;
-  if (overlap && proof && window['__godotReadyPlan'] && lateQuery.get('verified_frame')==='1' &&
-      window['__godotReadyPlan'].pack===latePlan.pack && window['__godotReadyPlan'].renderPlan===latePlan.sha &&
-      lateQuery.get('clean_reveal')==='1' && lateQuery.get('stable_cover')==='1' && lateQuery.get('delivery')!=='1' && lateQuery.get('early_compute')!=='1' && !extraEnabled && !window['__godotXRSession']) {
-   try { coveredFrame(window,device,proof,window['__godotReadyPlan']); } catch (_) {}
-  }
+		if (overlap && proof && window['__godotReadyPlan'] && lateQuery.get('verified_frame') === '1' &&
+			window['__godotReadyPlan'].pack === latePlan.pack && window['__godotReadyPlan'].renderPlan === latePlan.sha &&
+			lateQuery.get('clean_reveal') === '1' && lateQuery.get('stable_cover') === '1' && lateQuery.get('delivery') !== '1' && lateQuery.get(
+				'early_compute') !== '1' && !extraEnabled && !window['__godotXRSession']) {
+			try {
+				coveredFrame(window, device, proof, window['__godotReadyPlan']);
+			} catch (_) {}
+		}
 		window['__godotWebGPUPipelineTimings'] = timings;
 		if (window['__godotWebGPUStartup']) {
 			// Keep the phone startup record small. Full per-pipeline records
@@ -1675,16 +1691,18 @@ const WebGPUPipelinePack = (function () {
 		// A pack recorded before a shader, material or light setting changed
 		// compiles pipelines nobody asks for, while the real ones wait behind
 		// them. Nothing looks wrong, the start is only seconds longer.
-		const checkUse = function () {
-			const unused = timings.filter(function (row) {
+		const checkUse = function() {
+			const unused = timings.filter(function(row) {
 				return row['requests'] === 0;
 			}).length;
 			stats['unused'] = unused;
 			if (unused < timings.length && unused * 4 >= timings.length) {
-				console.warn(`WebGPU: the game did not ask for ${unused} of the ${timings.length} pipelines in its pipeline pack, which slows down its start. If shaders, materials or graphics settings changed since, record the pack again (?recordpipelines=fresh).`); // eslint-disable-line no-console
+				console.warn(
+					`WebGPU: the game did not ask for ${unused} of the ${timings.length} pipelines in its pipeline pack, which slows down its start. If shaders, materials or graphics settings changed since, record the pack again (?recordpipelines=fresh).`
+					); // eslint-disable-line no-console
 			}
 		};
-		const report = function () {
+		const report = function() {
 			window['__godotWebGPUPackPending'] = pending;
 			if (pending === 0) {
 				stats['finished_ms'] = performance.now();
@@ -1697,20 +1715,22 @@ const WebGPUPipelinePack = (function () {
 				}
 			}
 		};
-		const finishTiming = function (row, error) {
+		const finishTiming = function(row, error) {
 			row['end_ms'] = performance.now();
 			row['elapsed_ms'] = row['end_ms'] - row['start_ms'];
 			if (error) {
 				row['error'] = String(error);
 			}
 			stats['slowest'].push(row);
-			stats['slowest'].sort(function (a, b) { return b['elapsed_ms'] - a['elapsed_ms']; });
+			stats['slowest'].sort(function(a, b) {
+				return b['elapsed_ms'] - a['elapsed_ms'];
+			});
 			stats['slowest'].length = Math.min(8, stats['slowest'].length);
 		};
-		const requested = function (entry) {
-   if(!proof?.watch&&proof?.prefetchMore&&entry.timing.index>=proof.followAt){
-    proof.prefetchMore();
-   }
+		const requested = function(entry) {
+			if (!proof?.watch && proof?.prefetchMore && entry.timing.index >= proof.followAt) {
+				proof.prefetchMore();
+			}
 			if (entry.timing['requests']++ === 0) {
 				// Both optional plans use negative indices. Only original pack demand is coverage.
 				if (proof && entry.timing.index >= 0) {
@@ -1729,7 +1749,7 @@ const WebGPUPipelinePack = (function () {
 		const reusableModules = new Map();
 		let deviceLost = false;
 		let codeIndex = new Map();
-		const engineRef = function (v) {
+		const engineRef = function(v) {
 			const code = codes.get(v);
 			if (code !== undefined) {
 				const i = codeIndex.get(code);
@@ -1744,87 +1764,106 @@ const WebGPUPipelinePack = (function () {
 		// module is only created if a pipeline outside the pack needs it.
 		const trimmedCodes = new Set();
 		const standIns = new WeakMap();
-		const standIn = function (desc) {
-			const object = { 'label': desc['label'] || '', 'getCompilationInfo': function () {
-				return Promise.resolve({ 'messages': [] });
-			} };
-			standIns.set(object, { desc: desc, module: null });
+		const standIn = function(desc) {
+			const object = {
+				'label': desc['label'] || '',
+				'getCompilationInfo': function() {
+					return Promise.resolve({
+						'messages': []
+					});
+				}
+			};
+			standIns.set(object, {
+				desc: desc,
+				module: null
+			});
 			codes.set(object, desc['code']);
 			return object;
 		};
 		// `skip`: stages that get another module anyway.
-		const withModules = function (desc, skip) {
+		const withModules = function(desc, skip) {
 			let result = desc;
-			['vertex', 'fragment', 'compute'].forEach(function (stage) {
+			['vertex', 'fragment', 'compute'].forEach(function(stage) {
 				const held = desc[stage] && !(skip && skip[stage]) && standIns.get(desc[stage]['module']);
 				if (held) {
 					held.module = held.module || createModule(held.desc);
 					result = result === desc ? Object.assign({}, desc) : result;
-					result[stage] = Object.assign({}, desc[stage], { 'module': held.module });
+					result[stage] = Object.assign({}, desc[stage], {
+						'module': held.module
+					});
 				}
 			});
 			return result;
 		};
-		device['createShaderModule'] = function (desc) {
+		device['createShaderModule'] = function(desc) {
 			if (desc && trimmedCodes.has(desc['code']) && !deviceLost) {
-				const held=standIn(desc);
-    if(companion&&Object.keys(desc).every(k=>k==='label'||k==='code'))allowedShaders.add(held);
-    return held;
+				const held = standIn(desc);
+				if (companion && Object.keys(desc).every(k => k === 'label' || k === 'code')) allowedShaders.add(held);
+				return held;
 			}
 			// Reuse only validated, unnamed modules from this device's pack.
 			// Named modules and compilation hints retain their normal API path.
 			// In particular, an invalid/pending module must not hide validation
 			// errors that belong to the engine's own request/error scope.
 			const cached = desc && reusableModules.get(desc['code']);
-			if (cached && cached.valid && !deviceLost && cached.module['label'] === '' && (desc['label'] === undefined || desc['label'] === '')
-					&& (desc['compilationHints'] === undefined || (Array.isArray(desc['compilationHints']) && desc['compilationHints'].length === 0))
-					&& Object.keys(desc).every(function (key) { return key === 'code' || key === 'label' || key === 'compilationHints'; })) {
+			if (cached && cached.valid && !deviceLost && cached.module['label'] === '' && (desc['label'] === undefined || desc['label'] === '') &&
+				(desc['compilationHints'] === undefined || (Array.isArray(desc['compilationHints']) && desc['compilationHints'].length === 0)) &&
+				Object.keys(desc).every(function(key) {
+					return key === 'code' || key === 'label' || key === 'compilationHints';
+				})) {
 				stats['modules_reused']++;
-				if(companion&&Object.keys(desc).every(k=>k==='label'||k==='code'))allowedShaders.add(cached.module);
-    return cached.module;
+				if (companion && Object.keys(desc).every(k => k === 'label' || k === 'code')) allowedShaders.add(cached.module);
+				return cached.module;
 			}
 			const module = createModule(desc);
 			codes.set(module, desc['code']);
-			if ((extraEnabled || overlap || hasGroups) && Object.keys(desc).every(k=>k==='label'||k==='code') && !desc.compilationHints) allowedShaders.add(module);
+			if ((extraEnabled || overlap || hasGroups) && Object.keys(desc).every(k => k === 'label' || k === 'code') && !desc.compilationHints)
+				allowedShaders.add(module);
 			return module;
 		};
-		wrapMethod(device, 'createBindGroupLayout', function (desc, layout) {
+		wrapMethod(device, 'createBindGroupLayout', function(desc, layout) {
 			bglEntries.set(layout, canonical(desc['entries'], engineRef));
-			if ((extraEnabled || overlap || hasGroups) && Object.keys(desc).every(k=>k==='label'||k==='entries') && Array.isArray(desc.entries)) allowedGroups.add(layout);
+			if ((extraEnabled || overlap || hasGroups) && Object.keys(desc).every(k => k === 'label' || k === 'entries') && Array.isArray(desc
+					.entries)) allowedGroups.add(layout);
 		});
-		wrapMethod(device, 'createPipelineLayout', function (desc, layout) {
-			if ((extraEnabled || overlap || hasGroups) && exactLayout(desc,allowedGroups)) allowedLayouts.add(layout);
+		wrapMethod(device, 'createPipelineLayout', function(desc, layout) {
+			if ((extraEnabled || overlap || hasGroups) && exactLayout(desc, allowedGroups)) allowedLayouts.add(layout);
 			layouts.set(layout, `l${JSON.stringify(desc['bindGroupLayouts'].map(function (g) {
-				return bglEntries.get(g);
-			}))}`);
+					return bglEntries.get(g);
+				}))}`);
 		});
-		const lookup = function (kind, desc) {
+		const lookup = function(kind, desc) {
 			// Auto layouts are exclusive to their pipeline. Only explicitly
 			// described, group-equivalent layouts can share prepared objects.
 			if (!desc['layout'] || desc['layout'] === 'auto') {
-				proof?.watch?.request(kind,null,()=>{if(desc.layout!=='auto')throw Error('unsupported');for(const e of [desc.compute,desc.vertex,desc.fragment])if(e&&!codes.has(e.module))throw Error('untracked auto module');return JSON.stringify(canonical(desc,v=>codes.get(v)))});
+				proof?.watch?.request(kind, null, () => {
+					if (desc.layout !== 'auto') throw Error('unsupported');
+					for (const e of [desc.compute, desc.vertex, desc.fragment])
+						if (e && !codes.has(e.module)) throw Error('untracked auto module');
+					return JSON.stringify(canonical(desc, v => codes.get(v)))
+				});
 				return undefined;
 			}
 			const entry = prepared.get(kind + JSON.stringify(canonical(desc, engineRef)));
-   if(!entry&&kind==='render'&&companion&&!proof.watch){
-    const match=companion.lookup(desc);
-    if(match)return match;
-   }
-   proof?.watch?.request(kind,entry,()=>{
-    if(!allowedLayouts?.has(desc.layout))throw Error('unknown layout');
-    for(const stage of [desc.compute,desc.vertex,desc.fragment]){
-     if(stage&&!codes.has(stage.module))throw Error('unknown shader');
-    }
-    return JSON.stringify(canonical(desc,v=>codes.has(v)?codes.get(v):layouts.get(v)));
-   });
+			if (!entry && kind === 'render' && companion && !proof.watch) {
+				const match = companion.lookup(desc);
+				if (match) return match;
+			}
+			proof?.watch?.request(kind, entry, () => {
+				if (!allowedLayouts?.has(desc.layout)) throw Error('unknown layout');
+				for (const stage of [desc.compute, desc.vertex, desc.fragment]) {
+					if (stage && !codes.has(stage.module)) throw Error('unknown shader');
+				}
+				return JSON.stringify(canonical(desc, v => codes.has(v) ? codes.get(v) : layouts.get(v)));
+			});
 			if (entry && entry.timing.index <= -4096) {
-				if (!overlap || deviceLost || proof.stats!==window['__godotWebGPUPackStats'] ||
-					!lateExact(desc,allowedLayouts,allowedShaders)) return undefined;
+				if (!overlap || deviceLost || proof.stats !== window['__godotWebGPUPackStats'] ||
+					!lateExact(desc, allowedLayouts, allowedShaders)) return undefined;
 				stats['overlap_requests']++;
 				if (entry.pipeline) stats['overlap_hits']++;
 			} else if (entry && entry.timing.index < 0) {
-				if (deviceLost || proof.stats!==window['__godotWebGPUPackStats'] ||
-						!exactCompute(desc,allowedLayouts,allowedShaders)) return undefined;
+				if (deviceLost || proof.stats !== window['__godotWebGPUPackStats'] ||
+					!exactCompute(desc, allowedLayouts, allowedShaders)) return undefined;
 				stats['early_requests']++;
 			}
 			return entry;
@@ -1833,7 +1872,7 @@ const WebGPUPipelinePack = (function () {
 		if (proof && new URLSearchParams(window.location.search).get('pack_adopt') === '1') {
 			stats['adopted'] = 0;
 			stats['adopt_miss'] = 0;
-			proof['readyRender'] = function (desc) {
+			proof['readyRender'] = function(desc) {
 				if (deviceLost || !proof['expected'] || proof['stats'] !== window['__godotWebGPUPackStats']) {
 					return null;
 				}
@@ -1848,16 +1887,16 @@ const WebGPUPipelinePack = (function () {
 				return entry.pipeline;
 			};
 		}
-		['createRenderPipelineAsync', 'createComputePipelineAsync'].forEach(function (name) {
+		['createRenderPipelineAsync', 'createComputePipelineAsync'].forEach(function(name) {
 			const orig = device[name].bind(device);
 			create[name] = orig;
 			const kind = name === 'createRenderPipelineAsync' ? 'render' : 'compute';
-			device[name] = function (desc) {
+			device[name] = function(desc) {
 				const entry = lookup(kind, desc);
 				if (entry) {
 					requested(entry);
 				}
-				return entry ? entry.promise.then(function (pipeline) {
+				return entry ? entry.promise.then(function(pipeline) {
 					if (pipeline) {
 						stats['reused']++;
 						return pipeline;
@@ -1866,10 +1905,10 @@ const WebGPUPipelinePack = (function () {
 				}) : orig(withModules(desc, null));
 			};
 		});
-		['createRenderPipeline', 'createComputePipeline'].forEach(function (name) {
+		['createRenderPipeline', 'createComputePipeline'].forEach(function(name) {
 			const orig = device[name].bind(device);
 			const kind = name === 'createRenderPipeline' ? 'render' : 'compute';
-			device[name] = function (desc) {
+			device[name] = function(desc) {
 				const entry = lookup(kind, desc);
 				if (entry) {
 					requested(entry);
@@ -1883,9 +1922,10 @@ const WebGPUPipelinePack = (function () {
 			};
 		});
 		if (device['lost']) {
-			device['lost'].then(function () {
+			device['lost'].then(function() {
 				deviceLost = true;
-    companion?.shutdown();companion=null;
+				companion?.shutdown();
+				companion = null;
 				if (proof) {
 					proof['expected'] = 0;
 					if (window['__godotWebGPUPackStats'] === stats) {
@@ -1903,13 +1943,13 @@ const WebGPUPipelinePack = (function () {
 		// The gzip copy the export wrote, decoded here (as the preloader does
 		// for the game files); a host serving brotli negotiates it itself.
 		const gzip = compression === 'gzip' && typeof DecompressionStream !== 'undefined';
-		let ahead=null;
-  const text = preflight ? preflight.then(parsed=>{
-   ahead=parsed;
-   return parsed?.text||download(url).then(bytes=>new TextDecoder().decode(bytes));
-  }) : download ? download(url).then(function (bytes) {
+		let ahead = null;
+		const text = preflight ? preflight.then(parsed => {
+			ahead = parsed;
+			return parsed?.text || download(url).then(bytes => new TextDecoder().decode(bytes));
+		}) : download ? download(url).then(function(bytes) {
 			return new TextDecoder().decode(bytes);
-		}) : fetch(gzip ? `${url}.gz` : url).then(function (response) {
+		}) : fetch(gzip ? `${url}.gz` : url).then(function(response) {
 			if (!response.ok) {
 				return '';
 			}
@@ -1918,46 +1958,61 @@ const WebGPUPipelinePack = (function () {
 			}
 			return response.text();
 		});
-		submitted = text.then(async function (text) {
+		submitted = text.then(async function(text) {
 			stats['download_end_ms'] = performance.now();
 			if (deviceLost) {
 				report();
 				return;
 			}
-			const parsed=ahead || unpack(text);
-   if(!parsed){report();return}
-   const {header,pack,extra}=parsed;
-   if(ahead)stats.unpack_ahead=1;
-   if (header['features'].join() !== shaderFeatures(device).join()) {
-				console.log('WebGPU: the pipeline pack was recorded on a device with other features; compiling as the game needs instead.'); // eslint-disable-line no-console
+			const parsed = ahead || unpack(text);
+			if (!parsed) {
+				report();
+				return
+			}
+			const {
+				header,
+				pack,
+				extra
+			} = parsed;
+			if (ahead) stats.unpack_ahead = 1;
+			if (header['features'].join() !== shaderFeatures(device).join()) {
+				console.log(
+				'WebGPU: the pipeline pack was recorded on a device with other features; compiling as the game needs instead.'); // eslint-disable-line no-console
 				report();
 				return;
 			}
 			const canvas = navigator['gpu']['getPreferredCanvasFormat']();
-			let late = null, lateInfo = null;
-			if (overlap && header.canvas===canvas && pack && extra) {
-				const info=ahead&&ahead.plan.pack===latePlan.pack&&ahead.plan.sha===latePlan.sha&&ahead.plan.data===latePlan.data?
-     ahead.info:await checkExtras(text,latePlan,window.crypto?.subtle);
-				if (deviceLost || window['__godotWebGPUPackStats']!==stats) return;
-				try { late = lateLayoutRows(info,header,pack); lateInfo=info; } catch (_) { late = null; }
-				stats['overlap_status']=late ? 'verified':'ordinary';
-				if(!late)proof?.watch?.abort('unverified descriptors');
+			let late = null,
+				lateInfo = null;
+			if (overlap && header.canvas === canvas && pack && extra) {
+				const info = ahead && ahead.plan.pack === latePlan.pack && ahead.plan.sha === latePlan.sha && ahead.plan.data === latePlan
+					.data ?
+					ahead.info : await checkExtras(text, latePlan, window.crypto?.subtle);
+				if (deviceLost || window['__godotWebGPUPackStats'] !== stats) return;
+				try {
+					late = lateLayoutRows(info, header, pack);
+					lateInfo = info;
+				} catch (_) {
+					late = null;
+				}
+				stats['overlap_status'] = late ? 'verified' : 'ordinary';
+				if (!late) proof?.watch?.abort('unverified descriptors');
 			}
 			// Groups also work without a recorded first frame. Verify the
 			// exact pack before trusting its exported companion.
-			let groupsVerified = hasGroups && header.canvas===canvas && late && manifest.base===latePlan.pack;
-			if (hasGroups && header.canvas===canvas && !groupsVerified && /^[a-f0-9]{64}$/.test(manifest.base)) {
+			let groupsVerified = hasGroups && header.canvas === canvas && late && manifest.base === latePlan.pack;
+			if (hasGroups && header.canvas === canvas && !groupsVerified && /^[a-f0-9]{64}$/.test(manifest.base)) {
 				try {
-					const digest = await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
-					const hash = Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
-					groupsVerified = hash===manifest.base;
+					const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+					const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+					groupsVerified = hash === manifest.base;
 				} catch (_) {
 					groupsVerified = false;
 				}
-				if(deviceLost || window.__godotWebGPUPackStats!==stats)return;
+				if (deviceLost || window.__godotWebGPUPackStats !== stats) return;
 			}
 			let added = null;
-			if (extraEnabled && header['canvas']===canvas && pack && extra) {
+			if (extraEnabled && header['canvas'] === canvas && pack && extra) {
 				const info = await checkExtras(text, plan, window.crypto?.subtle);
 				if (deviceLost || window['__godotWebGPUPackStats'] !== stats) return;
 				// Optional render entries are appended before compute. Derive the
@@ -1969,11 +2024,13 @@ const WebGPUPipelinePack = (function () {
 						bgls: pack.bgls.concat(late.groups),
 						pls: pack.pls.concat(late.layouts),
 					} : pack;
-					added = extraRows(prefix,info,header);
-				} catch (_) { added = null; }
+					added = extraRows(prefix, info, header);
+				} catch (_) {
+					added = null;
+				}
 				stats['early_status'] = added ? 'verified' : 'ordinary';
 			}
-			codeIndex = new Map(pack['modules'].map(function (code, i) {
+			codeIndex = new Map(pack['modules'].map(function(code, i) {
 				return [code, i];
 			}));
 			// Pipelines whose shaders the exporter trimmed to what their
@@ -1983,73 +2040,91 @@ const WebGPUPipelinePack = (function () {
 			const search = window.location.search;
 			const trim = search.indexOf('notrim') < 0 && search.indexOf('recordpipelines') < 0 ? extra : null;
 			if (extra && !trim) {
-				console.log('WebGPU: this visit compiles the full shaders, not the trimmed ones, and starts slower (?recordpipelines or ?notrim).'); // eslint-disable-line no-console
+				console.log(
+					'WebGPU: this visit compiles the full shaders, not the trimmed ones, and starts slower (?recordpipelines or ?notrim).'
+					); // eslint-disable-line no-console
 			}
 			if (trim) {
 				const full = new Set();
-				pack['pipelines'].forEach(function (entry, index) {
+				pack['pipelines'].forEach(function(entry, index) {
 					const stages = trim['pipelines'][index] || {};
-					['vertex', 'fragment', 'compute'].forEach(function (stage) {
+					['vertex', 'fragment', 'compute'].forEach(function(stage) {
 						const state = entry['desc'][stage];
 						if (state) {
 							(stages[stage] ? trimmedCodes : full).add(pack['modules'][state['module']['m']]);
 						}
 					});
 				});
-				full.forEach(function (code) {
+				full.forEach(function(code) {
 					trimmedCodes.delete(code);
 				});
 			}
-			const trimmedModules = [], sharedCode=new Map();
-			const trimmed = function (desc, stages) {
+			const trimmedModules = [],
+				sharedCode = new Map();
+			const trimmed = function(desc, stages) {
 				const result = Object.assign({}, withModules(desc, stages));
-				Object.keys(stages).forEach(function (stage) {
+				Object.keys(stages).forEach(function(stage) {
 					const i = stages[stage]['m'];
-					if(!trimmedModules[i]){
-                    const code=trim.modules[i];
-                    if(!sharedCode.has(code))sharedCode.set(code,createModule({code}));
-                    trimmedModules[i]=sharedCode.get(code);
-                   }
-					result[stage] = Object.assign({}, desc[stage], { 'module': trimmedModules[i], 'entryPoint': stages[stage]['entryPoint'], 'constants': {} });
+					if (!trimmedModules[i]) {
+						const code = trim.modules[i];
+						if (!sharedCode.has(code)) sharedCode.set(code, createModule({
+							code
+						}));
+						trimmedModules[i] = sharedCode.get(code);
+					}
+					result[stage] = Object.assign({}, desc[stage], {
+						'module': trimmedModules[i],
+						'entryPoint': stages[stage]['entryPoint'],
+						'constants': {}
+					});
 				});
 				return result;
 			};
 			const modules = [];
 			const bgls = [];
 			const pls = [];
-			const module = function (i) {
+			const module = function(i) {
 				if (!modules[i]) {
 					const start = performance.now();
-					modules[i] = device['createShaderModule']({ 'code': pack['modules'][i] });
+					modules[i] = device['createShaderModule']({
+						'code': pack['modules'][i]
+					});
 					stats['module_call_ms'] += performance.now() - start;
-					const entry = { module: modules[i], valid: false };
+					const entry = {
+						module: modules[i],
+						valid: false
+					};
 					reusableModules.set(pack['modules'][i], entry);
 				}
 				return modules[i];
 			};
-			const bgl = function (i) {
-				return bgls[i] || (bgls[i] = device['createBindGroupLayout']({ 'entries': pack['bgls'][i] }));
+			const bgl = function(i) {
+				return bgls[i] || (bgls[i] = device['createBindGroupLayout']({
+					'entries': pack['bgls'][i]
+				}));
 			};
-			const pl = function (i) {
-				return pls[i] || (pls[i] = device['createPipelineLayout']({ 'bindGroupLayouts': pack['pls'][i].map(function (r) {
-					return bgl(r['g']);
-				}) }));
+			const pl = function(i) {
+				return pls[i] || (pls[i] = device['createPipelineLayout']({
+					'bindGroupLayouts': pack['pls'][i].map(function(r) {
+						return bgl(r['g']);
+					})
+				}));
 			};
 			// Only layout and stage-module members are object references.
 			// Shader constants named "m" or "p" are ordinary user values.
-			const build = function (source) {
+			const build = function(source) {
 				const desc = JSON.parse(JSON.stringify(source));
 				if (desc['layout'] && desc['layout']['p'] !== undefined) {
 					desc['layout'] = pl(desc['layout']['p']);
 				}
-				['vertex', 'fragment', 'compute'].forEach(function (stage) {
+				['vertex', 'fragment', 'compute'].forEach(function(stage) {
 					if (desc[stage]) {
 						desc[stage]['module'] = module(desc[stage]['module']['m']);
 					}
 				});
 				return desc;
 			};
-			const prepare = function (entry, index) {
+			const prepare = function(entry, index) {
 				// Pipelines drawing to the recording's canvas format are of no
 				// use on a device with another one.
 				const text = JSON.stringify(entry['desc']);
@@ -2059,10 +2134,15 @@ const WebGPUPipelinePack = (function () {
 				let promise;
 				let key;
 				const usedModules = [];
-				const row = { 'index': index, 'kind': entry['kind'], 'start_ms': performance.now(), 'requests': 0 };
+				const row = {
+					'index': index,
+					'kind': entry['kind'],
+					'start_ms': performance.now(),
+					'requests': 0
+				};
 				try {
 					const desc = build(entry['desc']);
-					['vertex', 'fragment', 'compute'].forEach(function (stage) {
+					['vertex', 'fragment', 'compute'].forEach(function(stage) {
 						if (desc[stage]) {
 							usedModules.push(reusableModules.get(codes.get(desc[stage]['module'])));
 						}
@@ -2074,7 +2154,7 @@ const WebGPUPipelinePack = (function () {
 					row['submitted_ms'] = performance.now();
 					const make = create[entry['kind'] === 'render' ? 'createRenderPipelineAsync' : 'createComputePipelineAsync'];
 					if (trim && trim['pipelines'][index]) {
-						promise = make(trimmed(desc, trim['pipelines'][index])).catch(function () {
+						promise = make(trimmed(desc, trim['pipelines'][index])).catch(function() {
 							stats['trim_failed'] = (stats['trim_failed'] || 0) + 1;
 							return make(withModules(desc, null));
 						});
@@ -2091,17 +2171,21 @@ const WebGPUPipelinePack = (function () {
 				}
 				timings.push(row);
 				pending++;
-				const cached = { pipeline: null, promise: null, timing: row };
-				const done = function () {
+				const cached = {
+					pipeline: null,
+					promise: null,
+					timing: row
+				};
+				const done = function() {
 					pending--;
 					report();
 				};
-				cached.promise = promise.then(function (pipeline) {
+				cached.promise = promise.then(function(pipeline) {
 					// Successful async pipeline creation validates its shader
 					// modules. No extra diagnostics request or blocking wait is
 					// needed; unfinished/failed preparations stay on the native path.
 					if (!deviceLost) {
-						usedModules.forEach(function (moduleEntry) {
+						usedModules.forEach(function(moduleEntry) {
 							if (moduleEntry) {
 								moduleEntry.valid = true;
 							}
@@ -2113,7 +2197,7 @@ const WebGPUPipelinePack = (function () {
 					stats['compiled']++;
 					done();
 					return pipeline;
-				}, function (error) {
+				}, function(error) {
 					finishTiming(row, error);
 					prepared.delete(key);
 					stats['failed']++;
@@ -2132,15 +2216,15 @@ const WebGPUPipelinePack = (function () {
 			// A named group records later use. On a format mismatch it may
 			// schedule only explicit offscreen targets. The pack cannot prove
 			// coverage or supply readyRender on this path. Never remap a format.
-			const offscreen = groupReplay && !sameCanvas && header['version'] === 1
-					&& options.get('pack_offscreen_groups') === '1' && !options.has('recordpipelines')
-					&& [canvas, header['canvas']].every(function (format) {
-						return format === 'rgba8unorm' || format === 'bgra8unorm';
-					});
+			const offscreen = groupReplay && !sameCanvas && header['version'] === 1 &&
+				options.get('pack_offscreen_groups') === '1' && !options.has('recordpipelines') &&
+				[canvas, header['canvas']].every(function(format) {
+					return format === 'rgba8unorm' || format === 'bgra8unorm';
+				});
 			if (offscreen) {
 				stats['offscreen_deferred'] = 0;
 			}
-			const offscreenPass = function (entry) {
+			const offscreenPass = function(entry) {
 				const desc = entry['desc'];
 				const layout = desc && desc['layout'];
 				if (entry['kind'] !== 'render' || !layout || !Number.isInteger(layout['p']) || !pack['pls'][layout['p']]) {
@@ -2148,12 +2232,14 @@ const WebGPUPipelinePack = (function () {
 				}
 				const targets = desc['fragment'] ? desc['fragment']['targets'] : [];
 				if (!Array.isArray(targets) || !targets.length) {
-					return Array.isArray(targets) && desc['depthStencil']
-							&& ['depth16unorm', 'depth24plus', 'depth24plus-stencil8', 'depth32float', 'depth32float-stencil8'].includes(desc['depthStencil']['format']);
+					return Array.isArray(targets) && desc['depthStencil'] &&
+						['depth16unorm', 'depth24plus', 'depth24plus-stencil8', 'depth32float', 'depth32float-stencil8'].includes(desc[
+							'depthStencil']['format']);
 				}
 				// Be conservative with unknown formats, sparse and mixed targets.
-				return targets.every(function (target) {
-					return target && ['rgb10a2unorm', 'rg11b10ufloat', 'r16float', 'rg16float', 'r32float', 'rg32float'].includes(target['format']);
+				return targets.every(function(target) {
+					return target && ['rgb10a2unorm', 'rg11b10ufloat', 'r16float', 'rg16float', 'r32float', 'rg32float'].includes(
+						target['format']);
 				});
 			};
 			const groups = new Map();
@@ -2228,7 +2314,7 @@ const WebGPUPipelinePack = (function () {
 				stats['boot_submitted'] = timings.length;
 				stats['groups_started'] = 0;
 				const batches = new Map();
-				window['__godotWebGPUPrepareGroup'] = function (name) {
+				window['__godotWebGPUPrepareGroup'] = function(name) {
 					if (deviceLost || window['__godotWebGPUPackStats'] !== stats) {
 						return Promise.resolve(false);
 					}
@@ -2241,9 +2327,9 @@ const WebGPUPipelinePack = (function () {
 					}
 					groups.delete(name);
 					stats['groups_started']++;
-					const batch = Promise.all(indices.map(function (index) {
+					const batch = Promise.all(indices.map(function(index) {
 						return prepare(pack['pipelines'][index], index);
-					})).then(function (results) {
+					})).then(function(results) {
 						return !deviceLost && window['__godotWebGPUPackStats'] === stats && results.every(Boolean);
 					});
 					batches.set(name, batch);
@@ -2256,32 +2342,34 @@ const WebGPUPipelinePack = (function () {
 				stats['early_requests'] = 0;
 				stats['early_ready'] = 0;
 				for (const code of added.modules) {
-					codeIndex.set(code,pack.modules.length);
+					codeIndex.set(code, pack.modules.length);
 					pack.modules.push(code);
 				}
 				pack.bgls.push(...added.bgls);
 				pack.pls.push(...added.pls);
-				added.ready.forEach(function (item,i) {
-					const job = prepare(item,-1-i);
+				added.ready.forEach(function(item, i) {
+					const job = prepare(item, -1 - i);
 					if (job) {
 						stats['early_submitted']++;
-						job.then(function (ready) {
+						job.then(function(ready) {
 							if (ready && !deviceLost) stats['early_ready']++;
 						});
 					}
 				});
 			}
 			if (proof && !deviceLost && canvas === header['canvas']) {
-				proof['expected'] = pack['pipelines'].length-reserve.length;
-				if (groupsVerified && groupReplay && sameCanvas && !stats.groups && !window.__godotXRSession && window.__godotRenderGroups === manifest) {
+				proof['expected'] = pack['pipelines'].length - reserve.length;
+				if (groupsVerified && groupReplay && sameCanvas && !stats.groups && !window.__godotXRSession && window.__godotRenderGroups ===
+					manifest) {
 					companion = installRenderGroups(window, proof, manifest, header, url,
 						() => !deviceLost && window.__godotWebGPUWarmOwners?.get(device) === proof,
-						buildRenderGroup(device, createModule, create.createRenderPipelineAsync, codes, layouts, allowedLayouts, allowedShaders),
+						buildRenderGroup(device, createModule, create.createRenderPipelineAsync, codes, layouts, allowedLayouts,
+							allowedShaders),
 						lateQuery.get('gate_prepare') === '1');
 				}
 			}
 			report();
-		}).catch(function (err) {
+		}).catch(function(err) {
 			pending = 0;
 			report();
 			console.warn(`WebGPU: could not use the pipeline pack: ${err}`); // eslint-disable-line no-console

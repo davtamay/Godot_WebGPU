@@ -21,7 +21,33 @@ func reach(id: String, state: String, frames: int = 140) -> bool:
 		await get_tree().process_frame
 	return false
 
+func _check_interior() -> void:
+	var policy = preload("res://addons/world_stream/interior_light.gd").new()
+	var room := WorldEnvironment.new()
+	var original := Environment.new()
+	var actor := Node3D.new()
+	var mesh := MeshInstance3D.new()
+	mesh.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+	actor.add_child(mesh)
+	check(not policy.enter(room, Color.WHITE, 0.5), "Missing environment")
+	room.environment = original
+	check(policy.enter(room, Color(0.91, 0.83, 0.73), 0.55), "Interior lighting")
+	policy.include_actor(actor)
+	policy.include_actor(mesh)
+	check(room.environment != original and is_equal_approx(room.environment.ambient_light_energy, 0.55), "Local environment")
+	check(mesh.gi_mode == GeometryInstance3D.GI_MODE_DISABLED, "Actor lighting")
+	policy.release()
+	check(room.environment == original and mesh.gi_mode == GeometryInstance3D.GI_MODE_DYNAMIC, "Restore on exit")
+	policy.enter(room, Color.WHITE, 0.32)
+	policy.include_actor(mesh)
+	room.environment = Environment.new()
+	actor.free()
+	policy.release()
+	check(room.environment != original, "Respect replacement and retired actor")
+	room.free()
+
 func _ready() -> void:
+	_check_interior()
 	if not is_instance_valid(host.world):
 		push_error("World did not start")
 		get_tree().quit(1)

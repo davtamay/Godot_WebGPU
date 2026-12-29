@@ -82,7 +82,6 @@ const Engine = (function () {
 	// How long the start waits for a pipeline pack that is still under way.
 	const PIPELINE_PACK_WAIT_MS = 300;
 
-	// Resolves to the WebGPU device the engine will use, or nothing (WebGL).
 	function usePackParts(config, query) {
 		const mode = query.get('pack_parts');
 		return config.experimentalWebGPU && !config.requiresWebXR && (mode === '1' || (mode === null && config.webgpuStreamParts));
@@ -100,6 +99,18 @@ const Engine = (function () {
 	function prepareDevice(engine) {
 		const pending = initWebGPUDevice(engine.config);
 		preparedDevices.set(engine, pending);
+		pending.then((device) => {
+			// Do not hand out a device lost before the config was consumed.
+			if (device && preparedDevices.get(engine) === pending) {
+				const key = new WeakRef(engine);
+				device.lost.then(() => {
+					const owner = key.deref();
+					if (owner && preparedDevices.get(owner) === pending) {
+						preparedDevices.delete(owner);
+					}
+				});
+			}
+		});
 		setTimeout(function () {
 			if (preparedDevices.get(engine) === pending) {
 				preparedDevices.delete(engine);
@@ -113,7 +124,7 @@ const Engine = (function () {
 		if (pending) {
 			preparedDevices.delete(engine);
 			if (engine.config.webgpuPrepareDevice && canPrepareDevice(engine.config)) {
-				return pending.then((device) => device || initWebGPUDevice(engine.config));
+				return pending;
 			}
 			pending.then((device) => device?.destroy());
 		}
@@ -188,6 +199,7 @@ const Engine = (function () {
 		}).catch(() => {});
 	}
 
+	// Resolves to the WebGPU device the engine will use, or nothing (WebGL).
 	function initWebGPUDevice(config) {
 		if (!config.experimentalWebGPU || !navigator['gpu']) {
 			if (config.experimentalWebGPU) {

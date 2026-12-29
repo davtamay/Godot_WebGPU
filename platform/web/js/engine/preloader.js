@@ -647,8 +647,10 @@ onmessage = async function (event) {
 		// Let normal HTTP caching enforce private, no-store, Vary and
 		// revalidation. Never persist data in an application cache. The
 		// exporter gives each part the same access policy as the main pack.
+		const readers = new Set();
 		const readPart = async function (i) {
 			const controller = new AbortController();
+			readers.add(controller);
 			const timer = setTimeout(() => controller.abort(), stall);
 			try {
 				const resp = await fetch(file + '.' + parts[i] + '.pck', { signal: controller.signal });
@@ -676,6 +678,7 @@ onmessage = async function (event) {
 				return null;
 			} finally {
 				clearTimeout(timer);
+				readers.delete(controller);
 			}
 		};
 		// Refill after each ordered publication, without waiting for a
@@ -689,7 +692,12 @@ onmessage = async function (event) {
 			const data = await pending.get(next);
 			pending.delete(next);
 			if (!data) {
-				await Promise.all(pending.values());
+				// A corrupt early part must not wait on an unrelated stalled
+				// part. Only this loop publishes bytes into the shared buffer.
+				for (const reader of readers) {
+					reader.abort();
+				}
+				pending.clear();
 				break;
 			}
 			publish(data);
