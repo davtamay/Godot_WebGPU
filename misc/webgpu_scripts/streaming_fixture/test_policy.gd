@@ -12,8 +12,11 @@ class FakeContent extends Node:
 	var unavailable: Dictionary = {}
 	var reject_once := ""
 	var transfer_plan_pending := false
+	var commits := 0
 	func begin_transfer_plan() -> void: transfer_plan_pending = true
-	func commit_transfer_plan() -> void: transfer_plan_pending = false
+	func commit_transfer_plan() -> void:
+		transfer_plan_pending = false
+		commits += 1
 	func graphics_pending() -> int: return compiling
 	func preparation_work_ms() -> float: return preparation_ms
 	func prepare_dependency(id: String,_priority: float) -> bool: return not unavailable.has(id)
@@ -210,6 +213,7 @@ func check_required_capacity(fake: Node) -> void:
 	check(fake.state("start")=="ready","another source keeps its occupied cell")
 	world.remove_source("observer")
 	policy.prioritize_required_cells = false
+	world.source("player",Vector3(0,0,-64.5),Vector3.BACK)
 	world._process(0.16)
 	policy.prioritize_required_cells = true
 	# The next ticks reuse a plan completed before these changes.
@@ -223,10 +227,12 @@ func check_required_capacity(fake: Node) -> void:
 	world._process(0.01)
 	check(fake.state("start")=="ready","a new view protects visible content between plans")
 	world.visibility_camera = null
-	world.source("player",Vector3.ZERO,Vector3.FORWARD)
+	var before_move: int = fake.commits
+	world.source("player",Vector3(0,0,-62),Vector3.BACK)
 	world._process(0.01)
+	check(fake.commits==before_move,"walking preserves the ordinary planning cadence")
 	check(fake.state("start")=="ready","stale demand cannot evict content")
-	world.source("player",Vector3(0,0,-70),Vector3.BACK)
+	world.source("player",Vector3(0,0,-64.5),Vector3.BACK)
 	if ClassDB.can_instantiate("XRCamera3D"):
 		var xr_camera := ClassDB.instantiate("XRCamera3D") as Camera3D
 		world.area("zone").add_child(xr_camera)
@@ -241,7 +247,12 @@ func check_required_capacity(fake: Node) -> void:
 	check(fake.state("goal")=="absent","a retiring lease still consumes its slot")
 	for dest in ["goal","start"]:
 		if dest=="start":
+			var before_jump: int = fake.commits
+			world.source("player",Vector3.ZERO,Vector3.FORWARD)
 			world.source("player",Vector3(0,0,-30),Vector3.FORWARD)
+			check(fake.commits==before_jump,"teleport does not run planning inside the source callback")
+			world._process(0.001)
+			check(fake.commits==before_jump+1 and fake.state("goal")=="releasing","coalesce teleports before the next scheduled tick")
 		for step in range(8):
 			await process_frame
 			world._process(0.16)
