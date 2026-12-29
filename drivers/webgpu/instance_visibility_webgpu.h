@@ -3,6 +3,7 @@
 
 #ifdef WEBGPU_CLUSTER_VISIBILITY
 namespace WebGPUInstances {
+void configure_streaming();
 bool wants(uint32_t p_indices);
 void add(void *p_surface, const uint32_t *p_bounds, uint32_t p_leaves, uint32_t p_count);
 void remove(void *p_surface);

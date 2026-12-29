@@ -80,6 +80,18 @@ mergeInto(LibraryManager.library, {
 			}).catch(function (e) { stats['error'] = String(e); }).finally(function () { buffer.destroy(); stats['busy'] = false; });
 		},
 	},
+	godot_js_instances_stream__sig: 'ii',
+	godot_js_instances_stream: function (out) {
+		const startup = window['__godotWebGPUStartup'];
+		const owners = startup && startup['instanceDevices'];
+		const counts = window['__godotClusterTriangles'];
+		if (!owners || !owners.has(Module['preinitializedWebGPUDevice']) ||
+				new URLSearchParams(window.location.search).get('stream_instances') !== '1' ||
+				!Array.isArray(counts) || counts.length > 64 ||
+				!counts.every(n => Number.isInteger(n) && n >= 1024 && n <= 131072)) return 0;
+		for (let i = 0; i < counts.length; i++) HEAPU32[(out >>> 2) + i] = counts[i] * 3;
+		return counts.length;
+	},
 	godot_js_instances_accept__deps: ['$GodotInstances'],
 	godot_js_instances_accept__sig: 'ii',
 	godot_js_instances_accept: function (count) {

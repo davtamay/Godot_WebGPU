@@ -37,19 +37,19 @@ static HashMap<uint32_t, int> slots;
 
 void add(void *p_surface, int p_vertices, int p_count, const Vector<uint8_t> &p_positions, const Vector<uint8_t> &p_indices, const AABB *p_box) {
 	if (p_count < 3 * 1024 || p_count > int(3 * TRIANGLES * 1024) || p_count % 3 || p_vertices <= 0 ||
-			p_positions.size() / (p_box ? 8 : 12) < p_vertices || p_indices.size() != p_count * (p_vertices <= 65536 ? 2 : 4) ||
-			!Thread::is_main_thread()) {
+			p_positions.size() / (p_box ? 8 : 12) < p_vertices || p_indices.size() != p_count * (p_vertices <= 65536 ? 2 : 4)) {
 		return;
 	}
 	const bool instances = WebGPUInstances::wants(p_count);
-	if (!instances && !godot_js_cluster_accept(p_count)) {
+	if (!instances && (!Thread::is_main_thread() || !godot_js_cluster_accept(p_count))) {
 		return;
 	}
 	// Imported triangle order is authoritative, including shared edges and ties.
 	// Each leaf encloses one contiguous patch of the locality-optimized index list.
 	const uint32_t groups = (p_count + TRIANGLES * 3 - 1) / (TRIANGLES * 3);
 	Vector<uint32_t> words;
-	words.resize(p_count + groups * 8);
+	const uint32_t base = instances ? 0 : p_count;
+	words.resize(base + groups * 8);
 	uint32_t *dst = words.ptrw();
 	const uint8_t *vb = p_positions.ptr();
 	const uint8_t *ib = p_indices.ptr();
@@ -61,7 +61,9 @@ void add(void *p_surface, int p_vertices, int p_count, const Vector<uint8_t> &p_
 			if (ix >= uint32_t(p_vertices)) {
 				return;
 			}
-			dst[j] = ix;
+			if (!instances) {
+				dst[j] = ix;
+			}
 			Vector3 v;
 			if (p_box) {
 				const uint16_t *q = reinterpret_cast<const uint16_t *>(vb) + ix * 4;
@@ -80,13 +82,13 @@ void add(void *p_surface, int p_vertices, int p_count, const Vector<uint8_t> &p_
 		}
 		const Vector3 center = box.get_center();
 		const Vector3 extent = box.size * 0.5f + Vector3(0.002f, 0.002f, 0.002f);
-		uint32_t *bounds = dst + p_count + g * 8;
+		uint32_t *bounds = dst + base + g * 8;
 		memcpy(bounds, &center, 12);
 		memcpy(bounds + 4, &extent, 12);
 		bounds[3] = bounds[7] = 0;
 	}
 	if (instances) {
-		WebGPUInstances::add(p_surface, dst + p_count, groups, p_count);
+		WebGPUInstances::add(p_surface, dst, groups, p_count);
 		return;
 	}
 	if (godot_js_cluster_add(p_surface, dst, words.size(), p_count)) {

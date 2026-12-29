@@ -1,8 +1,10 @@
 #include "instance_visibility_webgpu.h"
 #ifdef WEBGPU_CLUSTER_VISIBILITY
+#include "core/os/mutex.h"
 #include "core/os/thread.h"
 
 extern "C" {
+int godot_js_instances_stream(uint32_t *p_counts);
 int godot_js_instances_accept(uint32_t p_count);
 int godot_js_instances_ready();
 int godot_js_instances_submit(const void *p_input, const void *p_models, const void *p_dirty, uint32_t p_size, uint32_t p_runs, uintptr_t p_slots, uintptr_t p_commands);
@@ -52,23 +54,57 @@ struct Scene {
 	RID slots, commands;
 };
 Scene *scene = nullptr;
+// Loader threads can only publish immutable conservative bounds. Surface
+// removal and consumption use the same lock, so no detached work item can
+// outlive a surface, even if the allocator immediately recycles its address.
+struct Pending {
+	Mesh mesh;
+	Box boxes[9];
+};
+Mutex registration;
+Pending pending[MAX_MESHES];
+uint32_t queued = 0;
+uint32_t selection[MAX_MESHES];
+int selected = 0;
+
+void install(const Pending &p) {
+	if (!scene) {
+		scene = memnew(Scene);
+	}
+	for (uint32_t m = 0; m < MAX_MESHES; m++) {
+		if (!scene->meshes[m].surface) {
+			memcpy(scene->input.bounds[m], p.boxes, sizeof(p.boxes));
+			scene->meshes[m] = p.mesh;
+			return;
+		}
+	}
+}
 } // namespace
 
+void configure_streaming() {
+	MutexLock lock(registration);
+	selected = Thread::is_main_thread() ? godot_js_instances_stream(selection) : 0;
+}
+
 bool wants(uint32_t p_indices) {
+	if (!Thread::is_main_thread()) {
+		MutexLock lock(registration);
+		for (int i = 0; i < selected; i++) {
+			if (selection[i] == p_indices) {
+				return queued < MAX_MESHES;
+			}
+		}
+		return false;
+	}
 	return godot_js_instances_accept(p_indices) != 0;
 }
 
 void add(void *p_surface, const uint32_t *p_bounds, uint32_t p_leaves, uint32_t p_count) {
-	if (!scene) {
-		scene = memnew(Scene);
-	}
-	uint32_t m = 0;
-	while (m < MAX_MESHES && scene->meshes[m].surface) {
-		m++;
-	}
-	if (m == MAX_MESHES || !p_leaves) {
+	if (!p_leaves) {
 		return;
 	}
+	Pending entry;
+	entry.mesh = { p_surface, p_count };
 	// Partition complete, inflated leaves by the octant of their center.
 	// A leaf crossing a split retains its full extent in its assigned child.
 	AABB boxes[9];
@@ -91,12 +127,24 @@ void add(void *p_surface, const uint32_t *p_bounds, uint32_t p_leaves, uint32_t 
 		if (!center.is_finite() || !extent.is_finite()) {
 			return;
 		}
-		scene->input.bounds[m][j] = { center, used[j] ? 1.0f : 0.0f, extent, 0 };
+		entry.boxes[j] = { center, used[j] ? 1.0f : 0.0f, extent, 0 };
 	}
-	scene->meshes[m] = { p_surface, p_count };
+	MutexLock lock(registration);
+	if (Thread::is_main_thread()) {
+		install(entry);
+	} else if (selected && queued < MAX_MESHES) {
+		pending[queued++] = entry;
+	}
 }
 
 void remove(void *p_surface) {
+	MutexLock lock(registration);
+	for (uint32_t i = 0; i < queued; i++) {
+		if (pending[i].mesh.surface == p_surface) {
+			pending[i] = pending[--queued];
+			break;
+		}
+	}
 	if (scene) {
 		for (Mesh &m : scene->meshes) {
 			if (m.surface == p_surface) {
@@ -108,7 +156,19 @@ void remove(void *p_surface) {
 }
 
 bool begin(const Projection &p_clip, const uint32_t *p_slots, uint32_t p_count) {
-	if (!scene || !Thread::is_main_thread() || !p_count || p_count > CAP || !godot_js_instances_ready()) {
+	if (!Thread::is_main_thread() || !p_count || p_count > CAP) {
+		return false;
+	}
+	{
+		MutexLock lock(registration);
+		while (queued) {
+			const Pending &entry = pending[--queued];
+			if (godot_js_instances_accept(entry.mesh.count)) {
+				install(entry);
+			}
+		}
+	}
+	if (!scene || !godot_js_instances_ready()) {
 		return false;
 	}
 	Scene &s = *scene;
@@ -130,6 +190,7 @@ bool begin(const Projection &p_clip, const uint32_t *p_slots, uint32_t p_count) 
 }
 
 bool bucket(void *p_surface, uint32_t p_first, uint32_t p_count) {
+	MutexLock lock(registration);
 	Scene &s = *scene;
 	if (p_count < 2 || p_count > 128 || p_first >= s.count || p_count > s.count - p_first || s.runs == MAX_RUNS) {
 		return false;
@@ -204,6 +265,9 @@ RID slots() { return scene->slots; }
 RID commands() { return scene->commands; }
 
 void finish() {
+	MutexLock lock(registration);
+	selected = 0;
+	queued = 0;
 	if (scene) {
 		if (scene->commands.is_valid()) {
 			RD::get_singleton()->free_rid(scene->commands);

@@ -4394,6 +4394,11 @@ void RenderForwardMobile::_update_shader_quality_settings() {
 RenderForwardMobile::RenderForwardMobile() {
 	singleton = this;
 	scene_state.use_instance_slots = RD::get_singleton()->keeps_mapped_contents();
+#ifdef WEBGPU_CLUSTER_VISIBILITY
+	if (scene_state.use_instance_slots) {
+		WebGPUInstances::configure_streaming();
+	}
+#endif
 #if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && !defined(REAL_T_IS_DOUBLE)
 	static_assert(sizeof(SceneState::InstanceData) == InstancePlanesWebGPU::RECORD);
 	static_assert(offsetof(SceneState::InstanceData, compressed_aabb_position) == 48);
