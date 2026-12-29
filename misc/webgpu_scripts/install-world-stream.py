@@ -22,7 +22,7 @@ def install(project):
     with tempfile.TemporaryDirectory(dir=parent) as temporary:
         staged = Path(temporary) / 'world_stream'
         staged.mkdir()
-        for name in ('plugin.cfg', 'plugin.gd', 'exporter.gd', 'world.gd', 'plan.gd', 'gate.gd', 'bake.py'):
+        for name in ('plugin.cfg', 'plugin.gd', 'exporter.gd', 'world.gd', 'stream_gpu_bridge.gd', 'plan.gd', 'gate.gd', 'bake.py'):
             shutil.copyfile(ROOT / 'world_stream_addon' / name, staged / name)
         for name in ('stream_content.gd', 'stream_world.gd'):
             shutil.copyfile(ROOT / 'content_runtime' / name, staged / name)
