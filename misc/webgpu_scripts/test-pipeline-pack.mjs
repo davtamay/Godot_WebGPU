@@ -317,3 +317,109 @@ assert.equal(clean(), 1);
 window.__godotWebGPUPackStats.failed = 1;
 assert.equal(clean(), 0);
 console.log('PASS: clean presentation, explicit opt-in, pending work, loader, failed and wrong device');
+
+// A changed preferred format must not authorize a pack as a warm owner.
+// Only known offscreen rendering in a recorded, later-use group can wait.
+{
+    const flags = '?pack_focus=1&pack_adopt=1&pack_groups=1&pack_offscreen_groups=1&clean_reveal=1';
+    const originalFormat = context.navigator.gpu.getPreferredCanvasFormat;
+    window.location.search = flags;
+    const recorder = device();
+    context.Pack.record(recorder, true);
+    const spec = (factory, id, fmt) => {
+        const desc = factory(id, 0);
+        desc.fragment.targets[0].format = fmt;
+        return desc;
+    };
+    const draw = renderFactory(recorder);
+    recorder.createRenderPipeline(spec(draw, 0, 'rgb10a2unorm')); // ungrouped boot
+    recorder.createRenderPipeline(spec(draw, 1, 'bgra8unorm')); // incompatible canvas
+    window.__godotWebGPUSetPipelineGroup('later');
+    recorder.createRenderPipeline(spec(draw, 2, 'rgb10a2unorm'));
+    recorder.createRenderPipeline(spec(draw, 3, 'rgba8unorm')); // current canvas
+    recorder.createRenderPipeline(spec(draw, 4, 'rgba16float')); // potential HDR canvas
+    const mixed = spec(draw, 5, 'rgb10a2unorm');
+    mixed.fragment.targets.push({ format: 'rgba8unorm' });
+    recorder.createRenderPipeline(mixed);
+    const depth = spec(draw, 6, 'rgb10a2unorm');
+    depth.fragment.targets = [];
+    depth.depthStencil = {format: 'depth32float', depthWriteEnabled: true, depthCompare: 'greater'};
+    recorder.createRenderPipeline(depth);
+    const packet = window.__godotWebGPUGetPipelineRecording().pack;
+    const data = async () => new TextEncoder().encode(packet);
+    context.navigator.gpu.getPreferredCanvasFormat = () => 'rgba8unorm';
+    const play = async (d, search = flags, tracked = true) => {
+        window.location.search = search;
+        context.Module.preinitializedWebGPUDevice = d;
+        await context.Pack.compile(d, 'cross', '', data, tracked);
+        return window.__godotWebGPUPackStats;
+    };
+    const dev = device();
+    let destroy;
+    dev.lost = new Promise(r => { destroy = r; });
+    const stats = await play(dev);
+    const owner = window.__godotWebGPUWarmOwners.get(dev);
+    const make = renderFactory(dev);
+    assert.equal(stats.compiled, 4);
+    assert.equal(stats.offscreen_deferred, 2);
+    assert.equal(owner.expected, 0);
+    assert.equal(owner.readyRender(spec(make, 0, 'rgb10a2unorm')), null);
+    assert.equal(clean(), 0);
+    assert.equal(eligible(), 0);
+    const early = spec(make, 2, 'rgb10a2unorm');
+    assert.equal(dev.createRenderPipeline(early).desc, early);
+    assert.equal((await dev.createRenderPipelineAsync(early)).desc, early);
+    const liveCanvas = spec(make, 1, 'rgba8unorm');
+    assert.equal((await dev.createRenderPipelineAsync(liveCanvas)).desc, liveCanvas);
+    assert.equal(stats.reused, 0);
+    const group = window.__godotWebGPUPrepareGroup;
+    const work = group('later');
+    assert.equal(group('later'), work);
+    assert.equal(window.__godotWebGPUPackPending, 2);
+    assert.equal(await work, true);
+    assert.equal(window.__godotWebGPUPackPending, 0);
+    assert.equal(stats.compiled, 6);
+    assert.equal(owner.readyRender(early), null);
+    assert.equal(stats.adopted, 0);
+    assert.equal((await dev.createRenderPipelineAsync(early)).desc.fragment.targets[0].format, 'rgb10a2unorm');
+    assert.equal(stats.reused, 1);
+    assert.equal(eligible(), 0);
+    assert.equal(clean(), 0);
+    destroy();
+    await dev.lost;
+    assert.equal(await group('later'), false);
+    assert.equal(owner.readyRender(early), null);
+
+    const broken = device();
+    const submit = broken.createRenderPipelineAsync;
+    broken.createRenderPipelineAsync = function (desc) {
+        return desc.vertex.constants.label === 2 ? Promise.reject(new Error('compile')) : submit.call(this, desc);
+    };
+    const fails = await play(broken);
+    assert.equal(await window.__godotWebGPUPrepareGroup('later'), false);
+    assert.equal(fails.failed, 1);
+    const demand = spec(renderFactory(broken), 2, 'rgb10a2unorm');
+    assert.equal(broken.createRenderPipeline(demand).desc, demand);
+    assert.equal(window.__godotWebGPUPackPending, 0);
+
+    const replaced = device();
+    await play(replaced);
+    const oldGroup = window.__godotWebGPUPrepareGroup;
+    for (const [query, tracked] of [[flags, false], [flags.replace('pack_groups=1', 'pack_groups=0'), true],
+        [flags.replace('offscreen_groups=1', 'offscreen_groups=0'), true], [flags + '&recordpipelines=prepare', true]]) {
+        assert.equal((await play(device(), query, tracked)).compiled, 6);
+        assert.equal(window.__godotWebGPUPrepareGroup, undefined);
+        assert.equal(await oldGroup('later'), false);
+    }
+    const other = device();
+    other.features.clear();
+    assert.equal((await play(other)).compiled, 0);
+    assert.equal(window.__godotWebGPUPrepareGroup, undefined);
+    context.navigator.gpu.getPreferredCanvasFormat = originalFormat;
+    const same = await play(device());
+    assert.equal(same.compiled, 2);
+    assert.equal(same.offscreen_deferred, undefined);
+    assert.equal(await window.__godotWebGPUPrepareGroup('later'), true);
+    assert.equal(same.compiled, 7);
+    console.log('PASS: cross-format grouping, guarded demand, no adoption, failed batch, owner replacement and disabled paths');
+}

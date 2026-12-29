@@ -722,13 +722,46 @@ const WebGPUPipelinePack = (function () {
 			// First-bind groups only schedule speculation. A request before its
 			// group (or after a failed compile) still follows ordinary demand.
 			// Keep the complete descriptor and trim indexing for that fallback.
-			const groupReplay = proof && !deviceLost && canvas === header['canvas'] && new URLSearchParams(window.location.search).get('pack_groups') === '1';
+			const options = proof && !deviceLost && new URLSearchParams(search);
+			const groupReplay = options && options.get('pack_groups') === '1';
+			const sameCanvas = canvas === header['canvas'];
+			// A named group records later use. On a format mismatch it may
+			// schedule only explicit offscreen targets. The pack cannot prove
+			// coverage or supply readyRender on this path. Never remap a format.
+			const offscreen = groupReplay && !sameCanvas && header['version'] === 1
+					&& options.get('pack_offscreen_groups') === '1' && !options.has('recordpipelines')
+					&& [canvas, header['canvas']].every(function (format) {
+						return format === 'rgba8unorm' || format === 'bgra8unorm';
+					});
+			if (offscreen) {
+				stats['offscreen_deferred'] = 0;
+			}
+			const offscreenPass = function (entry) {
+				const desc = entry['desc'];
+				const layout = desc && desc['layout'];
+				if (entry['kind'] !== 'render' || !layout || !Number.isInteger(layout['p']) || !pack['pls'][layout['p']]) {
+					return false;
+				}
+				const targets = desc['fragment'] ? desc['fragment']['targets'] : [];
+				if (!Array.isArray(targets) || !targets.length) {
+					return Array.isArray(targets) && desc['depthStencil']
+							&& ['depth16unorm', 'depth24plus', 'depth24plus-stencil8', 'depth32float', 'depth32float-stencil8'].includes(desc['depthStencil']['format']);
+				}
+				// Be conservative with unknown formats, sparse and mixed targets.
+				return targets.every(function (target) {
+					return target && ['rgb10a2unorm', 'rg11b10ufloat', 'r16float', 'rg16float', 'r32float', 'rg32float'].includes(target['format']);
+				});
+			};
 			const groups = new Map();
 			pack['pipelines'].forEach(function (entry, index) {
 				const name = entry['group'];
-				if (!groupReplay || typeof name !== 'string' || !name.length || name.length > 96) {
+				if (!groupReplay || typeof name !== 'string' || !name.length || name.length > 96
+						|| (!sameCanvas && (!offscreen || !name.trim() || !offscreenPass(entry)))) {
 					prepare(entry, index);
 					return;
+				}
+				if (offscreen) {
+					stats['offscreen_deferred']++;
 				}
 				if (!groups.has(name)) {
 					groups.set(name, []);
