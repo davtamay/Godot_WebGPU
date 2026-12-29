@@ -20,6 +20,10 @@ const Store = preload("stream_content.gd")
 @export var observer: Node3D
 @export var camera: Camera3D
 @export var prioritize_required_cells := false
+## Index static bounds incrementally. Current scene readiness is always checked live.
+@export var index_movement := false
+## Keep demand and leases in the per-frame loop while still planning all cells.
+@export var compact_plans := false
 @export var enable_gates := true
 @export var gpu_bridge: Node
 var world: Node
@@ -67,6 +71,8 @@ func _ready() -> void:
 			_fail("Missing boot scene " + area.root)
 			return
 	data.settings.prioritize_required_cells = prioritize_required_cells
+	data.settings.index_movement = index_movement
+	data.settings.compact_plans = compact_plans
 	_store = Store.new()
 	add_child(_store)
 	world = Scheduler.new()

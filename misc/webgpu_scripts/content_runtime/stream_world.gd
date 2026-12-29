@@ -18,6 +18,21 @@ var _plan_prefetch := ""
 var visibility_camera: Camera3D
 var content: Node
 var _rows: Array = []
+var _plan_committed := false
+var _compact := false
+var _plan_compact := false
+var _previous_demand: Dictionary = {}
+# Bounds are immutable for the lifetime of one configured world. Index only
+# static bounds, never lease state, movement permissions or collision results.
+const GRID_WIDTH := 32.0
+const GRID_MAX_BUCKETS := 16
+const GRID_COORD_LIMIT := 100000000.0
+var _grid: Dictionary = {}
+var _spanning: Array[int] = []
+var _grid_ids: Array = []
+var _grid_radius := -1.0
+var _grid_cursor := 0
+var _grid_build_ids: Array = []
 var _last_needed: Dictionary = {}
 var _retry_at: Dictionary = {}
 var _preparing := 0
@@ -75,6 +90,7 @@ func prepare_view(variant: String = "") -> void:
 	_warming_view = true
 	_view_status = {"ready":false,"required":0,"resident":0,"seconds":0.0,"generation":_view_generation}
 	_rows.clear()
+	_plan_committed = false
 	_planning = false
 	_tick = 0.0
 	print("ENGINE_STREAM_VIEW ",JSON.stringify({"event":"requested","variant":variant,"generation":_view_generation}))
@@ -133,14 +149,17 @@ func _update_view() -> void:
 		var ready: bool = content.state(row.id) == "ready" and not _invalidated.has(row.id)
 		if row.visible and not ready: _visible_missing += 1
 		if row.predicted: _predicted_cells += 1
-		var required_now: bool = row.required
-		if _warming_view:
-			required_now = _required_now(cells[row.id],current_frustum,current_sources,radius)
-		if required_now:
+		if not _warming_view and row.required:
 			required += 1
 			if ready: resident += 1
+	# Never accept an old compact working set as evidence of current coverage.
+	if _warming_view and _plan_committed:
+		for id in cells:
+			if _required_now(cells[id],current_frustum,current_sources,radius):
+				required += 1
+				if content.state(id) == "ready" and not _invalidated.has(id): resident += 1
 	if _view_generation == 0: return
-	var settled := not _rows.is_empty() and required == resident and _invalidated.is_empty() and _graphics_idle_frames >= 2
+	var settled := _plan_committed and required == resident and _invalidated.is_empty() and _graphics_idle_frames >= 2
 	if settled and not _view_status.ready:
 		print("ENGINE_STREAM_VIEW ",JSON.stringify({"event":"ready","variant":_view_variant,"generation":_view_generation,"seconds":_clock-_view_started,"required":required}))
 	_view_status = {"ready":settled,"required":required,"resident":resident,"seconds":_clock-_view_started,"generation":_view_generation}
@@ -235,11 +254,71 @@ func _predicted(box: AABB) -> bool:
 		if _in_frustum(box,planes,margin): return true
 	return false
 
+func _advance_index(deadline_usec: int) -> void:
+	# A new plan never discards progress on this immutable spatial index.
+	# Publish only after the last bound. No partially built grid is queried.
+	while _grid_cursor < _grid_build_ids.size() and Time.get_ticks_usec() < deadline_usec:
+		_index_bounds(_grid_cursor, cells[_grid_build_ids[_grid_cursor]].box)
+		_grid_cursor += 1
+	if _grid_cursor == _grid_build_ids.size():
+		_grid_ids = _grid_build_ids
+		_grid_build_ids = []
+
+func _index_bounds(ordinal: int, box: AABB) -> void:
+	# Expand in scalar precision. Keep one slightly conservative border for the
+	# float32 distance test. Large or out-of-range boxes use a shared spill list.
+	var pad := _grid_radius + maxf(0.0001, _grid_radius * 0.00001)
+	var left := box.position.x - pad
+	var top := box.position.z - pad
+	var right := box.end.x + pad
+	var bottom := box.end.z + pad
+	if not (left >= -GRID_COORD_LIMIT and top >= -GRID_COORD_LIMIT and right <= GRID_COORD_LIMIT and bottom <= GRID_COORD_LIMIT):
+		_spanning.append(ordinal)
+		return
+	var x0 := floori(left / GRID_WIDTH)
+	var x1 := floori(right / GRID_WIDTH)
+	var z0 := floori(top / GRID_WIDTH)
+	var z1 := floori(bottom / GRID_WIDTH)
+	if (x1-x0+1)*(z1-z0+1) > GRID_MAX_BUCKETS:
+		_spanning.append(ordinal)
+		return
+	for z in range(z0,z1+1):
+		for x in range(x0,x1+1):
+			var key := Vector2i(x,z)
+			if not _grid.has(key): _grid[key] = []
+			_grid[key].append(ordinal)
+
+func _indexed_candidates(position: Vector3) -> Variant:
+	# Merge two ordered lists. Authored order also determines which missing
+	# bundle the UI reports. Do not sort or mutate the shared grid buckets.
+	var key := Vector2i(floori(position.x / GRID_WIDTH), floori(position.z / GRID_WIDTH))
+	var local: Array = _grid.get(key, [])
+	# An unusually dense stack of floors or many giant bounds can make the
+	# linear scan cheaper than materializing a long list of candidate IDs.
+	if local.size() + _spanning.size() > 128: return cells
+	var ids: Array[String] = []
+	var a := 0
+	var b := 0
+	while a < local.size() or b < _spanning.size():
+		if b == _spanning.size() or (a < local.size() and local[a] < _spanning[b]):
+			ids.append(_grid_ids[local[a]])
+			a += 1
+		else:
+			ids.append(_grid_ids[_spanning[b]])
+			b += 1
+	return ids
+
 func blocking_cell(position: Vector3, movement: Vector3 = Vector3.ZERO) -> String:
 	# Required volume is smaller than the activation volume. Moving away from
 	# unavailable content remains possible; collision/gameplay stays authoritative.
 	var radius: float = settings.get("required_distance", 6.0)
-	for id in cells:
+	# Keep the complete scan until publication or when the original query
+	# assumptions no longer hold. Both paths share the same narrow phase.
+	var candidates: Variant = cells
+	if settings.get("index_movement", false) and _grid_ids.size() == cells.size() and radius == _grid_radius:
+		if position.is_finite() and absf(position.x) <= GRID_COORD_LIMIT and absf(position.z) <= GRID_COORD_LIMIT:
+			candidates = _indexed_candidates(position)
+	for id in candidates:
 		if content.state(id) == "ready" and not _invalidated.has(id): continue
 		var box: AABB = cells[id].box
 		var distance := _distance(box, position)
@@ -255,6 +334,13 @@ func _begin_plan() -> void:
 	_plan_prefetch = _prefetch_cell
 	_planning = true
 	_plan_ids = cells.keys()
+	_plan_compact = settings.get("compact_plans",false) and _single_view()
+	_previous_demand.clear()
+	if _plan_compact:
+		# The old plan can start a lease after its cell has been visited in
+		# this incremental scan. Keep that row for at least one handoff.
+		for row in _rows:
+			if row.needed: _previous_demand[row.id] = true
 	_plan_cursor = 0
 	_plan_rows = []
 	_plan_costs = {}
@@ -317,13 +403,20 @@ func _advance_plan(deadline_usec: int) -> void:
 			needed = true
 			_last_needed[id] = _clock
 			priority = maxf(priority,4500.0)
-		_plan_rows.append({"id":id,"distance":distance,"needed":needed,"activate":required or predicted,"required":required,"visible":visible,"predicted":predicted,"priority":priority})
+		# Transfer priorities still account for every cell and shared bundle.
+		# Only dormant cells with no possible lease are outside the frame loop.
+		if not _plan_compact or needed or _previous_demand.has(id) or content.state(id) != "absent":
+			_plan_rows.append({"id":id,"distance":distance,"needed":needed,"activate":required or predicted,"required":required,"visible":visible,"predicted":predicted,"priority":priority})
 		for bundle in cell.bundles:
 			_plan_priorities[bundle] = maxf(_plan_priorities.get(bundle,-INF),priority)
 			if needed: _plan_demand[bundle] = true
 	if _plan_cursor == _plan_ids.size():
 		var available: Dictionary = {}
 		for bundle in _plan_priorities:
+			# Skip updates for transfers this scheduler has never
+			# requested. Previously demanded work may still be queued.
+			if _plan_compact and not _plan_demand.has(bundle) and not _last_priorities.has(bundle):
+				continue
 			if absf(float(_plan_priorities[bundle])-float(_last_priorities.get(bundle,-INF))) >= 1.0:
 				content.prioritize([bundle], _plan_priorities[bundle])
 				_last_priorities[bundle] = _plan_priorities[bundle]
@@ -335,6 +428,11 @@ func _advance_plan(deadline_usec: int) -> void:
 				if not available.get(bundle,false): row.transfer_ready = false
 		_plan_rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return a.priority > b.priority)
 		_rows = _plan_rows
+		if settings.get("index_movement", false) and _grid_ids.is_empty() and _grid_build_ids.is_empty():
+			_grid_build_ids = _plan_ids
+			_grid_radius = settings.get("required_distance", 6.0)
+		_plan_committed = true
+		_compact = _plan_compact
 		_planning = false
 
 func _prepare(id: String, priority: float) -> void:
@@ -355,7 +453,10 @@ func _prepare(id: String, priority: float) -> void:
 
 func _prioritize_required_cells() -> bool:
 	# Opt-in for single-view worlds. Never infer both eyes from a mono frustum.
-	if not settings.get("prioritize_required_cells",false) or get_viewport().use_xr: return false
+	return settings.get("prioritize_required_cells",false) and _single_view()
+
+func _single_view() -> bool:
+	if get_viewport().use_xr: return false
 	if not is_instance_valid(visibility_camera): return true
 	return visibility_camera.is_inside_tree() and not visibility_camera.is_class("XRCamera3D") and not visibility_camera.get_viewport().use_xr
 
@@ -386,6 +487,10 @@ func _process(delta: float) -> void:
 		# Observe an idle frame after render commands from the previous unit
 		# have run. An immediate zero can precede its deferred pipeline work.
 		graphics_ready = _graphics_idle_frames >= 2
+	# Reserve a small fraction of the existing planning slice once the
+	# initial plan is complete. Even saturated frames then make progress.
+	if not _grid_build_ids.is_empty() and settings.get("index_movement", false):
+		_advance_index(start + int(budget * 100.0))
 	if _tick <= 0.0 and not _planning:
 		_tick = 0.15
 		_begin_plan()
@@ -478,6 +583,8 @@ func _process(delta: float) -> void:
 				_retired += 1
 				break
 	_update_view()
+	if not _grid_build_ids.is_empty() and settings.get("index_movement", false):
+		_advance_index(start + int(budget * 800.0))
 	_record_work(start,prepared_ms)
 	if _clock >= _report_at:
 		_report_at = _clock+2.0
@@ -491,7 +598,8 @@ func _record_work(start: int, preceding_preparation_ms: float) -> void:
 	if work_ms > float(settings.get("frame_budget_ms",2.0)): _over_budget += 1
 
 func metrics() -> Dictionary:
-	return {"cells":cells.size(),"preparing":_preparing,"activated":_activated,"retired":_retired,
+	return {"cells":cells.size(),"scheduled_cells":_rows.size(),"compact":_compact,"indexed_cells":_grid_ids.size(),
+		"preparing":_preparing,"activated":_activated,"retired":_retired,
 		"graphics_wait_frames":_graphics_wait_frames,
 		"view":view_status(),"visible_missing":_visible_missing,"predicted_cells":_predicted_cells,
 		"peak_frame_work_ms":_peak_frame_work_ms,"budget_overruns":_over_budget,"budget_pressure":_budget_pressure,

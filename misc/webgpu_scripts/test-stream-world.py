@@ -28,3 +28,9 @@ with tempfile.TemporaryDirectory(prefix='godot-stream-policy-') as directory:
         raise
     print(result.stdout,end='');print(result.stderr,end='')
     assert result.returncode==0 and '"passed":true' in result.stdout and 'SCRIPT ERROR' not in result.stderr and 'ERROR:' not in result.stderr
+    shutil.copy2(here/'streaming_fixture/test_sparse.gd',project/'test_sparse.gd')
+    sparse = subprocess.run([sys.argv[1], '--headless', '--path', str(project), '--script', 'res://test_sparse.gd'],
+                            capture_output=True, text=True, timeout=30)
+    print(sparse.stdout,end='');print(sparse.stderr,end='')
+    if sparse.returncode or 'SPARSE_TEST passed=true' not in sparse.stdout or 'ERROR:' in sparse.stderr:
+        raise RuntimeError('Sparse world checks failed')

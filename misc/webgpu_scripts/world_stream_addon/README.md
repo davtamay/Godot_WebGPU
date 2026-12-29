@@ -40,6 +40,15 @@ WorldStream3D owns one scheduler and a private content store. Use a single host 
 
 Await `host.stop()` before removing the scene to drain pending preparations and finish deferred release. It detaches optional observers before freeing leases. Never cache borrowed roots past `cell_retiring`. The optional **GPU Bridge** field is for an external Node with `attach_world(world)` and `detach_world()`. It is unnecessary for a renderer that discovers mesh surfaces automatically. A consumer can inspect `world.cell_roots(id)` on `cell_activated`. The array is a copy, the nodes are owned by the lease. Retire references synchronously, fence queued work by generation and keep direct rendering available. There is no built-in geometry reduction. Extra gate prediction and forced capacity reclamation are disabled on XR viewports and XR cameras. Existing application stereo and visibility safeguards are still required.
 
+## Large worlds
+
+Two independent settings on WorldStream3D default to off. When using the scheduler directly, put the corresponding booleans in the world manifest's `settings` object. The host uses its Inspector values.
+
+- **Compact Plans** (`compact_plans`) still evaluates every authored cell in budgeted planning turns. Only current demand, recently requested cells and outstanding leases need the per-frame preparation and retirement loops. A one-plan overlap keeps late preparations visible across a handoff. Transfer priority still considers shared dependencies. On XR cameras and XR viewports, new plans use the complete set. Camera readiness during warmup checks all current bounds.
+- **Index Movement** (`index_movement`) builds a 32 m XZ grid across frames after the first completed plan. This is a conservative filter for `blocking_cell` and `entry_ready`, independent of final visibility. Exact 3D distances, live lease state, invalidation and motion away from missing cells still decide access. Oversized entries remain in an ordered spill list. Missing, stale-radius or dense index queries fall back to the full scan. The index never owns scene nodes. Keep the manifest IDs, order and bounds immutable after configuration. Stop and rebuild the host to change the layout.
+
+Compare `scheduled_cells`, `indexed_cells`, `compact` and `budget_overruns` from `stream_metrics()` alongside actual frame intervals and memory. The grid costs memory and build time. On small maps or dense stacks of floors the full scan may be cheaper. Neither option reduces content, texture quality or draw distance.
+
 ## Reproduce
 
 Run `python3 misc/webgpu_scripts/test-world-stream-addon.py /path/to/godot` and `python3 misc/webgpu_scripts/test-stream-world.py /path/to/godot`. The first uses disposable projects, measured bounds and a fidelity check. It exercises the editor menu callback, the gate, external pause, retirement, ID reuse and setting errors. It also uses Linux and Web preset pack exports and reloads each standalone pack in a headless editor after removing the temporary source project. Test the actual browser and GPU separately.
