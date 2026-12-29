@@ -501,7 +501,12 @@ func release_all() -> void:
 	paused = true
 	while _preparing > 0: await get_tree().process_frame
 	for id in cells:
-		cell_retiring.emit(id,cells[id].area)
+		# Join releases already in flight without notifying their consumers twice.
+		# Failed slots need cleanup but never supplied a prepared scene.
+		var state: String = content.state(id)
+		if state == "absent": continue
+		if state in ["ready", "prepared"]:
+			cell_retiring.emit(id,cells[id].area)
 		await content.release(id)
 	for root in areas.values(): root.queue_free()
 	areas.clear()

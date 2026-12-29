@@ -147,9 +147,16 @@ func run() -> void:
 	var shutdown := load("res://stream_world.gd").new() as Node
 	root.add_child(shutdown)
 	shutdown.content = shared
-	shutdown.cells = {"second":{"area":"zone"}}
+	shutdown.cells = {"second":{"area":"zone"},"absent":{"area":"zone"},"third":{"area":"zone"}}
+	var notices: Array[String] = []
+	shutdown.cell_retiring.connect(func(id: String, _area: String): notices.append(id))
+	check(await shared.prepare("third",spec),"prepare a live lease for shutdown")
+	shared.activate("third",a,true)
 	shared.release("second")
+	check(shared.state("second")=="releasing","release remains in flight for shutdown")
 	await shutdown.release_all()
+	await shutdown.release_all()
+	check(notices == ["third"],"shutdown must retire only live leases once, including on repeated shutdown")
 	shutdown.queue_free()
 	check(shared.snapshot().packs==0 and shared.snapshot().leases==0,"last owner releases dependency bookkeeping")
 	check(not ResourceLoader.has_cached("res://unit.tscn"),"prepared scene reference is released")
