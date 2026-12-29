@@ -457,6 +457,25 @@ const WebGPUPipelinePack = (function () {
 			}
 			return prepared.get(kind + JSON.stringify(canonical(desc, engineRef)));
 		};
+		// Demand tracking is disabled on XR, recording and incompatible devices.
+		if (proof && new URLSearchParams(window.location.search).get('pack_adopt') === '1') {
+			stats['adopted'] = 0;
+			stats['adopt_miss'] = 0;
+			proof['readyRender'] = function (desc) {
+				if (deviceLost || !proof['expected'] || proof['stats'] !== window['__godotWebGPUPackStats']) {
+					return null;
+				}
+				const entry = lookup('render', desc);
+				if (!entry || !entry.pipeline) {
+					stats['adopt_miss']++;
+					return null;
+				}
+				requested(entry);
+				stats['reused']++;
+				stats['adopted']++;
+				return entry.pipeline;
+			};
+		}
 		['createRenderPipelineAsync', 'createComputePipelineAsync'].forEach(function (name) {
 			const orig = device[name].bind(device);
 			create[name] = orig;

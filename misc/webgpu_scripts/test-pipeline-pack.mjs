@@ -226,3 +226,27 @@ context.Module.preinitializedWebGPUDevice = incompatible;
 await context.Pack.compile(incompatible, 'different features', '', bytes, true);
 assert.equal(eligible(), 0);
 console.log('PASS: full coverage required, fallback, device lifetime, incompatible features, and off path');
+
+// Ready adoption requires a successful async pipeline on this same live device.
+window.location.search = '?pack_focus=1&pack_adopt=1';
+const ready = device();
+let loseReady;
+ready.lost = new Promise(resolve => { loseReady = resolve; });
+const submitRender = ready.createRenderPipelineAsync.bind(ready);
+let release;
+const paused = new Promise(resolve => { release = resolve; });
+ready.createRenderPipelineAsync = desc => paused.then(() => submitRender(desc));
+await context.Pack.compile(ready, 'render', '', async () => new TextEncoder().encode(renderPack), true);
+const getReady = window.__godotWebGPUWarmOwners.get(ready).readyRender;
+const exact = renderFactory(ready);
+assert.equal(getReady(exact(0, 0)), null);
+release();
+const complete = await ready.createRenderPipelineAsync(exact(0, 0));
+assert.equal(getReady(exact(0, 0)), complete);
+assert.equal(getReady(exact(1, 1)), null);
+assert.equal(getReady({ ...exact(0, 0), layout: 'auto' }), null);
+assert.equal(window.__godotWebGPUPackStats.adopted, 1);
+loseReady();
+await ready.lost;
+assert.equal(getReady(exact(0, 0)), null);
+console.log('PASS: same-device adoption, pending, distinct constant, auto layout and loss');

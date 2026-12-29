@@ -114,6 +114,7 @@ void godot_js_webgpu_report_warm_pending(int p_pending);
 int godot_js_webgpu_use_warm();
 int godot_js_webgpu_pack_covers_warm();
 int godot_js_webgpu_use_pipeline_gate();
+WGPURenderPipeline godot_js_webgpu_try_ready_pipeline(WGPUDevice p_device, const WGPURenderPipelineDescriptor *p_desc);
 // 0 when the page URL carries ?nopipelinekeys (A/B switch for the recorded
 // pipeline list); 1 when it carries ?recordpipelines.
 int godot_js_webgpu_use_pipeline_keys();
@@ -448,7 +449,9 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	const int warm_mode = godot_js_webgpu_use_warm();
 	use_pipeline_warm = warm_mode != 0;
 	focus_browser_pack = warm_mode == 2;
-	use_pipeline_gate = godot_js_webgpu_use_pipeline_gate() != 0;
+	const int gate_mode = godot_js_webgpu_use_pipeline_gate();
+	use_pipeline_gate = gate_mode != 0;
+	adopt_ready_pipelines = gate_mode == 2;
 	record_pipelines = godot_js_webgpu_record_pipelines() != 0;
 	if (record_pipelines) {
 		print_line("WebGPU: recording the pipelines this session binds (?recordpipelines); read window.__godotWebGPUPipelineKeys.");
@@ -6904,7 +6907,7 @@ static void _specialization_constants_to_wgpu(const HashSet<uint32_t> &p_module_
 
 // Builds the pipeline object. Split out from render_pipeline_create so the
 // work can happen at first bind instead of at creation.
-WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const ShaderInfo *shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket, uint64_t *r_key, LocalVector<uint32_t> *r_description, uint64_t *r_targets) {
+WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const ShaderInfo *shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket, uint64_t *r_key, LocalVector<uint32_t> *r_description, uint64_t *r_targets, bool p_ready_only) {
 	const RenderPassInfo *pass = (const RenderPassInfo *)p_render_pass.id;
 
 	WGPUPrimitiveTopology topology;
@@ -7138,6 +7141,9 @@ WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const Sha
 	// Set after the key: names the shader in browser errors and traces.
 	pipeline_desc.label = { shader->name.get_data(), WGPU_STRLEN };
 
+	if (p_ready_only) {
+		return godot_js_webgpu_try_ready_pipeline(device, &pipeline_desc);
+	}
 	if (p_async_ticket != nullptr) {
 		// Background warm: the descriptor is fully serialized during the
 		// call, so the stack-owned state above needs no extended lifetime.
@@ -8510,6 +8516,23 @@ bool RenderingDeviceDriverWebGPU::render_pipeline_is_compiled(PipelineID p_pipel
 	}
 	if (compiling) {
 		return _ready_relative(pipeline) != nullptr;
+	}
+	// The renderer is about to request a fallback. A completed specialized
+	// pipeline may already belong to this device. A promise here would take
+	// another frame to retire, needlessly starting the fallback's compile.
+	// Leave existing tickets, queued work, and failure recovery alone.
+	if (adopt_ready_pipelines && !pipeline->compile_queued && !pipeline->async_failed && pipeline->shader && pipeline->shader->draws_skippable_while_compiling) {
+		WGPURenderPipeline ready = _build_render_pipeline(pipeline->shader, pipeline->render_vertex_format,
+				pipeline->render_primitive, pipeline->render_rasterization, pipeline->render_multisample,
+				pipeline->render_depth_stencil, pipeline->render_blend,
+				VectorView<int32_t>(pipeline->render_color_attachments.ptr(), pipeline->render_color_attachments.size()),
+				pipeline->render_dynamic_state, pipeline->render_pass, pipeline->render_subpass,
+				VectorView<PipelineSpecializationConstant>(pipeline->render_constants.ptr(), pipeline->render_constants.size()), nullptr, nullptr, nullptr, nullptr, true);
+		if (ready != nullptr) {
+			pipeline->render_pipeline = ready;
+			pipeline->render_pending = false;
+			return true;
+		}
 	}
 	// A pipeline that cannot be compiled in the background (no vertex
 	// stage, or the build failed before reaching the API) keeps the bind-time

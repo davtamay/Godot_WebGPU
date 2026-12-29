@@ -956,7 +956,7 @@ public:
 	virtual void command_copy_buffer_to_texture(CommandBufferID p_cmd_buffer, BufferID p_src_buffer, TextureID p_dst_texture, TextureLayout p_dst_texture_layout, VectorView<BufferTextureCopyRegion> p_regions) override;
 	virtual void command_copy_texture_to_buffer(CommandBufferID p_cmd_buffer, TextureID p_src_texture, TextureLayout p_src_texture_layout, BufferID p_dst_buffer, VectorView<BufferTextureCopyRegion> p_regions) override;
 	// With r_key set, these compute the pipeline's key instead of creating it.
-	WGPURenderPipeline _build_render_pipeline(const ShaderInfo *shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket = nullptr, uint64_t *r_key = nullptr, LocalVector<uint32_t> *r_description = nullptr, uint64_t *r_targets = nullptr);
+	WGPURenderPipeline _build_render_pipeline(const ShaderInfo *shader, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, PipelineRasterizationState p_rasterization_state, PipelineMultisampleState p_multisample_state, PipelineDepthStencilState p_depth_stencil_state, PipelineColorBlendState p_blend_state, VectorView<int32_t> p_color_attachments, BitField<PipelineDynamicStateFlags> p_dynamic_state, RenderPassID p_render_pass, uint32_t p_render_subpass, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket = nullptr, uint64_t *r_key = nullptr, LocalVector<uint32_t> *r_description = nullptr, uint64_t *r_targets = nullptr, bool p_ready_only = false);
 	WGPUComputePipeline _create_compute_pipeline(const ShaderInfo *p_shader, VectorView<PipelineSpecializationConstant> p_specialization_constants, PipelineAsyncTicket *p_async_ticket = nullptr, uint64_t *r_key = nullptr, LocalVector<uint32_t> *r_description = nullptr);
 	bool _pipeline_key(PipelineInfo *p_pipeline, LocalVector<uint32_t> *r_description = nullptr);
 	PipelineInfo *_find_identical_pipeline(PipelineInfo *p_pipeline);
@@ -1220,6 +1220,7 @@ public:
 	bool use_pipeline_warm = true;
 	bool focus_browser_pack = false;
 	bool use_pipeline_gate = true;
+	bool adopt_ready_pipelines = false;
 	bool use_bundle_fastpath = true;
 	bool use_indirect_params = true;
 	bool use_diff_flush = true;

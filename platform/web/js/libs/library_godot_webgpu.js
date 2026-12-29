@@ -893,7 +893,27 @@ const GodotWebGPU = {
 		// ?nopipelinegate makes the driver report every pipeline as compiled,
 		// so the renderers bind specialized pipelines at once and the driver
 		// compiles them at first bind (A/B of the first-visit curve).
-		return window.location.search.indexOf('nopipelinegate') >= 0 ? 0 : 1;
+		if (window.location.search.indexOf('nopipelinegate') >= 0) {
+			return 0;
+		}
+		return new URLSearchParams(window.location.search).get('pack_adopt') === '1' ? 2 : 1;
+	},
+
+	godot_js_webgpu_try_ready_pipeline__deps: ['$WebGPU'],
+	godot_js_webgpu_try_ready_pipeline__sig: 'iii',
+	godot_js_webgpu_try_ready_pipeline: function (handle, descriptor) {
+		const owners = window['__godotWebGPUWarmOwners'];
+		if (!owners || !WebGPU.importJsRenderPipeline || !WebGPU.makeRenderPipelineDesc) {
+			return 0;
+		}
+		const proof = owners.get(WebGPU.getJsObject(handle));
+		if (!proof || !proof['readyRender']) {
+			return 0;
+		}
+		// Same descriptor conversion and reference ownership as emdawn's
+		// normal synchronous create. Never issue a synchronous create on a miss.
+		const pipeline = proof['readyRender'](WebGPU.makeRenderPipelineDesc(descriptor));
+		return pipeline ? WebGPU.importJsRenderPipeline(pipeline) : 0;
 	},
 
 	godot_js_webgpu_use_pipeline_keys__sig: 'i',
