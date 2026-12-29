@@ -166,7 +166,15 @@ func configure(manifest: Dictionary, parent: Node) -> void:
 	set_process(true)
 
 func source(id: String, position: Vector3, velocity: Vector3) -> void:
-	var heading: Vector3 = sources.get(id, {}).get("heading", Vector3.FORWARD)
+	var previous: Dictionary = sources.get(id, {})
+	var heading: Vector3 = previous.get("heading", Vector3.FORWARD)
+	# A jump beyond the activation radius can invalidate the entire prefetch
+	# order. Coalesce changes into the next budgeted turn. Never restart a
+	# partially completed plan or perform transfer work in the source callback.
+	if _tick > 0.0 and not previous.is_empty() and settings.get("prioritize_required_cells",false):
+		var radius := _activation_distance(true)
+		if radius > 0.0 and position.distance_squared_to(previous.position) > radius*radius and _prioritize_required_cells():
+			_tick = 0.0
 	if velocity.length() > 0.2: heading = velocity.normalized()
 	sources[id] = {"position":position, "velocity":velocity, "heading":heading}
 
