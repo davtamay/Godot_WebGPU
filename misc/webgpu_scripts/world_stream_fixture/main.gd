@@ -52,6 +52,8 @@ func _ready() -> void:
 		if id == "door_000": retiring += 1
 	)
 	check(await reach("forest_000","ready"),"Initial cell must become ready")
+	check(host.stream_metrics().compact and host.stream_metrics().indexed_cells == 2,"Sparse controls survived export")
+	check(host.world.blocking_cell(Vector3(100,0,0)) == "door_000","Missing distant destination blocks movement")
 	check(host.world.content.state("door_000")=="absent","Remote door should not load on startup")
 	host.world.paused = true
 	observer.position = Vector3(0,0,-3.5)
