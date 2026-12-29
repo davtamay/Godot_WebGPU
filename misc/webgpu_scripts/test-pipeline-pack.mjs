@@ -288,3 +288,32 @@ await context.Pack.compile(device(), 'off', '', content, true);
 assert.equal(window.__godotWebGPUPackStats.compiled, 2);
 assert.equal(window.__godotWebGPUPrepareGroup, undefined);
 console.log('PASS: first use, late demand, batch deduplication, loss and eager off path');
+
+const holdApi = vm.runInNewContext('({' + lib.slice(lib.indexOf('godot_js_webgpu_use_pipeline_hold__sig:'), lib.indexOf('godot_js_webgpu_record_pipelines__sig:')) + '})',
+    Object.assign(context, { GodotWebGPUHold: { clean_reveal: true }, GodotWebGPUStream: {}, document: { getElementById() { return null; } } }));
+assert.equal(holdApi.godot_js_webgpu_use_pipeline_hold(), 1);
+window.location.search = '?clean_reveal=1';
+assert.equal(holdApi.godot_js_webgpu_use_pipeline_hold(), 2);
+window.location.search += '&nopipelinehold';
+assert.equal(holdApi.godot_js_webgpu_use_pipeline_hold(), 0);
+const clean = holdApi.godot_js_webgpu_clean_reveal;
+assert.equal(clean(), 0);
+const seen = device();
+context.Module.preinitializedWebGPUDevice = seen;
+await context.Pack.compile(seen, 'eager', '', content, true);
+assert.equal(clean(), 1);
+for (const [k,bad,ok] of [['clean_reveal',false,true],['timer',2,0],['hold',1,0],['compiles',1,0]]) {
+    context.GodotWebGPUHold[k] = bad;
+    assert.equal(clean(), 0);
+    context.GodotWebGPUHold[k] = ok;
+}
+context.GodotWebGPUStream.waiting = 1;
+assert.equal(clean(), 0);
+context.GodotWebGPUStream.waiting = 0;
+window.__godotWebGPUPackPending = 1;
+assert.equal(clean(), 0);
+window.__godotWebGPUPackPending = 0;
+assert.equal(clean(), 1);
+window.__godotWebGPUPackStats.failed = 1;
+assert.equal(clean(), 0);
+console.log('PASS: clean presentation, explicit opt-in, pending work, loader, failed and wrong device');

@@ -617,6 +617,7 @@ const GodotWebGPU = {
 			hold.clean_frames++;
 			hold.one_time++;
 			if (hold.clean_frames >= hold.SMOOTH_FRAMES || (Math.min(hold.clean_frames, hold.one_time) > hold.FLIGHT_FRAMES && !hold.long)) {
+				hold.clean_reveal = true;
 				hold.finish();
 			}
 		},
@@ -658,6 +659,7 @@ const GodotWebGPU = {
 		share: 0,
 		bar: null,
 		bar_start: 0,
+		clean_reveal: false,
 		seen_hold: false,
 		shown_at: 0,
 		quiet_since: 0,
@@ -668,6 +670,7 @@ const GodotWebGPU = {
 			if (GodotWebGPUHold.shown_at || !document.body) {
 				return;
 			}
+			GodotWebGPUHold.clean_reveal = false;
 			GodotWebGPUHold.shown_at = performance.now();
 			GodotWebGPUHold.long = window.location.search.indexOf('longcover') >= 0;
 			// The default page's loading screen (#status: splash and download
@@ -769,6 +772,7 @@ const GodotWebGPU = {
 			const quiet = hold.quiet_since && now - hold.quiet_since >= hold.HIDE_AFTER_MS;
 			const smooth = now - hold.last_gap >= hold.SMOOTH_MS || now - hold.quiet_since >= hold.SMOOTH_MAX_MS;
 			if (!box || (quiet && smooth) || now - hold.shown_at >= hold.MAX_MS) {
+				hold.clean_reveal = !!box && quiet && smooth && hold.clean_frames > 0;
 				hold.finish();
 			}
 		},
@@ -1026,7 +1030,22 @@ const GodotWebGPU = {
 	godot_js_webgpu_use_pipeline_hold: function () {
 		// ?nopipelinehold keeps the main loop running while recorded
 		// pipelines compile (they are then rebuilt at first bind).
-		return window.location.search.indexOf('nopipelinehold') >= 0 ? 0 : 1;
+		if (window.location.search.indexOf('nopipelinehold') >= 0) {
+			return 0;
+		}
+		return new URLSearchParams(window.location.search).get('clean_reveal') === '1' ? 2 : 1;
+	},
+
+	godot_js_webgpu_clean_reveal__deps: ['$GodotWebGPUHold', '$GodotWebGPUStream'],
+	godot_js_webgpu_clean_reveal__sig: 'i',
+	godot_js_webgpu_clean_reveal: function () {
+		const h = GodotWebGPUHold;
+		const owner = window['__godotWebGPUWarmOwners']?.get(Module['preinitializedWebGPUDevice']);
+		if (!owner || !owner['expected'] || owner['stats'] !== window['__godotWebGPUPackStats'] || owner['stats']['failed'] || owner['stats']['trim_failed']) {
+			return 0;
+		}
+		return h.clean_reveal && !h.timer && !h.hold && !h.compiles && !GodotWebGPUStream.waiting
+			&& !window['__godotWebGPUPackPending'] && !document.getElementById(h.ID) ? 1 : 0;
 	},
 
 	godot_js_webgpu_record_pipelines__sig: 'i',

@@ -121,6 +121,7 @@ int godot_js_webgpu_use_pipeline_keys();
 // 0 when the page URL carries ?nopipelinehold (A/B switch for holding frames
 // while recorded pipelines compile).
 int godot_js_webgpu_use_pipeline_hold();
+int godot_js_webgpu_clean_reveal();
 // 0 when the page URL carries ?nocompileskip.
 int godot_js_webgpu_use_compile_skip();
 // 0 when the page URL carries ?nolazymodules.
@@ -241,6 +242,7 @@ static std::atomic<bool> g_sync_compile_announced = false;
 static uint32_t g_replay_inflight = 0;
 // Frame hold (see wants_frame_hold): on when the recorded list loaded.
 static bool g_pipeline_hold_enabled = false;
+static bool g_end_on_clean_reveal = false;
 // Draws skipped while their pipeline compiles (see command_bind_render_pipeline).
 static bool g_compile_skip_enabled = true;
 // Compiles of pipelines the engine has created (see wants_frame_hold).
@@ -462,7 +464,9 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	}
 	// Held at start-up while the pipelines the engine has created compile,
 	// with or without a recorded list (see wants_frame_hold).
-	g_pipeline_hold_enabled = godot_js_webgpu_use_pipeline_hold() != 0;
+	const int hold_mode = godot_js_webgpu_use_pipeline_hold();
+	g_pipeline_hold_enabled = hold_mode != 0;
+	g_end_on_clean_reveal = hold_mode == 2;
 	if (!g_pipeline_hold_enabled) {
 		print_line("WebGPU: frames are not held while pipelines compile at start-up (?nopipelinehold).");
 	}
@@ -7665,6 +7669,14 @@ bool RenderingDeviceDriverWebGPU::wants_frame_hold() {
 	// stops a game the player is watching (Glowline's countdown froze for
 	// three frames of 130-150 ms on a phone while effects it creates there
 	// compiled), and a skipped draw does not.
+	// A full pack can finish without ever needing a hold. In that case
+	// requiring g_hold_seen would let a later gameplay compile freeze the
+	// main loop, despite an already completed, clean presentation. Never
+	// interrupt an active hold or relax the initial loading criteria.
+	if (g_end_on_clean_reveal && g_compile_skip_enabled && !g_hold_startup_done && !g_hold_seen && !g_hold_started_usec && g_engine_inflight == 0 && g_present_count > 0 && godot_js_webgpu_clean_reveal()) {
+		g_hold_startup_done = true;
+		print_line("WebGPU: completed startup after a clean reveal without a frame hold.");
+	}
 	if (g_compile_skip_enabled && !g_hold_started_usec && (g_hold_startup_done || g_present_count > PIPELINE_HOLD_STARTUP_FRAMES || (g_hold_seen && !godot_js_webgpu_loading_shown()))) {
 		g_hold_startup_done = true;
 		return false;
