@@ -10,6 +10,7 @@ class FakeContent extends Node:
 	var preparation_ms := 0.0
 	var immediate_preparation_ms := 0.0
 	var unavailable: Dictionary = {}
+	var reject_once := ""
 	var transfer_plan_pending := false
 	func begin_transfer_plan() -> void: transfer_plan_pending = true
 	func commit_transfer_plan() -> void: transfer_plan_pending = false
@@ -20,6 +21,10 @@ class FakeContent extends Node:
 	func estimate_seconds(_ids: Array) -> float: return slow
 	func prioritize(_ids: Array,_priority: float) -> void: pass
 	func prepare(id: String,_spec: Dictionary,_priority: float) -> bool:
+		if id == reject_once:
+			reject_once = ""
+			states[id]="failed"
+			return false
 		states[id]="loading"
 		if immediate_preparation_ms > 0.0:
 			OS.delay_usec(int(immediate_preparation_ms*1000.0))
@@ -163,6 +168,7 @@ func run() -> void:
 	check(shared.snapshot().leases==0 and shared.snapshot().packs==0,"prepared mesh leases release completely")
 	await check_view_and_turns(fake)
 	await check_immediate_preparation(fake)
+	await check_required_capacity(fake)
 	a.queue_free()
 	b.queue_free()
 	print("STREAM_POLICY ",JSON.stringify({"passed":not failed,"peak_frame_work_ms":world.metrics().peak_frame_work_ms,"max_preparing":fake.max_pending}))
@@ -170,6 +176,95 @@ func run() -> void:
 	fake.queue_free()
 	await process_frame
 	quit(1 if failed else 0)
+
+func check_required_capacity(fake: Node) -> void:
+	var world := load("res://stream_world.gd").new() as Node
+	root.add_child(world)
+	var cells := {}
+	for item in [["start",-30.0],["goal",-70.0]]:
+		cells[item[0]] = {"area":"zone","bundle":item[0],"dependencies":[],"scene":"res://root.tscn","parent":".","bounds":[[-1,-1,item[1]-1],[1,1,item[1]+1]]}
+	var policy := {"activation_distance":5.0,"retention_seconds":8.0,"frame_budget_ms":5.0,"max_prepared_cells":1}
+	world.configure({"version":1,"settings":policy,"areas":{"zone":{"root":"res://root.tscn","cells":cells.keys()}},"cells":cells},root)
+	world.set_process(false)
+	world.activating = true
+	fake.slow = 30.0
+	fake.compiling = -1
+	world.source("player",Vector3.ZERO,Vector3.FORWARD)
+	for step in range(3):
+		world._process(0.16)
+		await process_frame
+	check(fake.state("start")=="prepared","prefetch fills the single slot")
+	world.source("player",Vector3(0,0,-70),Vector3.BACK)
+	for step in range(60):
+		world._process(0.16)
+		await process_frame
+	check(fake.state("goal")=="absent" and fake.state("start")=="prepared","legacy admission remains unchanged")
+	policy.prioritize_required_cells = true
+	fake.unavailable["goal"] = true
+	world._process(0.16)
+	check(fake.state("start")=="prepared","a blocked download cannot displace a resident")
+	fake.unavailable.clear()
+	# Inside the 6 m gameplay radius but outside the configured 5 m activation radius.
+	world.source("observer",Vector3(0,0,-23.5),Vector3.ZERO)
+	world._process(0.16)
+	check(fake.state("start")=="ready","another source keeps its occupied cell")
+	world.remove_source("observer")
+	policy.prioritize_required_cells = false
+	world._process(0.16)
+	policy.prioritize_required_cells = true
+	# The next ticks reuse a plan completed before these changes.
+	world.pinned_areas["zone"] = true
+	world._process(0.01)
+	check(fake.state("start")=="ready","a new pin protects a resident even between plans")
+	world.pinned_areas.clear()
+	var camera := Camera3D.new()
+	world.area("zone").add_child(camera)
+	world.visibility_camera = camera
+	world._process(0.01)
+	check(fake.state("start")=="ready","a new view protects visible content between plans")
+	world.visibility_camera = null
+	world.source("player",Vector3.ZERO,Vector3.FORWARD)
+	world._process(0.01)
+	check(fake.state("start")=="ready","stale demand cannot evict content")
+	world.source("player",Vector3(0,0,-70),Vector3.BACK)
+	if ClassDB.can_instantiate("XRCamera3D"):
+		var xr_camera := ClassDB.instantiate("XRCamera3D") as Camera3D
+		world.area("zone").add_child(xr_camera)
+		xr_camera.rotation.y = PI
+		world.visibility_camera = xr_camera
+		world._process(0.01)
+		check(fake.state("start")=="ready","a single XR camera cannot authorize speculative eviction")
+		world.visibility_camera = null
+	world._process(0.16)
+	check(fake.state("start")=="releasing","an available destination displaces speculation")
+	world._process(0.01)
+	check(fake.state("goal")=="absent","a retiring lease still consumes its slot")
+	for dest in ["goal","start"]:
+		if dest=="start":
+			world.source("player",Vector3(0,0,-30),Vector3.FORWARD)
+		for step in range(8):
+			await process_frame
+			world._process(0.16)
+			check(fake.states.size()<=1,"no overlapping leases during handoff")
+			if fake.state(dest)=="ready": break
+		check(fake.state(dest)=="ready","required "+dest+" must enter within the retention window")
+	fake.reject_once = "goal"
+	world.source("player",Vector3(0,0,-70),Vector3.BACK)
+	for step in range(8):
+		world._process(0.16)
+		await process_frame
+		if fake.state("goal")=="failed": break
+	for step in range(10):
+		world._process(0.16)
+		await process_frame
+	check(fake.state("goal")=="failed","a failed required preparation still backs off")
+	for step in range(8):
+		world._process(0.16)
+		await process_frame
+	check(fake.state("goal")=="ready","required preparation retries after the failure cooldown")
+	await world.release_all()
+	check(fake.states.is_empty(),"capacity handoff drains all leases")
+	world.queue_free()
 
 func check_immediate_preparation(fake: Node) -> void:
 	var world := load("res://stream_world.gd").new() as Node
