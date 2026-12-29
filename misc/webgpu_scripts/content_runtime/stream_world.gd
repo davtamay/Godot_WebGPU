@@ -108,6 +108,17 @@ func _sample_camera(delta: float) -> void:
 	_camera_id = visibility_camera.get_instance_id()
 	_camera_rotation = rotation
 
+func _activation_distance(prioritize_required: bool) -> float:
+	var radius: float = settings.get("activation_distance",18.0)
+	# Gameplay may require a wider radius than an authored preload setting.
+	return maxf(radius,settings.get("required_distance",6.0)) if prioritize_required else radius
+
+func _required_now(cell: Dictionary, frustum: Array, current_sources: Array, radius: float) -> bool:
+	if pinned_areas.has(cell.area) or _in_frustum(cell.box,frustum): return true
+	for stream_source in current_sources:
+		if _distance(cell.box,stream_source.position) <= radius: return true
+	return false
+
 func _update_view() -> void:
 	_visible_missing = 0
 	_predicted_cells = 0
@@ -115,15 +126,14 @@ func _update_view() -> void:
 	var resident := 0
 	var current_frustum: Array = visibility_camera.get_frustum() if _warming_view and is_instance_valid(visibility_camera) else []
 	var current_sources: Array = sources.values() if _warming_view else []
+	var radius := _activation_distance(_prioritize_required_cells()) if _warming_view else 0.0
 	for row in _rows:
 		var ready: bool = content.state(row.id) == "ready" and not _invalidated.has(row.id)
 		if row.visible and not ready: _visible_missing += 1
 		if row.predicted: _predicted_cells += 1
 		var required_now: bool = row.required
 		if _warming_view:
-			required_now = pinned_areas.has(cells[row.id].area) or _in_frustum(cells[row.id].box,current_frustum)
-			for stream_source in current_sources:
-				if _distance(cells[row.id].box,stream_source.position) <= settings.get("activation_distance",18.0): required_now = true
+			required_now = _required_now(cells[row.id],current_frustum,current_sources,radius)
 		if required_now:
 			required += 1
 			if ready: resident += 1
@@ -245,7 +255,7 @@ func _begin_plan() -> void:
 				_turn_frusta.append(planes)
 
 func _advance_plan(deadline_usec: int) -> void:
-	var activation_distance: float = settings.get("activation_distance",18.0)
+	var activation_distance := _activation_distance(_prioritize_required_cells())
 	while _plan_cursor < _plan_ids.size() and Time.get_ticks_usec() < deadline_usec:
 		var id: String = _plan_ids[_plan_cursor]
 		_plan_cursor += 1
@@ -317,6 +327,17 @@ func _prepare(id: String, priority: float) -> void:
 	if ok: _prepare_seconds = lerpf(_prepare_seconds,clampf((Time.get_ticks_usec()-started)/1000000.0,0.01,0.5),0.2)
 	else: _retry_at[id] = _clock + 2.0
 
+func _prioritize_required_cells() -> bool:
+	# Opt-in for single-view worlds. Never infer both eyes from a mono frustum.
+	if not settings.get("prioritize_required_cells",false) or get_viewport().use_xr: return false
+	if not is_instance_valid(visibility_camera): return true
+	return visibility_camera.is_inside_tree() and not visibility_camera.is_class("XRCamera3D") and not visibility_camera.get_viewport().use_xr
+
+func _can_prepare(row: Dictionary, state: String, prioritize_required: bool) -> bool:
+	if not row.needed or not row.transfer_ready or state not in ["absent","failed"]: return false
+	# Reversing course may bypass eviction cooldown, never failure backoff.
+	return (prioritize_required and row.required and state == "absent") or _clock >= _retry_at.get(row.id,0.0)
+
 func _process(delta: float) -> void:
 	if paused or cells.is_empty() or sources.is_empty(): return
 	_clock += delta
@@ -359,19 +380,34 @@ func _process(delta: float) -> void:
 	_budget_pressure = snapshot.gpu_texture_bytes + snapshot.gpu_buffer_bytes > settings.get("gpu_budget_bytes",335544320) or snapshot.pack_bytes > settings.get("pack_budget_bytes",25165824)
 	var live := 0
 	var waiting_graphics := false
-	for row in _rows:
-		if content.state(row.id) in ["prepared","ready","loading"]: live += 1
+	var prioritize_required := _prioritize_required_cells()
+	var limit: int = settings.get("max_prepared_cells",96)
+	var retiring := false
+	var waiting: Dictionary = {}
 	for row in _rows:
 		var state: String = content.state(row.id)
-		if row.needed and row.transfer_ready and state in ["absent","failed"] and _preparing < 2 and _clock >= _retry_at.get(row.id,0.0):
+		if state in ["prepared","ready","loading"]:
+			live += 1
+		elif prioritize_required:
+			if state == "releasing":
+				live += 1
+				retiring = true
+			elif row.required and waiting.is_empty() and _can_prepare(row,state,true):
+				waiting = row
+	# Reserve the next free slot for actual demand. Only displace a unit
+	# when the store is full and no other release is already in flight.
+	var reclaim := not waiting.is_empty() and live >= limit and not retiring and _preparing < 2
+	for row in _rows:
+		var state: String = content.state(row.id)
+		if live < limit and _preparing < 2 and (row.required or waiting.is_empty()) and _can_prepare(row,state,prioritize_required):
 			var fits: bool = snapshot.gpu_texture_bytes+snapshot.gpu_buffer_bytes+_reserved_bytes+float(_memory_cost.get(row.id,1048576.0)) <= float(settings.get("gpu_budget_bytes",335544320))
-			if live < settings.get("max_prepared_cells",96) and ((not _budget_pressure and fits) or row.required):
+			if (not _budget_pressure and fits) or row.required:
 				_prepare(row.id,row.priority)
 				live += 1
 		var elapsed_ms := (Time.get_ticks_usec()-start)/1000.0
 		if elapsed_ms >= budget: break
 		var may_activate: bool = activating or (_warming_view and row.required)
-		if may_activate and row.activate and state == "prepared" and (row.required or not _budget_pressure):
+		if may_activate and row.activate and state == "prepared" and (row.required or (not _budget_pressure and not reclaim)):
 			if not graphics_ready:
 				waiting_graphics = true
 				continue
@@ -391,13 +427,25 @@ func _process(delta: float) -> void:
 	# Release at most one small unit per frame. Required/nearby content is pinned
 	# even under pressure; the caller can observe an unsatisfied memory budget.
 	if (Time.get_ticks_usec()-start)/1000.0 < budget:
+		# The incremental plan may predate a camera turn, pin or teleport.
+		var frustum: Array
+		var current_sources: Array
+		var radius := 0.0
 		for index in range(_rows.size()-1,-1,-1):
 			var row: Dictionary = _rows[index]
 			if content.state(row.id) not in ["prepared","ready"] or row.required: continue
-			if row.activate and not _budget_pressure: continue
+			if row.activate and not (_budget_pressure or reclaim): continue
 			if row.visible and content.state(row.id) == "ready": continue
 			var old: bool = _clock-float(_last_needed[row.id]) >= float(settings.get("retention_seconds",8.0))
-			if (_budget_pressure or (old and not row.needed and row.distance > settings.get("retain_distance",30.0))):
+			if (reclaim or _budget_pressure or (old and not row.needed and row.distance > settings.get("retain_distance",30.0))):
+				if prioritize_required:
+					if (Time.get_ticks_usec()-start)/1000.0 >= budget: break
+					if current_sources.is_empty():
+						radius = _activation_distance(true)
+						current_sources = sources.values()
+						if is_instance_valid(visibility_camera): frustum = visibility_camera.get_frustum()
+						if reclaim and not _required_now(cells[waiting.id],frustum,current_sources,radius): break
+					if _required_now(cells[row.id],frustum,current_sources,radius): continue
 				cell_retiring.emit(row.id,cells[row.id].area)
 				content.release(row.id)
 				_retry_at[row.id] = _clock + float(settings.get("retention_seconds",8.0))
