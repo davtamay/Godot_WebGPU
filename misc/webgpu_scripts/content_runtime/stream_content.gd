@@ -227,10 +227,16 @@ func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 		_fail(id, "Resource request failed: %d" % error)
 		return false
 	var load_progress: Array = []
-	while ResourceLoader.load_threaded_get_status(resource, load_progress) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	var status := ResourceLoader.load_threaded_get_status(resource, load_progress)
+	while status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		slot.progress = {"phase":"loading", "fraction":load_progress[0] if not load_progress.is_empty() else 0.0}
 		await get_tree().process_frame
-	if ResourceLoader.load_threaded_get_status(resource) != ResourceLoader.THREAD_LOAD_LOADED:
+		status = ResourceLoader.load_threaded_get_status(resource, load_progress)
+	if status != ResourceLoader.THREAD_LOAD_LOADED:
+		# A failed request still owns one reference to the path's load token.
+		# Collect only our result before _fail can signal a same-path retry.
+		if status == ResourceLoader.THREAD_LOAD_FAILED:
+			ResourceLoader.load_threaded_get(resource)
 		_fail(id, "Resource load failed")
 		return false
 	var packed := ResourceLoader.load_threaded_get(resource) as PackedScene
