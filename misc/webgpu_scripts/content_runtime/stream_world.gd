@@ -13,6 +13,8 @@ var activating := false
 var paused := false
 var accept_node: Callable
 var pinned_areas: Dictionary = {}
+var _prefetch_cell := ""
+var _plan_prefetch := ""
 var visibility_camera: Camera3D
 var content: Node
 var _rows: Array = []
@@ -144,12 +146,12 @@ func _update_view() -> void:
 	_view_status = {"ready":settled,"required":required,"resident":resident,"seconds":_clock-_view_started,"generation":_view_generation}
 	if activating: _warming_view = false
 
-func configure(manifest: Dictionary, parent: Node) -> void:
+func configure(manifest: Dictionary, parent: Node, store: Node = null) -> void:
 	assert(manifest.get("version") == 1)
 	config = manifest
 	settings = config.settings
 	cells = config.cells
-	content = get_tree().root.get_node("StreamContent")
+	content = store if store != null else get_tree().root.get_node("StreamContent")
 	content.begin_transfer_plan()
 	for id in config.areas:
 		var root: Node = load(config.areas[id].root).instantiate()
@@ -180,6 +182,17 @@ func source(id: String, position: Vector3, velocity: Vector3) -> void:
 
 func remove_source(id: String) -> void:
 	sources.erase(id)
+
+func cell_roots(id: String) -> Array:
+	if not cells.has(id) or _invalidated.has(id): return []
+	return content.scene_roots(id)
+
+func prefetch_cell(id: String) -> void:
+	# A gate can nominate one cell. Hints confer neither visibility nor a pin.
+	if not id.is_empty() and not cells.has(id): return
+	if _prefetch_cell == id: return
+	_prefetch_cell = id
+	_tick = 0.0
 
 func area(id: String) -> Node:
 	return areas.get(id)
@@ -239,6 +252,7 @@ func progress_text(id: String) -> String:
 	return content.progress_text(id, cells[id].bundles)
 
 func _begin_plan() -> void:
+	_plan_prefetch = _prefetch_cell
 	_planning = true
 	_plan_ids = cells.keys()
 	_plan_cursor = 0
@@ -299,6 +313,10 @@ func _advance_plan(deadline_usec: int) -> void:
 		if distance <= activation_distance: priority += 10000.0
 		elif visible: priority += 5000.0
 		elif predicted: priority = maxf(priority,5000.0-distance)
+		if id == _plan_prefetch and not id.is_empty() and not required and not _budget_pressure:
+			needed = true
+			_last_needed[id] = _clock
+			priority = maxf(priority,4500.0)
 		_plan_rows.append({"id":id,"distance":distance,"needed":needed,"activate":required or predicted,"required":required,"visible":visible,"predicted":predicted,"priority":priority})
 		for bundle in cell.bundles:
 			_plan_priorities[bundle] = maxf(_plan_priorities.get(bundle,-INF),priority)
