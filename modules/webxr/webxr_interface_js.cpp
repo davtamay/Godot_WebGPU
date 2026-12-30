@@ -1584,6 +1584,10 @@ void WebXRInterfaceJS::_update_input_source(int p_input_source_id) {
 }
 
 void WebXRInterfaceJS::_on_input_event(int p_event_type, int p_input_source_id) {
+	// An input event may race source replacement or session teardown.
+	if (!initialized || p_input_source_id < 0 || p_input_source_id >= input_source_count) {
+		return;
+	}
 	// Get the latest data for this input source. For transient input sources,
 	// we may not have any data at all yet!
 	_update_input_source(p_input_source_id);

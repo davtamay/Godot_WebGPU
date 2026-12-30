@@ -807,12 +807,18 @@ const GodotWebXR = {
 
 			['selectstart', 'selectend', 'squeezestart', 'squeezeend'].forEach((input_event, index) => {
 				session.addEventListener(input_event, function (evt) {
+					// Ignore delayed events from an old session or a recycled slot.
+					const id = evt.inputSource && GodotWebXR.getInputSourceId(evt.inputSource);
+					if (session !== GodotWebXR.session || !Number.isInteger(id) || id < 0 ||
+							id >= GodotWebXR.input_sources.length || GodotWebXR.input_sources[id] !== evt.inputSource) {
+						return;
+					}
 					// Since this happens in-between normal frames, we need to
 					// grab the frame from the event in order to get poses for
 					// the input sources.
 					try {
 						GodotWebXR.frame = evt.frame;
-						oninputevent(index, GodotWebXR.getInputSourceId(evt.inputSource));
+						oninputevent(index, id);
 					} finally {
 						GodotWebXR.frame = null;
 					}
