@@ -1151,6 +1151,10 @@ public:
 	// end of that frame.
 	static constexpr uint32_t LATE_SHADER_SETTLE_FRAMES = 4;
 	uint32_t late_shader_settle_frames = 0;
+	bool fallback_handoff_checked = false;
+	uint64_t fallback_resume_frame = 0;
+	uint64_t fallback_resume_usec = 0;
+	bool _yield_speculative_fallbacks();
 	int32_t late_shaders_reported = 0;
 	// Last count published in window.__godotWebGPUCompilesPending, without the
 	// late shaders.

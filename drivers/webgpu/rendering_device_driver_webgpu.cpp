@@ -7640,8 +7640,24 @@ void RenderingDeviceDriverWebGPU::_on_compute_pipeline_async(WGPUCreatePipelineA
 	memdelete(ticket);
 }
 
+// A verified loading screen can end just before the application's final
+// queue fence. Leave a short window for that fence and the first input.
+// Only defer the opportunistic fallback pop. Keep actual binds, pending
+// counters, required shader compiles and the renderer's holds unchanged.
+bool RenderingDeviceDriverWebGPU::_yield_speculative_fallbacks() {
+	if (!fallback_handoff_checked) {
+		fallback_handoff_checked = true;
+		if (focus_browser_pack && g_end_on_clean_reveal && use_late_fallbacks &&
+				g_compile_skip_enabled && g_pipeline_hold_enabled && godot_js_webgpu_clean_reveal()) {
+			fallback_resume_frame = present_count + 12;
+			fallback_resume_usec = OS::get_singleton()->get_ticks_usec() + 240000;
+		}
+	}
+	return present_count < fallback_resume_frame && OS::get_singleton()->get_ticks_usec() < fallback_resume_usec;
+}
+
 void RenderingDeviceDriverWebGPU::_pump_pipeline_warm_queue() {
-	if (!fallback_queue.is_empty() && !_defers_fallbacks() && !godot_js_webgpu_loading_shown() && g_warm_inflight == 0 && frame_end_compiles.is_empty() && precompile_queue.is_empty() && engine_compile_queue.is_empty()) {
+	if (!fallback_queue.is_empty() && !_defers_fallbacks() && !godot_js_webgpu_loading_shown() && !_yield_speculative_fallbacks() && g_warm_inflight == 0 && frame_end_compiles.is_empty() && precompile_queue.is_empty() && engine_compile_queue.is_empty()) {
 		// One at a time: on a phone the browser compiles them one after the
 		// other, and anything the game asks for meanwhile waits its turn.
 		// It leaves the queue once compiled: until the queue is empty, a
