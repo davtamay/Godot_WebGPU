@@ -32,6 +32,7 @@
 
 #include "core/templates/rid_owner.h"
 #include "servers/display/display_server_enums.h"
+#include "servers/rendering/dynamic_resolution_controller.h"
 #include "servers/rendering/renderer_scene_render.h"
 #include "servers/rendering/rendering_server_enums.h"
 #include "servers/rendering/rendering_server_types.h"
@@ -105,6 +106,7 @@ public:
 		// Dynamic 3D resolution: multiplies scaling_3d_scale while the
 		// measured GPU time misses the budget (see _update_dynamic_scaling_3d).
 		float dynamic_scaling_3d_factor = 1.0;
+		DynamicResolutionController dynamic_scaling_3d_controller;
 		uint64_t dynamic_scaling_3d_window_start = 0;
 		uint64_t dynamic_scaling_3d_last_change = 0;
 		uint64_t dynamic_scaling_3d_last_drop = 0;

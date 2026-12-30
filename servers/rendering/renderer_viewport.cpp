@@ -418,7 +418,11 @@ bool RendererViewport::_uses_dynamic_scaling_3d(const Viewport *p_viewport) cons
 // a 100+ ms frame on a phone, a swap costs nothing. It changes against a
 // smoothed GPU time and holds between changes.
 void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
+	DynamicResolutionController &controller = p_viewport->dynamic_scaling_3d_controller;
 	if (!_uses_dynamic_scaling_3d(p_viewport)) {
+		if (controller.active()) {
+			controller = DynamicResolutionController();
+		}
 		p_viewport->dynamic_scaling_3d_last_frame = 0;
 		p_viewport->dynamic_scaling_3d_gpu_ceiling_ms = 0.0;
 		p_viewport->dynamic_scaling_3d_warm = 0;
@@ -431,6 +435,11 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	}
 
 	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	const bool adaptive = GLOBAL_GET_CACHED(bool, "rendering/scaling_3d/dynamic_resolution_adaptive");
+	if (adaptive && !p_viewport->render_buffers.is_valid()) {
+		controller = DynamicResolutionController();
+		return;
+	}
 	// The first 3D frame is drawn once at the minimum scale, and the next at
 	// full scale again. Drawing scaled uses pipelines full scale doesn't
 	// (upscaling and the passes around it); built at the first drop instead,
@@ -441,7 +450,8 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 	// pipeline list includes them.
 	if (p_viewport->dynamic_scaling_3d_warm < 2 && p_viewport->render_buffers.is_valid()) {
 		const float user_scale = p_viewport->scaling_3d_scale;
-		const float min_scale = MIN(user_scale, GLOBAL_GET_CACHED(float, "rendering/scaling_3d/dynamic_resolution_min_scale"));
+		const float configured_min = GLOBAL_GET_CACHED(float, "rendering/scaling_3d/dynamic_resolution_min_scale");
+		const float min_scale = MIN(user_scale, adaptive ? CLAMP(configured_min, 0.25f, 1.0f) : configured_min);
 		if (p_viewport->dynamic_scaling_3d_warm == 0 && min_scale < user_scale - 0.001f) {
 			p_viewport->dynamic_scaling_3d_factor = min_scale / user_scale;
 			p_viewport->dynamic_scaling_3d_warm = 1;
@@ -452,6 +462,23 @@ void RendererViewport::_update_dynamic_scaling_3d(Viewport *p_viewport) {
 		p_viewport->dynamic_scaling_3d_last_change = now;
 		p_viewport->dynamic_scaling_3d_window_start = now;
 		_configure_3d_render_buffers(p_viewport);
+		return;
+	}
+	if (adaptive) {
+		const float user_scale = p_viewport->scaling_3d_scale;
+		const float min_scale = CLAMP(GLOBAL_GET_CACHED(float, "rendering/scaling_3d/dynamic_resolution_min_scale"), 0.25f, 1.0f);
+		const float min_factor = MIN(1.0f, min_scale / user_scale);
+		const int target = GLOBAL_GET_CACHED(int, "rendering/scaling_3d/dynamic_resolution_target_fps");
+		const double budget = DynamicResolutionController::budget_usec(target, Engine::get_singleton()->get_max_fps());
+		const double headroom = GLOBAL_GET_CACHED(float, "rendering/scaling_3d/dynamic_resolution_headroom");
+		const uint64_t cpu_usec = p_viewport->time_cpu_end > p_viewport->time_cpu_begin ? p_viewport->time_cpu_end - p_viewport->time_cpu_begin : 0;
+		const float factor = p_viewport->dynamic_scaling_3d_factor;
+		const float next = controller.update(now, p_viewport->time_gpu_begin, p_viewport->time_gpu_end, cpu_usec, budget, headroom, factor, min_factor);
+		if (next != factor) {
+			print_verbose(vformat("Adaptive resolution: 3D scale %.2f -> %.2f budget_ms=%.1f", user_scale * factor, user_scale * next, budget / 1000.0));
+			p_viewport->dynamic_scaling_3d_factor = next;
+			_configure_3d_render_buffers(p_viewport);
+		}
 		return;
 	}
 	if (p_viewport->dynamic_scaling_3d_window_start == 0) {
@@ -1289,6 +1316,14 @@ void RendererViewport::viewport_set_use_xr(RID p_viewport, bool p_use_xr) {
 	}
 
 	viewport->use_xr = p_use_xr;
+	if (p_use_xr) {
+		// The XR draw path bypasses _update_dynamic_scaling_3d(). Never
+		// carry the mono controller's reduced scale into an eye buffer.
+		viewport->dynamic_scaling_3d_factor = 1.0f;
+		viewport->dynamic_scaling_3d_controller = DynamicResolutionController();
+		viewport->dynamic_scaling_3d_warm = 0;
+		viewport->dynamic_scaling_3d_spare.unref();
+	}
 
 	// Re-configure the 3D render buffers when disabling XR. They'll get
 	// re-configured when enabling XR in draw_viewports().
@@ -1374,6 +1409,10 @@ void RendererViewport::viewport_set_scaling_3d_scale(RID p_viewport, float p_sca
 	}
 
 	viewport->scaling_3d_scale = CLAMP(p_scaling_3d_scale, 0.1, 2.0);
+	if (viewport->dynamic_scaling_3d_controller.active()) {
+		viewport->dynamic_scaling_3d_controller = DynamicResolutionController();
+		viewport->dynamic_scaling_3d_factor = 1.0f;
+	}
 	_configure_3d_render_buffers(viewport);
 }
 
