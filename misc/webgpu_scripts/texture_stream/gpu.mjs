@@ -91,7 +91,8 @@ async function probe(pins) {
 	const pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: shader, entryPoint: 'main' } });
 	const sampler = device.createSampler();
 	const size = 512 * 512 * 4;
-	const output = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+	// clearBuffer needs COPY_DST, even when only the compute shader writes pixels.
+	const output = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
 	const read = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
 	const params = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 	async function sample(view, mip, base) {
@@ -139,6 +140,9 @@ async function probe(pins) {
 		const expected = [];
 		const referenceView = reference.createView();
 		for (let mip = 0; mip < 10; mip++) expected.push(await sample(referenceView, mip, 0));
+		const referenceError = await device.popErrorScope();
+		check(!referenceError, referenceError?.message);
+		device.pushErrorScope('validation');
 		for (const mip of [0, 2]) {
 			const pixels = new Uint32Array(expected[mip].buffer);
 			check(pixels.some(p => p !== pixels[0]), 'Uniform reference at mip ' + mip);
