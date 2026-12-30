@@ -29,6 +29,19 @@ const Engine = (function () {
 	function Engine(initConfig) { // eslint-disable-line no-shadow
 		this.config = new InternalConfig(initConfig);
 		this.rtenv = null;
+		this.delivery = null;
+		this.deliveryLocked = false;
+		if (this.config.experimentalWebGPU && this.config.webgpuAdaptive) {
+			this.delivery = WebAdaptive.create(this.config.webgpuAdaptive);
+			const initial = this.delivery;
+			initial.ready.then((result) => {
+				if (this.delivery !== initial || this.deliveryLocked || !this.config.webgpuPrepareDevice ||
+						(result !== 'absent' && result !== 'unsupported')) return;
+				const flat = Object.assign({}, this.config, { requiresWebXR: false });
+				if (canPrepareDevice(flat)) prepareDevice(this, flat);
+			});
+			return;
+		}
 		// Start on construction so WASM fetch, feature detection and the
 		// application's own loading UI can overlap device acquisition.
 		if (this.config.webgpuPrepareDevice && canPrepareDevice(this.config)) {
@@ -96,8 +109,8 @@ const Engine = (function () {
 	// A device belongs to one Engine instance. Expiring an unused request
 	// also retires a late resolution. A changed XR mode always requests anew.
 	const preparedDevices = new WeakMap();
-	function prepareDevice(engine) {
-		const pending = initWebGPUDevice(engine.config);
+	function prepareDevice(engine, config = engine.config) {
+		const pending = initWebGPUDevice(config);
 		preparedDevices.set(engine, pending);
 		pending.then((device) => {
 			// Do not hand out a device lost before the config was consumed.
@@ -117,6 +130,22 @@ const Engine = (function () {
 				pending.then((device) => device?.destroy());
 			}
 		}, 3000);
+	}
+
+	// startGame can supply the preset as an override. Once either consumer
+	// starts, keep manual init/start overrides on the same adapter and pack.
+	function selectDelivery(engine) {
+		if (!engine.deliveryLocked) {
+			const mode = engine.config.experimentalWebGPU && engine.config.webgpuAdaptive;
+			if (!mode) {
+				engine.delivery = null;
+				return null;
+			}
+			if (engine.delivery?.mode !== mode) engine.delivery = WebAdaptive.create(mode);
+			engine.deliveryLocked = true;
+		}
+		engine.delivery.apply(engine.config);
+		return engine.delivery.select(engine.config);
 	}
 
 	function takeDevice(engine) {
@@ -218,7 +247,7 @@ const Engine = (function () {
 				return Promise.resolve();
 			}
 			return new Promise(function (resolve) {
-				const deadline = Date.now() + 600;
+				const deadline = Date.now() + (config.webgpuAdaptive ? 100 : 600);
 				function poll() {
 					if (Features.isWebXRWebGPUAvailable()) {
 						resolve(true);
@@ -387,7 +416,8 @@ const Engine = (function () {
 				// Frame demand can vary with worker partitioning, even on the same GPU.
 				// Capture both settings before starting the WebAssembly worker pool.
 				const startupWorkers = window['__godotWebGPUStartup'];
-				if (startupWorkers && this.config.experimentalWebGPU && !this.config.requiresWebXR) {
+				const delivery = selectDelivery(this);
+				if (startupWorkers && this.config.experimentalWebGPU && !delivery && !this.config.requiresWebXR) {
 					startupWorkers['poolSizes'] = Object.freeze([this.config.godotPoolSize, this.config.emscriptenPoolSize]);
 				}
 				preloader.setCompression(this.config.compression);
@@ -402,16 +432,25 @@ const Engine = (function () {
 				// The device is requested now rather than once the engine has
 				// downloaded, so a pipeline pack compiles during the download
 				// (see WebGPUPipelinePack).
-				const options = new URLSearchParams(window.location.search);
-				const url = me.config.pipelinePack;
-				const plan = window['__webgpuFirstRender'];
+				let url;
 				let aheadPack = null;
-				if (url && plan && canPrepareDevice(me.config) && options.get('verified_frame') === '1'
-						&& options.get('ready_overlap') === '1' && options.get('desktop_queue') === '1'
-						&& options.get('pack_focus') === '1' && !options.has('notrim')) {
-					aheadPack = WebGPUPipelinePack['readBoot'](preloader.fetchFile(url), plan);
+				function acquire() {
+					if (delivery && startupWorkers && !me.config.requiresWebXR) {
+						startupWorkers['poolSizes'] = Object.freeze([me.config.godotPoolSize, me.config.emscriptenPoolSize]);
+					}
+					const options = new URLSearchParams(window.location.search);
+					url = me.config.pipelinePack;
+					const plan = window['__webgpuFirstRender'];
+					if (url && plan && canPrepareDevice(me.config) && options.get('verified_frame') === '1'
+							&& options.get('ready_overlap') === '1' && options.get('desktop_queue') === '1'
+							&& options.get('pack_focus') === '1' && !options.has('notrim')) {
+						aheadPack = WebGPUPipelinePack['readBoot'](preloader.fetchFile(url), plan);
+					}
+					return takeDevice(me);
 				}
-				const devicePromise = takeDevice(this).then(function (device) {
+				// WASM compilation is independent of the immersive support check.
+				const devicePromise = (delivery ? delivery.then(acquire) : acquire()).then(function (device) {
+					me.delivery?.device(device);
 					WebGPUStartup['mark']('device_ready');
 					if (!device && me.config.experimentalWebGPU && navigator['gpu'] && !Features.isWebGLAvailable(2)) {
 						// The page leaves this check to the fallback (see
@@ -569,8 +608,19 @@ const Engine = (function () {
 			 */
 			preloadMainPack: function (pack) {
 				preloader.setCompression(this.config.compression);
-				const enable = usePackParts(this.config, new URLSearchParams(window.location.search));
-				return preloader.preloadStreamed(pack, pack, this.config.fileSizes[pack], this.config.mainPackStart, this.config.mainPackScene, enable ? this.config.mainPackParts : null);
+				const delivery = selectDelivery(this);
+				const load = () => {
+					const enable = usePackParts(this.config, new URLSearchParams(window.location.search));
+					const parts = enable ? this.config.mainPackParts : null;
+					const slots = this.delivery?.requests(Array.isArray(parts) && parts.length > 1);
+					return preloader.preloadStreamed(pack, pack, this.config.fileSizes[pack], this.config.mainPackStart, this.config.mainPackScene, parts, slots);
+				};
+				return delivery ? delivery.then(load) : load();
+			},
+
+			/** Read-only boot decision. Returns null before negotiation or on a fixed preset. */
+			'getWebDeliveryProfile': function () {
+				return this.delivery?.read() || null;
 			},
 
 			/**
@@ -588,6 +638,7 @@ const Engine = (function () {
 			 */
 			start: function (override) {
 				this.config.update(override);
+				if (this.deliveryLocked) this.delivery.apply(this.config);
 				const me = this;
 				return me.init().then(function () {
 					if (WebSplitEngine.first) {

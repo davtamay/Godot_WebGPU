@@ -150,6 +150,9 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 * @default
 		 */
 		requiresWebXR: false,
+		/** One Web export. Probe only the immersive mode(s) authored by the project. */
+		webgpuAdaptive: '',
+		xrPipelinePack: '',
 		/**
 		 * The progressive web app service worker to install.
 		 *

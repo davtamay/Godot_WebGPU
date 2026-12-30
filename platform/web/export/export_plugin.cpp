@@ -149,6 +149,20 @@ enum MissingShaders {
 };
 static constexpr const char *MAIN_PACK_SCENE = "main pack scene";
 static constexpr const char *MAIN_PACK_PARTS = "main pack parts";
+static constexpr const char *XR_PACK_HASH = "xr pipeline sha256";
+
+static String _adaptive_session_mode(const Ref<EditorExportPreset> &p_preset) {
+	switch (int(p_preset->get("webgpu/adaptive_delivery"))) {
+		case 1:
+			return "vr";
+		case 2:
+			return "ar";
+		case 3:
+			return "either";
+		default:
+			return String();
+	}
+}
 
 // Match the worker's bounded part layout. Keep the original PCK as a fallback.
 // Reusing an existing content-addressed part also requires checking its bytes.
@@ -832,6 +846,11 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 		config["webgpuStreamParts"] = true;
 		file_sizes.erase(MAIN_PACK_PARTS);
 	}
+	if (file_sizes.has(XR_PACK_HASH)) {
+		config["xrPipelinePack"] = p_name + ".xr.pipelines.pack";
+		config["xrPipelinePackSHA256"] = file_sizes[XR_PACK_HASH];
+		file_sizes.erase(XR_PACK_HASH);
+	}
 	config["fileSizes"] = file_sizes;
 	{
 		// Tells the loader that precompressed copies exist, so it can ask
@@ -867,7 +886,11 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 		// The loader must pre-initialize the (async-only) WebGPU device
 		// before the engine starts.
 		config["experimentalWebGPU"] = true;
-		if (!(bool)p_preset->get("webxr/uses_webxr")) {
+		const String mode = _adaptive_session_mode(p_preset);
+		if (!mode.is_empty()) {
+			config["webgpuAdaptive"] = mode;
+		}
+		if (!mode.is_empty() || !(bool)p_preset->get("webxr/uses_webxr")) {
 			if (p_preset->get("webgpu/initial_texture_upload")) {
 				config["webgpuInitialUpload"] = true;
 			}
@@ -875,7 +898,7 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 				config["webgpuPrepareDevice"] = true;
 			}
 		}
-		if (p_preset->get("webxr/uses_webxr")) {
+		if (!mode.is_empty() || (bool)p_preset->get("webxr/uses_webxr")) {
 			// Immersive sessions decide the driver at boot (a canvas is
 			// locked to its first context type); see initWebGPUDevice.
 			config["requiresWebXR"] = true;
@@ -893,7 +916,9 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	if (p_preset->get("progressive_web_app/enabled")) {
 		head_include += "<link rel=\"manifest\" href=\"" + p_name + ".manifest.json\">\n";
 		config["serviceWorker"] = p_name + ".service.worker.js";
-		config["backgroundDownload"] = (bool)p_preset->get("progressive_web_app/background_download");
+		// Background Fetch has a fixed URL list. Do not fetch the whole PCK
+		// and flat pipelines alongside resources selected at runtime.
+		config["backgroundDownload"] = !config.has("webgpuAdaptive") && (bool)p_preset->get("progressive_web_app/background_download");
 	}
 
 	// Replaces HTML string
@@ -999,6 +1024,9 @@ Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_prese
 	};
 	if (p_has_pipeline_pack) {
 		opt_cache_files.push_back(name + ".pipelines.pack" + heavy_suffix);
+	}
+	if (!_adaptive_session_mode(p_preset).is_empty() && FileAccess::exists(dir.path_join(name + ".xr.pipelines.pack"))) {
+		opt_cache_files.push_back(name + ".xr.pipelines.pack" + heavy_suffix);
 	}
 	if (FileAccess::exists(dir.path_join(name + ".rest.wasm"))) {
 		opt_cache_files.push_back(name + ".rest.wasm" + heavy_suffix);
@@ -1157,6 +1185,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_mobile"), false)); // ETC or ETC2, depending on renderer
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false)); // Bake shaders (required by the WebGPU driver).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "shader_baker/missing_shaders", PROPERTY_HINT_ENUM, "Report an Error,Compile in the Browser"), MISSING_SHADERS_COMPILE)); // WebGPU only.
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "webgpu/adaptive_delivery", PROPERTY_HINT_ENUM, "Disabled,Flat + Immersive VR,Flat + Immersive AR,Flat + VR or AR"), 0));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webgpu/prepare_device"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webgpu/initial_texture_upload"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webgpu/stream_pack_parts"), false));
@@ -1191,6 +1220,10 @@ bool EditorExportPlatformWeb::get_export_option_visibility(const EditorExportPre
 	bool advanced_options_enabled = p_preset->are_advanced_options_enabled();
 	if (p_option == "custom_template/debug" || p_option == "custom_template/release") {
 		return advanced_options_enabled;
+	}
+
+	if (p_option == "webxr/uses_webxr" && int(p_preset->get("webgpu/adaptive_delivery")) != 0) {
+		return false; // Adaptive delivery implies an XR-capable project.
 	}
 
 	if (p_option == "threads/godot_pool_size" || p_option == "threads/emscripten_pool_size") {
@@ -1349,7 +1382,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		_order_pack_for_start(p_preset, pck_path, (bool)p_preset->get("variant/thread_support") && shared_objects.is_empty(), start, scene);
 		file_sizes[MAIN_PACK_START] = start;
 		file_sizes[MAIN_PACK_SCENE] = scene;
-		if ((bool)p_preset->get("webgpu/stream_pack_parts") && !(bool)p_preset->get("webxr/uses_webxr")) {
+		if ((bool)p_preset->get("webgpu/stream_pack_parts") && (!(bool)p_preset->get("webxr/uses_webxr") || !_adaptive_session_mode(p_preset).is_empty())) {
 			Array parts;
 			if (start > 0 && start < FileAccess::get_size(pck_path) && int(p_preset->get_or_env("compression/mode", ENV_COMPRESSION_MODE)) == COMPRESSION_DISABLED) {
 				error = _export_webgpu_parts(pck_path, parts);
@@ -1379,14 +1412,21 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	// loader can compile it while the rest downloads. A pack from another
 	// engine build would compile shaders this one doesn't use, so it is left
 	// out then.
-	const String pipeline_pack = "res://webgpu_pipelines.pack";
-	if (get_project_setting(p_preset, "rendering/rendering_device/driver.web") == "webgpu" && FileAccess::exists(pipeline_pack)) {
+	for (const bool xr : { false, true }) {
+		if (get_project_setting(p_preset, "rendering/rendering_device/driver.web") != "webgpu" || (xr && _adaptive_session_mode(p_preset).is_empty())) {
+			continue;
+		}
+		const String pipeline_pack = xr ? "res://webgpu_xr_pipelines.pack" : "res://webgpu_pipelines.pack";
+		const String suffix = xr ? ".xr.pipelines.pack" : ".pipelines.pack";
+		if (!FileAccess::exists(pipeline_pack)) {
+			continue;
+		}
 		Ref<FileAccess> pack = FileAccess::open(pipeline_pack, FileAccess::READ);
 		const Dictionary header = pack.is_valid() ? Dictionary(JSON::parse_string(pack->get_line())) : Dictionary();
 		if (String(header.get("engine", "")) != String(GODOT_VERSION_HASH)) {
-			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), TTR("res://webgpu_pipelines.pack was recorded with another engine build, so it was not exported. Record it again with ?recordpipelines."));
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Export"), vformat(TTR("%s was recorded with another engine build, so it was not exported. Record it again with ?recordpipelines."), pipeline_pack));
 		} else {
-			const String pack_path = base_path + ".pipelines.pack";
+			const String pack_path = base_path + suffix;
 			String report;
 			error = OK;
 			if (ShaderBakerExportPluginPlatformWebGPU::trim_pipeline_pack(pipeline_pack, pack_path, report)) {
@@ -1402,7 +1442,12 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not write file: \"%s\"."), pack_path.get_file()));
 				return error;
 			}
-			file_sizes[base_name + ".pipelines.pack"] = (uint64_t)FileAccess::get_size(pack_path);
+			file_sizes[base_name + suffix] = (uint64_t)FileAccess::get_size(pack_path);
+			if (xr) {
+				const String digest = FileAccess::get_sha256(pack_path);
+				ERR_FAIL_COND_V(digest.length() != 64, ERR_FILE_CANT_READ);
+				file_sizes[XR_PACK_HASH] = digest;
+			}
 		}
 	}
 
@@ -1511,6 +1556,9 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		compress_paths.push_back(base_path + ".audio.worklet.js");
 		compress_paths.push_back(base_path + ".audio.position.worklet.js");
 		compress_paths.push_back(base_path + ".pipelines.pack");
+		if (file_sizes.has(XR_PACK_HASH)) {
+			compress_paths.push_back(base_path + ".xr.pipelines.pack");
+		}
 		compress_paths.push_back(base_path + ".rest.wasm");
 		compress_paths.push_back(base_path + ".shader_module.js");
 		compress_paths.push_back(base_path + ".shader_module.wasm");

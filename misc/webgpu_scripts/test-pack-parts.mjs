@@ -11,8 +11,8 @@ const bytes=Buffer.from('abcdefghijklmnopqrstuvwxyzABCDE');
 const chunks=[0,8,16,24].map(i=>bytes.subarray(i,i+8));
 const parts=chunks.map(digest);
 const file='https://localhost/game.pck';
-async function run({fault=-1,replacement=bytes,provided=parts,capable=true,fail=false}={}){
-    const data={file,parts:provided,bytes:new Uint8Array(new SharedArrayBuffer(bytes.length)),state:new Int32Array(new SharedArrayBuffer(8)),start:4,scene:12,stall:10000,keep:0};
+async function run({fault=-1,replacement=bytes,provided=parts,capable=true,fail=false,slots}={}){
+    const data={file,slots,parts:provided,bytes:new Uint8Array(new SharedArrayBuffer(bytes.length)),state:new Int32Array(new SharedArrayBuffer(8)),start:4,scene:12,stall:10000,keep:0};
     const messages=[],requests=[];
     const fetch=async(url,init)=>{
         assert.equal(init.cache,undefined);
@@ -27,8 +27,10 @@ async function run({fault=-1,replacement=bytes,provided=parts,capable=true,fail=
         postMessage:m=>messages.push(m),Uint8Array};
     if(!capable)delete context.crypto;
     vm.runInNewContext(worker,context);
-    await context.onmessage({data});
-    return {messages,requests,result:Buffer.from(data.bytes),written:data.state[0],status:data.state[1]};
+    const done=context.onmessage({data});
+    const firstWave=requests.length;
+    await done;
+    return {messages,requests,firstWave,result:Buffer.from(data.bytes),written:data.state[0],status:data.state[1]};
 }
 for(const test of [{},{fault:0},{fault:3,fail:true},{capable:false},{provided:null},{provided:['bogus']}]){
     const x=await run(test);
@@ -36,6 +38,12 @@ for(const test of [{},{fault:0},{fault:3,fail:true},{capable:false},{provided:nu
     assert.deepEqual(x.messages.map(m=>m.status),test.capable===false||test.provided!==undefined?['start','complete']:['start','scene','complete']);
     assert.equal(x.status,1);
     assert.equal(x.requests.includes(file),Object.keys(test).length>0);
+}
+for (const slots of [1,2,3,0,100,-1,"1"]) {
+    const x=await run({slots});
+    assert.equal(x.firstWave,slots===1||slots===2?slots:3);
+    assert.deepEqual(x.result,bytes);
+    assert.equal(x.status,1);
 }
 const bad=await run({fault:3,replacement:Buffer.alloc(bytes.length)});
 assert.equal(bad.status,2);

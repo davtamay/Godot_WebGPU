@@ -683,9 +683,10 @@ onmessage = async function (event) {
 		};
 		// Refill after each ordered publication, without waiting for a
 		// whole batch. At most three unpublished 8 MiB parts are resident.
+		const slots = event.data.slots === 1 || event.data.slots === 2 ? event.data.slots : 3;
 		const pending = new Map();
 		for (let next = 0; next < parts.length; next++) {
-			while (pending.size < 3 && next + pending.size < parts.length) {
+			while (pending.size < slots && next + pending.size < parts.length) {
 				const index = next + pending.size;
 				pending.set(index, readPart(index));
 			}
@@ -838,7 +839,7 @@ onmessage = async function (event) {
 	// Preloads a file into shared memory and resolves when its first `start`
 	// bytes are there; the engine's file system waits for the others if they are
 	// read before they arrive. Anything that prevents this preloads as usual.
-	this.preloadStreamed = function (file, path, fileSize, start, scene, parts) {
+	this.preloadStreamed = function (file, path, fileSize, start, scene, parts, slots) {
 		const me = this;
 		const sceneSize = scene > start && scene < fileSize ? scene : fileSize;
 		let bytes = new Uint8Array(0);
@@ -972,6 +973,7 @@ onmessage = async function (event) {
 				'start': start,
 				'scene': sceneSize,
 				'parts': parts,
+				'slots': slots,
 				'stall': STALL_MS,
 				'keep': STREAM_KEEP_MAX,
 			});

@@ -141,6 +141,7 @@ engine = [
     "js/engine/split_engine.js",
     "js/engine/background_download.js",
     "js/engine/config.js",
+    "js/engine/adaptive.js",
     "js/engine/engine.js",
 ]
 if env["target"] == "editor":
