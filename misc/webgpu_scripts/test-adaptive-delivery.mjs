@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source = ['features', 'config', 'adaptive', 'engine'].map(name =>
 	fs.readFileSync(new URL('../../platform/web/js/engine/' + name + '.js', import.meta.url), 'utf8')).join('\n');
 const digest = 'a'.repeat(64);
-function boot({ support, hardware = {}, mode = 'vr', binding = true, override = {}, reverse = false, active = false } = {}) {
+function boot({ support, hardware = {}, mode = 'vr', binding = true, search = '', override = {}, reverse = false, active = false } = {}) {
 	const data = { sessions: [], adapters: [], packs: [], warm: [], modules: 0 };
 	const gpu = { requestAdapter: async options => {
 		data.adapters.push(options);
@@ -15,7 +15,7 @@ function boot({ support, hardware = {}, mode = 'vr', binding = true, override = 
 	const nav = { hardwareConcurrency: 12, gpu, ...hardware };
 	if (support) nav.xr = { isSessionSupported(name) { data.sessions.push(name); return support(name); },
 		requestSession() { assert.fail('must never launch XR automatically'); } };
-	const window = { location: { search: '' }, __godotXRSession: active };
+	const window = { location: { search }, __godotXRSession: active };
 	if (binding) window.XRGPUBinding = class {};
 	const context = {
 		window, navigator: nav, URLSearchParams, document: { hidden: false }, requestAnimationFrame() {},
@@ -145,3 +145,24 @@ test('a live immersive session takes priority over a screen launch request', asy
 	assert.equal(engine.getWebDeliveryProfile().xrCompatible, true);
 	assert.deepEqual(data.warm, [['stereo.pack', digest]]);
 });
+
+for (const [caseName, override, search, immersive, expected] of [
+	['default', {}, '', false, true],
+	['flat without GPU time consumers', { webgpuTimestampQueries: false }, '', false, false],
+	['explicit capture', { webgpuTimestampQueries: false }, '?trace_gpu=1', false, true],
+	['XR host', { webgpuTimestampQueries: false }, '', true, true],
+]) {
+	test('timestamp feature selection ' + caseName, async () => {
+		let actual;
+		const gpu = { requestAdapter: async () => ({
+			features: new Set(['timestamp-query', 'shader-f16']),
+			requestDevice: async options => {
+				actual = options.requiredFeatures;
+				return { lost: new Promise(() => {}) };
+			},
+		}) };
+		await boot({ support: () => immersive, hardware: { gpu }, search, override }).done;
+		assert.equal(actual.includes('timestamp-query'), expected);
+		assert(actual.includes('shader-f16'));
+	});
+}

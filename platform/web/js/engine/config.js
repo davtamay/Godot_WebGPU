@@ -264,6 +264,9 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		webgpuAdaptiveStartup: false,
 		webgpuInitialUpload: false,
 		webgpuPrepareDevice: false,
+		// Set false only for flat projects without GPU time consumers.
+		// Immersive sessions and explicit GPU captures retain timestamps.
+		webgpuTimestampQueries: true,
 		/**
 		 * Format of the precompressed copies the export wrote next to the
 		 * payloads, if any: the loader asks for those instead when the browser

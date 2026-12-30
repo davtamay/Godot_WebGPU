@@ -347,7 +347,9 @@ const Engine = (function () {
 			// profiling reads zero on the web. Note browsers quantize the
 			// values for security unless launched with developer flags, so
 			// they are useful for development rather than on user devices.
-			if (adapter['features'] && adapter['features'].has('timestamp-query')) {
+			const profileGPU = config.webgpuTimestampQueries !== false || config.requiresWebXR ||
+					new URLSearchParams(window.location.search).get('trace_gpu') === '1';
+			if (profileGPU && adapter['features'] && adapter['features'].has('timestamp-query')) {
 				requiredFeatures.push('timestamp-query');
 			}
 			// Native texture view swizzles (stable since Chrome 143). With

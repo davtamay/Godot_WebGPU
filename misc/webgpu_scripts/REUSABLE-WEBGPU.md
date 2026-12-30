@@ -216,3 +216,13 @@ Use one threaded Web release and a common asset manifest. The delivery profile c
 * [Geometry tools](content_runtime/GEOMETRY.md) measure and rebuild static batches offline. Validate representative and held-out views and actual frame times before adopting any rebuilt mesh.
 * [Foliage](render_quality/FOLIAGE_SHADOWS.md) and [lighting and camera matching](render_quality/PROBE_AND_CAMERA.md) are visual experiments. Re-bake changed shader variants and check head, foliage and receiver coverage before use.
 * The covered-frame optimization requires the existing ready proof, an eligible frozen desktop queue and a compatible host. Its extra work is bounded. Foreground input remains under game control. Re-test first visible input separately from page and scene readiness.
+
+### Optional removal of idle GPU timing work
+
+Before creating your Engine instance, set `webgpuTimestampQueries: false` in its configuration only if the screen path never needs GPU timing. Keep the default true for adaptive systems using GPU samples, viewport render-time queries, custom timestamp profilers or frame-time debugging. Disabling queries causes per-viewport GPU time to read zero. It leaves the project's frame limit, draw order, visible detail and shader choices intact. The engine still requests timestamps on an XR-compatible path or with `trace_gpu=1` on a capable adapter. CPU callbacks, compositor events and GPU measurements are distinct.
+
+Use a locked representative scene and verify that the queue stopped resolving query sets before attributing a reduction to this option. Re-run with GPU tracing enabled to check recovery. A smaller API call count does not establish a faster frame, a lower memory peak or improved thermal stability.
+
+### Reviewing stereo callbacks
+
+Pass saved XRFrameMeter windows to `python -B misc/webgpu_scripts/xr_review.py windows.json`. The input can be a list of emitted windows or a report with a meters member. Check both interval-based miss estimates and callback frequency divided by reported session frequency. A slow but regular callback stream can have zero individually rounded misses. An unknown refresh has no rate fraction. Diagnose target loss and clock errors separately. For Quest and Galaxy XR validate against device compositor metrics, thermal state and memory under sustained load. The peak counters can overlap and should never be summed.
