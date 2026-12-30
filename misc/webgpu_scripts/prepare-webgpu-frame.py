@@ -62,7 +62,14 @@ def validate(pack, pck, proof, late, schedule):
     focused = schedule.get("scene_only", False)
     if type(focused) is not bool:
         raise ValueError("scene_only must be a boolean")
-    return dict(proof, schedule=dict(sync=sync, deferred=deferred, scene_only=focused))
+    measured = dict(sync=sync, deferred=deferred, scene_only=focused)
+    if "workers" in schedule:
+        sizes = schedule["workers"]
+        if not (isinstance(sizes, list) and len(sizes) == 2 and
+                all(type(count) is int and 0 < count <= 1024 for count in sizes) and sizes[0] <= sizes[1]):
+            raise ValueError("Expected [godotPoolSize, emscriptenPoolSize] from the recording")
+        measured["workers"] = sizes[:]
+    return dict(proof, schedule=measured)
 
 
 def generate(pack, pck, proof, late, schedule):
@@ -74,6 +81,7 @@ def generate(pack, pck, proof, late, schedule):
     Object.freeze(p.late);
     Object.freeze(p.profile);
     Object.freeze(p.schedule.deferred);
+    if (p.schedule.workers) Object.freeze(p.schedule.workers);
     Object.freeze(p.schedule);
     window.__webgpuFirstRender = Object.freeze(JSON.parse(%s));
     window.__godotReadyPlan = Object.freeze(p);

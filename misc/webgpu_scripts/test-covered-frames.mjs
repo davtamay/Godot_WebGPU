@@ -6,8 +6,8 @@ const source = fs.readFileSync(new URL('../../platform/web/js/engine/pipeline_pa
 const entry = source.lastIndexOf("return { 'waitForInitial'");
 assert(entry > 0);
 const {
-	primeCoveredFrames, initialSchedule, appendLateTrim
-} = Function(source.slice(0, entry) + 'return {primeCoveredFrames, initialSchedule, appendLateTrim}; }());return WebGPUPipelinePack;')();
+	primeCoveredFrames, initialSchedule, appendLateTrim, coveredFrame
+} = Function(source.slice(0, entry) + 'return {primeCoveredFrames, initialSchedule, appendLateTrim, coveredFrame}; }());return WebGPUPipelinePack;')();
 const install = primeCoveredFrames;
 
 test('only a frozen, matching profile can defer noncritical rows', () => {
@@ -231,4 +231,20 @@ test('invalidating a draining startup retires its callback once', async () => {
 	t.doc.hidden = true;
 	await new Promise(r => setTimeout(r, 21));
 	assert.deepEqual(t.calls, ['ordinary']);
+});
+
+test('worker-bound profiles decline a missing, stale or mutable worker pair before observing demand', () => {
+	const correct = Object.freeze([8, 12]);
+	for (const [expected, actual] of [
+		[correct, undefined], [correct, Object.freeze([4, 12])], [correct, Object.freeze([8, 8])],
+		[correct, [8, 12]], [[8, 12], correct], [Object.freeze([8]), correct],
+		[Object.freeze(['8', 12]), correct], [Object.freeze([0, 12]), Object.freeze([0, 12])],
+	]) {
+		const owner = { stats: {} };
+		const env = { __godotWebGPUStartup: { poolSizes: actual } };
+		coveredFrame(env, {}, owner, { schedule: { workers: expected } });
+		assert.equal(owner.stats.pool_mismatch, true);
+		assert.equal(owner.watch, undefined);
+		assert.equal(env.__firstFrameStats, undefined);
+	}
 });

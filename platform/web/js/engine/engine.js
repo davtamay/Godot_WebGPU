@@ -384,6 +384,12 @@ const Engine = (function () {
 					return initPromise;
 				}
 				WebGPUStartup['begin'](this.config.experimentalWebGPU);
+				// Frame demand can vary with worker partitioning, even on the same GPU.
+				// Capture both settings before starting the WebAssembly worker pool.
+				const startupWorkers = window['__godotWebGPUStartup'];
+				if (startupWorkers && this.config.experimentalWebGPU && !this.config.requiresWebXR) {
+					startupWorkers['poolSizes'] = Object.freeze([this.config.godotPoolSize, this.config.emscriptenPoolSize]);
+				}
 				preloader.setCompression(this.config.compression);
 				if (loadPromise == null) {
 					if (!basePath) {
@@ -613,6 +619,12 @@ const Engine = (function () {
 						});
 					} catch (e) {
 						return Promise.reject(e);
+					}
+					// start() may override the settings supplied to init().
+					const workerState = window['__godotWebGPUStartup'];
+					if (workerState?.['poolSizes'] && (workerState['poolSizes'][0] !== config['godotPoolSize'] ||
+							workerState['poolSizes'][1] !== me.config.emscriptenPoolSize)) {
+						workerState['poolSizes'] = null;
 					}
 					// Godot configuration.
 					me.rtenv['initConfig'](config);

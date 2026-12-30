@@ -154,6 +154,14 @@ const WebGPUPipelinePack = (function () {
 		// prove its original frozen demand, pixels, camera and device.
 		const sampleFocus = plan.schedule?.scene_only === true &&
 			new URLSearchParams(env.location?.search).get('record_scene_demand') === '1';
+		const expectedPools = plan.schedule?.['workers'];
+		const actualPools = startup?.['poolSizes'];
+		if (expectedPools !== undefined && (!Array.isArray(expectedPools) || !Object.isFrozen(expectedPools) ||
+				expectedPools.length !== 2 || !Array.isArray(actualPools) || !Object.isFrozen(actualPools) ||
+				actualPools.length !== 2 || !expectedPools.every((n, i) => Number.isSafeInteger(n) && n > 0 && n === actualPools[i]))) {
+			s['pool_mismatch'] = true;
+			return;
+		}
 		const info = env.__firstFrameStats = {
 			state: 'collecting',
 			requests: 0,
@@ -203,7 +211,7 @@ const WebGPUPipelinePack = (function () {
 		});
 		const same = () => env.__godotWebGPUWarmOwners?.get(d) === owner && owner.watch === api && env.__godotReadyPlan === plan && owner.stats ===
 			s && s === env.__godotWebGPUPackStats &&
-			env.__godotWebGPUStartup === startup && env.__firstFrameStats === info && !env.__godotXRSession && !env.document.hidden;
+			env.__godotWebGPUStartup === startup && env.__firstFrameStats === info && (expectedPools === undefined || startup['poolSizes'] === actualPools) && !env.__godotXRSession && !env.document.hidden;
 		const pristine = () => same() && scene && scene.current() && scene.device === d && targets.has(plan.profile.color) && targets.has(plan
 				.profile.depth) && scene.generation === info.generation && scene.sample() === plan.sample &&
 			h && h.shown_at === origin && !h.seen_hold && !h.hold && !h.long && !s.failed && !s.trim_failed &&
