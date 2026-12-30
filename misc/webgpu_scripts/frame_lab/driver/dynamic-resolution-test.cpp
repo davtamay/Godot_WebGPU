@@ -87,5 +87,51 @@ int main() {
 	floor.minimum = 1.0f;
 	floor.run(300, 22000);
 	assert(floor.factor == 1.0f);
+	// A 120 Hz phone targeting 60 FPS. Model delayed and repeated timing
+	// results, a CPU-bound streaming hitch, then a long GPU-heavy approach.
+	Control::set_refresh_interval_usec(8333);
+	Simulation phone;
+	phone.budget = Control::budget_usec(60, 0);
+	phone.run(120, 11000, 9500);
+	phone.frame(80000, 99000, 112000);
+	phone.run(60, 10000);
+	assert(phone.factor == 1.0f);
+	for (int i = 0; i < 90; i++) {
+		const bool high = phone.factor == 1.0f;
+		phone.frame((high ? 17000 : 12500) + i % 3 * 300, 8200, high ? 25000 : 16667, i % 6 != 0);
+	}
+	assert(phone.factor == phone.minimum);
+	phone.run(120, 12500, 7000);
+	assert(phone.factor == phone.minimum);
+	// GPU pressure receded, but fixed work makes the pixel-only estimate
+	// too conservative. Restore and hold the full-resolution set.
+	phone.run(420, 7600, 6100);
+	assert(phone.factor == 1.0f);
+	phone.run(240, 11200, 6100);
+	assert(phone.factor == 1.0f);
+
+	// A small cap change must take effect even within the jitter deadband.
+	Simulation capped;
+	capped.frame(14500);
+	capped.budget = Control::budget_usec(60, 57);
+	capped.run(150, 14500);
+	assert(capped.factor == 1.0f);
+	capped.budget = Control::budget_usec(60, 30);
+	for (int i = 0; i < 100; ++i) {
+		capped.frame(23500, 4200, 33333);
+	}
+	assert(capped.factor == 1.0f);
+
+	// Fast desktop with a coarse clock, repeated slots and a rejected
+	// out-of-range query. No changes on missed callbacks alone.
+	Simulation desktop;
+	desktop.budget = Control::budget_usec(144, 0);
+	for (int i = 0; i < 600; ++i) {
+		desktop.frame(2000 + 100 * (i % 5), 3100, i % 8 ? 8333 : 16667, i % 4 != 0);
+	}
+	assert(desktop.factor == 1.0f);
+	desktop.controller.update(desktop.now, 100, UINT64_MAX, 0, desktop.budget, desktop.headroom, 1.0f, desktop.minimum);
+	desktop.run(120, 9500);
+	assert(desktop.factor == desktop.minimum);
 	puts("PASS refresh, cap, headroom, missing and repeated timestamps, CPU pressure, stalls, pauses, scale floor and sustained recovery");
 }

@@ -45,6 +45,10 @@
 #include "servers/rendering/rendering_server_globals.h"
 #include "servers/rendering/storage/texture_storage.h"
 
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && defined(RD_ENABLED)
+#include "drivers/webgpu/rendering_device_driver_webgpu.h"
+#endif
+
 #ifndef XR_DISABLED
 #include "servers/xr/xr_interface.h"
 #include "servers/xr/xr_server.h"
@@ -406,7 +410,27 @@ void RendererViewport::_draw_3d(Viewport *p_viewport) {
 }
 
 bool RendererViewport::_uses_dynamic_scaling_3d(const Viewport *p_viewport) const {
-	return p_viewport->viewport_to_screen != DisplayServerEnums::INVALID_WINDOW_ID && !p_viewport->use_xr && GLOBAL_GET_CACHED(bool, "rendering/scaling_3d/dynamic_resolution");
+	if (p_viewport->viewport_to_screen == DisplayServerEnums::INVALID_WINDOW_ID || p_viewport->use_xr || p_viewport->disable_3d ||
+			!GLOBAL_GET_CACHED(bool, "rendering/scaling_3d/dynamic_resolution")) {
+		return false;
+	}
+#ifdef WEB_ENABLED
+	if (GLOBAL_GET_CACHED(bool, "rendering/scaling_3d/dynamic_resolution_adaptive")) {
+		// The WebGL fallback has no RD, and a WebGPU device can omit the
+		// optional query feature. Avoid even the second set of warm buffers.
+#if defined(WEBGPU_ENABLED) && defined(RD_ENABLED)
+		RD *rd = RD::get_singleton();
+		if (!rd || OS::get_singleton()->get_current_rendering_driver_name() != "webgpu") {
+			return false;
+		}
+		const auto *driver = static_cast<const RenderingDeviceDriverWebGPU *>(rd->get_device_driver());
+		return driver && driver->supports_timestamp_queries();
+#else
+		return false;
+#endif
+	}
+#endif
+	return true;
 }
 
 // Lowers the 3D render resolution of an on-screen viewport while its measured
@@ -1315,11 +1339,17 @@ void RendererViewport::viewport_set_use_xr(RID p_viewport, bool p_use_xr) {
 		return;
 	}
 
+	// Restore the retained full-size mono set before entering XR. A
+	// single-view XR target can have the same dimensions and view count,
+	// in which case the resize path below will not reconfigure anything.
+	if (p_use_xr && viewport->dynamic_scaling_3d_factor != 1.0f) {
+		viewport->dynamic_scaling_3d_factor = 1.0f;
+		_configure_3d_render_buffers(viewport);
+	}
 	viewport->use_xr = p_use_xr;
 	if (p_use_xr) {
 		// The XR draw path bypasses _update_dynamic_scaling_3d(). Never
 		// carry the mono controller's reduced scale into an eye buffer.
-		viewport->dynamic_scaling_3d_factor = 1.0f;
 		viewport->dynamic_scaling_3d_controller = DynamicResolutionController();
 		viewport->dynamic_scaling_3d_warm = 0;
 		viewport->dynamic_scaling_3d_spare.unref();
@@ -1428,6 +1458,11 @@ void RendererViewport::viewport_set_size(RID p_viewport, int p_width, int p_heig
 void RendererViewport::_viewport_set_size(Viewport *p_viewport, int p_width, int p_height, uint32_t p_view_count) {
 	Size2i new_size(p_width, p_height);
 	if (p_viewport->size != new_size || p_viewport->view_count != p_view_count) {
+		// A new pixel count invalidates both the pressure history and the
+		// measured cost ratio. Keep the current quality through the resize.
+		if (p_viewport->dynamic_scaling_3d_controller.active()) {
+			p_viewport->dynamic_scaling_3d_controller = DynamicResolutionController();
+		}
 		p_viewport->size = new_size;
 		p_viewport->view_count = p_view_count;
 

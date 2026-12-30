@@ -1472,6 +1472,7 @@ public:
 	// Results are read back asynchronously (the web has no synchronous buffer
 	// map), so get_results serves the most recent completed readback - profiling
 	// numbers a frame or two old, which is what they are used for.
+	bool supports_timestamp_queries() const { return device_has_timestamp_query; }
 	virtual QueryPoolID timestamp_query_pool_create(uint32_t p_query_count) override;
 	virtual void timestamp_query_pool_free(QueryPoolID p_pool_id) override;
 	virtual void timestamp_query_pool_get_results(QueryPoolID p_pool_id, uint32_t p_query_count, uint64_t *r_results) override;
