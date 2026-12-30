@@ -35,6 +35,11 @@
 
 #include <DecodeRGB.hpp>
 
+#if defined(WEBGPU_ENABLED) && defined(WEB_ENABLED) && defined(THREADS_ENABLED)
+#include "core/object/worker_thread_pool_idle.h"
+#include "core/os/thread.h"
+#endif
+
 #define ETCPAK_R_BLOCK_SIZE 8
 #define ETCPAK_RG_BLOCK_SIZE 16
 #define ETCPAK_RGB_BLOCK_SIZE 8
@@ -179,6 +184,28 @@ static void decompress_image(EtcpakFormat format, const void *src, void *dst, co
 	}
 }
 
+#if defined(WEBGPU_ENABLED) && defined(WEB_ENABLED) && defined(THREADS_ENABLED)
+// ETC mip blocks are independent. Never schedule recursively from worker
+// decodes or split partial edge blocks. The owner joins before set_data().
+struct ETCRowJob {
+	EtcpakFormat format;
+	const uint8_t *src;
+	uint8_t *dst;
+	int width;
+	int height;
+	int bands;
+};
+
+static void _decompress_rows(void *p_data, uint32_t p_index) {
+	const ETCRowJob &job = *static_cast<ETCRowJob *>(p_data);
+	const int row = (job.height / 4 * p_index) / job.bands;
+	const int end = (job.height / 4 * (p_index + 1)) / job.bands;
+	const int bytes = job.format == Etcpak_RGB ? ETCPAK_RGB_BLOCK_SIZE : ETCPAK_RG_BLOCK_SIZE;
+	decompress_image(job.format, job.src + size_t(row) * (job.width / 4) * bytes,
+			job.dst + size_t(row) * 4 * job.width * 4, job.width, (end - row) * 4);
+}
+#endif
+
 void _decompress_etc(Image *p_image) {
 	uint64_t start_time = OS::get_singleton()->get_ticks_msec();
 
@@ -230,6 +257,16 @@ void _decompress_etc(Image *p_image) {
 		int mipmap_w = 0, mipmap_h = 0;
 		int64_t src_ofs = Image::get_image_mipmap_offset(width, height, source_format, i);
 		int64_t dst_ofs = Image::get_image_mipmap_offset_and_dimensions(width, height, target_format, i, mipmap_w, mipmap_h);
+#if defined(WEBGPU_ENABLED) && defined(WEB_ENABLED) && defined(THREADS_ENABLED)
+		if ((etcpak_format == Etcpak_RGB || etcpak_format == Etcpak_RG) &&
+				mipmap_w >= 512 && mipmap_h >= 512 && !(mipmap_w % 4) && !(mipmap_h % 4) &&
+				Thread::is_main_thread() && OS::get_singleton()->get_cmdline_user_args().find("--parallel-etc-rows")) {
+			ETCRowJob job{ etcpak_format, rb + src_ofs, wb + dst_ofs, mipmap_w, mipmap_h, 16 };
+			if (try_run_idle_group(_decompress_rows, &job, job.bands, 8)) {
+				continue;
+			}
+		}
+#endif
 		decompress_image(etcpak_format, rb + src_ofs, wb + dst_ofs, mipmap_w, mipmap_h);
 	}
 

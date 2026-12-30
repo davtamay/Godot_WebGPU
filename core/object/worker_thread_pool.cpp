@@ -30,12 +30,44 @@
 
 #include "worker_thread_pool.h"
 
+#include "worker_thread_pool_idle.h"
+
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "core/os/safe_binary_mutex.h"
 #include "core/os/thread_safe.h"
+
+#if defined(THREADS_ENABLED) && defined(WEB_ENABLED)
+// Protected by the singleton's task_mutex. Counting only threads parked in
+// the outer loop excludes busy workers and the dequeue-to-task-start gap.
+static int parked_workers = 0;
+
+struct IdleGroupCall {
+	void (*callback)(void *, uint32_t);
+	void *data;
+};
+
+static void _idle_group_dispatch(void *p_call, uint32_t p_index) {
+	const IdleGroupCall &call = *static_cast<IdleGroupCall *>(p_call);
+	call.callback(call.data, p_index);
+}
+
+bool try_run_idle_group(void (*p_func)(void *, uint32_t), void *p_data, int p_elements, int p_max_tasks) {
+	WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
+	if (!pool || !Thread::is_main_thread() || !p_func || p_elements < 2 || p_max_tasks < 2) {
+		return false;
+	}
+	IdleGroupCall call{ p_func, p_data };
+	const auto group = pool->add_native_group_task(_idle_group_dispatch, &call, p_elements, MIN(p_elements, p_max_tasks), true, "IdleGroup");
+	if (group == WorkerThreadPool::INVALID_TASK_ID) {
+		return false;
+	}
+	pool->wait_for_group_task_completion(group);
+	return true;
+}
+#endif
 
 WorkerThreadPool::Task *const WorkerThreadPool::ThreadData::YIELDING = (Task *)1;
 
@@ -205,7 +237,18 @@ void WorkerThreadPool::_thread_function(void *p_user) {
 				if (!thread_data->pool->task_queue.first()) {
 					// There wasn't a task available yet.
 					// Let's wait for the next notification, then recheck.
+#if defined(THREADS_ENABLED) && defined(WEB_ENABLED)
+					const bool count_parked = thread_data->pool == singleton;
+					if (count_parked) {
+						parked_workers++;
+					}
+#endif
 					thread_data->cond_var.wait(lock);
+#if defined(THREADS_ENABLED) && defined(WEB_ENABLED)
+					if (count_parked) {
+						parked_workers--;
+					}
+#endif
 					continue;
 				}
 
@@ -659,6 +702,21 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
 	}
 
 	MutexLock<BinaryMutex> lock(task_mutex);
+
+#if defined(THREADS_ENABLED) && defined(WEB_ENABLED)
+	if (p_func == _idle_group_dispatch) {
+		// Reserve the front of an empty queue under the same lock used by
+		// _post_tasks. A single worker can drain every element in the group.
+		if (this != singleton || runlevel != RUNLEVEL_NORMAL || task_queue.first() ||
+				low_priority_task_queue.first() || parked_workers < 2) {
+			return INVALID_TASK_ID;
+		}
+		p_tasks = MIN(parked_workers, p_tasks);
+		// Include parked workers even if the rotating notifier would choose
+		// threads that just removed a task and have not yet begun running it.
+		_notify_threads(nullptr, threads.size(), 0);
+	}
+#endif
 
 	Group *group = group_allocator.alloc();
 	GroupID id = last_task++;
