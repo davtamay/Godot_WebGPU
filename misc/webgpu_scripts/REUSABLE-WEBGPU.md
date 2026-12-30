@@ -18,7 +18,7 @@ webgpu/initial_texture_upload=true
 webgpu/stream_pack_parts=true
 ```
 
-Set GODOT_TINT_PATH to a compatible Tint executable for shader trimming. Serve the whole export over HTTPS or localhost with Cross-Origin-Opener-Policy set to same-origin and Cross-Origin-Embedder-Policy set to require-corp. Serve WASM as application/wasm and allow same-origin and blob workers. Use the normal threaded Web hosting requirements.
+For shader baking, place Tint beside the editor or point GODOT_TINT_PATH at the executable. For trimming recorded pipelines, place tint-trim and spirv-opt beside the editor or point GODOT_WEBGPU_TRIM_TOOLS at their folder. The private Windows kit includes all three. Serve the whole export over HTTPS or localhost with Cross-Origin-Opener-Policy set to same-origin and Cross-Origin-Embedder-Policy set to require-corp. Serve WASM as application/wasm and allow same-origin and blob workers. Use the normal threaded Web hosting requirements.
 
 * Prepare Device overlaps device acquisition with startup. A stale or lost device cannot be handed to a different engine instance.
 * Initial Texture Upload enables the bounded first-upload path. Keep the advanced covered-frame optimizations disabled until a project has its own measurements.
