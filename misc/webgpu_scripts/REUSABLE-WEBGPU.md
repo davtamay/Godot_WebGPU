@@ -102,6 +102,17 @@ The CPU decoder borrows existing parked workers only when both task queues are e
 
 Run `node --test misc/webgpu_scripts/test-xr-preparation.mjs` for verification, cancellation, stale session, failure and concurrency coverage.
 
+### Optional XR group ordering
+
+Measure a complete preparation on the target device. Save a JSON object with `pack` equal to the SHA-256 of the measured pack and `details` equal to its completed `window.__godotWebGPUPipelineTimings` rows. Keep the hash with the trace at collection time. Use a single device generation. Run the following from the engine root.
+
+```sh
+python -B misc/webgpu_scripts/order-webgpu-xr-group.py original.pack trace.json atrium candidate.pack
+python -B misc/webgpu_scripts/test-order-webgpu-xr-group.py
+```
+
+The tool writes a new pack and prints its digest. It assigns long compilations to earlier slots within the named destination, preserving each paired trim entry, the boot slots and all other groups. Configure the candidate URL and digest together. Use only for separate XR recordings. Descriptor indices and hashes are specific to the recording, so keep existing proofs and manifests on their original pack. Repeat testing with fresh device sessions. Compare both the frame gaps on approach and the time to interaction. Revert to the original pack and its digest if either regresses.
+
 ## Acceptance
 
 Compare cold launch, warm launch, navigation, first input, visible frame intervals and memory on the same content. Check a fast approach, reversal, device loss and damaged parts. Inspect visible detail, transitions and actor lighting on actual target hardware. Disable individual options that regress the project. No asset layout, gameplay distance or performance result is universal.
