@@ -3968,30 +3968,26 @@ void RenderingDeviceDriverWebGPU::_upload_shadow_region(BufferInfo *p_buffer, ui
 		_counted_write_buffer(p_buffer->buffer, p_offset, p_buffer->shadow + p_offset, p_size);
 		return;
 	}
-	pending_shadow_writes.push_back({ p_buffer, p_offset, p_offset + p_size });
+	// Staging allocations usually advance in order. Keep one record per
+	// contiguous run, leaving interleaved buffers to the submission pass.
+	const PendingShadowWrite write = { p_buffer, p_offset, p_offset + p_size };
+	const uint32_t count = pending_shadow_writes.size();
+	if (count == 0 || !pending_shadow_writes[count - 1].merge(write)) {
+		pending_shadow_writes.push_back(write);
+	}
 }
 
 void RenderingDeviceDriverWebGPU::_flush_pending_shadow_writes() {
-	if (pending_shadow_writes.is_empty()) {
-		return;
+	if (pending_shadow_writes.size() > 1) {
+		pending_shadow_writes.sort_custom<PendingShadowWriteOrder>();
 	}
-	// Re-uploading a gap this small costs less than another call; a wider one
-	// would upload bytes nothing reads. The shadow holds every byte the GPU
-	// copy does, so a merged gap writes back what is already there.
-	const uint64_t MERGE_GAP = 1024;
-	pending_shadow_writes.sort_custom<PendingShadowWriteOrder>();
 	uint32_t i = 0;
 	while (i < pending_shadow_writes.size()) {
-		BufferInfo *buffer = pending_shadow_writes[i].buffer;
-		const uint64_t begin = pending_shadow_writes[i].begin;
-		uint64_t end = pending_shadow_writes[i].end;
-		uint32_t next = i + 1;
-		while (next < pending_shadow_writes.size() && pending_shadow_writes[next].buffer == buffer && pending_shadow_writes[next].begin <= end + MERGE_GAP) {
-			end = MAX(end, pending_shadow_writes[next].end);
-			next++;
+		PendingShadowWrite write = pending_shadow_writes[i++];
+		while (i < pending_shadow_writes.size() && write.merge(pending_shadow_writes[i])) {
+			i++;
 		}
-		_counted_write_buffer(buffer->buffer, begin, buffer->shadow + begin, end - begin);
-		i = next;
+		_counted_write_buffer(write.buffer->buffer, write.begin, write.buffer->shadow + write.begin, write.end - write.begin);
 	}
 	pending_shadow_writes.clear();
 }

@@ -1381,6 +1381,18 @@ public:
 		BufferInfo *buffer = nullptr;
 		uint64_t begin = 0;
 		uint64_t end = 0;
+
+		bool merge(const PendingShadowWrite &p_other) {
+			// A small gap costs less to re-upload than another queue call. The
+			// shadow holds the bytes the GPU already has in the gap.
+			constexpr uint64_t MERGE_GAP = 1024;
+			if (buffer != p_other.buffer || (p_other.begin > end && p_other.begin - end > MERGE_GAP) || (begin > p_other.end && begin - p_other.end > MERGE_GAP)) {
+				return false;
+			}
+			begin = MIN(begin, p_other.begin);
+			end = MAX(end, p_other.end);
+			return true;
+		}
 	};
 	struct PendingShadowWriteOrder {
 		_FORCE_INLINE_ bool operator()(const PendingShadowWrite &p_a, const PendingShadowWrite &p_b) const {

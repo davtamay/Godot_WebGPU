@@ -46,13 +46,29 @@ bool PushConstantSlotsWebGPU::_holds(uint32_t p_slot, const uint32_t *p_data, ui
 	return true;
 }
 
+void PushConstantSlotsWebGPU::_mark_dirty(uint32_t p_slot) {
+	// Fresh allocations usually follow the hand in slot order. Only a
+	// wrap or out-of-order reuse needs the sort at submission.
+	const uint32_t count = dirty_slots.size();
+	if (count > 0) {
+		const uint32_t previous = dirty_slots[count - 1];
+		if (p_slot == previous) {
+			return;
+		}
+		if (p_slot < previous) {
+			dirty_slots_need_sort = true;
+		}
+	}
+	dirty_slots.push_back(p_slot);
+}
+
 uint32_t PushConstantSlotsWebGPU::_use(uint32_t p_slot) {
 	if (slots[p_slot].last_frame != frame) {
 		slots[p_slot].last_frame = frame;
 		used++;
 	}
 	if (unlikely(upload_all)) {
-		dirty_slots.push_back(p_slot);
+		_mark_dirty(p_slot);
 	}
 	return p_slot * SLOT_SIZE;
 }
@@ -61,7 +77,7 @@ void PushConstantSlotsWebGPU::_write(uint32_t p_slot, const uint32_t *p_data, ui
 	DEV_ASSERT(p_words > 0 && p_words <= SLOT_SIZE / sizeof(uint32_t));
 	memcpy(_words_of(p_slot), p_data, p_words * sizeof(uint32_t));
 	slots[p_slot].words = p_words;
-	dirty_slots.push_back(p_slot);
+	_mark_dirty(p_slot);
 }
 
 void PushConstantSlotsWebGPU::_disown(uint32_t p_slot) {
@@ -117,6 +133,7 @@ void PushConstantSlotsWebGPU::reset(uint32_t p_size) {
 	}
 	last_slots.clear();
 	dirty_slots.clear();
+	dirty_slots_need_sort = false;
 	pushes = 0;
 	used = 0;
 	hand = 0;
@@ -203,7 +220,10 @@ const LocalVector<uint32_t> &PushConstantSlotsWebGPU::take_dirty_spans() {
 	// A gap of a few slots is cheaper to upload than another writeBuffer call.
 	constexpr uint32_t MERGED_GAP = 4 * SLOT_SIZE;
 	dirty_spans.clear();
-	dirty_slots.sort();
+	if (dirty_slots_need_sort) {
+		dirty_slots.sort();
+		dirty_slots_need_sort = false;
+	}
 	for (const uint32_t slot : dirty_slots) {
 		const uint32_t begin = slot * SLOT_SIZE;
 		const uint32_t end = begin + slots[slot].words * sizeof(uint32_t);

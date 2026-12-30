@@ -74,9 +74,11 @@ private:
 	uint32_t last_owner = 0;
 	bool idle_exhausted = false; // Every slot is likely needed again.
 	bool upload_all = false;
+	bool dirty_slots_need_sort = false;
 
 	uint32_t *_words_of(uint32_t p_slot) { return shadow.ptr() + p_slot * (SLOT_SIZE / sizeof(uint32_t)); }
 	bool _holds(uint32_t p_slot, const uint32_t *p_data, uint32_t p_words);
+	void _mark_dirty(uint32_t p_slot);
 	uint32_t _use(uint32_t p_slot);
 	void _write(uint32_t p_slot, const uint32_t *p_data, uint32_t p_words);
 	void _disown(uint32_t p_slot);
