@@ -523,7 +523,9 @@ Error RenderingDeviceDriverWebGPU::initialize(uint32_t p_device_index, uint32_t 
 	if (!use_in_pass_msaa_resolve) {
 		print_line("WebGPU: MSAA resolved in passes of its own (?classicmsaa).");
 	}
-	use_initial_upload = godot_js_webgpu_initial_upload() != 0;
+	const int upload_mode = godot_js_webgpu_initial_upload();
+	use_initial_upload = upload_mode != 0;
+	use_array_upload = upload_mode == 2;
 	use_write_batching = godot_js_webgpu_use_write_batching() != 0;
 	if (!use_write_batching) {
 		print_line("WebGPU: staging uploads per copy, not batched at submission (?nowritebatch).");
@@ -4215,10 +4217,17 @@ static WGPUTexelCopyTextureInfo _texel_copy_texture_info(WGPUTexture p_texture, 
 	return info;
 }
 
-bool RenderingDeviceDriverWebGPU::texture_write_initial(TextureID p_id, const TextureFormat &p_format, const Vector<uint8_t> &p_bytes) {
-	// Only the creation call has exclusive ownership. Imported handles,
-	// aliases, attachments, other threads and XR retain normal ordering.
-	if (!use_initial_upload || !emscripten_is_main_runtime_thread() || xr_import_epoch != 0 || !queue || !p_id.id || p_bytes.size() < 65536 ||
+bool RenderingDeviceDriverWebGPU::texture_write_initial(TextureID p_id, const TextureFormat &p_format, const Vector<Vector<uint8_t>> &p_data) {
+	// The loader owns every layer until this synchronous call returns. Only
+	// opt-in arrays can cross threads. One proxy replaces the staging sequence.
+	const uint32_t layers = p_format.array_layers;
+	if (!use_initial_upload || !layers || layers > 32 || layers != (uint32_t)p_data.size() || (layers > 1 && !use_array_upload)) {
+		return false;
+	}
+	if (layers > 1) {
+		WEBGPU_MAIN_THREAD_GUARD(texture_write_initial(p_id, p_format, p_data));
+	}
+	if (!emscripten_is_main_runtime_thread() || xr_import_epoch != 0 || !queue || !p_id.id || p_data[0].size() < 65536 ||
 			p_format.mipmaps == 0 || p_format.mipmaps > 16 || p_format.width == 0 || p_format.height == 0 || p_format.width > 32768 || p_format.height > 32768) {
 		return false;
 	}
@@ -4237,6 +4246,13 @@ bool RenderingDeviceDriverWebGPU::texture_write_initial(TextureID p_id, const Te
 		case WGPUTextureFormat_RGBA8Unorm:
 		case WGPUTextureFormat_RGBA8UnormSrgb:
 			stride = 4;
+			break;
+		case WGPUTextureFormat_RGBA16Float:
+		case WGPUTextureFormat_RGB9E5Ufloat:
+			if (layers == 1) {
+				return false;
+			}
+			stride = tex->wgpu_format == WGPUTextureFormat_RGBA16Float ? 8 : 4;
 			break;
 		case WGPUTextureFormat_BC1RGBAUnorm:
 		case WGPUTextureFormat_BC1RGBAUnormSrgb:
@@ -4267,18 +4283,31 @@ bool RenderingDeviceDriverWebGPU::texture_write_initial(TextureID p_id, const Te
 		total += uint64_t(cols) * rows * stride;
 		levels[i] = { { cols * block, rows * block, 1 }, cols * stride, rows, total };
 	}
-	if (total != uint64_t(p_bytes.size()) || !godot_js_webgpu_initial_upload()) {
+	// Never partially write an array then fall back. Limit synchronous
+	// work on the browser thread even for an explicitly enabled export.
+	if (layers > 1 && (total * layers > 32ull * 1024 * 1024 || p_format.mipmaps * layers > 192)) {
 		return false;
 	}
-	for (uint32_t i = 0; i < p_format.mipmaps; i++) {
-		const uint64_t offset = i == 0 ? 0 : levels[i - 1].end;
-		WGPUTexelCopyTextureInfo dst = _texel_copy_texture_info(tex->texture, i, Vector3i(), 0);
-		WGPUTexelCopyBufferLayout layout = {};
-		layout.bytesPerRow = levels[i].pitch;
-		layout.rowsPerImage = levels[i].rows;
-		// Queue writes copy from WASM before returning. No host address or
-		// GPU handle is retained and all later submits see the entire chain.
-		wgpuQueueWriteTexture(queue, &dst, p_bytes.ptr() + offset, levels[i].end - offset, &layout, &levels[i].extent);
+	for (uint32_t layer = 0; layer < layers; layer++) {
+		if (total != (uint64_t)p_data[layer].size()) {
+			return false;
+		}
+	}
+	if (godot_js_webgpu_initial_upload() < (layers > 1 ? 2 : 1)) {
+		return false;
+	}
+	for (uint32_t layer = 0; layer < layers; layer++) {
+		const Vector<uint8_t> &p_bytes = p_data[layer];
+		for (uint32_t i = 0; i < p_format.mipmaps; i++) {
+			const uint64_t offset = i == 0 ? 0 : levels[i - 1].end;
+			WGPUTexelCopyTextureInfo dst = _texel_copy_texture_info(tex->texture, i, Vector3i(), layer);
+			WGPUTexelCopyBufferLayout layout = {};
+			layout.bytesPerRow = levels[i].pitch;
+			layout.rowsPerImage = levels[i].rows;
+			// Queue writes copy from WASM before returning. No host address or
+			// GPU handle is retained and all later submits see the entire chain.
+			wgpuQueueWriteTexture(queue, &dst, p_bytes.ptr() + offset, levels[i].end - offset, &layout, &levels[i].extent);
+		}
 	}
 	return true;
 }

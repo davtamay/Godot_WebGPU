@@ -441,6 +441,7 @@ const Engine = (function () {
 							if (!recording && (search.get('first_upload') === '1' || (!search.has('first_upload') && me.config.webgpuInitialUpload)) && device['lost']) {
 								const live = new WeakSet([device]);
 								startup['uploadDevices'] = live;
+								startup['arrayUpload'] = search.get('array_upload') === '1';
 								device['lost'].then(function () { live.delete(device); });
 							}
 							startup['recordImages'] = recording && search.get('record_images') === '1';

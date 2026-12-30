@@ -1875,9 +1875,10 @@ RID RenderingDevice::texture_create(const TextureFormat &p_format, const Texture
 #if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
 	// There is no earlier user of this newly allocated texture. Keep all
 	// updates of existing resources on the ordered command-buffer path.
-	if (!immediate_flush && !texture_mutable_by_default && texture.draw_tracker == nullptr && data.size() == 1 &&
-			format.texture_type == TEXTURE_TYPE_2D && format.array_layers == 1 && format.depth == 1 && format.samples == TEXTURE_SAMPLES_1 &&
-			driver->texture_write_initial(texture.driver_id, format, data[0])) {
+	if (!immediate_flush && !texture_mutable_by_default && texture.draw_tracker == nullptr && !data.is_empty() &&
+			((format.texture_type == TEXTURE_TYPE_2D && format.array_layers == 1) ||
+					(format.texture_type == TEXTURE_TYPE_2D_ARRAY && format.array_layers > 1 && format.array_layers <= 32)) &&
+			format.depth == 1 && format.samples == TEXTURE_SAMPLES_1 && driver->texture_write_initial(texture.driver_id, format, data)) {
 		return id;
 	}
 #endif

@@ -304,7 +304,7 @@ public:
 #if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED)
 	// Called only for validated initial bytes before publishing a fresh RID.
 	// False means nothing was written and the transfer worker owns the copy.
-	virtual bool texture_write_initial(TextureID p_id, const TextureFormat &p_format, const Vector<uint8_t> &p_bytes) { return false; }
+	virtual bool texture_write_initial(TextureID p_id, const TextureFormat &p_format, const Vector<Vector<uint8_t>> &p_data) { return false; }
 #endif
 	virtual TextureID texture_create(const TextureFormat &p_format, const TextureView &p_view) = 0;
 	virtual TextureSamples texture_get_nearest_supported_samples(const TextureFormat &p_format) = 0;

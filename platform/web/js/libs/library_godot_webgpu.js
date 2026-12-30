@@ -386,7 +386,7 @@ const GodotWebGPU = {
 	godot_js_webgpu_initial_upload: function () {
 		const info = window['__godotWebGPUStartup'];
 		const live = info && info['uploadDevices'];
-		return live && live.has(Module['preinitializedWebGPUDevice']) && !(typeof GodotWebXR !== 'undefined' && GodotWebXR.session) ? 1 : 0;
+		return live && live.has(Module['preinitializedWebGPUDevice']) && !(typeof GodotWebXR !== 'undefined' && GodotWebXR.session) ? (info['arrayUpload'] ? 2 : 1) : 0;
 	},
 
 	godot_js_webgpu_image_plan__deps: ['$GodotRuntime'],
