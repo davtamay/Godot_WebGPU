@@ -260,6 +260,8 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		// Opt-in settings written by the Web export preset. Custom templates
 		// may also supply them when creating their Engine instance.
 		webgpuStreamParts: false,
+		// Optional extra headroom for projects with a measured first-scene image plan.
+		webgpuAdaptiveStartup: false,
 		webgpuInitialUpload: false,
 		webgpuPrepareDevice: false,
 		/**

@@ -190,10 +190,17 @@ const Engine = (function () {
 		return env.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(bytes => {
 			if (Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('') !== code) return;
 			const v = JSON.parse(text);
-			if (v.v !== 1 || v.length !== config.fileSizes[v.file] || config.mainPackScene !== v.length ||
+			// A v2 plan is exported only after checking each hinted texture's
+			// byte range against the scene boundary. It cannot waive the part
+			// verifier, authorize speculative reads or change a file offset.
+			const split = v.v === 2 && config.webgpuAdaptiveStartup === true &&
+				v.file === (config.mainPack || config.executable + '.pck') &&
+				Number.isSafeInteger(v.scene) && v.scene >= config.mainPackStart && v.scene > 0 &&
+				v.scene <= v.length && v.scene === config.mainPackScene;
+			if ((!split && (v.v !== 1 || config.mainPackScene !== v.length)) || v.length !== config.fileSizes[v.file] ||
 				!Array.isArray(v.parts) || parts.length !== v.parts.length || v.parts.length !== Math.ceil(v.length / 8388608) ||
 				!v.parts.every((h, i) => typeof h === 'string' && /^[0-9a-f]{64}$/.test(h) && h === parts[i]) ||
-				!Array.isArray(v.prefix) || !v.prefix.length || v.prefix.length > 32 || new Set(v.prefix).size !== v.prefix.length ||
+				!Array.isArray(v.prefix) || (!split && !v.prefix.length) || v.prefix.length > 32 || new Set(v.prefix).size !== v.prefix.length ||
 				!v.prefix.every(p => typeof p === 'string' && p.length <= 255 && /^res:\/\/\.godot\/imported\/[A-Za-z0-9_. -]+\.ctex$/.test(
 					p) && !p.includes('..') && !paths.includes(p))) return;
 			const next = v.prefix.concat(paths);
@@ -224,6 +231,17 @@ const Engine = (function () {
 				!!info.architecture && env.__godotReadyPlan.blocks?.every((v, i) => v === parts[i]) &&
 				navigator.hardwareConcurrency >= 12 && navigator.deviceMemory >= 8 &&
 				device.limits.maxBufferSize >= 268435456 && env.crossOriginIsolated);
+			// Use the existing bounded 192 MiB image queue on a high-capacity
+			// adapter. An image plan never grants a recorded-frame proof.
+			const wide = split && !env.document.hidden && !navigator.connection?.saveData &&
+				navigator.hardwareConcurrency >= 16 && navigator.deviceMemory >= 8 &&
+				config.godotPoolSize === 8 && config.emscriptenPoolSize >= 12 &&
+				info && info.architecture && !info.isFallbackAdapter && device.limits.maxBufferSize >= 268435456 &&
+				env.crossOriginIsolated && !env.__godotReadyPlan;
+			if (wide) {
+				startup.desktopQueue = true;
+				startup.imageQueueOwner = owners;
+			}
 			startup.firstOrder.wide = startup.desktopQueue;
 		}).catch(() => {});
 	}
@@ -768,6 +786,10 @@ const Engine = (function () {
 						}).then(function () {
 							if (whole) {
 								WebGPUStartup['mark']('main_pack_complete');
+								const tag = me.launchStamp;
+								if (tag && window['__godotImageOrder']?.sha === tag.stamp) {
+									try { window.localStorage.setItem(tag.key, tag.stamp); } catch (_) {}
+								}
 							}
 							me.installServiceWorker();
 							GodotBackgroundDownload.finish(me.config);
@@ -779,6 +801,47 @@ const Engine = (function () {
 					}
 					throw error;
 				});
+			},
+
+			/**
+			 * Optional repeat-visit preparation. Only call from a launch page whose
+			 * assets may be loaded before the Play gesture. No game loop or XR request.
+			 */
+			'prepareCachedGame': function () {
+				const me = this;
+				const config = me.config;
+				if (!me.delivery || !config.experimentalWebGPU || !config.webgpuAdaptiveStartup ||
+						!config.webgpuStreamParts || !config.executable || config.engineRest ||
+						!Array.isArray(config.mainPackParts) || !config.mainPackParts.length ||
+						!window.crossOriginIsolated || !navigator.gpu || me.deliveryLocked || me.cachedLaunch) return;
+				const query = new URLSearchParams(window.location.search);
+				if (query.has('recordpipelines') || query.has('nofirstimages') || query.has('no_cached_launch')) return;
+				const exe = config.executable;
+				const pack = config.mainPack || exe + '.pck';
+				const stamp = window['__godotImageOrder']?.sha;
+				if (!/^[a-f0-9]{64}$/.test(stamp)) return;
+				// A content stamp contains no player data. A cache hit on the loader
+				// is an additional hint, never a substitute for verifying the pack.
+				const script = new URL(exe + '.js', document.baseURI).href;
+				const key = 'godot:web:ready:' + script;
+				me.launchStamp = { key, stamp };
+				try {
+					if (window.localStorage.getItem(key) !== stamp) return;
+					if (!performance.getEntriesByName(script).some(r => r.transferSize === 0 && r.decodedBodySize > 0)) return;
+				} catch (_) { return; }
+				const source = me.delivery;
+				source.ready.then(function (status) {
+					if ((status !== 'absent' && status !== 'unsupported') || me.delivery !== source || me.deliveryLocked ||
+							me.startRequested || me.cachedLaunch || window['__godotXRSession'] || document.hidden ||
+							!Number.isInteger(navigator.hardwareConcurrency) || navigator.hardwareConcurrency < 16 ||
+							!(navigator.deviceMemory >= 8) || navigator.connection?.saveData ||
+							/^(slow-2g|2g|3g)$/.test(navigator.connection?.effectiveType) ||
+							window['__godotImageOrder']?.sha !== stamp) return;
+					const work = Promise.all([me.init(exe), me.preloadMainPack(pack)]);
+					// An early rejection remains observable to startGame.
+					work.catch(function () {});
+					me.cachedLaunch = { exe, pack, stamp, work, parts: config.mainPackParts };
+				}).catch(function () {});
 			},
 
 			/**
@@ -796,6 +859,7 @@ const Engine = (function () {
 			 * @return {!Promise} A Promise that resolves once the game started.
 			 */
 			startGame: function (override) {
+				this.startRequested = true;
 				this.config.update(override);
 				// Add main-pack argument.
 				const exe = this.config.executable;
@@ -809,6 +873,15 @@ const Engine = (function () {
 				return GodotBackgroundDownload.prepare(this.config, share).then(function () {
 					if (me.config.engineRest && !WebSplitEngine.isRecording()) {
 						WebSplitEngine.prepare(me.config).catch(function () {}); // join() tries again.
+					}
+					if (me.cachedLaunch) {
+						const cached = me.cachedLaunch;
+						me.cachedLaunch = null;
+						if (cached.exe !== exe || cached.pack !== pack || cached.parts !== me.config.mainPackParts ||
+								window['__godotImageOrder']?.sha !== cached.stamp) {
+							throw new Error('Web export changed during preparation. Reload the page.');
+						}
+						return cached.work;
 					}
 					return Promise.all([
 						me.init(exe),

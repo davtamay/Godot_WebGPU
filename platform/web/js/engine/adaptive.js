@@ -57,6 +57,14 @@ const WebAdaptive = (function () {
 				const limitedCPU = Number.isInteger(cores) && cores > 0 && cores <= 4;
 				const limitedRAM = Number.isFinite(memory) && memory > 0 && memory <= 4;
 				const saveData = !!navigator['connection']?.['saveData'];
+				// Only expand the default pool. Preserve the four spare threads
+				// required for system work, including any later immersive session.
+				const expand = config.webgpuAdaptiveStartup === true && config.experimentalWebGPU &&
+					config.webgpuStreamParts && config.godotPoolSize === 4 && config.emscriptenPoolSize === 8 &&
+					Number.isInteger(cores) && cores >= 16 && memory >= 8 && !saveData &&
+					!document.hidden && window.crossOriginIsolated && navigator.gpu && !window.__godotXRSession;
+				// Emscripten captures its reserve before the asynchronous XR decision.
+				if (expand) config.emscriptenPoolSize = 12;
 				const workers = limitedCPU && config.godotPoolSize > 1 ? Math.min(config.godotPoolSize, Math.max(1, cores - 1)) : config.godotPoolSize;
 				const slots = saveData || (limitedRAM && memory <= 2) ? 1 : (limitedRAM || limitedCPU ? 2 : 3);
 				pending = ready.then(function (result) {
@@ -67,7 +75,7 @@ const WebAdaptive = (function () {
 					const digest = config.xrPipelinePackSHA256;
 					const xrPack = /^[0-9a-f]{64}$/.test(digest) ? config.xrPipelinePack : '';
 					selection = Object.freeze({
-						'mode': mode, 'support': support, 'xrCompatible': immersive, 'workers': workers,
+						'mode': mode, 'support': support, 'xrCompatible': immersive, 'workers': expand && !immersive ? 8 : workers,
 						'packWindow': immersive ? 0 : slots, 'pipelinePack': (immersive ? xrPack : config.pipelinePack) || '',
 						'xrDigest': immersive && xrPack ? digest : '',
 					});

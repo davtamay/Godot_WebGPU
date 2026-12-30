@@ -178,3 +178,25 @@ For interior groups, use measured preparation times with `prepare-webgpu-groups.
 ## Acceptance
 
 Compare cold launch, warm launch, navigation, first input, visible frame intervals and memory on the same content. Check a fast approach, reversal, device loss and damaged parts. Inspect visible detail, transitions and actor lighting on actual target hardware. Disable individual options that regress the project. No asset layout, gameplay distance or performance result is universal.
+
+## Adaptive startup and shared textures
+
+One Web export can serve a flat client, a touch UI and an immersive session. Author scene partitions once. Give each game its own inputs, cameras and evidence for which assets it needs before first exposure.
+
+For a custom launch page, pass `webgpuAdaptiveStartup: true` alongside `webgpuAdaptive: "vr"`, `webgpuPrepareDevice: true` and `webgpuStreamParts: true` in the WebGPU configuration. Use the default 4 Godot and 8 Emscripten worker settings for automatic expansion. In an isolated, visible page with WebGPU, at least 16 logical processors and 8 GiB reported memory, this allows a 12-thread Emscripten reserve and up to 8 Godot workers for flat sessions. The reserve starts ahead of the XR support decision. Immersive and uncertain support keep the original Godot task count. Data saver suppresses expansion.
+
+Call `engine.prepareCachedGame()` once after constructing the engine if preloading is appropriate before the Play gesture. Start with the same instance and configuration. Use `Engine.getMissingFeatures({threads:true, webgpu:true})` for a WebGPU-capable export. The preparatory call uses a local storage stamp for a completed pack and the browser's timing record for a cached, same-origin loader. Those are hints. An eviction can still trigger network traffic. Only opt in when this is acceptable. Startup remains gated by normal asset verification. It does not run gameplay or request immersive mode. Hidden, XR, data-saving and limited clients skip the early load. Do not change the executable, pack or preset during preparation. An interrupted early load can require a retry. Use `?no_cached_launch` to suppress it on a standard host that preserves query switches.
+
+### First-scene dependencies
+
+In `content_runtime`, `defer_pck.py` moves explicitly listed late dependencies to the tail of a plain directory-first Godot v4 PCK. Use only on trusted export output. Remove any eager references to those assets in the scene or scripts. Test startup with just the verified prefix, plus fast entry, cancellations, direct loads and returns. Publish the regenerated pack, parts, layout and hashes together. The prefix controls availability. Background transfer and the full memory allocation can continue.
+
+Use `alias_zone.py` only when a matching pinned core stays mounted. It can redirect simple import records to byte-identical resident CTEX resources. Pin the exact base SHA-256, pass its resident byte limit and verify the final scene with all resources mounted. A matching name or source image alone is insufficient. Run `python -B test_layout.py` in that directory.
+
+Run `python -B create_image_order.py index.pck paths.json --scene BYTES` to generate the bound v2 script. Supply arrays named prefix, hints and fallback. The hints array must match firstImageHints on the Web configuration. For a measured v2 image plan supply the same full 8 MiB part list and core length as the engine configuration, scene boundary, file name, prefix hint paths and ETC2 fallback paths. Validate every hinted range including firstImageHints against the scene prefix at export. Set the serialized plan and its SHA-256 in `window.__godotImageOrder`. Enable parallel_images, first_order and pack_parts. Devices that already support ETC2 avoid the corresponding fallback decode. A capable client with a verified plan can use the existing 192 MiB decode queue. Keep the normal memory budget on unqualified clients. The larger queue trades memory for parallelism.
+
+During a verified frozen cover a host with the covered-frame helper can call `GodotCoveredBudget(device, frozen)` from its prime-frame pump's warmBudget function. The host should set frozen only for its initial, covered, healthy, unpaused scene on the current generation. The renderer keeps its own adapter, owner, visibility and demand checks. Profile the first real input separately from the visible marker.
+
+### Renderer-specific calibration
+
+`render_quality/compatibility_tone.gd` shallow-copies the active environment only on the compatibility renderer. Apply it once when attaching a WorldEnvironment. Select exposure and ambient compensation from matched poses in your project, check actors in shadow, highlight clipping, color and holdout views. Leave the profile empty when there is no usable reference. The WebGPU environment is unchanged.
