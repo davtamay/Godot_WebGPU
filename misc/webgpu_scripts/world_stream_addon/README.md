@@ -58,6 +58,16 @@ When using **Index Leases** with **Prioritize Required Cells**, enable **Increme
 
 Set a WorldStreamGate3D node's pipeline_group to a group from your Web build. Leave it empty to keep ordinary rendering. WorldStream3D emits pipeline_sample and pipeline_demand for custom integrations. The matching Web engine can consume these events through the built-in browser bridge. See [WebGPU export and capture](../REUSABLE-WEBGPU.md) for the recording and calibration steps.
 
+## Optional paced preparation
+
+Set **Scene Units Per Frame** to 1 before starting WorldStream3D to try paced preparation on independent cells. Zero preserves the original load and activation policy. With pacing enabled the store serializes threaded scene requests. It prepares each instance outside the tree and hands it to the scheduler for attachment on a later turn. Construction, resource starts, activation and retirement share the same per-frame allowance across all cells of this host. A deferred pack handoff also consumes a turn. The time target comes from `settings.frame_budget_ms` in the world manifest.
+
+Call `set_mesh_busy(true)` before starting an external mesh import and clear it on both success and failure. With pacing enabled this holds new scene turns and resource preparation. Existing jobs may finish. Use `cell_ready(id)` to check current residency, invalidation, pause state, mesh contention and two settled scheduler frames. Where the renderer exposes pending compilation, that count must also clear. This check cannot guarantee GPU completion. Keep existing coverage and gameplay gates. Call `await host.stop()` before discarding the host, even if a load or import is pending.
+
+Each cell is indivisible. Subdivide expensive cells at authoring time, especially those with many children or large material sets. Check scripts for side effects in `_init()` and property setters, which now run during preparation. Detached instances can increase memory and paced work can delay visibility. Compare the same camera path, peak memory, worst frame and readiness before shipping.
+
+For optional browser pack ownership see [the export switches and tests](../content_runtime/STREAMING_BUDGET.md). A normal export retains the copy path.
+
 ## Optional interior lighting
 
 For rooms with static baked light and moving actors that receive insufficient indirect light, use a room-local Environment copy and explicitly select actors. Keep the helper alive for the visit. Tune the ambient values for the room. This changes ambient lighting for the whole environment and disables GI only for the selected meshes.

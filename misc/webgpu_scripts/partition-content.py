@@ -127,6 +127,8 @@ def main():
                         help='Maximum Brotli bytes of optional content to warm alongside core downloads (default: 0)')
     parser.add_argument('--gpu-profile', action='store_true',
                         help='Diagnostic export: enable native per-pass GPU timestamps and stdout reports (adds profiling overhead)')
+    parser.add_argument('--verified-mount', action='store_true',
+                        help='Enable exclusive WebGPU pack ownership on demand with ?own_pack=1')
     args = parser.parse_args()
     if not 0 <= args.startup_prefetch_budget <= 8 * 1024 * 1024:
         raise ValueError('Startup prefetch budget must be between zero and 8 MiB')
@@ -173,6 +175,11 @@ def main():
     if args.gpu_profile:
         # Keep diagnostic and ordinary shells distinct even with identical assets.
         catalog['diagnostics'] = {'gpu_profile': True}
+    store = (HERE / 'content_runtime/content-store.js').read_bytes()
+    if args.verified_mount:
+        # Keep the verified producer and its capability in one cached shell asset.
+        store = (HERE / 'verified_pack/mount.js').read_bytes() + b'\n' + store
+        catalog['verified_mount'] = sha(store)
     for key, data in packs.items():
         digest = sha(data)
         catalog['bundles'][key] = {'url': f'objects/{digest}.pck', 'sha256': digest,
@@ -195,7 +202,7 @@ def main():
     else:
         (output / 'game.pck.gz').unlink(missing_ok=True)
     (output / 'content-catalog.json').write_text(canonical(catalog), encoding='utf-8')
-    shutil.copy2(HERE / 'content_runtime/content-store.js', output / 'content-store.js')
+    (output / 'content-store.js').write_bytes(store)
     shutil.copy2(HERE / 'content_runtime/content-bootstrap.js', output / 'content-bootstrap.js')
     page = (output / 'game.html').read_text(encoding='utf-8')
     match = re.search(r'const GODOT_CONFIG = (.*);', page)
@@ -216,7 +223,13 @@ def main():
         raise ValueError('Unsupported engine bootstrap')
     # Embed the pinned catalog: no extra request or mutable "latest" pointer.
     page = page.replace('<script src="game.js">', '<script src="content-store.js"></script>\n<script src="content-bootstrap.js"></script>\n<script src="game.js">')
-    page = page.replace(anchor, anchor + '\nwindow.GodotContentStore = createGodotContentStore(' + canonical(catalog).replace('<', '\\u003c') + ', (path, bytes) => engine.copyToFS(path, bytes));\ninstallGodotContentBootstrap(engine, GODOT_CONFIG, window.GodotContentStore);')
+    options = ''
+    if args.verified_mount:
+        options = (', location.href, {verifiedMount: !GODOT_CONFIG.requiresWebXR && '
+                   'new URLSearchParams(location.search).get("own_pack") === "1" && '
+                   '!new URLSearchParams(location.search).has("recordpipelines") && '
+                   '{engine, api: window.GodotVerifiedMount}}')
+    page = page.replace(anchor, anchor + '\nwindow.GodotContentStore = createGodotContentStore(' + canonical(catalog).replace('<', '\\u003c') + ', (path, bytes) => engine.copyToFS(path, bytes)' + options + ');\ninstallGodotContentBootstrap(engine, GODOT_CONFIG, window.GodotContentStore);')
     (output / 'game.html').write_text(page, encoding='utf-8')
     worker = (output / 'game.service.worker.js').read_text()
     match = re.search(r'const CACHED_FILES = (.*);', worker)

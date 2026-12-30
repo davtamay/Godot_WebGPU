@@ -11,6 +11,7 @@ const Plan = preload("plan.gd")
 const Gate = preload("gate.gd")
 const Scheduler = preload("stream_world.gd")
 const Store = preload("stream_content.gd")
+const Slice = preload("stream_slice.gd")
 @export_file("*.json") var manifest := "":
 	set(value):
 		manifest = value
@@ -33,6 +34,9 @@ const Store = preload("stream_content.gd")
 ## Budget dense local single-view rank publication. Requires indexed leases and compact plans.
 @export var incremental_publication := false
 @export var enable_gates := true
+## Opt in only for independent cells safe to instantiate outside the active tree.
+## Zero preserves the original synchronous instantiate-and-attach policy.
+@export_range(0, 8, 1) var scene_units_per_frame := 0
 @export var gpu_bridge: Node
 ## Opt-in event history. Set before starting the world. Zero disables collection.
 @export_range(0,4096,1) var trace_capacity := 0
@@ -66,6 +70,19 @@ var _hint := ""
 var _pipeline_id := ""
 var _pipeline_group := ""
 var _epoch := 0
+var _mesh_busy := false
+
+## Hold new mount, resource, standby and scene work during another mesh import.
+## In-flight transfers and resource jobs may finish. Always clear after the import.
+func set_mesh_busy(busy: bool) -> void:
+	_mesh_busy = busy
+	if is_instance_valid(world) and world.scene_slice != null:
+		world.scene_slice.mesh_busy = busy
+
+## An approach hint is never permission to reveal a cell. Require active
+## residency and settled graphics for this world's current lifetime.
+func cell_ready(id: String) -> bool:
+	return not _stopping and is_instance_valid(world) and world.cell_ready(id)
 
 func _browser_window(method: String) -> Variant:
 	if not OS.has_feature("web") or not Engine.has_singleton("JavaScriptBridge"): return null
@@ -148,6 +165,12 @@ func _ready() -> void:
 	if _limit > 0: _store.changed.connect(_record_change)
 	world = Scheduler.new()
 	add_child(world)
+	if scene_units_per_frame > 0:
+		var slice := Slice.new()
+		slice.configure(scene_units_per_frame, int(float(data.settings.get("frame_budget_ms", 2.0)) * 1000.0))
+		slice.mesh_busy = _mesh_busy
+		world.scene_slice = slice
+		_store.scene_slice = slice
 	world.configure(data,self,_store)
 	world.visibility_camera = camera
 	_last = observer.global_position
@@ -234,6 +257,7 @@ func stop() -> void:
 	_stopping = true
 	set_process(false)
 	_detach()
+	_store.cancel_pending()
 	await world.release_all()
 	world.queue_free()
 	_store.queue_free()

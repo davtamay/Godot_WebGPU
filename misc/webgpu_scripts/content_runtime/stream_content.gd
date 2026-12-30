@@ -9,6 +9,37 @@ var _store: JavaScriptObject
 var preparation_budget_ms := 1.0
 var _preparation_frame := -1
 var _preparation_usec := 0
+var scene_slice: RefCounted
+var _generation := 1
+var _closing := false
+var _owned_mounts := 0
+var _copied_mounts := 0
+
+func cancel_pending() -> void:
+	if _closing: return
+	_closing = true
+	_generation += 1
+	# Shared transport may still populate the disk cache. It no longer owns
+	# permission to install a file for this consumer, even after a late reply.
+	for pack in _packs.values():
+		if not pack.has("token"): continue
+		var status: Dictionary = JSON.parse_string(_store.status(pack.token))
+		_store.forget(pack.token)
+		pack.erase("token")
+		if status.state == "ready": DirAccess.remove_absolute(status.path)
+
+func _discard_standby(slot: Dictionary) -> void:
+	if is_instance_valid(slot.standby): slot.standby.free()
+	slot.standby = null
+
+func _exit_tree() -> void:
+	cancel_pending()
+	for slot in _slots.values(): _discard_standby(slot)
+
+func _scene_turn() -> bool:
+	while not _closing and scene_slice != null and not scene_slice.take_turn():
+		await get_tree().process_frame
+	return not _closing
 
 func preparation_work_ms() -> float:
 	if _preparation_frame != Engine.get_process_frames():
@@ -19,7 +50,7 @@ func preparation_work_ms() -> float:
 func _preparation_turn() -> void:
 	# All concurrent leases share this budget; resuming two loads must not
 	# silently double the upload allowance. A single resource is indivisible.
-	while preparation_work_ms() >= maxf(0.1, preparation_budget_ms):
+	while not _closing and (preparation_work_ms() >= maxf(0.1, preparation_budget_ms) or (scene_slice != null and scene_slice.mesh_busy)):
 		await get_tree().process_frame
 
 func _prepare_resources(packed: PackedScene) -> Dictionary:
@@ -39,6 +70,7 @@ func _prepare_resources(packed: PackedScene) -> Dictionary:
 			if nested != null: states.append(nested.get_state())
 			for property_index in scene_state.get_node_property_count(node_index):
 				await _preparation_turn()
+				if _closing: return result
 				var started := Time.get_ticks_usec()
 				var value: Variant = scene_state.get_node_property_value(node_index, property_index)
 				var mesh: Mesh = value if value is Mesh else (value.mesh if value is MultiMesh else null)
@@ -145,6 +177,7 @@ func snapshot() -> Dictionary:
 	for id in _slots:
 		if state(id) == "ready": resident.append(id)
 	return {"resident":resident,"leases":_slots.size(),"packs":_packs.size(),"pack_bytes":pack_bytes,
+		"owned_mounts":_owned_mounts,"copied_mounts":_copied_mounts,
 		"resources":Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT),
 		"nodes":Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
 		"static_bytes":Performance.get_monitor(Performance.MEMORY_STATIC) if OS.is_debug_build() else null,
@@ -161,19 +194,33 @@ func _event(id: String, value: String, extra: Dictionary = {}) -> void:
 
 func _retain_pack(id: String, slot: Dictionary, priority: float) -> bool:
 	while _packs.has(id) and _packs[id].state == "loading": await get_tree().process_frame
+	if _closing: return false
 	if _packs.has(id):
 		_packs[id].refs += 1
 		return true
 	var pack := {"state":"loading", "refs":1, "path":"", "bytes":0, "scenes":[]}
 	_packs[id] = pack
 	if _store != null:
-		var token: int = _store.request(id, priority)
+		var generation := _generation
+		var token: int = _store.request(id, priority, generation)
+		pack.token = token
 		var result: Dictionary
 		while true:
+			if generation != _generation:
+				_packs.erase(id)
+				return false
 			result = JSON.parse_string(_store.status(token))
 			slot.progress = result
 			if result.state != "pending": break
 			await get_tree().process_frame
+		if result.state == "verified":
+			if not await _scene_turn() or generation != _generation:
+				_packs.erase(id)
+				return false
+			# From here to load_resource_pack there must be no yield. On
+			# failure the next request starts from a freshly verified buffer.
+			result = JSON.parse_string(_store.mount(token, generation))
+		pack.erase("token")
 		_store.forget(token)
 		if result.state != "ready":
 			_packs.erase(id)
@@ -186,6 +233,8 @@ func _retain_pack(id: String, slot: Dictionary, priority: float) -> bool:
 			DirAccess.remove_absolute(pack.path)
 			_packs.erase(id)
 			return false
+		if result.get("owned", false): _owned_mounts += 1
+		else: _copied_mounts += 1
 	pack.state = "ready"
 	return true
 
@@ -204,8 +253,9 @@ func _drop_pack(id: String) -> void:
 func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 	while state(id) in ["loading", "releasing"]:
 		await get_tree().process_frame
+	if _closing: return false
 	if is_prepared(id): return true
-	var slot := {"state":"loading", "node":null, "roots":[], "packed":null, "packs":[], "owner":null, "progress":{}}
+	var slot := {"state":"loading", "node":null, "roots":[], "packed":null, "standby":null, "packs":[], "owner":null, "progress":{}}
 	_slots[id] = slot
 	var started := Time.get_ticks_usec()
 	_event(id, "loading")
@@ -225,16 +275,21 @@ func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 	# Native builds and the pipeline-recording export use the same scenes locally.
 	# The scheduler already overlaps bounded units. Nested fan-out for every
 	# small shared-resource graph adds work and complicates dependency lifetime.
+	if not await _scene_turn():
+		_fail(id, "Content preparation canceled")
+		return false
 	var error := ResourceLoader.load_threaded_request(resource, "PackedScene", false)
 	if error != OK:
 		_fail(id, "Resource request failed: %d" % error)
 		return false
+	if scene_slice != null: scene_slice.resource_busy = true
 	var load_progress: Array = []
 	var status := ResourceLoader.load_threaded_get_status(resource, load_progress)
 	while status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		slot.progress = {"phase":"loading", "fraction":load_progress[0] if not load_progress.is_empty() else 0.0}
 		await get_tree().process_frame
 		status = ResourceLoader.load_threaded_get_status(resource, load_progress)
+	if scene_slice != null: scene_slice.resource_busy = false
 	if status != ResourceLoader.THREAD_LOAD_LOADED:
 		# A failed request still owns one reference to the path's load token.
 		# Collect only our result before _fail can signal a same-path retry.
@@ -248,7 +303,24 @@ func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 		return false
 	var loaded := Time.get_ticks_usec()
 	var preparation := await _prepare_resources(packed)
-	slot.packed = packed
+	if _closing:
+		_fail(id, "Content preparation canceled")
+		return false
+	if scene_slice != null:
+		if not await _scene_turn():
+			_fail(id, "Standby canceled")
+			return false
+		var before := Time.get_ticks_usec()
+		slot.standby = packed.instantiate()
+		var elapsed := Time.get_ticks_usec() - before
+		preparation_work_ms()
+		_preparation_usec += elapsed
+		preparation.standby_ms = elapsed / 1000.0
+		if _closing or not is_instance_valid(slot.standby):
+			_fail(id, "Standby unavailable")
+			return false
+	else:
+		slot.packed = packed
 	slot.state = "prepared"
 	preparation.merge({"milliseconds":(Time.get_ticks_usec()-started)/1000.0,
 		"transfer_mount_ms":(mounted-started)/1000.0,"resource_load_ms":(loaded-mounted)/1000.0,
@@ -271,7 +343,9 @@ func activate(id: String, parent: Node, unwrap: bool = false, accept: Callable =
 	if not is_instance_valid(parent):
 		return _fail(id, "Content owner no longer exists")
 	var started := Time.get_ticks_usec()
-	var instance: Node = slot.packed.instantiate()
+	var instance: Node = slot.standby if slot.standby != null else slot.packed.instantiate()
+	slot.standby = null
+	if not is_instance_valid(instance): return _fail(id, "Could not instantiate scene")
 	var instantiated := Time.get_ticks_usec()
 	var root_costs: Array = []
 	slot.packed = null
@@ -304,6 +378,7 @@ func acquire(id: String, resource: String, parent: Node) -> Node:
 
 func _fail(id: String, reason: String) -> Node:
 	var slot: Dictionary = _slots[id]
+	_discard_standby(slot)
 	slot.packed = null
 	for bundle in slot.packs: _drop_pack(bundle)
 	slot.packs.clear()
@@ -327,6 +402,7 @@ func release(id: String) -> void:
 	slot.roots.clear()
 	slot.node = null
 	slot.packed = null
+	_discard_standby(slot)
 	# Node deletion and renderer command submission finish on subsequent frames.
 	await get_tree().process_frame
 	await get_tree().process_frame

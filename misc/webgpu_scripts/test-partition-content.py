@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 import importlib.util
+import json
 import struct
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -25,6 +29,46 @@ class PartitionTest(unittest.TestCase):
                         '.godot/exported/room.scn': bytes(range(256)), 'materials/shared.res': b'shared',
                         '.godot/shader_cache/fixture.cache': b'keep shader fidelity'}
         self.profile = {'bundles': {'room': {'scene': 'res://zones/room.tscn'}}}
+
+    def test_opt_in_pack_mount_shell(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workflow = root / 'workflow'
+            source = workflow / 'export'
+            source.mkdir(parents=True)
+            (source / 'game.pck').write_bytes(partition.write_pack(self.entries, self.header))
+            (source / 'game.html').write_text(
+                '<script src="game.js"></script>\n<script>\nconst GODOT_CONFIG = {"fileSizes":{},"args":[]};\n'
+                'const engine = new Engine(GODOT_CONFIG);\n</script>')
+            (source / 'game.service.worker.js').write_text('const CACHED_FILES = [];\n')
+            for name in ('game.js', 'game.wasm', 'game.pipelines.pack'):
+                (source / name).write_bytes(name.encode())
+            inventory = {p.name: partition.sha(p.read_bytes()) for p in source.iterdir()}
+            (workflow / 'report.json').write_text(json.dumps(dict(status='passed', source_unchanged=True,
+                                                                   engine='fixture', export_sha256=inventory)))
+            profile = root / 'profile.json'
+            profile.write_text(json.dumps(dict(self.profile, application='example')))
+            releases = set()
+            for enabled in (False, True):
+                out = root / str(enabled)
+                flags = ['--verified-mount'] if enabled else []
+                subprocess.run([sys.executable, '-B', partition.__file__, workflow, profile, out, *flags],
+                               check=True, stdout=subprocess.DEVNULL)
+                catalog = json.loads((out / 'content-catalog.json').read_text())
+                releases.add(catalog['release'])
+                page = (out / 'game.html').read_text()
+                script = (out / 'content-store.js').read_bytes()
+                self.assertEqual(b'env.GodotVerifiedMount' in script, enabled)
+                self.assertEqual('verifiedMount:' in page, enabled)
+                if enabled:
+                    self.assertEqual(catalog['verified_mount'], partition.sha(script))
+                    for gate in ('own_pack', 'recordpipelines', 'requiresWebXR'):
+                        self.assertIn(gate, page)
+                self.assertIn('content-store.js', (out / 'game.service.worker.js').read_text())
+                restored = partition.read_pack((out / 'game.pck').read_bytes())
+                restored.update(partition.read_pack((out / catalog['bundles']['room']['url']).read_bytes()))
+                self.assertEqual(restored, self.entries)
+            self.assertEqual(len(releases), 2)
 
     def test_partition_conserves_bytes_and_shared_resources(self):
         boot, packs = partition.split(self.entries, self.profile)

@@ -17,6 +17,7 @@ var _prefetch_cell := ""
 var _plan_prefetch := ""
 var visibility_camera: Camera3D
 var content: Node
+var scene_slice: RefCounted
 var _rows: Array = []
 # Keep the order of the published plan. Slot state remains owned by the store.
 var _lease_rank: Dictionary = {}
@@ -505,6 +506,13 @@ func area_ready(id: String) -> bool:
 		if content.state(cell) != "ready": return false
 	return true
 
+func cell_ready(id: String) -> bool:
+	return not paused and cells.has(id) and not _invalidated.has(id) and content.state(id) == "ready" \
+		and (scene_slice == null or not scene_slice.mesh_busy) and _graphics_idle_frames >= 2 and content.graphics_pending() <= 0
+
+func _take_scene_turn() -> bool:
+	return scene_slice == null or scene_slice.take_turn()
+
 func area_state(id: String) -> String:
 	var any_live := false
 	for cell in config.areas[id].cells:
@@ -802,6 +810,9 @@ func _process(delta: float) -> void:
 	# Rebuild selected variants incrementally. Never keep old pruned instances
 	# or create a second hierarchy while their deferred deletion is pending.
 	if not _invalidated.is_empty():
+		if not _take_scene_turn():
+			_record_work(start,prepared_ms)
+			return
 		var id: String = _invalidated.keys()[0]
 		_invalidated.erase(id)
 		cell_retiring.emit(id,cells[id].area)
@@ -871,15 +882,17 @@ func _process(delta: float) -> void:
 			if not graphics_ready:
 				waiting_graphics = true
 				continue
+			if not _take_scene_turn(): break
 			var before := Time.get_ticks_usec()
 			var cell: Dictionary = cells[row.id]
 			var parent: Node = areas[cell.area]
 			if cell.parent != ".": parent = parent.get_node(cell.parent)
+			_graphics_idle_frames = 0
 			content.activate(row.id,parent,true,accept_node)
+			if content.state(row.id) != "ready": break
 			cell_activated.emit(row.id,cell.area)
 			_activation_cost = lerpf(_activation_cost,(Time.get_ticks_usec()-before)/1000.0,0.2)
 			_activated += 1
-			_graphics_idle_frames = 0
 			# One authored unit cannot be preempted. The builder caps its node
 			# count; observed overruns remain visible in the benchmark.
 			break
@@ -906,6 +919,7 @@ func _process(delta: float) -> void:
 						if is_instance_valid(visibility_camera): frustum = visibility_camera.get_frustum()
 						if reclaim and not _required_now(cells[waiting.id],frustum,current_sources,radius): break
 					if _required_now(cells[row.id],frustum,current_sources,radius): continue
+				if not _take_scene_turn(): break
 				cell_retiring.emit(row.id,cells[row.id].area)
 				content.release(row.id)
 				_retry_at[row.id] = _clock + float(settings.get("retention_seconds",8.0))

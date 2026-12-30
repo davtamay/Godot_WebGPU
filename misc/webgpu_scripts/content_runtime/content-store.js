@@ -4,6 +4,8 @@
 	function createContentStore(catalog, copyToFS, base = location.href, options = {}) {
 		if (catalog.version !== 1 || !/^[a-f0-9]{64}$/.test(catalog.release) || !/^[a-z][a-z0-9_-]*$/.test(catalog.application)) throw Error('Invalid content catalog');
 		const objects = new Map(), requests = new Map(), inFlight = new Map(), progressByID = new Map();
+		const pendingMounts = new Map();
+		const mount = options.verifiedMount;
 		const queue = [], cacheQueue = [];
 		const ensureRetryAt = new Map();
 		let active = 0, cacheActive = 0, sequence = 0, throughput = 262144, measuredTransfers = 0;
@@ -17,7 +19,8 @@
 				!Number.isSafeInteger(item.bytes) || item.bytes < 1 || item.bytes > 268435456 ||
 				item.url !== `objects/${item.sha256}.pck` || typeof item.scene !== 'string' || (item.scene && !item.scene.startsWith('res://')) ||
 				(item.scenes && (!Array.isArray(item.scenes) || item.scenes.some(path => typeof path !== 'string' || !path.startsWith('res://'))))) throw Error('Invalid bundle');
-			objects.set(id, item);
+			// Verification must use the same pinned metadata through the final handoff.
+			objects.set(id, structuredClone(item));
 		}
 		const plan = catalog.prefetch || [];
 		if (!Array.isArray(plan) || new Set(plan).size !== plan.length || plan.some(id => !objects.has(id))) throw Error('Invalid prefetch plan');
@@ -190,7 +193,13 @@
 			queue.sort((a,b)=>b.priority-a.priority || a.sequence-b.sequence);
 			while (active < (options.concurrency || 2) && queue.length) {
 				const job = queue.shift();active++;
-				fetchBytes(job.id).then(job.resolve,job.reject).finally(()=>{active--;inFlight.delete(job.id);pump();});
+				// Retire before notifying readers. No subsequent request can join a
+				// completed transfer whose exclusive view might already be detached.
+				fetchBytes(job.id).then(bytes => {
+					inFlight.delete(job.id);job.resolve(bytes);
+				}, error => {
+					inFlight.delete(job.id);job.reject(error);
+				}).finally(()=>{active--;pump();});
 			}
 		}
 		function pumpCache() {
@@ -206,14 +215,17 @@
 				}).catch(error=>{inFlight.delete(job.id);job.reject(error);}).finally(()=>{cacheActive--;pumpCache();});
 			}
 		}
-		function getBytes(id, priority=0) {
+		function getBytes(id, priority=0, owner=null) {
 			if (!objects.has(id)) return Promise.reject(Error(`Unknown bundle: ${id}`));
 			if (inFlight.has(id)) {
 				const job=inFlight.get(id);job.priority=Math.max(job.priority,priority);
+				// Joined transfers may have outstanding readers even after completion.
+				if (job.owner) job.owner.exclusive = false;
+				if (owner) owner.exclusive = false;
 				return job.task;
 			}
 			let resolve,reject;const task=new Promise((yes,no)=>{resolve=yes;reject=no;});
-			const job={id,priority,sequence:sequence++,resolve,reject,task};
+			const job={id,priority,sequence:sequence++,resolve,reject,task,owner};
 			inFlight.set(id,job);cacheQueue.push(job);
 			update(id,{phase:'checking',loaded:0,total:objects.get(id).bytes,error:null,persisted:false,milliseconds:0});
 			// Disk verification has its own bounded queue. A ready scene must
@@ -222,6 +234,21 @@
 			return task;
 		}
 		let next = 0, planPromise, startupPromise;
+		function writePack(token, id, ticket, generation, manifest) {
+			const item = objects.get(id);
+			// The exclusive file is never reused by a second token, even after rejection.
+			const path = `/tmp/content-${item.sha256}${manifest ? '-' + token : ''}.pck`;
+			const owned = !!(manifest && ticket.exclusive && mount.api.claim(mount.engine, path, ticket, manifest, generation));
+			if (!owned) {
+				// claimVerifiedPack may have detached the original array even on failure.
+				if (ticket.bytes?.byteLength !== item.bytes) throw Error('Lost verified pack');
+				// GodotFS wraps its input with new Uint8Array. A complete backing
+				// buffer avoids another full-size staging copy on this fallback.
+				const bytes = ticket.bytes;
+				copyToFS(path, manifest && bytes.byteOffset === 0 && bytes.buffer?.byteLength === item.bytes ? bytes.buffer : bytes);
+			}
+			requests.set(token, {id, state: 'ready', path, scene: item.scene, scenes:item.scenes||[], bytes:item.bytes, owned});
+		}
 		const api = {
 			// An engine residency planner publishes a complete priority set before
 			// speculative prefetch occupies the network slots. Cached reads stay
@@ -232,22 +259,48 @@
 			},
 			commitPlan() { planning = false;clearTimeout(planTimer);pump(); },
 			// A request has one consumer. GDScript owns the node and the temporary pack.
-			request(id, priority=100000) {
+			request(id, priority=100000, generation=0) {
 				const token = ++next;
+				const defer = mount && Number.isSafeInteger(generation) && generation > 0;
+				const ticket = defer ? {exclusive:true} : null;
 				requests.set(token, {id, state: 'pending'});
-				getBytes(id, priority).then(bytes => {
-					const item = objects.get(id), path = `/tmp/content-${item.sha256}.pck`;
-					copyToFS(path, bytes);
-					requests.set(token, {id, state: 'ready', path, scene: item.scene, scenes:item.scenes||[], bytes: item.bytes});
+				getBytes(id, priority, ticket).then(bytes => {
+					if (!requests.has(token)) return;
+					if (!defer) return writePack(token, id, {bytes});
+					const item = objects.get(id);
+					const manifest = Object.freeze({size:item.bytes, sha:item.sha256});
+					ticket.bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+					ticket.length = item.bytes;
+					// Only verified() can resolve getBytes, from either disk or the network.
+					if (ticket.exclusive) mount.api.seal(ticket.bytes, manifest, generation);
+					pendingMounts.set(token, {id, generation, ticket, manifest});
+					requests.set(token, {id, state:'verified'});
 				}).catch(error => {
+					if (!requests.has(token)) return;
 					requests.set(token, {id, state: 'failed', error: String(error)});
 					emit('request_failed', {id, error: String(error)});
 				});
 				return token;
 			},
+			// A verified buffer is private to this store until Godot is ready to
+			// mount synchronously. A stale or repeated claim never creates a file.
+			mount(token, generation) {
+				const lease = pendingMounts.get(token);
+				if (!lease || lease.generation !== generation) {
+					return JSON.stringify({state:'failed', error:'Expired mount'});
+				}
+				pendingMounts.delete(token);
+				const {id, ticket, manifest} = lease;
+				try {
+					writePack(token, id, ticket, generation, manifest);
+				} catch (error) {
+					requests.set(token, {id, state:'failed', error:String(error)});
+				}
+				return api.status(token);
+			},
 			status(token) { const request=requests.get(token);return JSON.stringify(request ? {...progressFor(request.id),...request} : {state:'failed',error:'Expired request'}); },
 			progress(id) { return JSON.stringify(progressFor(id)); },
-			forget(token) { requests.delete(token); },
+			forget(token) { pendingMounts.delete(token); requests.delete(token); },
 			async prefetch(id, priority=0) { await getBytes(id,priority); },
 			// Queue transfer without taking a resource-preparation slot or
 			// copying into MEMFS. Callers may prepare other verified bundles.

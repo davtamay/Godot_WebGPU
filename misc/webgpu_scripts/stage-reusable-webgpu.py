@@ -27,6 +27,13 @@ def git(*args):
     return subprocess.check_output(["git", "-C", ROOT, *args], text=True).strip()
 
 
+def kit_sources():
+    paths = ["LICENSE.txt", "COPYRIGHT.txt", "AUTHORS.md", "docs/webgpu-*.md",
+             TOOLS + "content_runtime/", TOOLS + "world_stream_addon/",
+             TOOLS + "verified_pack/", TOOLS + "render_quality/"]
+    return {rel: ROOT / rel for rel in git("ls-files", *paths).splitlines() + [TOOLS + x for x in SCRIPTS]}
+
+
 def stage(out, tint, trim, notices):
     head = git("rev-parse", "HEAD")
     if git("status", "--porcelain", "--untracked-files=no"):
@@ -42,7 +49,8 @@ def stage(out, tint, trim, notices):
     with zipfile.ZipFile(template) as z:
         if z.testzip() or head.encode() not in z.read("godot.wasm") or head.encode() not in editor.read_bytes():
             raise ValueError("Rebuild the editor and threaded release template from HEAD")
-        if b"verifyWebGPUZone" not in z.read("godot.js"):
+        loader = z.read("godot.js")
+        if b"verifyWebGPUZone" not in loader or b"claimVerifiedPack" not in loader:
             raise ValueError("Missing WebGPU runtime")
     files = {
         editor.name: editor, console.name: console, "tint.exe": tint,
@@ -52,10 +60,7 @@ def stage(out, tint, trim, notices):
     }
     for i, notice in enumerate(notices):
         files[f"notices/{i+1}-{notice.parent.name}-{notice.name}.txt"] = notice
-    paths = ["LICENSE.txt", "COPYRIGHT.txt", "AUTHORS.md", "docs/webgpu-*.md",
-             TOOLS + "content_runtime/", TOOLS + "world_stream_addon/"]
-    for rel in git("ls-files", *paths).splitlines() + [TOOLS + x for x in SCRIPTS]:
-        files[rel] = ROOT / rel
+    files.update(kit_sources())
     for path in files.values():
         if not path.is_file():
             raise FileNotFoundError(path)
