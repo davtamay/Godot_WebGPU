@@ -6,8 +6,8 @@ const source = fs.readFileSync(new URL('../../platform/web/js/engine/pipeline_pa
 const entry = source.lastIndexOf("return { 'waitForInitial'");
 assert(entry > 0);
 const {
-	primeCoveredFrames, initialSchedule, appendLateTrim, coveredFrame
-} = Function(source.slice(0, entry) + 'return {primeCoveredFrames, initialSchedule, appendLateTrim, coveredFrame}; }());return WebGPUPipelinePack;')();
+	primeCoveredFrames, initialSchedule, appendLateTrim, coveredFrame, paceFollow
+} = Function(source.slice(0, entry) + 'return {primeCoveredFrames, initialSchedule, appendLateTrim, coveredFrame, paceFollow}; }());return WebGPUPipelinePack;')();
 const install = primeCoveredFrames;
 
 test('only a frozen, matching profile can defer noncritical rows', () => {
@@ -247,4 +247,68 @@ test('worker-bound profiles decline a missing, stale or mutable worker pair befo
 		assert.equal(owner.watch, undefined);
 		assert.equal(env.__firstFrameStats, undefined);
 	}
+});
+
+function pacedCase() {
+	const host = new EventTarget();
+	host.document = new EventTarget();
+	let callback = null;
+	host.requestAnimationFrame = fn => { callback = fn; return 1; };
+	host.cancelAnimationFrame = () => { callback = null; };
+	const step = () => {
+		const fn = callback;
+		callback = null;
+		fn?.();
+	};
+	const stats = {}, calls = [];
+	const state = { host, step, stats, calls, active: true, rows: Array.from({ length: 11 }, (_, i) => i) };
+	paceFollow(host, state.rows, () => state.active, i => {
+		calls.push(i);
+		return Promise.resolve(true);
+	}, () => {}, stats);
+	return state;
+}
+
+test('paced startup issues a prefix immediately and at most one remaining job per frame', async () => {
+	const t = pacedCase();
+	assert.deepEqual(t.calls, [0, 1, 2, 3]);
+	for (let i = 4; i < t.rows.length; i++) {
+		t.step();
+		assert.equal(t.calls.length, i + 1);
+	}
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(t.calls, t.rows);
+	assert.equal(t.stats.followCount, 11);
+	assert.equal(t.stats.followBatches, 8);
+	t.host.dispatchEvent(new Event('pagehide'));
+	assert.equal(t.stats.followInterrupted, undefined);
+});
+
+test('interrupted speculative batches leave all unissued jobs for demand', async () => {
+	for (const cancel of [
+		t => { t.active = false; },
+		t => { t.host.__godotXRSession = {}; },
+		t => { t.host.document.hidden = true; },
+		t => t.host.dispatchEvent(new Event('pagehide')),
+		t => t.host.document.dispatchEvent(new Event('visibilitychange')),
+	]) {
+		const t = pacedCase();
+		t.step();
+		cancel(t);
+		t.step();
+		t.step();
+		await new Promise(resolve => setImmediate(resolve));
+		assert.deepEqual(t.calls, [0, 1, 2, 3, 4]);
+		assert.equal(t.stats.followInterrupted, true);
+		assert.equal(t.stats.followEnd, undefined);
+	}
+});
+
+test('stale completion cannot publish a successful follow-up', async () => {
+	const t = pacedCase();
+	for (let i = 0; i < 7; i++) t.step();
+	t.active = false;
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(t.stats.followCount, undefined);
+	assert.equal(t.stats.followInterrupted, true);
 });

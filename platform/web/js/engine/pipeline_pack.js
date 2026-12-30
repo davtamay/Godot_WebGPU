@@ -146,6 +146,49 @@ const WebGPUPipelinePack = (function () {
 		gpu.lost.then(notify, notify);
 	}
 
+	// Preserve demand order for the first burst. Submit each later speculative
+	// pipeline on a separate frame. An earlier real lookup keeps the native path.
+	function paceFollow(host, indices, current, issue, report, stats) {
+		const jobs = [];
+		let pos = 0;
+		let frame = 0;
+		let closed = false;
+		const live = () => !closed && !host.document.hidden && !host.__godotXRSession && current();
+		function close() {
+			if (closed) return;
+			closed = true;
+			if (frame) host.cancelAnimationFrame(frame);
+			host.document.removeEventListener('visibilitychange', cancel);
+			host.removeEventListener('pagehide', cancel);
+		}
+		function cancel() {
+			if (closed) return;
+			stats.followInterrupted = true;
+			close();
+		}
+		function next() {
+			frame = 0;
+			if (!live()) return cancel();
+			const stop = Math.min(indices.length, pos === 0 ? 4 : pos + 1);
+			while (pos < stop) jobs.push(issue(indices[pos++]));
+			report();
+			stats.followBatches = (stats.followBatches || 0) + 1;
+			if (pos < indices.length) {
+				frame = host.requestAnimationFrame(next);
+			} else {
+				Promise.all(jobs).then(results => {
+					if (!live()) return cancel();
+					stats.followEnd = performance.now();
+					stats.followCount = results.filter(Boolean).length;
+					close();
+				}, cancel);
+			}
+		}
+		host.document.addEventListener('visibilitychange', cancel);
+		host.addEventListener('pagehide', cancel);
+		next();
+	}
+
 	function coveredFrame(env, d, owner, plan) {
 		const now = () => performance.now(),
 			s = owner.stats,
@@ -2431,6 +2474,18 @@ const WebGPUPipelinePack = (function () {
 						window.__godotWebGPUWarmOwners?.get(device) !== proof || proof.stats !== window.__godotWebGPUPackStats) return;
 					delete proof.prefetchMore;
 					stats.followStart = performance.now();
+					const activePlan = window.__godotReadyPlan;
+					const verified = window.__firstFrameStats;
+					if (reserve.length > 4 && activePlan?.schedule?.scene_only === true && proof.scenePlan === activePlan &&
+							verified?.state === 'verified-visible' && verified.signature === activePlan.signature &&
+							verified.pixels === activePlan.pixels && window.__godotWebGPUStartup?.desktopQueue === true &&
+							new URLSearchParams(window.location.search).get('pace_follow') === '1') {
+						paceFollow(window, reserve, () => !deviceLost && !stats.failed && !stats.trim_failed &&
+							!proof.watch && window.__godotReadyPlan === activePlan && window.__firstFrameStats === verified &&
+							window.__godotWebGPUWarmOwners?.get(device) === proof && window.__godotWebGPUPackStats === stats,
+							i => prepare(pack.pipelines[i], i), report, stats);
+						return;
+					}
 					const promises = reserve.map(i => prepare(pack.pipelines[i], i));
 					report();
 					Promise.all(promises).then(p => {

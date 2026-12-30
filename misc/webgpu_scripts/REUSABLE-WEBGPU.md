@@ -86,6 +86,15 @@ Re-record demand with `record_scene_demand=1` added to the covered flags. During
 
 Where a covered first frame depends on batching, include `"workers": [4, 8]` in the input schedule for `prepare-webgpu-frame.py`. The values are the **measured** Godot and Emscripten pool sizes in that order. Record the exact request signature, draw count and pixels again for each pair. Worker partitioning can change the number of draws and the light variants requested by a frame. Keep all recorded descriptors, including variants not observed in one visit. When the runtime does not match, the loader rejects the covered shortcut. Old schedules without this field keep their previous behavior.
 
+## Desktop shader scheduling experiments
+
+These two query switches are independent and default off. Both require a matching covered desktop setup with a scene-only schedule. Keep the pose, image, demand and readiness checks enabled.
+
+* `scene_turn=1` gives pending browser pipeline callbacks one event-loop turn before a streamed scene attaches. A split engine, XR session, hidden page or failed preparation skips the turn. Compare first response and the initial pipeline drain. A turn can cost more than it saves.
+* `pace_follow=1` issues the first four deferred jobs together after verified reveal. Remaining jobs start one per animation frame in recorded order. Arrange the earliest real demand first. Visibility change, page exit, replacement and device loss retire speculation. An earlier request follows the ordinary renderer path. Compare the first moving and stationary intervals, actual job completion and first use. This dispatch happens after reveal and may have no effect on initial response.
+
+Run `node --test misc/webgpu_scripts/test-scene-turn.mjs misc/webgpu_scripts/test-covered-frames.mjs`. Disable each switch by omitting it. Keep the recorded pool settings paired with their profile.
+
 ## Large texture fallback on threaded Web
 
 For a desktop build compiled with WebGPU, opt in by adding `--parallel-etc-rows` to the user arguments after the engine's `--` delimiter. Keep other arguments intact. This is for large, block-aligned RGB and RG ETC images when hardware texture upload is unavailable. It has no benefit when the adapter consumes the compressed texture directly.

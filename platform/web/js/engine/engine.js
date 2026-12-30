@@ -658,7 +658,28 @@ const Engine = (function () {
 						preloader.whole = null;
 						// The engine loads the project once it is whole itself and
 						// the main scene's part of the pack is there.
-						Promise.all([streamed, rest]).then(function () {
+						Promise.all([streamed, rest]).then(async function () {
+							// Let queued pipeline callbacks run before the next synchronous
+							// scene load. Only the original, covered desktop owns this turn.
+							const runtime = me.rtenv;
+							const startup = window['__godotWebGPUStartup'];
+							const stats = window['__godotWebGPUPackStats'];
+							const plan = window['__godotReadyPlan'];
+							const device = runtime?.['preinitializedWebGPUDevice'];
+							const owner = window['__godotWebGPUWarmOwners']?.get(device);
+							if (streamed && !rest && runtime?.['streamedToFS'] && device && me.config.experimentalWebGPU &&
+									!me.config.requiresWebXR && !window['__godotXRSession'] && !document.hidden &&
+									startup?.desktopQueue === true && owner?.watch && owner.stats === stats &&
+									owner.scenePlan === plan && plan?.schedule?.scene_only === true && owner.expected === plan.expected &&
+									stats?.overlap_status === 'verified' && !stats.failed && !stats.trim_failed &&
+									window['__godotWebGPUPackPending'] > 0 && new URLSearchParams(window.location.search).get('scene_turn') === '1') {
+								WebGPUStartup['mark']('scene_turn_start');
+								await new Promise(resolve => setTimeout(resolve, 0));
+								if (me.rtenv !== runtime || window['__godotWebGPUStartup'] !== startup) {
+									throw new Error('Startup changed during scene preparation');
+								}
+								WebGPUStartup['mark']('scene_turn_end');
+							}
 							if (streamed) {
 								WebGPUStartup['mark']('main_pack_scene');
 							}
