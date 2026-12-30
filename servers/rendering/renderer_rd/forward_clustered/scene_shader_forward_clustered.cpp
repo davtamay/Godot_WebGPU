@@ -761,7 +761,7 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 		shader.set_late_base_variant(compact_variant_offset); // See update_parameters().
 #endif
 
-		if (RendererCompositorRD::get_singleton()->is_xr_enabled()) {
+		if (RendererCompositorRD::get_singleton()->uses_multiview_shaders()) {
 			shader.enable_group(SHADER_GROUP_MULTIVIEW + compact_group_offset);
 		}
 	}
@@ -1115,7 +1115,7 @@ void SceneShaderForwardClustered::enable_multiview_shader_group() {
 }
 
 void SceneShaderForwardClustered::enable_advanced_shader_group(bool p_needs_multiview) {
-	if (p_needs_multiview || RendererCompositorRD::get_singleton()->is_xr_enabled()) {
+	if (p_needs_multiview || RendererCompositorRD::get_singleton()->uses_multiview_shaders()) {
 		shader.enable_group(SHADER_GROUP_ADVANCED_MULTIVIEW + compact_group_offset);
 	}
 	shader.enable_group(SHADER_GROUP_ADVANCED + compact_group_offset);

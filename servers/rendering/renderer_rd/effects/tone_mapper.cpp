@@ -54,7 +54,7 @@ ToneMapper::ToneMapper(bool p_use_mobile_version) {
 
 		tonemap_mobile.shader.initialize(tonemap_modes);
 
-		if (!RendererCompositorRD::get_singleton()->is_xr_enabled()) {
+		if (!RendererCompositorRD::get_singleton()->uses_multiview_shaders()) {
 			tonemap_mobile.shader.set_variant_enabled(TONEMAP_MOBILE_MODE_NORMAL_MULTIVIEW, false);
 			tonemap_mobile.shader.set_variant_enabled(TONEMAP_MOBILE_MODE_1D_LUT_MULTIVIEW, false);
 			tonemap_mobile.shader.set_variant_enabled(TONEMAP_MOBILE_MODE_SUBPASS_MULTIVIEW, false);
@@ -102,7 +102,7 @@ ToneMapper::ToneMapper(bool p_use_mobile_version) {
 		tonemap.shader.initialize(tonemap_modes);
 #endif
 
-		if (!RendererCompositorRD::get_singleton()->is_xr_enabled()) {
+		if (!RendererCompositorRD::get_singleton()->uses_multiview_shaders()) {
 			tonemap.shader.set_variant_enabled(TONEMAP_MODE_NORMAL_MULTIVIEW, false);
 			tonemap.shader.set_variant_enabled(TONEMAP_MODE_BICUBIC_GLOW_FILTER_MULTIVIEW, false);
 			tonemap.shader.set_variant_enabled(TONEMAP_MODE_1D_LUT_MULTIVIEW, false);

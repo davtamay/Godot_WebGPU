@@ -51,8 +51,9 @@ VRS::VRS() {
 
 		vrs_shader.shader.initialize(vrs_modes);
 
-		if (!RendererCompositorRD::get_singleton()->is_xr_enabled()) {
+		if (!RendererCompositorRD::get_singleton()->uses_multiview_shaders()) {
 			vrs_shader.shader.set_variant_enabled(VRS_MULTIVIEW, false);
+			vrs_shader.shader.set_variant_enabled(VRS_RG_MULTIVIEW, false);
 		}
 
 		vrs_shader.shader_version = vrs_shader.shader.version_create();

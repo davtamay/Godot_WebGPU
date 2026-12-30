@@ -150,6 +150,17 @@ public:
 
 	virtual bool is_xr_enabled() const override { return RendererCompositor::is_xr_enabled(); }
 
+	// WebXR can render each eye in a separate single-view pass. In that
+	// case the WebGPU baker leaves the USE_MULTIVIEW slots empty. Keep
+	// ordinary XR shaders enabled without requesting those pipelines.
+	bool uses_multiview_shaders() const {
+#ifdef WEBGPU_ENABLED
+		return is_xr_enabled() && RD::get_singleton()->has_feature(RD::SUPPORTS_MULTIVIEW);
+#else
+		return is_xr_enabled();
+#endif
+	}
+
 	static Error is_viable() {
 		return OK;
 	}

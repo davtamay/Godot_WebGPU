@@ -746,7 +746,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		shader.set_late_base_variant(ShaderData::get_variant_index(SHADER_VERSION_COLOR_PASS, false)); // See update_parameters().
 #endif
 
-		if (RendererCompositorRD::get_singleton()->is_xr_enabled()) {
+		if (RendererCompositorRD::get_singleton()->uses_multiview_shaders()) {
 			enable_multiview_shader_group();
 		}
 	}
