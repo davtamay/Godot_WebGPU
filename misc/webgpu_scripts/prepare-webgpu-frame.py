@@ -59,7 +59,10 @@ def validate(pack, pck, proof, late, schedule):
             or len(deferred) > 128 or any(row.get("group") for row in body["pipelines"])
             or any(type(i) is not int or i < proof["requests"] or i >= count for i in deferred)):
         raise ValueError("Invalid schedule")
-    return dict(proof, schedule=dict(sync=sync, deferred=deferred))
+    focused = schedule.get("scene_only", False)
+    if type(focused) is not bool:
+        raise ValueError("scene_only must be a boolean")
+    return dict(proof, schedule=dict(sync=sync, deferred=deferred, scene_only=focused))
 
 
 def generate(pack, pck, proof, late, schedule):

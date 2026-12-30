@@ -402,6 +402,92 @@ for (const how of ['reverse', 'idle', 'owner', 'XR', 'epoch', 'hidden', 'pagehid
 		t.shutdown();
 	})
 }
+function destination(t, name) {
+	const group = { ...t.body, group: name, trim: [name] };
+	const bytes = Buffer.from(JSON.stringify(group));
+	const digest = sha(bytes);
+	t.manifest.groups[name] = { sha: digest, bytes: bytes.length };
+	t.env.__godotGateProfile.entries[digest] = { ms: 4100, margin: 950 };
+	const original = t.env.fetch;
+	t.env.fetch = async (url, options) => {
+		if (!url.pathname.includes(digest)) return original(url, options);
+		t.reads++;
+		return new Response(t.corrupt ? Buffer.alloc(bytes.length) : bytes);
+	};
+	t.hint = (distance, epoch = 1) => t.env.__godotWebGPUApproach(name, distance, true, epoch);
+}
+test('two consecutive prepared crossings leave only the demanded table visible', async () => {
+	const t = setup();
+	assert(await t.run('later'));
+	let active = 'B';
+	for (const [i, name] of ['gallery', 'atrium'].entries()) {
+		destination(t, name);
+		sample(t, [4, 3.8, 3.6], i + 2);
+		await until(() => t.stats.complete === i + 2);
+		assert.equal(t.lookup(t.desc).pipeline.d.vertex.module.code, active);
+		assert(await t.run(name));
+		assert.equal(t.lookup(t.desc).pipeline.d.vertex.module.code, name);
+		active = name;
+	}
+	assert.equal(t.stats.hints, 2);
+	assert.equal(t.stats.joins, 2);
+	assert.equal(t.stats.issued, 3);
+	assert.equal(t.reads, 3);
+	t.shutdown();
+	assert(!t.lookup(t.desc));
+});
+test('one round trip reuses the previous group and evicts the older branch', async () => {
+	const t = setup();
+	assert(await t.run('later'));
+	destination(t, 'gallery');
+	assert(await t.run('gallery'));
+	assert(await t.run('later'));
+	assert.equal(t.reads, 2);
+	assert.equal(t.stats.returns, 1);
+	assert.equal(t.lookup(t.desc).pipeline.d.vertex.module.code, 'B');
+	destination(t, 'atrium');
+	assert(await t.run('atrium'));
+	assert(await t.run('gallery'));
+	assert.equal(t.reads, 4);
+	assert.equal(t.stats.returns, 1);
+	t.shutdown();
+});
+test('only a previously demanded exact stage may fill a gap on the way back', async () => {
+	const t = setup();
+	assert(await t.run('later'));
+	const other = { ...t.desc, multisample: { mask: 5 } };
+	t.body.rows[0].d = { ...t.body.rows[0].d, multisample: { mask: 5 } };
+	destination(t, 'gallery');
+	sample(t, [4, 3.8, 3.6], 2);
+	await until(() => t.stats.complete === 2);
+	assert(!t.lookup(other));
+	assert(await t.run('gallery'));
+	assert(await t.run('later'));
+	assert(t.lookup(other));
+	assert.equal(t.stats.returnHits, 1);
+	t.manifest.groups.gallery.sha = '9'.repeat(64);
+	assert(!t.lookup(other));
+	assert(t.lookup(t.desc));
+	t.shutdown();
+});
+test('failed hint and reversal keep the current table without a second fetch', async () => {
+	const t = setup();
+	assert(await t.run('later'));
+	destination(t, 'gallery');
+	t.corrupt = true;
+	sample(t, [4, 3.8, 3.6], 2);
+	await until(() => t.stats.fail === 1);
+	assert.equal(t.lookup(t.desc).pipeline.d.vertex.module.code, 'B');
+	t.corrupt = false;
+	sample(t, [4, 3.8, 3.6], 3);
+	await until(() => t.stats.complete === 2);
+	sample(t, [4.2], 3);
+	assert(await t.run('later'));
+	assert.equal(t.lookup(t.desc).pipeline.d.vertex.module.code, 'B');
+	assert.equal(t.stats.canceled, 1);
+	assert.equal(t.reads, 3);
+	t.shutdown();
+});
 test('foreground survives turn and avoids duplicate work', async () => {
 	const t = setup(true, 18),
 		block = Promise.withResolvers();

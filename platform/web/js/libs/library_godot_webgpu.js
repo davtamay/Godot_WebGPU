@@ -927,6 +927,22 @@ const GodotWebGPU = {
 		const owners = window['__godotWebGPUWarmOwners'];
 		const device = Module['preinitializedWebGPUDevice'];
 		const proof = owners && device && owners.get(device);
+		// A measured scene-only profile narrows speculative work. Native
+		// first-bind demand, fallback materials and validation stay enabled.
+		const plan = window['__godotReadyPlan'];
+		if (proof && proof['scenePlan'] === plan && plan?.schedule?.scene_only === true &&
+				!window['__godotXRSession'] && !document.hidden && proof.stats === window['__godotWebGPUPackStats'] &&
+				!proof.stats.failed && !proof.stats.trim_failed && proof.expected === plan.expected &&
+				proof.stats.overlap_status === 'verified' && window['__godotWebGPUStartup']?.desktopQueue === true) {
+			const frame = window['__firstFrameStats'];
+			const covered = proof.watch && window['__godotPrimeFrames']?.warmBudget?.();
+			const shown = !proof.watch && frame?.state === 'verified-visible' &&
+					frame.signature === plan.signature && frame.pixels === plan.pixels;
+			if (covered || shown) {
+				proof.stats.sceneFocus = (proof.stats.sceneFocus || 0) + 1;
+				return 1;
+			}
+		}
 		if (!proof || !proof['expected'] || proof['requested'] !== proof['expected'] || window['__godotWebGPUPackPending'] !== 0) {
 			return 0;
 		}

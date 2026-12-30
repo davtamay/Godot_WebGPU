@@ -150,6 +150,10 @@ const WebGPUPipelinePack = (function () {
 		const now = () => performance.now(),
 			s = owner.stats,
 			startup = env.__godotWebGPUStartup;
+		// This recording is diagnostic only. The live session must still
+		// prove its original frozen demand, pixels, camera and device.
+		const sampleFocus = plan.schedule?.scene_only === true &&
+			new URLSearchParams(env.location?.search).get('record_scene_demand') === '1';
 		const info = env.__firstFrameStats = {
 			state: 'collecting',
 			requests: 0,
@@ -397,6 +401,13 @@ const WebGPUPipelinePack = (function () {
 					return false
 				}
 				frames++;
+				if (sampleFocus && frames >= 20 && !locked && !info.sceneSample && keys.length &&
+						owner.scenePlan === plan && same() && idle() && scene?.current() && scene.sample() === plan.sample) {
+					const sample = info.sceneSample = { lookups: keys.length, requests: owner.requested };
+					hash(new TextEncoder().encode(JSON.stringify(keys.slice().sort()))).then(signature => {
+						sample.signature = signature;
+					}, () => { sample.error = true; });
+				}
 				if (!guard()) {
 					sign = 0;
 					if (locked) abort('pending after evidence');
@@ -1009,8 +1020,8 @@ const WebGPUPipelinePack = (function () {
 			(!d.fragment || shaders.has(d.fragment.module)) &&
 			Object.keys(d).every(k => ['vertex', 'fragment', 'layout', 'primitive', 'multisample', 'depthStencil', 'label'].includes(k));
 	}
-	// Optional versioned companion to an existing verified pack. One resident
-	// group. No speculation until the application's explicit group request.
+	// Keep the current exact match table usable while preparing at most one
+	// verified destination. Only an explicit request publishes the next table.
 	// Samples are observed distances in metres, using a monotonic wall clock.
 	// Neither simulation tick rate nor future waypoints enter this estimator.
 	function gatePredictor(calibration, manifest, start, revoke, now) {
@@ -1149,7 +1160,7 @@ const WebGPUPipelinePack = (function () {
 			canceled: 0,
 			fail: 0
 		};
-		let batch = null;
+		let batch = null, resident = null;
 		const base = manifest.base;
 		const previousHint = env.__godotWebGPUApproach;
 		if (bounded) Object.assign(metrics, {
@@ -1165,7 +1176,7 @@ const WebGPUPipelinePack = (function () {
 		});
 		const live = () => alive() && !env.__godotXRSession && env.__godotRenderGroups === manifest &&
 			env.__godotWebGPUPackStats === owner.stats && env.__godotWebGPUPrepareGroup === load && !owner.watch;
-		const valid = b => b === batch && !b.abort.signal.aborted && live() && (!bounded ||
+		const valid = b => (b === batch || b === resident) && !b.abort.signal.aborted && live() && (!bounded ||
 			(base === manifest.base && b.sha === manifest.groups?.[b.name]?.sha && b.bytes === manifest.groups?.[b.name]?.bytes));
 		const retire = b => {
 			if (!bounded || !b.hint || b.retired) return;
@@ -1185,8 +1196,15 @@ const WebGPUPipelinePack = (function () {
 				b.hit = null
 			}
 		};
+		const dropResident = () => {
+			if (!resident) return;
+			resident.hit = null;
+			resident.abort.abort();
+			resident = null;
+		};
 		const shutdown = () => {
 			cancel();
+			dropResident();
 			env.removeEventListener('pagehide', shutdown);
 			if (bounded && env.__godotWebGPUApproach === observe) {
 				if (previousHint) env.__godotWebGPUApproach = previousHint;
@@ -1267,6 +1285,8 @@ const WebGPUPipelinePack = (function () {
 				b.hit = await build(g, metrics, () => valid(b), b);
 				if (!valid(b) || !b.hit) throw Error('invalid');
 				b.ready = true;
+				// Keep the last demanded table for a return until the next hint
+				// needs its slot. A speculative table is never used for lookup.
 				metrics.finished = performance.now();
 				return true;
 			} catch (e) {
@@ -1284,6 +1304,21 @@ const WebGPUPipelinePack = (function () {
 		function load(name, signal, hint = false) {
 			if (!live() || typeof name !== 'string' || !name || name.length > 96 || signal?.aborted) return Promise.resolve(false);
 			if (batch && !valid(batch)) cancel();
+			if (resident && !valid(resident)) dropResident();
+			if (resident?.name === name) {
+				if (!hint) {
+					if (batch?.ready && !batch.hint) {
+						[batch, resident] = [resident, batch];
+					} else {
+						cancel();
+						batch = resident;
+						resident = null;
+					}
+					metrics.returns = (metrics.returns || 0) + 1;
+					return batch.promise;
+				}
+				return Promise.resolve(false);
+			}
 			if (batch?.name === name) {
 				if (!hint) {
 					if (batch.hint) metrics.joins++;
@@ -1292,11 +1327,18 @@ const WebGPUPipelinePack = (function () {
 				}
 				return batch.promise;
 			}
-			if (hint && batch && !batch.hint) return Promise.resolve(false);
+			if (hint && batch && !batch.hint && (!bounded || !batch.ready)) return Promise.resolve(false);
 			const item = Object.hasOwn(manifest.groups, name) && manifest.groups[name];
 			if (!item) {
 				if (batch && (!batch.ready || batch.hint)) cancel();
 				return previous ? previous(name) : Promise.resolve(false);
+			}
+			if (bounded && batch?.ready && !batch.hint) {
+				// An approach can change while the player is still drawing the current
+				// room. Do not evict its lookup table on a turn or a failed download.
+				dropResident();
+				resident = batch;
+				batch = null;
 			}
 			cancel();
 			const b = batch = {
@@ -1334,7 +1376,8 @@ const WebGPUPipelinePack = (function () {
 			if (batch?.hint) cancel()
 		};
 		const observe = gatePredictor(env.__godotGateProfile, manifest, (name, eta) => {
-			if (!live() || env.document?.hidden || batch && !batch.hint) return false;
+			if (!live() || env.document?.hidden || resident?.name === name ||
+					(batch && !batch.hint && (!batch.ready || batch.name === name))) return false;
 			metrics.hints++;
 			metrics.etaMs = eta;
 			load(name, undefined, true);
@@ -1355,10 +1398,18 @@ const WebGPUPipelinePack = (function () {
 			shutdown,
 			lookup(d) {
 				if (batch?.hint && !valid(batch)) cancel();
-				if (!batch?.ready || batch.hint || !valid(batch)) return;
+				if (resident && !valid(resident)) dropResident();
+				const current = batch?.ready && !batch.hint ? batch : resident;
+				if (!current || !valid(current)) return;
 				let entry;
 				try {
-					entry = batch.hit(d)
+					entry = current.hit(d);
+					// A round-trip capture may first encounter a shader while
+					// returning. Only consult an already demanded, valid table.
+					if (!entry && resident && resident !== current && valid(resident)) {
+						entry = resident.hit(d);
+						if (entry) metrics.returnHits = (metrics.returnHits || 0) + 1;
+					}
 				} catch {}
 				if (entry) metrics.hits++;
 				else metrics.miss++;
@@ -2247,6 +2298,9 @@ const WebGPUPipelinePack = (function () {
 			const schedule = late && proof?.watch && sameCanvas && trim && groupReplay &&
 				initialSchedule(planForBoot, latePlan, pack.pipelines);
 			const sentSync = !!schedule;
+			if (schedule?.scene_only === true && !window.__godotXRSession && !document.hidden) {
+				proof['scenePlan'] = planForBoot;
+			}
 			if (sentSync) {
 				stats.initialCount = schedule.sync;
 				for (let i = 0; i < schedule.sync; i++) prepare(pack.pipelines[i], i);

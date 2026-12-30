@@ -44,6 +44,14 @@ python -B misc/webgpu_scripts/prepare-webgpu-groups.py groups observed.pack out/
 3. Supply measured per-group timings in milliseconds for prediction. For example `{"courtyard":{"ms":430,"margin":260}}` illustrates the format. Omit --timings for demand only. Serve webgpu-groups.js and the generated group JSON files from the same directory as the page.
 4. Test with `?pack_groups=1&pack_focus=1&gate_prepare=1&group_exact=1&pack_adopt=1`. Set a gate's pipeline_group to the name used in the recording. The host samples approaches and signals activation. For a custom host use `Engine.updateWebGPUApproach(name, distanceMetres, verified, epoch)` while approaching, withdrawing with an empty name when leaving. Keep the epoch stable within an approach. Only pass true after verifying destination content. Prediction needs repeated samples. Join with `await Engine.prepareWebGPUGroup(name, signal)` on demand. Continue normal rendering if preparation fails or the device changes. A successful fetch alone does not demonstrate pipeline reuse. Check actual render requests on device.
 
+### Multiple interiors and returns
+
+A completed group no longer blocks all later hints. The bounded loader keeps up to two exact match tables on a device. One belongs to the current room. The other belongs to its predecessor or the next predicted destination. A third destination replaces the older table. A wrong turn or a failed fetch leaves the active room usable. An unrequested prediction cannot supply a pipeline. Explicit demand joins the pending group. On a return, an exact match in the preceding demanded table may cover a shader first seen on exit.
+
+Train the complete round trip. Keep the branch group selected through the return view until new exit materials have been recorded, then reset the recording label. Include a previously exported, distinct group with `--include out-old/group-<sha>.json`. It must have the same pack digest and header. Recheck per-group timings after staging. Measure both time spent preparing and time at the door. Interactive walks must supply real movement samples. A direct jump without lead time uses normal demand.
+
+The optional groups argument `--fragment-tools <directory>` specializes missing fragment stages through tint-trim and spirv-opt. It leaves vertex stages untouched and retains the original modules, layouts and constants. The tools run on the build machine, with unsupported forms and failed conversions keeping the full shader. Arithmetic can change by small amounts. Check representative images and budget up to two groups of 16 MiB of serialized data plus the expanded objects and GPU allocations. The six-job limit is shared across cancellations.
+
 ## Advanced covered startup
 
 This optional path requires a frozen scene behind an application-controlled opaque cover. It is for builds with their own instrumented recording. Skip this section for an ordinary project. Do not reuse another game's plan, camera sample, GPU profile or frame digest.
@@ -63,6 +71,12 @@ gate?.attach({device, generation, current: isCurrentFrozenScene, sample: cameraS
 ```
 
 The current callback checks cover, simulation, device and generation. The sample callback returns the exact recorded camera sample. Respect gate?.veto() before revealing, retry on the next frame while vetoed and call gate?.visible() after reveal. Restore ordinary application startup on invalidation. The optional parallel_images and first_order paths have separate image-order evidence requirements.
+
+### Scene-focused warmup
+
+For recorded desktop loads only, set `"scene_only": true` in schedule.json to limit native speculative effect creation. The normal first-bind path, surface fallbacks and verified frame checks still run. Ordinary, XR, hidden and invalidated sessions retain their original policy. Leave the option off when effects appear immediately after launch unless you have verified first use.
+
+Re-record demand with `record_scene_demand=1` added to the covered flags. During training an existing profile can fall back to ordinary startup while measuring the new queue. Inspect `window.__firstFrameStats.sceneSample` after a stable covered sample. Check requests, lookups and signature on repeated recordings and update those three proof fields offline. Keep the original image hash and camera checks. A diagnostic sample never approves its own frame. Rebuild the profile, remove the recording flag and require verified-visible on fresh visits. Recheck the first use of later effects and scenes. Turning the option off also requires the corresponding unfocused demand profile.
 
 ## Acceptance
 

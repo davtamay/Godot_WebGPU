@@ -5,6 +5,9 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import re
+import subprocess
+import tempfile
 
 
 def encode(value):
@@ -61,7 +64,54 @@ def startup(recording, target):
     return len(main["pipelines"])
 
 
-def build(recording, pack, output, profile=None):
+def trim_fragments(group, tools):
+    """Specialize only the missing fragment variants. Retain full source for exact lookup and fallback."""
+    tint, opt = (next((p for p in (tools / name, tools / (name + ".exe")) if p.is_file()), None)
+                 for name in ("tint-trim", "spirv-opt"))
+    if not tint or not opt:
+        raise FileNotFoundError("Expected tint-trim and spirv-opt in the tools directory")
+    memo = {}
+    for row in group["rows"]:
+        state = row["d"].get("fragment")
+        if not state or "fragment" in row["stages"]:
+            continue
+        code = ref(group["modules"], state["module"])
+        entry = state.get("entryPoint", "")
+        values = state.get("constants", {})
+        if (not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", entry) or not isinstance(values, dict)
+                or len(values) > 64 or len(code) > 524288
+                or not all(re.fullmatch(r"[0-9]{1,5}", k) and type(v) is int and 0 <= v < 2**32
+                           for k, v in values.items())):
+            continue
+        overrides = ",".join(f"{k}={v}" for k, v in values.items())
+        key = (code, entry, overrides)
+        if key not in memo:
+            memo[key] = None
+            with tempfile.TemporaryDirectory(prefix="godot-group-") as folder:
+                wd = Path(folder)
+                (wd / "source.wgsl").write_bytes(code.encode())
+                options = ["--overrides", overrides] if overrides else []
+                commands = (
+                    [tint.resolve(), "--format", "spirv", "--disable-robustness=true", "--entry-point", entry,
+                     *options, "-o", "full.spv", "source.wgsl"],
+                    [opt.resolve(), "--target-env=vulkan1.1", "--preserve-interface", "-O", "full.spv", "-o", "small.spv"],
+                    [tint.resolve(), "--format", "wgsl", "--allow-non-uniform-derivatives", "-o", "small.wgsl", "small.spv"],
+                )
+                try:
+                    for cmd in commands:
+                        subprocess.run(cmd, cwd=wd, check=True, timeout=30, capture_output=True,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                    shader = (wd / "small.wgsl").read_text(encoding="utf-8")
+                except (OSError, subprocess.SubprocessError):
+                    continue
+                match = re.search(r"@fragment\s+fn\s+(\w+)", shader)
+                if match and len(shader) < len(code) and len(group["trim"]) < 256:
+                    memo[key] = dict(m=add(group["trim"], shader), entryPoint=match[1])
+        if memo[key] is not None:
+            row["stages"]["fragment"] = memo[key]
+
+
+def build(recording, pack, output, profile=None, tools=None, existing=()):
     header, data = read_pack(recording)
     exported, body = read_pack(pack)
     if exported != header or any(row.get("group") for row in body["pipelines"]):
@@ -83,12 +133,23 @@ def build(recording, pack, output, profile=None):
                 module = ref(data["modules"], d[stage]["module"]["m"])
                 d[stage]["module"] = add(g["modules"], module)
         add(g["rows"], dict(d=d, stages={}))
+    for path in existing:
+        raw = path.read_bytes()
+        group = json.loads(raw)
+        name = group["group"]
+        if (path.name != "group-" + digest(raw) + ".json" or group["base"] != base or group["header"] != header
+                or group["v"] != 1 or not isinstance(name, str) or not 0 < len(name) <= 96 or name == "__proto__"
+                or name in groups or not 0 < len(group["rows"]) <= 128 or len(group["trim"]) > 256):
+            raise ValueError("Invalid, incompatible or duplicate group: " + str(path))
+        groups[name] = group
     if not groups:
         raise ValueError("No named render pipelines with explicit layouts in this recording")
     manifest = dict(v=1, base=base, groups={})
     calibration = dict(base=base, entries={})
     files = {}
     for name, group in groups.items():
+        if tools:
+            trim_fragments(group, tools)
         raw = encode(group)
         if len(raw) > 16 * 1024 * 1024 or len(group["rows"]) > 128 or len(group["modules"]) > 256 or len(group["layouts"]) > 128:
             raise ValueError("Split this group before exporting: " + name)
@@ -130,9 +191,11 @@ if __name__ == "__main__":
     groups.add_argument("pack", type=Path)
     groups.add_argument("output", type=Path)
     groups.add_argument("--timings", type=Path, help="Measured milliseconds and margin per group")
+    groups.add_argument("--fragment-tools", type=Path, help="Optional Tint / SPIRV-Tools folder. Recheck image fidelity.")
+    groups.add_argument("--include", action="append", type=Path, default=[], help="Add a distinct same-pack group JSON")
     args = parser.parse_args()
     if args.command == "startup":
         print(startup(args.recording, args.target), "initial pipelines")
     else:
         timings = json.loads(args.timings.read_bytes()) if args.timings else None
-        print(json.dumps(build(args.recording, args.pack, args.output, timings), indent=2))
+        print(json.dumps(build(args.recording, args.pack, args.output, timings, args.fragment_tools, args.include), indent=2))
