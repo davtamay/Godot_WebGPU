@@ -1,0 +1,5 @@
+config_version=5
+[application]
+config/name="Mobile lighting regression controls"
+[rendering]
+renderer/rendering_method="mobile"

@@ -621,10 +621,28 @@ onmessage = async function (event) {
 	const verified = !extension && Array.isArray(parts) && parts.length > 1 && parts.length <= 256 &&
 			parts.length === Math.ceil(bytes.length / partSize) && parts.every(h => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h)) &&
 			typeof crypto !== 'undefined' && crypto.subtle && !/[?#]/.test(file);
+	// Optional immutable alternate for the last two chunks. Authorize only
+	// against this export's exact ordinary pair, length and scene boundary.
+	// Unmodified exports and stale plans use the original layout.
+	const plan = event.data.sceneTail;
+	const split = verified && plan && plan.v === 1 && plan.bytes === bytes.length &&
+			plan.scene === scene && Number.isSafeInteger(scene) && scene > start &&
+			scene > (parts.length - 2) * partSize && scene < (parts.length - 1) * partSize &&
+			bytes.length - scene <= partSize && Array.isArray(plan.source) && plan.source.length === 2 &&
+			plan.source.every((h,i) => h === parts[parts.length - 2 + i]) &&
+			Array.isArray(plan.hashes) && plan.hashes.length === 2 &&
+			plan.hashes.every(h => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h));
+	const hashes = split ? parts.slice(0, -2).concat(plan.hashes) : parts;
+	const partBytes = function (i) {
+		if (i >= hashes.length) return 0;
+		if (split && i === hashes.length - 2) return scene - i * partSize;
+		if (split && i === hashes.length - 1) return bytes.length - scene;
+		return Math.min(partSize, bytes.length - i * partSize);
+	};
 	const checkPart = async function (data, i) {
 		const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
-		if (data.length !== Math.min(partSize, bytes.length - i * partSize) ||
-				Array.from(digest, x => x.toString(16).padStart(2, '0')).join('') !== parts[i]) {
+		if (data.length !== partBytes(i) ||
+				Array.from(digest, x => x.toString(16).padStart(2, '0')).join('') !== hashes[i]) {
 			throw new Error('Wrong pack part');
 		}
 	};
@@ -653,12 +671,12 @@ onmessage = async function (event) {
 			readers.add(controller);
 			const timer = setTimeout(() => controller.abort(), stall);
 			try {
-				const resp = await fetch(file + '.' + parts[i] + '.pck', { signal: controller.signal });
+				const resp = await fetch(file + '.' + hashes[i] + '.pck', { signal: controller.signal });
 				if (resp.status !== 200 || !resp.body) {
 					throw new Error('Missing part');
 				}
 				const reader = resp.body.getReader();
-				const data = new Uint8Array(Math.min(partSize, bytes.length - i * partSize));
+				const data = new Uint8Array(partBytes(i));
 				let pos = 0;
 				for (;;) {
 					const item = await reader.read();
@@ -688,6 +706,9 @@ onmessage = async function (event) {
 		for (let next = 0; next < parts.length; next++) {
 			while (pending.size < slots && next + pending.size < parts.length) {
 				const index = next + pending.size;
+				// The worker can start the tail as soon as the verified first
+				// scene is published, without a main-thread round trip.
+				if (split && index === parts.length - 1 && at < scene) break;
 				pending.set(index, readPart(index));
 			}
 			const data = await pending.get(next);
@@ -768,7 +789,8 @@ onmessage = async function (event) {
 				})).pipeThrough(new DecompressionStream('gzip'));
 			}
 			const reader = body.getReader();
-			let scratch = verified ? new Uint8Array(Math.min(partSize, bytes.length - at)) : null;
+			let partIndex = Math.ceil(at / partSize);
+			let scratch = verified ? new Uint8Array(partBytes(partIndex)) : null;
 			let pos = 0;
 			for (;;) {
 				const { done, value } = await reader.read();
@@ -795,9 +817,9 @@ onmessage = async function (event) {
 					pos += count;
 					off += count;
 					if (pos === scratch.length) {
-						await checkPart(scratch, at / partSize);
+						await checkPart(scratch, partIndex++);
 						publish(scratch);
-						scratch = new Uint8Array(Math.min(partSize, bytes.length - at));
+						scratch = new Uint8Array(partBytes(partIndex));
 						pos = 0;
 					}
 				}
@@ -972,6 +994,7 @@ onmessage = async function (event) {
 				'state': state,
 				'start': start,
 				'scene': sceneSize,
+				'sceneTail': window['__godotSceneTail'],
 				'parts': parts,
 				'slots': slots,
 				'stall': STALL_MS,

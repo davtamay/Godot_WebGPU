@@ -4,25 +4,26 @@ import json
 import struct
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from package import FORMATS, MAGIC, descriptor, level_size, package, parse, require
+from package import FORMATS, MAGIC, block_bytes, descriptor, level_size, package, parse, require
 
 def wrap(source, srgb=False):
     require(len(source)>=52 and source[:8]==b'GST2\x01\x00\x00\x00','Not GST2 v1')
     kind,w,h,last,fmt=struct.unpack_from('<IHHII',source,36)
-    formats={5:37,19:137,22:145,31:151,35:157}
+    formats={5:37,19:137,22:145,28:155,30:147,31:151,35:157}
     require(kind==0 and fmt in formats and w>0 and h>0 and last==max(w,h).bit_length()-1,'Need a complete raw mip chain')
+    require(not (fmt==28 and srgb),"EAC RG11 has no sRGB representation")
     raw=fmt==5
     vk=formats[fmt]+((6 if raw else 1) if srgb else 0)
     _,model,transfer=FORMATS[vk]
     count=last+1
-    dfd=descriptor(model,transfer)
+    dfd=descriptor(model,transfer,vk)
     off=80+24*count
     header=MAGIC+struct.pack('<13I2Q',vk,1,w,h,0,0,1,count,0,off,len(dfd),0,0,0,0)
     index=bytearray(count*24)
-    body=bytearray(dfd+bytes(-(off+len(dfd))%(4 if raw else 16)))
+    body=bytearray(dfd+bytes(-(off+len(dfd))%block_bytes(vk)))
     end=len(source)
     for mip in reversed(range(count)):
-        size=level_size(w,h,mip,raw)
+        size=level_size(w,h,mip,raw,block_bytes(vk))
         require(end>=52+size,'Truncated level')
         struct.pack_into('<3Q',index,mip*24,off+len(body),size,size)
         body.extend(source[end-size:end])

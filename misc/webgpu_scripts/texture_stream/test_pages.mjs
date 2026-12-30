@@ -15,7 +15,7 @@ assert(width>=512 && Number.isInteger(Math.log2(width)));
 const levels = [];
 let offset=52;
 for(let w=width;w>0;w>>=1) {
-    const size = Math.max(w,4)**2;
+    const size = Math.max(w,4)**2 * (src.readUInt32LE(48) === 30 ? 0.5 : 1);
     levels.push(src.subarray(offset,offset+size));
     offset+=size;
 }

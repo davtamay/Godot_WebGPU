@@ -15,11 +15,13 @@ FORMATS = {
         (37, 6, "rgba8unorm", 1),
         (137, 1, "bc3-rgba-unorm", 130),
         (145, 1, "bc7-rgba-unorm", 134),
+        (147, 1, "etc2-rgb8unorm", 161),
         (151, 1, "etc2-rgba8unorm", 161),
         (157, 1, "astc-4x4-unorm", 162),
     )
     for delta in (0, delta_srgb)
 }
+FORMATS[155] = ("eac-rg11unorm", 161, 1)  # No sRGB EAC format.
 
 
 def require(ok, reason):
@@ -27,21 +29,29 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def level_size(width, height, mip, raw):
+def block_bytes(vk):
+    return 4 if FORMATS[vk][1] == 1 else 8 if vk in (147, 148) else 16
+
+
+def level_size(width, height, mip, raw, stride=16):
     w, h = max(1, width >> mip), max(1, height >> mip)
-    return w * h * 4 if raw else ((w + 3) // 4) * ((h + 3) // 4) * 16
+    return w * h * 4 if raw else ((w + 3) // 4) * ((h + 3) // 4) * stride
 
 
-def descriptor(model, transfer):
+def descriptor(model, transfer, vk=None):
     """Single-plane straight alpha and BT.709, matching libktx vk2dfd."""
     alpha = 31 if transfer == 2 else 15
     if model == 1:
         bits, channels = 8, [0, 1, 2, alpha]
+    elif vk in (147, 148):
+        bits, channels = 64, [2]  # ETC2 color
+    elif vk == 155:
+        bits, channels = 64, [0, 1]  # EAC red, green
     elif model in (130, 161):
         bits, channels = 64, [alpha, 2 if model == 161 else 0]
     else:
         bits, channels = 128, [0]
-    block, stride = (0, 4) if model == 1 else (3, 16)
+    block, stride = (0, 4) if model == 1 else (3, block_bytes(vk) if vk is not None else 16)
     size = 28 + 16 * len(channels)
     result = struct.pack("<IIHH9B7x", size, 0, 2, size - 4, model, 1, transfer, 0, block, block, 0, 0, stride)
     for i, channel in enumerate(channels):
@@ -57,13 +67,13 @@ def parse(data):
     name, model, transfer = FORMATS[vk]
     raw = model == 1
     block = 1 if raw else 4
-    stride = 4 if raw else 16
+    stride = block_bytes(vk)
     require(0 < min(w, h) and max(w, h) <= 8192 and w % block == h % block == 0, "unsupported dimensions")
     require(levels == max(w, h).bit_length() and levels >= 2, "complete mip chain required")
     require(off == 80 + levels * 24 and length >= 44 and off + length <= len(data), "invalid DFD placement")
     # One straight-alpha basic descriptor, BT.709 primaries. No alternate
     # color spaces, premultiplication, swizzle or flipped orientation.
-    require(data[off:off + length] == descriptor(model, transfer), "unsupported DFD")
+    require(data[off:off + length] == descriptor(model, transfer, vk), "unsupported DFD")
     cursor = off + length
     if kv_size:
         require(kv == cursor and kv_size <= 65536 and kv + kv_size <= len(data), "invalid KVD")
@@ -83,7 +93,7 @@ def parse(data):
     mips = [None] * levels
     for mip in reversed(range(levels)):
         pos, count, decoded = struct.unpack_from("<3Q", data, 80 + mip * 24)
-        require(pos == cursor and count == decoded == level_size(w, h, mip, raw) and pos + count <= len(data),
+        require(pos == cursor and count == decoded == level_size(w, h, mip, raw, stride) and pos + count <= len(data),
                 f"invalid level {mip}")
         cursor += count
         mips[mip] = data[pos:cursor]
@@ -92,7 +102,7 @@ def parse(data):
 
 
 def package(paths, out):
-    require(1 <= len(paths) <= 5, "expected one to five variants")
+    require(1 <= len(paths) <= 7, "expected one to seven variants")
     out.mkdir(parents=True, exist_ok=True)
 
     def emit(data, suffix):

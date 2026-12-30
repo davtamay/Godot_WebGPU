@@ -5,6 +5,7 @@ const WebGPUTextureStream = (function () {
 	const maxFile = 32 * 1024 * 1024;
 	const formats = new Map([
 		['rgba8unorm', ''], ['bc3-rgba-unorm', 'bc'], ['bc7-rgba-unorm', 'bc'],
+		['etc2-rgb8unorm', 'etc2'], ['eac-rg11unorm', 'etc2'],
 		['etc2-rgba8unorm', 'etc2'], ['astc-4x4-unorm', 'astc'],
 	]);
 	const digest = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
@@ -30,7 +31,9 @@ const WebGPUTextureStream = (function () {
 			seen.add(format);
 			const family = formats.get(format.replace(/-srgb$/, ''));
 			check(family !== undefined && Array.isArray(groups) && groups.length === tail + 1 && groups.every(digest));
-			const block = family ? 4 : 1, stride = family ? 16 : 4;
+			check(format !== 'eac-rg11unorm-srgb');
+			const block = family ? 4 : 1;
+			const stride = !family ? 4 : format.startsWith('etc2-rgb8') ? 8 : 16;
 			check(w % block === 0 && h % block === 0);
 			const levels = [];
 			let total = 0;
@@ -204,6 +207,24 @@ const WebGPUTextureStream = (function () {
 		// ImageTexture uploads through Godot. Do not allocate an additional
 		// browser texture. Each delivery is a complete native Image mip chain.
 		let previousBytes = 0;
+		const keepTail = forMaterial && options['residentTail'] === true;
+		// Demote by one whole mip. Keep the Godot texture alive while the
+		// consumer rebinds. No new fetch, decoder or GPU readback is needed.
+		function evictMaterial() {
+			live();
+			if (!keepTail || busy || previousBytes || base >= info.tail) return false;
+			const next = base + 1, size = imageBytes(next);
+			if (allocation + size > memory || owner.bytes + size > maxFile * 2) return false;
+			const data = base ? view['data'].slice(-size) : retained;
+			check(data?.length === size);
+			previousBytes = allocation;
+			allocation += size;
+			owner.bytes += size;
+			retained = null;
+			view = { 'width': info.w >> next, 'height': info.h >> next, 'data': data };
+			base = next;
+			return true;
+		}
 		function acceptMaterial() {
 			live();
 			owner.bytes -= previousBytes;
@@ -233,6 +254,12 @@ const WebGPUTextureStream = (function () {
 				offset += length;
 			}
 			check(end === 0 && offset === bytes.length);
+			// Retain only the first coarser chain when the largest level
+			// would otherwise release all CPU bytes. Never retain a subarray
+			// backed by the full image after handoff.
+			if (keepTail && first === 0 && info.tail > 0) {
+				retained = base === 1 ? view['data'] : data.slice(-imageBytes(1));
+			}
 			previousBytes = allocation;
 			owner.bytes += size;
 			allocation += size;
@@ -386,7 +413,7 @@ const WebGPUTextureStream = (function () {
 			try {
 				if (paged) return base > target ? await resize(target) : view;
 				while (base > target) {
-					if (retained) roomFor(info.total);
+					if (!forMaterial && retained) roomFor(info.total);
 					const first = base === info.levels.length ? info.tail : base - 1;
 					const length = info.levels.slice(first, base).reduce((n, level) => n + level.length, 0);
 					if (forMaterial) {
@@ -452,6 +479,7 @@ const WebGPUTextureStream = (function () {
 				'destroy': destroy,
 				'releasePreview': releasePreview,
 				'acceptMaterial': forMaterial ? acceptMaterial : undefined,
+				'evictMaterial': keepTail ? evictMaterial : undefined,
 				'stats': () => ({ 'receivedBytes': transfer, 'textureBytes': allocation,
 					'retainedBytes': retained?.byteLength || 0, 'fullFallback': complete,
 					...(paged ? { 'peakBytes': peak, 'pageWrites': pages, 'uploadedBytes': uploaded, 'copiedBytes': migrated, 'maxSliceBytes': largest } : {}) }),
@@ -476,6 +504,7 @@ const WebGPUTextureStream = (function () {
 				if (!valid || !live()) return false;
 				handle['acceptMaterial']();
 				ticket['data'] = null;
+				ticket['tailBytes'] = handle['stats']()['retainedBytes'];
 				ticket['status'] = 'bound';
 				valid = false;
 				return true;
@@ -485,6 +514,11 @@ const WebGPUTextureStream = (function () {
 				waiting = true;
 				ticket['status'] = 'loading';
 				handle['refine'](handle['baseLevel'] - 1).then(publish).catch(reject);
+				return true;
+			},
+			'evict': () => {
+				if (!handle || valid || waiting || !live() || !handle['evictMaterial']?.()) return false;
+				publish();
 				return true;
 			},
 			'alive': live,
@@ -526,7 +560,7 @@ const WebGPUTextureStream = (function () {
 		}
 		try {
 			const pin = JSON.parse(serializedPin);
-			open(runtime, pin, { 'signal': cancel.signal, 'maxTextureBytes': limit }, true).then(h => {
+			open(runtime, pin, { 'signal': cancel.signal, 'maxTextureBytes': limit, 'residentTail': pin['residentTail'] }, true).then(h => {
 				handle = h;
 				publish();
 			}).catch(reject);
