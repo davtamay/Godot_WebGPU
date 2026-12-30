@@ -50,10 +50,16 @@
 #ifdef WEBGPU_ENABLED
 #include "drivers/webgpu/file_access_streamed_webgpu.h"
 #include "drivers/webgpu/first_images_webgpu.h"
+#include "drivers/webgpu/frame_trace_webgpu.h"
 #include "drivers/webgpu/large_textures_webgpu.h"
+#include "scene/main/window.h"
 #include "servers/rendering/rendering_device.h"
+#include "servers/rendering/rendering_server.h"
 
+static bool trace_gpu = false;
 extern "C" {
+int godot_js_webgpu_trace_mode(int p_webgpu);
+void godot_js_webgpu_trace_frame(double p_start, double p_end, double p_gpu, const double *p_fields);
 int godot_js_webgpu_is_streaming_pack();
 }
 #endif
@@ -400,7 +406,25 @@ void main_loop_callback() {
 		}
 	}
 
-	if (os->main_loop_iterate()) {
+#ifdef WEBGPU_ENABLED
+	const double trace_start = WebGPUFrameTrace::enabled ? emscripten_get_now() : 0;
+#endif
+	const bool quit = os->main_loop_iterate();
+#ifdef WEBGPU_ENABLED
+	if (WebGPUFrameTrace::enabled) {
+		double gpu_ms = 0;
+		if (!quit && trace_gpu && SceneTree::get_singleton() && SceneTree::get_singleton()->get_root()) {
+			// This is the last resolved viewport sample. Do not stall for a current timestamp.
+			gpu_ms = RenderingServer::get_singleton()->viewport_get_measured_render_time_gpu(SceneTree::get_singleton()->get_root()->get_viewport_rid());
+		}
+		static_assert(WebGPUFrameTrace::NUM_FIELDS == 11);
+		godot_js_webgpu_trace_frame(trace_start, emscripten_get_now(), gpu_ms, WebGPUFrameTrace::sample);
+		for (double &value : WebGPUFrameTrace::sample) {
+			value = 0;
+		}
+	}
+#endif
+	if (quit) {
 		emscripten_cancel_main_loop(); // Cancel current loop and set the cleanup one.
 		emscripten_set_main_loop(exit_callback, -1, false);
 		godot_js_os_finish_async(cleanup_after_sync);
@@ -458,6 +482,11 @@ static void start_main() {
 		SceneTree::get_singleton()->connect(SNAME("node_added"), callable_mp_static(&_record_scene));
 	}
 	os->get_main_loop()->initialize();
+#ifdef WEBGPU_ENABLED
+	if (trace_gpu && SceneTree::get_singleton() && SceneTree::get_singleton()->get_root()) {
+		RenderingServer::get_singleton()->viewport_set_measure_render_time(SceneTree::get_singleton()->get_root()->get_viewport_rid(), true);
+	}
+#endif
 #ifdef TOOLS_ENABLED
 	if (Engine::get_singleton()->is_project_manager_hint() && FileAccess::exists("/tmp/preload.zip")) {
 		PackedStringArray ps;
@@ -514,6 +543,12 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 	}
 
 	print_web_header();
+
+#if defined(WEBGPU_ENABLED) && !defined(PROXY_TO_PTHREAD_ENABLED)
+	const int trace_mode = godot_js_webgpu_trace_mode(os->get_current_rendering_driver_name() == "webgpu");
+	WebGPUFrameTrace::enabled = trace_mode != 0;
+	trace_gpu = trace_mode == 2;
+#endif
 
 	main_started = true;
 

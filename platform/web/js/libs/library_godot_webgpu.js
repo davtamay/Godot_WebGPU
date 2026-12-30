@@ -31,6 +31,27 @@
 /* global WebGPU, GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold, GodotWebGPUStream, _wgpuTextureRelease */ // WebGPU + _wgpuTextureRelease: emdawnwebgpu port; GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold: emitted from the $-objects below at link time.
 
 const GodotWebGPU = {
+	godot_js_webgpu_trace_mode__sig: 'ii',
+	godot_js_webgpu_trace_mode: function (webgpu) {
+		const trace = Module['godotFrameTrace'];
+		return trace ? trace['mode'](!!webgpu) : 0;
+	},
+
+	godot_js_webgpu_trace_frame__sig: 'vdddp',
+	godot_js_webgpu_trace_frame: function (start, end, gpu, fields) {
+		const trace = Module['godotFrameTrace'];
+		if (!trace) return;
+		try {
+			const xr = typeof GodotWebXR !== 'undefined' && GodotWebXR.frame ? GodotWebXR : null;
+			trace['push'](start, end, gpu, HEAPU8.buffer.byteLength, HEAPF64, fields >>> 3,
+				xr && xr.session, xr && xr.pose ? xr.pose.views.length : 0,
+				!!(xr && (xr.frame_subimage || xr.disable_webxr_layers)), xr && xr.gpu_binding ? 'webgpu' : 'webgl');
+		} catch (e) {
+			Module['godotFrameTrace'] = null;
+			trace['stop']('observer-error');
+		}
+	},
+
 	/**
 	 * WebXR bridge, exposed on Module so the renderer-agnostic WebXR glue
 	 * (modules/webxr/native/library_godot_webxr.js, which must also link in

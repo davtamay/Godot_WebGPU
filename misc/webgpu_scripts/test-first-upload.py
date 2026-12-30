@@ -10,7 +10,7 @@ body = source[source.index("bool RenderingDeviceDriverWebGPU::texture_write_init
 rd = (base / "servers/rendering/rendering_device.cpp").read_text()
 assert rd.count("driver->texture_write_initial(") == 1
 assert rd.index("RID RenderingDevice::texture_create(") < rd.index("driver->texture_write_initial(") < rd.index("RID RenderingDevice::texture_create_shared(")
-mock = r"""
+mock = (base / "drivers/webgpu/frame_trace_webgpu.h").read_text().replace("#pragma once", "") + r"""
 #include <cassert>
 #include <cstdint>
 #include <vector>

@@ -31,6 +31,7 @@
 #include "rendering_device_driver_webgpu.h"
 
 #include "first_images_webgpu.h"
+#include "frame_trace_webgpu.h"
 #include "missed_shaders_webgpu.h"
 #include "recorded_shaders_webgpu.h"
 #include "shader_fallback_webgpu.h"
@@ -647,7 +648,10 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 			ERR_FAIL_NULL_V_MSG(cb_info->command_buffer, ERR_INVALID_PARAMETER, "Command buffer was not ended before submission.");
 			wgpu_buffers.push_back(cb_info->command_buffer);
 		}
-		_flush_pending_shadow_writes();
+		{
+			WebGPUFrameTrace::Scope flush_time(WebGPUFrameTrace::FLUSH_MS);
+			_flush_pending_shadow_writes();
+		}
 		const LocalVector<uint32_t> &push_constant_spans = push_constant_slots.take_dirty_spans();
 		for (uint32_t i = 0; i < push_constant_spans.size(); i += 2) {
 			const uint32_t begin = push_constant_spans[i];
@@ -1005,7 +1009,9 @@ void RenderingDeviceDriverWebGPU::_resolve_timestamp_pools() {
 				wgpuBufferUnmap(readback->buffer);
 			}
 			readback->in_flight = false;
+			_release_timestamp_pool(pool);
 		};
+		started_pools[i]->references++;
 		wgpuBufferMapAsync(started[i]->buffer, WGPUMapMode_Read, 0, (size_t)started[i]->count * sizeof(uint64_t), cb_info);
 	}
 }
@@ -1841,8 +1847,14 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 			entry.last_param_frame = present_count;
 			if (use_bundle_fastpath) {
 				perf.bundle_fastpath_hits++;
+				if (WebGPUFrameTrace::enabled) {
+					WebGPUFrameTrace::sample[WebGPUFrameTrace::BUNDLE_HITS]++;
+				}
 			} else {
 				perf.bundle_hash_hits++;
+				if (WebGPUFrameTrace::enabled) {
+					WebGPUFrameTrace::sample[WebGPUFrameTrace::BUNDLE_HITS]++;
+				}
 			}
 		}
 		if (bundle == nullptr && (!matched || give_push_slots)) {
@@ -1943,6 +1955,9 @@ void RenderingDeviceDriverWebGPU::command_end_render_pass(CommandBufferID p_cmd_
 				}
 				if (bundle != nullptr) {
 					perf.bundle_builds++;
+					if (WebGPUFrameTrace::enabled) {
+						WebGPUFrameTrace::sample[WebGPUFrameTrace::BUNDLE_BUILDS]++;
+					}
 					BundleCacheEntry &evict = *replaced;
 					if (evict.bundle != nullptr) {
 						if (dependency_cache) {
@@ -2634,6 +2649,13 @@ void RenderingDeviceDriverWebGPU::timestamp_query_pool_free(QueryPoolID p_pool_i
 	TimestampPoolInfo *pool = (TimestampPoolInfo *)p_pool_id.id;
 	ERR_FAIL_NULL(pool);
 	timestamp_pools.erase(pool);
+	_release_timestamp_pool(pool);
+}
+
+void RenderingDeviceDriverWebGPU::_release_timestamp_pool(TimestampPoolInfo *pool) {
+	if (--pool->references != 0) {
+		return;
+	}
 	if (pool->query_set) {
 		wgpuQuerySetRelease(pool->query_set);
 	}
@@ -2716,6 +2738,7 @@ RenderingDeviceDriver::BufferID RenderingDeviceDriverWebGPU::buffer_create(uint6
 			buffer->buffer = index_arena_chunks[chunk].buffer;
 			buffer->base = offset;
 			buffer->arena_chunk = chunk;
+			buffer->geometry = true;
 			buffer->size = alloc_size;
 			buffer->requested_size = p_size;
 			buffer->creation_epoch = xr_import_epoch;
@@ -2737,6 +2760,7 @@ RenderingDeviceDriver::BufferID RenderingDeviceDriverWebGPU::buffer_create(uint6
 	buffer->buffer = wgpu_buffer;
 	buffer->size = alloc_size;
 	buffer->requested_size = p_size;
+	buffer->geometry = (usage & (WGPUBufferUsage_Vertex | WGPUBufferUsage_Index)) != 0;
 	buffer->copy_only = (usage & ~(WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst)) == 0;
 	buffer->creation_epoch = xr_import_epoch;
 	if (dynamic) {
@@ -4070,6 +4094,13 @@ void RenderingDeviceDriverWebGPU::_mirror_buffer_copy(const BufferInfo *p_src, B
 
 void RenderingDeviceDriverWebGPU::command_copy_buffer(CommandBufferID p_cmd_buffer, BufferID p_src_buffer, BufferID p_dst_buffer, VectorView<BufferCopyRegion> p_regions) {
 	WEBGPU_MAIN_THREAD_GUARD(command_copy_buffer(p_cmd_buffer, p_src_buffer, p_dst_buffer, p_regions));
+	const bool trace_geometry = WebGPUFrameTrace::enabled && ((BufferInfo *)p_dst_buffer.id)->geometry;
+	WebGPUFrameTrace::Scope geometry_time(WebGPUFrameTrace::GEOMETRY_MS, trace_geometry);
+	if (trace_geometry) {
+		for (uint32_t i = 0; i < p_regions.size(); i++) {
+			WebGPUFrameTrace::sample[WebGPUFrameTrace::GEOMETRY_BYTES] += p_regions[i].size;
+		}
+	}
 	_mirror_buffer_copy((const BufferInfo *)p_src_buffer.id, (BufferInfo *)p_dst_buffer.id, p_regions);
 		// The engine keeps staging buffers persistently mapped and never calls
 	// unmap (Vulkan memory is coherent), so the shadow's bytes have not
@@ -4296,6 +4327,13 @@ bool RenderingDeviceDriverWebGPU::texture_write_initial(TextureID p_id, const Te
 	if (godot_js_webgpu_initial_upload() < (layers > 1 ? 2 : 1)) {
 		return false;
 	}
+	WebGPUFrameTrace::Scope upload_time(layers > 1 ? WebGPUFrameTrace::ARRAY_MS : WebGPUFrameTrace::TEXTURE_MS);
+	if (WebGPUFrameTrace::enabled) {
+		WebGPUFrameTrace::sample[layers > 1 ? WebGPUFrameTrace::ARRAY_BYTES : WebGPUFrameTrace::TEXTURE_BYTES] += total * layers;
+		if (layers > 1) {
+			WebGPUFrameTrace::sample[WebGPUFrameTrace::ARRAY_LAYERS] += layers;
+		}
+	}
 	for (uint32_t layer = 0; layer < layers; layer++) {
 		const Vector<uint8_t> &p_bytes = p_data[layer];
 		for (uint32_t i = 0; i < p_format.mipmaps; i++) {
@@ -4382,6 +4420,8 @@ void RenderingDeviceDriverWebGPU::command_resolve_texture(CommandBufferID p_cmd_
 
 void RenderingDeviceDriverWebGPU::command_copy_buffer_to_texture(CommandBufferID p_cmd_buffer, BufferID p_src_buffer, TextureID p_dst_texture, TextureLayout p_dst_texture_layout, VectorView<BufferTextureCopyRegion> p_regions) {
 	WEBGPU_MAIN_THREAD_GUARD(command_copy_buffer_to_texture(p_cmd_buffer, p_src_buffer, p_dst_texture, p_dst_texture_layout, p_regions));
+	const bool trace_array = WebGPUFrameTrace::enabled && ((TextureInfo *)p_dst_texture.id)->view_dimension == WGPUTextureViewDimension_2DArray;
+	WebGPUFrameTrace::Scope upload_time(trace_array ? WebGPUFrameTrace::ARRAY_MS : WebGPUFrameTrace::TEXTURE_MS);
 		{
 		TextureInfo *dst_expand = (TextureInfo *)p_dst_texture.id;
 		if (dst_expand->swizzle_expand != TextureInfo::SWIZZLE_EXPAND_NONE) {
@@ -4451,6 +4491,9 @@ void RenderingDeviceDriverWebGPU::command_copy_buffer_to_texture(CommandBufferID
 				const uint32_t sync_bytes_per_row = region.row_pitch != 0 ? (uint32_t)region.row_pitch : (sync_block_bytes != 0 ? (((uint32_t)region.texture_region_size.x + sync_block_w - 1u) / sync_block_w) * sync_block_bytes : (uint32_t)region.texture_region_size.x * _data_format_texel_size(dst_sync->format));
 				const uint32_t sync_rows = sync_block_bytes != 0 ? (((uint32_t)region.texture_region_size.y + sync_block_h - 1u) / sync_block_h) : (uint32_t)region.texture_region_size.y;
 				const uint64_t data_size = (uint64_t)sync_bytes_per_row * (uint64_t)sync_rows * (uint64_t)region.texture_region_size.z;
+				if (WebGPUFrameTrace::enabled) {
+					WebGPUFrameTrace::sample[trace_array ? WebGPUFrameTrace::ARRAY_BYTES : WebGPUFrameTrace::TEXTURE_BYTES] += data_size;
+				}
 				const uint64_t write_offset = region.buffer_offset & ~3ull;
 				const uint64_t write_size = MIN((((region.buffer_offset + data_size + 3ull) & ~3ull) - write_offset), src_sync->size - write_offset);
 				if (use_zero_skip && src_sync->copy_only && region.buffer_offset == write_offset) {
@@ -7243,6 +7286,9 @@ WGPURenderPipeline RenderingDeviceDriverWebGPU::_build_render_pipeline(const Sha
 	}
 
 	perf.pipelines_created++;
+	if (WebGPUFrameTrace::enabled) {
+		WebGPUFrameTrace::sample[WebGPUFrameTrace::PIPELINES]++;
+	}
 	WGPURenderPipeline render_pipeline = wgpuDeviceCreateRenderPipeline(device, &pipeline_desc);
 	ERR_FAIL_NULL_V_MSG(render_pipeline, nullptr, "Failed to create a WebGPU render pipeline.");
 
@@ -8745,6 +8791,9 @@ WGPUComputePipeline RenderingDeviceDriverWebGPU::_create_compute_pipeline(const 
 	}
 
 	perf.pipelines_created++;
+	if (WebGPUFrameTrace::enabled) {
+		WebGPUFrameTrace::sample[WebGPUFrameTrace::PIPELINES]++;
+	}
 	return wgpuDeviceCreateComputePipeline(device, &pipeline_desc);
 }
 

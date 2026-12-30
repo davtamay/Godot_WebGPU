@@ -616,6 +616,7 @@ const Engine = (function () {
 							if (removeFullscreenListeners) {
 								removeFullscreenListeners();
 							}
+							me.rtenv?.['godotFrameTrace']?.['stop']('exit');
 							me.rtenv = null;
 						});
 					} catch (e) {
@@ -650,6 +651,9 @@ const Engine = (function () {
 						const rest = WebSplitEngine.first && !WebSplitEngine.hasJoined ? WebSplitEngine.join(me.config) : null;
 						if (rest && me.rtenv['holdGame']) {
 							me.rtenv['holdGame']();
+						}
+						if (typeof WebFrameTrace !== 'undefined' && me.config.experimentalWebGPU) {
+							WebFrameTrace['attach'](window, me.rtenv);
 						}
 						me.rtenv['callMain'](me.config.args);
 						WebGPUStartup['mark']('main_returned');
@@ -845,6 +849,14 @@ const Engine = (function () {
 	};
 	SafeEngine['updateWebGPUApproach'] = function (name, metres, verified, generation) {
 		window['__godotWebGPUApproach']?.(name, metres, verified, generation);
+	};
+
+	// These remain inert unless the running export opted into frame tracing.
+	SafeEngine['getWebFrameTrace'] = function () {
+		return typeof WebFrameTrace !== 'undefined' ? WebFrameTrace['read']() : null;
+	};
+	SafeEngine['setWebFramePhase'] = function (phase) {
+		if (typeof WebFrameTrace !== 'undefined') WebFrameTrace['phase'](phase);
 	};
 
 	// Feature-detection utilities.

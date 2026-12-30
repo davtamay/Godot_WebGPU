@@ -57,6 +57,7 @@ private:
 		uint64_t requested_size = 0; // Size the engine asked for.
 		// Only copies read it on the GPU (a staging buffer): no binding usage.
 		bool copy_only = false;
+		bool geometry = false;
 		// CPU copy of a vertex or index buffer's contents, kept as copies and
 		// clears write it, so a download can be answered without a
 		// synchronous map (WebGPU only maps asynchronously). See
@@ -762,6 +763,9 @@ private:
 			bool in_flight = false;
 		};
 		Readback readbacks[READBACK_COUNT];
+		// The driver and every outstanding map callback own one reference
+		// each. Browser-thread only, including cancellation on device loss.
+		uint32_t references = 1;
 		uint32_t next_readback = 0;
 		// Newest completed readback and how many timestamps it holds. The
 		// engine reads a pool a few frames after writing it; if that frame's
@@ -772,6 +776,7 @@ private:
 		uint32_t values_count = 0;
 	};
 	LocalVector<TimestampPoolInfo *> timestamp_pools;
+	static void _release_timestamp_pool(TimestampPoolInfo *pool);
 	void _resolve_timestamp_pools();
 	WGPUSampler nonfiltering_substitute_sampler = nullptr;
 	HashSet<uint64_t> comparison_samplers;
