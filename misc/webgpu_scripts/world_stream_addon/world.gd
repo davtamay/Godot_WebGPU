@@ -12,6 +12,7 @@ const Gate = preload("gate.gd")
 const Scheduler = preload("stream_world.gd")
 const Store = preload("stream_content.gd")
 const Slice = preload("stream_slice.gd")
+const Detail = preload("adaptive_detail.gd")
 @export_file("*.json") var manifest := "":
 	set(value):
 		manifest = value
@@ -23,6 +24,10 @@ const Slice = preload("stream_slice.gd")
 					child.update_configuration_warnings()
 @export var observer: Node3D
 @export var camera: Camera3D
+## Select native LODs on verified static cells under sustained frame pressure.
+@export var automatic_detail := false
+## Zero follows display or immersive cadence, with calibration on flat Web.
+@export_range(0,240,1,"suffix:Hz") var detail_target_hz := 0
 @export var prioritize_required_cells := false
 ## Index static bounds incrementally. Current scene readiness is always checked live.
 @export var index_movement := false
@@ -72,6 +77,40 @@ var _pipeline_id := ""
 var _pipeline_group := ""
 var _epoch := 0
 var _mesh_busy := false
+var _detail: Detail
+
+func _track_detail(id: String, _area: String) -> void:
+	if _detail == null: return
+	var paths: Variant = null
+	if world.settings.get("index_native_lods",false):
+		paths = world.cells[id].get("native_lod_meshes",[])
+	_detail.track(id,world.cell_roots(id),paths)
+
+func _retire_detail(id: String, _area: String) -> void:
+	if _detail != null: _detail.untrack(id)
+
+func _reset_detail() -> void:
+	if _detail == null: return
+	_detail.clear()
+	_detail = null
+	if is_instance_valid(world): world.stereo_frusta = []
+
+func _notification(what: int) -> void:
+	# A paused SceneTree stops _process before it can restore bias.
+	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_PAUSED:
+		_reset_detail()
+
+func _update_detail() -> void:
+	if not automatic_detail:
+		_reset_detail()
+		return
+	if _detail == null:
+		_detail = Detail.new()
+		for key in _store.lease_ids():
+			if _store.state(key) == "ready": _track_detail(key,"")
+	if not is_instance_valid(world.visibility_camera): world.visibility_camera = get_viewport().get_camera_3d()
+	_detail.update(world.visibility_camera,detail_target_hz)
+	world.stereo_frusta = _detail.stereo_planes()
 
 ## Hold new mount, resource, standby and scene work during another mesh import.
 ## In-flight transfers and resource jobs may finish. Always clear after the import.
@@ -178,6 +217,8 @@ func _ready() -> void:
 	_tracking = true
 	world.source("observer",_last,Vector3.ZERO)
 	world.cell_activated.connect(_pipeline_activation)
+	world.cell_activated.connect(_track_detail)
+	world.cell_retiring.connect(_retire_detail)
 	world.activating = true
 	if is_instance_valid(gpu_bridge) and gpu_bridge.has_method("attach_world") and gpu_bridge.has_method("detach_world"):
 		gpu_bridge.attach_world(world)
@@ -188,6 +229,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint() or not is_instance_valid(world) or _stopping: return
 	if not is_instance_valid(observer) or not observer.is_inside_tree():
+		_reset_detail()
 		if _tracking:
 			_withdraw_pipeline()
 			_tracking = false
@@ -196,6 +238,7 @@ func _process(delta: float) -> void:
 			world.prefetch_cell("")
 		return
 	if world.paused:
+		_reset_detail()
 		_withdraw_pipeline()
 		return
 	var here := observer.global_position
@@ -207,6 +250,7 @@ func _process(delta: float) -> void:
 	_last = here
 	_tracking = true
 	world.visibility_camera = camera if is_instance_valid(camera) and camera.is_inside_tree() else null
+	_update_detail()
 	world.source("observer",here,speed)
 	_gate_tick -= delta
 	if _gate_tick > 0.0: return
@@ -243,9 +287,11 @@ func stream_metrics() -> Dictionary:
 	var result: Dictionary = world.metrics()
 	result["gate_target"] = _hint
 	result["pipeline_group"] = _pipeline_group
+	if _detail != null: result.detail = _detail.metrics()
 	return result
 
 func _detach() -> void:
+	_reset_detail()
 	_withdraw_pipeline()
 	if _attached and is_instance_valid(gpu_bridge): gpu_bridge.detach_world()
 	_attached = false

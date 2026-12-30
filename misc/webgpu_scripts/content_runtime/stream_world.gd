@@ -22,6 +22,13 @@ var _plan_frame := 0
 var _plan_jobs := {}
 var _admission := false
 var visibility_camera: Camera3D
+## Optional complete pair from a single XR sample. Keep both eye sets for
+## the duration of a plan. A live readiness check always uses the latest pair.
+var stereo_frusta: Array = []:
+	set(value):
+		if stereo_frusta.size() != value.size(): _tick = 0.0
+		stereo_frusta = value
+var _other_eye: Array = []
 var content: Node
 var scene_slice: RefCounted
 var _rows: Array = []
@@ -377,6 +384,7 @@ func _activation_distance(prioritize_required: bool) -> float:
 
 func _required_now(cell: Dictionary, frustum: Array, current_sources: Array, radius: float) -> bool:
 	if pinned_areas.has(cell.area) or _in_frustum(cell.box,frustum): return true
+	if stereo_frusta.size() == 2 and _in_frustum(cell.box,stereo_frusta[1]): return true
 	for stream_source in current_sources:
 		if _distance(cell.box,stream_source.position) <= radius: return true
 	return false
@@ -419,7 +427,7 @@ func _update_view() -> void:
 	_predicted_cells = 0
 	var required := 0
 	var resident := 0
-	var current_frustum: Array = visibility_camera.get_frustum() if _warming_view and is_instance_valid(visibility_camera) else []
+	var current_frustum: Array = _current_frustum() if _warming_view else []
 	var current_sources: Array = sources.values() if _warming_view else []
 	var radius := _activation_distance(_prioritize_required_cells()) if _warming_view else 0.0
 	if _use_lease_index():
@@ -545,12 +553,17 @@ func _in_frustum(box: AABB, planes: Array, margin: float = 0.0) -> bool:
 		if plane.distance_to(center) > plane.normal.abs().dot(half)+padding: return false
 	return true
 
+func _current_frustum() -> Array:
+	if stereo_frusta.size() == 2: return stereo_frusta[0]
+	return visibility_camera.get_frustum() if is_instance_valid(visibility_camera) else []
+
 func _visible(box: AABB) -> bool:
-	return _in_frustum(box, _frustum)
+	return _in_frustum(box, _frustum) or (not _other_eye.is_empty() and _in_frustum(box,_other_eye))
 
 func _predicted(box: AABB) -> bool:
 	var margin := sin(deg_to_rad(clampf(settings.get("camera_margin_degrees",10.0),0.0,30.0)))
 	if margin > 0.0 and _in_frustum(box,_frustum,margin): return true
+	if margin > 0.0 and not _other_eye.is_empty() and _in_frustum(box,_other_eye,margin): return true
 	for planes in _turn_frusta:
 		if _in_frustum(box,planes,margin): return true
 	return false
@@ -654,20 +667,23 @@ func _begin_plan() -> void:
 	_plan_priorities = {}
 	_plan_demand = {}
 	_frustum.clear()
+	_other_eye = stereo_frusta[1] if stereo_frusta.size() == 2 else []
 	_turn_frusta.clear()
 	if is_instance_valid(visibility_camera):
-		_frustum.append_array(visibility_camera.get_frustum())
+		_frustum.append_array(_current_frustum())
 		_camera_origin = visibility_camera.global_position
 		var turn := minf(_camera_velocity.length()*clampf(settings.get("camera_lookahead_seconds",0.5),0.0,2.0),deg_to_rad(60.0))
 		if turn > 0.001:
 			for fraction in [0.5,1.0]:
 				var rotation := Basis(_camera_velocity.normalized(),turn*fraction)
-				var planes: Array[Plane] = []
-				for plane in _frustum:
-					var normal := rotation*plane.normal
-					var point := _camera_origin+rotation*(plane.normal*plane.d-_camera_origin)
-					planes.append(Plane(normal,normal.dot(point)))
-				_turn_frusta.append(planes)
+				for eye in [_frustum,_other_eye]:
+					if eye.is_empty(): continue
+					var planes: Array[Plane] = []
+					for plane: Plane in eye:
+						var normal := rotation*plane.normal
+						var point := _camera_origin+rotation*(plane.normal*plane.d-_camera_origin)
+						planes.append(Plane(normal,normal.dot(point)))
+					_turn_frusta.append(planes)
 
 func _advance_plan(deadline_usec: int) -> void:
 	var activation_distance := _activation_distance(_prioritize_required_cells())
@@ -790,6 +806,7 @@ func _prioritize_required_cells() -> bool:
 	return settings.get("prioritize_required_cells",false) and _single_view()
 
 func _single_view() -> bool:
+	if stereo_frusta.size() == 2: return false
 	if get_viewport().use_xr: return false
 	if not is_instance_valid(visibility_camera): return true
 	return visibility_camera.is_inside_tree() and not visibility_camera.is_class("XRCamera3D") and not visibility_camera.get_viewport().use_xr
@@ -946,7 +963,7 @@ func _process(delta: float) -> void:
 					if current_sources.is_empty():
 						radius = _activation_distance(true)
 						current_sources = sources.values()
-						if is_instance_valid(visibility_camera): frustum = visibility_camera.get_frustum()
+						frustum = _current_frustum()
 						if reclaim and not _required_now(cells[waiting.id],frustum,current_sources,radius): break
 					if _required_now(cells[row.id],frustum,current_sources,radius): continue
 				if not _take_scene_turn(): break

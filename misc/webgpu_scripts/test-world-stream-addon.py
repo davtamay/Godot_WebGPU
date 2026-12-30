@@ -61,7 +61,7 @@ world_stream/manifest="res://stream/world.json"
         (project / (zone + ".tscn")).write_text(data)
         plan["areas"][zone] = {"scene":"res://" + zone + ".tscn", "bounds_padding":1}
     if admission:
-        plan['settings'].update(admission_mode='combined', upload_budget_bytes=100, max_wait_frames=6)
+        plan['settings'].update(admission_mode='combined', upload_budget_bytes=100, max_wait_frames=6, index_native_lods=True)
         for area in plan['areas'].values():
             area['upload_bytes_by_root'] = {'Box0': 35, 'Box1': 40}
     (project / "plan.json").write_text(json.dumps(plan))
@@ -89,6 +89,7 @@ func _exercise_menu() -> void:
     if admission:
         cells = json.loads((project/'stream/world.json').read_text())['cells']
         assert [c['upload_bytes'] for c in cells.values()] == [75, 75]
+        assert all(c['native_lod_meshes'] == [] for c in cells.values())
     (addon / "plugin.cfg").write_text(original)
     harness.unlink()
     run(editor, "--headless", "--path", project, "--editor", "--import", cwd=work)

@@ -26,6 +26,7 @@ static func validate(data: Variant, check_files: bool) -> String:
 		if not data.get(key) is Dictionary: return "Missing dictionary " + key
 	if data.areas.is_empty() or data.cells.is_empty(): return "World has no areas or cells."
 	var settings: Dictionary = data.settings
+	if not settings.get("index_native_lods",false) is bool: return "Invalid index_native_lods setting."
 	var mode: Variant = settings.get("admission_mode","off")
 	if mode not in ["off","time","bytes","combined"]: return "Invalid admission_mode."
 	if mode in ["bytes","combined"] and not settings.has("upload_budget_bytes"): return "Expected upload_budget_bytes."
@@ -63,6 +64,10 @@ static func validate(data: Variant, check_files: bool) -> String:
 		if not cell is Dictionary or not assigned.has(id) or assigned[id] != cell.get("area"):
 			return "Invalid area membership for " + id
 		if cell.has("upload_bytes") and not _whole(cell.upload_bytes,0,4294967296): return "Invalid upload_bytes for " + id
+		if cell.has("native_lod_meshes"):
+			if not cell.native_lod_meshes is Array: return "Invalid LOD index for " + id
+			for path in cell.native_lod_meshes:
+				if not path is String or not path.begins_with("res://"): return "Invalid mesh path for " + id
 		if not local_path(cell.get("scene"),".tscn") or not cell.get("parent") is String:
 			return "Invalid cell scene or parent for " + id
 		if cell.parent.is_empty() or cell.parent.contains("..") or cell.parent.contains(":") or cell.parent.begins_with("/"):

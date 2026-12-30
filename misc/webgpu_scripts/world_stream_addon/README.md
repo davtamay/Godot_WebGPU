@@ -1,6 +1,6 @@
 # World streaming for Godot
 
-This optional editor add-on connects the existing predictive world builder, content store and scheduler. It adds two node types and a manifest field on the export preset. A gate gives the loader an early destination hint for a portal or path junction. The scheduler still owns the activation, frame and residency budgets. The add-on changes no geometry, shading, resolution or anti-aliasing. It does not ship a custom GPU driver.
+This optional editor add-on connects the existing predictive world builder, content store and scheduler. It adds two node types and a manifest field on the export preset. A gate gives the loader an early destination hint for a portal or path junction. The scheduler still owns the activation, frame and residency budgets. The default configuration preserves geometry, shading, resolution and anti-aliasing. It does not ship a custom GPU driver.
 
 ## Install and build
 
@@ -57,6 +57,10 @@ Compare `scheduled_cells`, `indexed_cells`, `compact` and `budget_overruns` from
 When using **Index Leases** with **Prioritize Required Cells**, enable **Incremental Publication** to spread preparation of the next plan across scheduler turns. Measure time to readiness as well as worst frame duration. A positive trace_capacity retains a bounded history of streaming transitions. The default is zero.
 
 Set a WorldStreamGate3D node's pipeline_group to a group from your Web build. Leave it empty to keep ordinary rendering. WorldStream3D emits pipeline_sample and pipeline_demand for custom integrations. The matching Web engine can consume these events through the built-in browser bridge. See [WebGPU export and capture](../REUSABLE-WEBGPU.md) for the recording and calibration steps.
+
+## Optional automatic detail
+
+Set `automatic_detail` on WorldStream3D for static meshes with native LODs. Leave `detail_target_hz` at zero for automatic cadence detection or supply a 24–240 Hz target. Set `settings.index_native_lods` to true and rebake with the editor to limit tracking to known eligible mesh resources. Exclude dynamic or sensitive subtrees with `adaptive_detail_exclude` metadata set to true. See the [standalone API, stereo requirements and limitations](../content_runtime/ADAPTIVE_DETAIL.md).
 
 ## Optional paced preparation
 

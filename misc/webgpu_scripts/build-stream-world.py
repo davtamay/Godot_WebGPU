@@ -49,6 +49,8 @@ def build(project, plan, output):
                'include_runtime': [output+'/world.json'], 'source_only': []}
     evidence = {'sources': {}, 'nodes': {}, 'resources': {}, 'max_unit_nodes': 0}
     settings = world['settings']
+    if type(settings.get('index_native_lods', False)) is not bool:
+        raise ValueError('Invalid index_native_lods')
     mode = settings.get('admission_mode', 'off')
     if mode not in ('off', 'time', 'bytes', 'combined'):
         raise ValueError('Invalid admission_mode')
