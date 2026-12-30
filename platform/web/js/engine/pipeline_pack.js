@@ -1930,6 +1930,46 @@ const WebGPUPipelinePack = (function () {
 		};
 	}
 
+	// Optional startup-only descriptors. Use the same shader modules, explicit
+	// layouts and exact demand lookup as the original verified desktop pack.
+	// Never modify the base manifest, ordinary ordinals, XR pack or group pins.
+	async function coveredDemand(env, device, proof, stats, source, pack, valid) {
+		const plan = env['__godotCoveredDemand'], startup = env['__godotWebGPUStartup'];
+		const current = () => plan && valid() && env['__godotCoveredDemand'] === plan &&
+			env['__godotWebGPUStartup'] === startup && startup?.desktopQueue === true &&
+			startup.imageQueueOwner?.has(device) && !env.document.hidden && !env['__godotXRSession'] &&
+			!env['__godotReadyPlan'] && proof && !proof.watch && proof.stats === stats &&
+			env['__godotWebGPUPackStats'] === stats && env['__godotWebGPUWarmOwners']?.get(device) === proof;
+		try {
+			if (!current() || !env.crypto?.subtle || typeof plan.data !== 'string' || plan.data.length > 65536 ||
+				typeof plan.sha !== 'string' || !/^[0-9a-f]{64}$/.test(plan.sha)) return [];
+			const data = plan.data, sha = plan.sha;
+			const sum = await env.crypto.subtle.digest('SHA-256', new TextEncoder().encode(data));
+			if (!current() || data !== plan.data || sha !== plan.sha ||
+				Array.from(new Uint8Array(sum), x => x.toString(16).padStart(2, '0')).join('') !== sha) return [];
+			const spec = JSON.parse(data);
+			if (spec.v !== 1 || spec.base !== source || !/^[a-f0-9]{64}$/.test(source) ||
+				spec.count !== pack.pipelines.length || !Array.isArray(spec.rows) ||
+				!spec.rows.length || spec.rows.length > 16) return [];
+			const seen = new Set(pack.pipelines.map(e => JSON.stringify(canonical(e.desc, () => undefined))));
+			for (const row of spec.rows) {
+				const d = row.desc;
+				if (row.kind !== 'render' || Object.keys(row).length !== 2 || !d?.vertex ||
+					!Number.isInteger(d.layout?.p) || !pack.pls[d.layout.p] || Object.keys(d.layout).length !== 1 ||
+					!Object.keys(d).every(k => ['vertex','fragment','layout','primitive','multisample','depthStencil'].includes(k))) return [];
+				for (const stage of [d.vertex, d.fragment]) {
+					if (stage === undefined) continue;
+					if (!Number.isInteger(stage.module?.m) || !pack.modules[stage.module.m] ||
+						Object.keys(stage.module).length !== 1 || stage.entryPoint !== 'main') return [];
+				}
+				const key = JSON.stringify(canonical(d, () => undefined));
+				if (seen.has(key)) return [];
+				seen.add(key);
+			}
+			return spec.rows;
+		} catch (_) { return []; }
+	}
+
 	async function verifiedXRPack(text, digest, subtle) {
 		if (!subtle || !/^[a-f0-9]{64}$/.test(digest)) return false;
 		const hash = await subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -2688,6 +2728,19 @@ const WebGPUPipelinePack = (function () {
 					}
 				} catch (_) { ordered = null; }
 			}
+			let covered = [];
+			if (window['__godotCoveredDemand'] && groupsVerified && sameCanvas && groupReplay &&
+				!xrDigest && !late && !ordered && !extraEnabled && !schedule && trim && trackDemand && !proof?.watch) {
+				const base = manifest.base;
+				const valid = () => !deviceLost && window.__godotRenderGroups === manifest && manifest.base === base;
+				covered = await coveredDemand(window, device, proof, stats, base, pack, valid);
+				if (!valid() || window.__godotWebGPUPackStats !== stats || window.__godotXRSession ||
+					window.document.hidden || window.__godotWebGPUWarmOwners?.get(device) !== proof) covered = [];
+				if (covered.length) {
+					stats['coveredDemand'] = covered.length;
+					covered.forEach((entry, i) => prepare(entry, pack.pipelines.length + i));
+				}
+			}
 			pack['pipelines'].forEach(function(entry, index) {
 				if (proof?.prefetchMore && reserve.includes(index)) return;
 				if (ordered?.has(index)) return;
@@ -2757,7 +2810,7 @@ const WebGPUPipelinePack = (function () {
 				});
 			}
 			if (proof && !deviceLost && canvas === header['canvas']) {
-				proof['expected'] = pack['pipelines'].length - reserve.length;
+				proof['expected'] = pack['pipelines'].length - reserve.length + covered.length;
 			}
 			if (proof && !deviceLost && groupsVerified && groupReplay && (sameCanvas || offscreenGroups) &&
 					!stats.groups && !window.__godotXRSession && window.__godotRenderGroups === manifest) {

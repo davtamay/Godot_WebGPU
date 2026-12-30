@@ -345,6 +345,11 @@ const GodotWebGPU = {
 				typeof host === 'function' && typeof host['warmBudget'] === 'function');
 		if ((owner?.['watch'] || ordinary) && !window['__godotXRSession']) {
 			let remaining = 32;
+			// An engine hold polls pipeline completion without running the
+			// game. Leave those polls on the usual RAF clock so they cannot
+			// exhaust the short burst reserved for real frozen-scene frames.
+			// Bound the number of borrowed RAF waits on a permanently held scene.
+			let holdWaits = ordinary && window['__godotReserveCovered'] === true ? 48 : 0;
 			// A final clean frame clears the timer one RAF before removing
 			// the DOM overlay. Never advance a frozen frame in that interval.
 			const frozen = () => !!(GodotWebGPUHold.timer && !GodotWebGPUStream.waiting && !document.hidden &&
@@ -359,6 +364,11 @@ const GodotWebGPU = {
 				const resume = () => original.call(MainLoop, callback);
 				const prime = window['__godotPrimeFrames'];
 				const current = window['__godotWebGPUWarmOwners']?.get(device) === owner;
+				if (holdWaits > 0 && remaining > 0 && current && prime === host &&
+						callback === MainLoop.runner && GodotWebGPUHold.hold > 0 && frozen()) {
+					holdWaits--;
+					return resume();
+				}
 				const active = ordinary && remaining-- > 0 && prime === host && !document.hidden &&
 						!window['__godotXRSession'] && !(typeof GodotWebXR !== 'undefined' && GodotWebXR.session) &&
 						(GodotWebGPUHold.timer || GodotWebGPUStream.waiting);

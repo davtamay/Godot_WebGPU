@@ -461,6 +461,13 @@ const Engine = (function () {
 					const options = new URLSearchParams(window.location.search);
 					url = me.config.pipelinePack;
 					const plan = window['__webgpuFirstRender'];
+					// On a verified repeat launch, unpack the base while the device is
+					// pending. Compile still checks format, demand and group digests.
+					if (url && !plan && me.cachedLaunch && me.delivery && window['__godotCoveredDemand'] &&
+							window['__godotPrefetchCovered'] === true && canPrepareDevice(me.config) &&
+							options.get('pack_focus') === '1' && !options.has('notrim')) {
+						aheadPack = WebGPUPipelinePack['readBoot'](preloader.fetchFile(url), {});
+					}
 					if (url && plan && canPrepareDevice(me.config) && options.get('verified_frame') === '1'
 							&& options.get('ready_overlap') === '1' && options.get('desktop_queue') === '1'
 							&& options.get('pack_focus') === '1' && !options.has('notrim')) {

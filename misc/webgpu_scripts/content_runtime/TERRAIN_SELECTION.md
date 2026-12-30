@@ -1,0 +1,26 @@
+# Static foliage behind opaque terrain
+
+Use the coverage baker on a complete, opaque, two-sided and depth-writing heightfield. Exclude visibility fades, terrain LOD substitutions, shader displacement, partial transparency, holes, user clip planes, depth bias, disabled depth writes and mutable mesh data. The foliage must consist of static transform-only unshadowed indexed groups in a fixed world frame. Exclude view-dependent instance ordering, reflections, GI, multiple simultaneous consumers and lighting effects from the excluded objects.
+
+## Export and integration
+
+1. Audit the actual post-import meshes, materials and placements. Call `bake_grid([(vertices, faces), ...])` in `heightfield_proof.py`. The function rejects duplicate or missing floor triangles, discontinuous heights, unsupported diagonals and non-unit grids.
+2. Independently certify the entire permitted eye volume and projection limits as below. Then call `covered_fine(grid, origin, poses, vertices, triangles)` with N × 3 × 4 row-major transforms. Require a positive proof on every surface for a model. A single uncertified triangle keeps the whole placement. Bind all results to the exact release hashes for terrain, materials, mesh, page, transform order and camera contract. Never use a stale plan.
+3. During covered setup call `register(part, original_rows, sorted_local_omitted_indices)` in `terrain_selection.gd`. Retained rows reference the identical mesh, material and transform bytes in original order. Partial groups use a separate MultiMesh resource. Empty groups can hide behind the floor. Keep the original direct resources resident.
+4. Call `update(host, eye_box)` after all camera movement, before every draw. If the floor can change visibility, require `solid_floor(floor_node, certified_mesh, camera.cull_mask)` before calling update. This optional live guard supplements the offline checks. It checks mesh identity, layers, visibility, ordinary material type, opaque mode, depth writing, no material override, no growth, no next pass and two-sided rasterization. On any failure call `choose(false)`. Also restore originals when parking, changing world origin, using untracked views or handing off the camera. XR falls back to direct drawing.
+
+## Eye volume and clip planes
+
+For perspective cameras holding a vertical FOV no wider than 70 degrees, width/height up to 3 and near distance at most 0.04 m, the farthest near-plane corner lies within `0.04 × sqrt(1 + tan(35°)² × (1 + 3²))`, below 0.098 m. This sphere contains the near disk for any rotation. Expand the camera box horizontally by that radius and include every intersecting terrain triangle. The lowest allowed camera height minus the radius must be above the maximum height over that footprint.
+
+The M680 camera box spans X from −20 to 20 m, Y from 1.66 to 151.66 m and Z from −50 to 135 m. The full terrain spans X from −52 to 52 m and Z from 6 to 183 m. All 36,816 triangles fill 104 × 177 unit squares. All four materials are opaque, two-sided and depth writing. The maximum inner height is 1.468832 m. The near disk starts above it. At the open Z = 6 m edge the floor height is uniformly −0.06 m. Every certified target’s padded minimum Y is above this edge by more than 0.005 m. A ray approaching from outside this edge therefore enters from above. No other perimeter edge intersects the convex domain of the near disk and projected targets.
+
+Each projected rectangle is padded by 0.01 m in all three axes. Within each clipped grid cell, minimum terrain height occurs at the clipping corners or intersections between the cell diagonal and the rectangle. The proof checks these extrema and requires 0.075 m of further vertical cover. Whole connected components use this test first. The fallback tests individual triangles. No component or individual triangle is actually removed from a partially visible placement.
+
+Continuity forces every ray segment from a valid near-plane point to a certified buried target to intersect terrain. That intersection occurs after the near plane. If the target is inside the far plane then all earlier points on the ray are also inside it. Other targets are clipped normally. Underneath, out-of-volume and unsupported camera views restore the exact originals. This geometric argument assumes adequate raster and depth precision. It does not imply pixel equality on all GPUs. Review padding for long ranges, steep slopes, coarser depth or larger coordinates.
+
+## Evidence
+
+The fine M680 export retained the original 611 resident batches and 11,839 authored placements. For certified views 691 whole ferns and 830 grass clumps in 98 groups were excluded. Six diagnostic desktop WebGPU views reduced total indexed submissions from 52,893,570 triangles to 49,380,850, a reduction of 6.64%. Their maximum mean absolute channel delta was 0.062/255 across asynchronous captures. This is a desktop work count. Actual S25 frame times need separate measurement.
+
+Run `python -B test_heightfield_proof.py` with NumPy and `test_terrain_selection.gd` in a headless debug Godot project beside its helper. The tests cover malformed topology, holes, open-edge exclusion, partial emergence, invalid render state, empty batches and restoration of direct resources.
