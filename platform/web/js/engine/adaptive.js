@@ -102,5 +102,81 @@ const WebAdaptive = (function () {
 			},
 		};
 	}
-	return { create };
+	// XR controls the display clock. Estimate missed intervals from its timestamps,
+	// never from the desktop RAF or a synchronous GPU readback. This is a quality
+	// hint, not a compositor drop counter. Do not retain ended sessions or layers.
+	function foveation() {
+		const states = new WeakMap();
+		let last = null;
+		function sample(session, layer, time, cpu, views, presented, explicit) {
+			if (!session || !layer) return;
+			let s = states.get(layer);
+			if (!s) {
+				s = { phase: 'waiting', level: null, changes: 0, hz: 0 };
+				states.set(layer, s);
+			}
+			last = s;
+			if (explicit) s.phase = 'manual';
+			if (s.phase === 'manual' || s.phase === 'unsupported') return;
+			try {
+				const hz = session['frameRate'];
+				const value = layer['fixedFoveation'];
+				if (!Number.isFinite(value) || value < 0 || value > 1) {
+					s.phase = 'unsupported';
+					return;
+				}
+				if (s.level !== null && s.level !== value) {
+					s.phase = 'manual';
+					s.level = value;
+					return;
+				}
+				s.level = value;
+				if (!Number.isFinite(hz) || hz < 60 || hz > 144 || session['visibilityState'] !== 'visible'
+						|| !Number.isFinite(time) || !Number.isFinite(cpu) || cpu < 0 || views !== 2 || !presented) {
+					s.phase = 'waiting';
+					return;
+				}
+				const period = 1000 / hz;
+				const dt = time - s.time;
+				s.time = time;
+				if (s.phase === 'waiting' || s.hz !== hz || dt < period * 0.5 || dt > 4 * period) {
+					s.hz = hz;
+					s.phase = 'observing';
+					s.bad = s.good = s.slots = s.missed = s.bound = 0;
+					return;
+				}
+				const slots = Math.round(dt / period);
+				s.slots += slots;
+				s.missed += slots - 1;
+				if (cpu > 0.8 * period) s.bound += slots;
+				if (s.slots < hz * 0.8) return;
+				const ratio = s.missed / s.slots;
+				s.bad = ratio > 0.12 && s.bound < 0.1 * s.slots ? s.bad + 1 : 0;
+				s.good = ratio <= 0.015 && !s.bound ? s.good + 1 : 0;
+				s.missed = s.slots = s.bound = 0;
+				let next = value;
+				if (s.bad >= 2 && value < 0.625) next = Math.min(0.625, value + 0.125);
+				if (s.good >= 4 && value > 0) next = Math.max(0, value - 0.125);
+				if (next === value) return;
+				layer['fixedFoveation'] = next;
+				const actual = layer['fixedFoveation'];
+				if (!Number.isFinite(actual) || actual < 0 || actual > 1 || (actual - value) * (next - value) <= 0) {
+					s.phase = 'unsupported';
+					return;
+				}
+				s.level = actual;
+				s.changes++;
+				s.phase = 'waiting';
+			} catch (error) {
+				s.phase = 'unsupported';
+			}
+		}
+		return {
+			'sample': sample,
+			'read': function () {
+				return last ? Object.freeze({ 'status': last.phase, 'hz': last.hz, 'level': last.level, 'changes': last.changes }) : null;
+			},
+		};
+	}
+	return { create, foveation };
 }());

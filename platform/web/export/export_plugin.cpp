@@ -889,6 +889,9 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 		const String mode = _adaptive_session_mode(p_preset);
 		if (!mode.is_empty()) {
 			config["webgpuAdaptive"] = mode;
+			if ((bool)p_preset->get("webgpu/adaptive_foveation")) {
+				config["webgpuAdaptiveFoveation"] = true;
+			}
 		}
 		if (!mode.is_empty() || !(bool)p_preset->get("webxr/uses_webxr")) {
 			if (p_preset->get("webgpu/initial_texture_upload")) {
@@ -1186,6 +1189,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false)); // Bake shaders (required by the WebGPU driver).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "shader_baker/missing_shaders", PROPERTY_HINT_ENUM, "Report an Error,Compile in the Browser"), MISSING_SHADERS_COMPILE)); // WebGPU only.
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "webgpu/adaptive_delivery", PROPERTY_HINT_ENUM, "Disabled,Flat + Immersive VR,Flat + Immersive AR,Flat + VR or AR"), 0));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webgpu/adaptive_foveation"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webgpu/prepare_device"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webgpu/initial_texture_upload"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "webgpu/stream_pack_parts"), false));

@@ -106,13 +106,25 @@ const GodotWebXR = {
 					// Optional application observer. Only time callbacks owned by the
 					// active XR session. Never wait on the GPU or expose pose samples.
 					const observer = window['godotXRFrameObserver'];
-					const start = typeof observer === 'function' ? performance.now() : null;
+					const quality = typeof Module === 'undefined' ? null : Module['godotAdaptiveFoveation'];
+					const start = typeof observer === 'function' || quality ? performance.now() : null;
 					try {
 						GodotWebXR.frame = frame;
 						GodotWebXR.pose = frame.getViewerPose(GodotWebXR.space);
 						GodotWebXR.frame_subimage = null;
 						callback(time);
-						if (start !== null && session === GodotWebXR.session) {
+						if (quality && session === GodotWebXR.session) {
+							try {
+								quality['sample'](session, GodotWebXR.layer, time, performance.now() - start,
+										GodotWebXR.pose ? GodotWebXR.pose.views.length : 0,
+										!!(GodotWebXR.frame_subimage || GodotWebXR.disable_webxr_layers),
+										GodotWebXR.fixed_foveation_requested);
+							} catch (error) {
+								Module['godotAdaptiveFoveation'] = null;
+								GodotRuntime.error('WebXR adaptive foveation disabled: ' + String(error));
+							}
+						}
+						if (typeof observer === 'function' && session === GodotWebXR.session) {
 							try {
 								observer(session, time, performance.now() - start,
 										GodotWebXR.pose ? GodotWebXR.pose.views.length : 0,

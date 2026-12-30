@@ -618,7 +618,11 @@ const Engine = (function () {
 				return delivery ? delivery.then(load) : load();
 			},
 
-			/** Read-only boot decision. Returns null before negotiation or on a fixed preset. */
+			/** Last immersive quality decision, or null on a fixed preset. */
+			'getWebFoveationProfile': function () {
+				return this.rtenv?.['godotAdaptiveFoveation']?.['read']() || null;
+			},
+
 			'getWebDeliveryProfile': function () {
 				return this.delivery?.read() || null;
 			},
@@ -706,6 +710,9 @@ const Engine = (function () {
 						}
 						if (typeof WebFrameTrace !== 'undefined' && me.config.experimentalWebGPU) {
 							WebFrameTrace['attach'](window, me.rtenv);
+						}
+						if (me.config.webgpuAdaptiveFoveation && me.config.requiresWebXR && me.delivery) {
+							me.rtenv['godotAdaptiveFoveation'] = WebAdaptive.foveation();
 						}
 						me.rtenv['callMain'](me.config.args);
 						WebGPUStartup['mark']('main_returned');
