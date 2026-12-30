@@ -112,7 +112,69 @@ struct RendererViewport {
 };
 """ + method("bool RendererViewport::_uses_dynamic_scaling_3d(") + "\n" + method(
     "void RendererViewport::_update_dynamic_scaling_3d(") + "\n" + method("void RendererViewport::viewport_set_use_xr(") + r"""
+// Replay the same load function through the real viewport methods, including
+// the two startup draws. Synthetic timings exercise policy, not hardware speed.
+#ifdef WEBGPU_ENABLED
+static void replay(int policy, int scenario) {
+    RendererViewport test;
+    auto &v = test.viewport;
+    auto &h = *RSG::utilities;
+    h = Harness();
+    enabled = policy != 0;
+    adaptive = policy == 2;
+    h.cap = scenario == 3 ? 30 : 60;
+    h.driver.device_has_timestamp_query = scenario != 4;
+    DynamicResolutionController::set_refresh_interval_usec(16667);
+    const uint64_t period = h.cap == 30 ? 33333 : 16667;
+    const int steps = 20 * h.cap;
+    int changes = 0, reduced = 0, over = 0;
+    int first = -1, recovered = -1;
+    uint64_t gpu_clock = 1000000;
+    for (int i = -2; i < steps; i++) {
+        const bool busy = i >= 2*h.cap && i < 10*h.cap;
+        const uint64_t cpu = scenario == 1 && busy ? 23700 : 2400;
+        const float prev = v.dynamic_scaling_3d_factor;
+        int pixel_cost = 4400;
+        if (busy && scenario != 2) pixel_cost = scenario == 1 ? 7600 : 16000;
+        const uint64_t gpu = 4000 + uint64_t(pixel_cost * prev * prev);
+        uint64_t gap = std::max(period, std::max(cpu,gpu));
+        if (scenario == 2 && i == 170) gap = 356480;
+        if (scenario == 1 && busy) gap = 24700;
+        h.now += gap;
+        gpu_clock += gap*1000;
+        v.time_gpu_begin = gpu_clock;
+        v.time_gpu_end = h.driver.device_has_timestamp_query ? gpu_clock + gpu*1000 : 0;
+        v.time_cpu_begin = h.now;
+        v.time_cpu_end = h.now + cpu;
+        test._update_dynamic_scaling_3d(&v);
+        if (i < 0) continue;
+        const float next = v.dynamic_scaling_3d_factor;
+        assert(next == 1.0f || next == 0.7f);
+        if (prev < 1.0f) reduced++;
+        if (gpu > period) over++;
+        if (prev != next) {
+            changes++;
+            if (first < 0) first = i;
+            if (next == 1) recovered = i;
+        }
+    }
+    if (!enabled || scenario == 2 || scenario == 4) assert(!changes && !reduced);
+    if (adaptive && (scenario == 1 || scenario == 3)) assert(!changes && !reduced);
+    if (policy && scenario == 0) assert(changes == 2 && first > 0 && recovered > first && reduced && over < 480);
+    if (policy == 1 && (scenario == 1 || scenario == 3)) assert(reduced);
+    printf("REPLAY %d %d %d %d %d %d %d %d\n", scenario, policy, steps, changes, first, recovered, reduced, over);
+}
+#endif
 int main() {
+#ifdef WEBGPU_ENABLED
+    for (int scenario=0; scenario!=5; scenario++) {
+        for (int policy=0; policy!=3; policy++) replay(policy, scenario);
+    }
+    *RSG::utilities = Harness();
+    enabled = false;
+    adaptive = true;
+    DynamicResolutionController::set_refresh_interval_usec(0);
+#endif
     RendererViewport test;
     auto &v = test.viewport;
     auto &h = *RSG::utilities;
@@ -165,6 +227,11 @@ with tempfile.TemporaryDirectory() as directory:
     path.write_text(fixture, encoding="utf8")
     binary = Path(directory) / ("test.exe" if os.name == "nt" else "test")
     for flags in (["-DWEBGPU_ENABLED", "-DRD_ENABLED"], []):
-        subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-DWEB_ENABLED",
-                        *flags, "-I", str(root), str(path), "-o", str(binary)], cwd=directory, check=True)
+        cxx = os.environ.get("CXX", "c++")
+        if Path(cxx).name.lower() in ("cl", "cl.exe"):
+            cmd = [cxx, "/nologo", "/EHsc", "/std:c++17", "/O2", "/utf-8", "/DWEB_ENABLED", *flags,
+                   "/I" + str(root), str(path), "/Fe:" + str(binary)]
+        else:
+            cmd = [cxx, "-std=c++17", "-O2", "-DWEB_ENABLED", *flags, "-I", str(root), str(path), "-o", str(binary)]
+        subprocess.run(cmd, cwd=directory, check=True)
         subprocess.run([str(binary)], cwd=directory, check=True)
