@@ -1693,6 +1693,87 @@ const WebGPUPipelinePack = (function () {
 		};
 	}
 
+	// A profiling hint can change when we prepare a descriptor, never what we return.
+	// An asynchronous demand starts its exact job synchronously and then joins the normal
+	// prepared map. A synchronous miss stays on the original native path.
+	function orderedDemand(env, device, plan, base, pack, canonical, codeIndex, valid, prepare, stats) {
+		if (!plan || !Object.isFrozen(plan) || !Object.isFrozen(plan.order) || !Array.isArray(plan.order) ||
+			!plan.order.length || plan.order.length > 128 || plan.base !== base || !/^[a-f0-9]{64}$/.test(base) ||
+			plan.count !== pack.pipelines.length || plan.canvas !== env.navigator.gpu.getPreferredCanvasFormat() ||
+			typeof env.requestAnimationFrame !== 'function' || typeof plan.cool !== 'function' ||
+			env.__godotWebGPUStartup?.poolSizes?.[0] !== plan.workers || env.__godotXRSession ||
+			!valid() || env.document.hidden || pack.pipelines.some(p => p.group)) return;
+		const pending = new Map(), indices = new Set();
+		for (const i of plan.order) {
+			if (!Number.isSafeInteger(i) || i < 0 || i >= pack.pipelines.length || indices.has(i)) return;
+			const row = pack.pipelines[i], d = row.desc;
+			if (row.kind !== 'render' || !d.vertex || !Number.isInteger(d.layout?.p) ||
+				!Array.isArray(pack.pls[d.layout.p]) || !Array.isArray(d.fragment?.targets) || (!d.fragment.targets.length && !d.depthStencil) ||
+				!d.fragment.targets.every(t => t && ['rgb10a2unorm','rg11b10ufloat','r16float','rg16float','r32float','rg32float'].includes(t.format))) return;
+			const layouts = pack.pls[d.layout.p].map(r => pack.bgls[r.g]);
+			if (layouts.some(l => !Array.isArray(l))) return;
+			const desc = {...d, layout:'l' + JSON.stringify(canonical(layouts, () => undefined))};
+			for (const stage of ['fragment','vertex']) {
+				const code = pack.modules[d[stage]?.module?.m];
+				if (typeof code !== 'string' || !codeIndex.has(code)) return;
+				desc[stage] = {...d[stage],module:'m' + codeIndex.get(code)};
+			}
+			const key = 'render' + JSON.stringify(canonical(desc, () => undefined));
+			if (pending.has(key)) return;
+			pending.set(key, i);
+			indices.add(i);
+		}
+		let started = false, stopped = false, last = 0, good = 0;
+		stats.followScheduled = pending.size;
+		stats.followDemand = stats.followSubmitted = stats.followHeld = 0;
+		function stop() {
+			stopped = true;
+			pending.clear();
+			if (env.__godotBeginOrderedDemand === begin) delete env.__godotBeginOrderedDemand;
+		}
+		function issue(key, demand) {
+			if (!pending.has(key) || !valid() || stopped) return;
+			const index = pending.get(key);
+			pending.delete(key);
+			if (demand) stats.followDemand++;
+			stats.followSubmitted++;
+			const result = prepare(pack.pipelines[index], index);
+			if (!pending.size) stop();
+			return result;
+		}
+		function schedule() {
+			if (!stopped && pending.size) env.requestAnimationFrame(pump);
+		}
+		function pump(now) {
+			if (stopped || !valid()) return stop();
+			const gap = now - last;
+			last = now;
+			let allowed = false;
+			try {
+				allowed = !env.document.hidden && !env.__godotXRSession && plan.cool() === true &&
+					gap > 0 && gap <= 41 && !env.__godotWebGPUCompilesPending &&
+					!env.__godotWebGPUPackPending && !env.__godotWebGPUHoldPending;
+			} catch (_) { return stop(); }
+			if (!allowed) {
+				stats.followHeld++;
+				good = 0;
+				return schedule();
+			}
+			if (++good < 3) return schedule();
+			good = 0;
+			const job = issue(pending.keys().next().value, false);
+			Promise.resolve(job).then(schedule, stop);
+		}
+		function begin(owner) {
+			if (started || owner !== device || stopped || !valid()) return;
+			started = true;
+			schedule();
+		}
+		env.__godotBeginOrderedDemand = begin;
+		return {has:i => indices.has(i), revealed:() => started, demand:key => issue(key, true), stop};
+	}
+
+
 	// Scheduling is a hint bound to the pack and the recorded first view.
 	// Reject the entire hint on any mismatch. Never defer a synchronous
 	// dependency, a required prefix entry or an independently named group.
@@ -2076,7 +2157,8 @@ const WebGPUPipelinePack = (function () {
 					return bglEntries.get(g);
 				}))}`);
 		});
-		const lookup = function(kind, desc) {
+		let ordered = null, exactOffscreen = null;
+		const lookup = function(kind, desc, asyncDemand = false) {
 			// Auto layouts are exclusive to their pipeline. Only explicitly
 			// described, group-equivalent layouts can share prepared objects.
 			if (!desc['layout'] || desc['layout'] === 'auto') {
@@ -2088,7 +2170,9 @@ const WebGPUPipelinePack = (function () {
 				});
 				return undefined;
 			}
-			const entry = prepared.get(kind + JSON.stringify(canonical(desc, engineRef)));
+			const key = kind + JSON.stringify(canonical(desc, engineRef));
+			if (asyncDemand && ordered && !prepared.has(key)) ordered.demand(key);
+			const entry = prepared.get(key);
 			if (!entry && kind === 'render' && companion && !proof.watch) {
 				const match = companion.lookup(desc);
 				if (match) return match;
@@ -2119,10 +2203,12 @@ const WebGPUPipelinePack = (function () {
 			proof['readyRender'] = function(desc) {
 				if (deviceLost || proof['stats'] !== window['__godotWebGPUPackStats']) return null;
 				// A canvas mismatch cannot certify the base pack. Only a demanded,
-				// verified offscreen group can supply this exact driver descriptor.
+				// verified offscreen group or a validated exact post-reveal match can supply it.
 				const grouped = !proof['expected'];
 				if (grouped && (!companion?.offscreenOnly || proof.watch)) return null;
-				const entry = grouped ? companion.lookup(desc) : lookup('render', desc);
+				const local = grouped && exactOffscreen?.(desc);
+				const entry = local || (grouped ? companion.lookup(desc) : lookup('render', desc));
+				if (local) stats['followAdopted'] = (stats['followAdopted'] || 0) + 1;
 				if (!entry || !entry.pipeline) {
 					stats['adopt_miss']++;
 					return null;
@@ -2139,7 +2225,7 @@ const WebGPUPipelinePack = (function () {
 			create[name] = orig;
 			const kind = name === 'createRenderPipelineAsync' ? 'render' : 'compute';
 			device[name] = function(desc) {
-				const entry = lookup(kind, desc);
+				const entry = lookup(kind, desc, true);
 				if (entry) {
 					requested(entry);
 				}
@@ -2171,6 +2257,7 @@ const WebGPUPipelinePack = (function () {
 		if (device['lost']) {
 			device['lost'].then(function() {
 				deviceLost = true;
+				ordered?.stop();
 				companion?.shutdown();
 				companion = null;
 				if (proof) {
@@ -2569,8 +2656,35 @@ const WebGPUPipelinePack = (function () {
 				};
 				proof.prefetchMore = start;
 			}
+			if (groupsVerified && offscreenGroups && offscreen && !xrDigest && !extraEnabled &&
+				!schedule && !late && !proof?.watch && proof && trim && trackDemand && !deviceLost) {
+				const plan = window.__godotOrderedDemand;
+				try {
+					ordered = orderedDemand(window, device, plan, manifest.base, pack, canonical, codeIndex,
+						() => !deviceLost && proof.stats === stats && window.__godotWebGPUPackStats === stats &&
+							window.__godotWebGPUWarmOwners?.get(device) === proof && window.__godotOrderedDemand === plan,
+						(row, i) => { const work = prepare(row, i); report(); return work; }, stats);
+					if (ordered && plan.adopt === true) {
+						// Coverage remains unverified for the canvas. Only a fully
+						// compiled, identical offscreen descriptor may be adopted.
+						exactOffscreen = d => {
+							if (!ordered.revealed() || deviceLost || stats.failed || stats.trim_failed ||
+								window.__godotWebGPUWarmOwners?.get(device) !== proof ||
+								window.__godotOrderedDemand !== plan || window.__godotRenderGroups !== manifest ||
+								window.__godotXRSession || !allowedLayouts.has(d.layout) || !d.vertex ||
+								!Object.keys(d).every(k => ['vertex','fragment','layout','primitive','multisample','depthStencil','label'].includes(k)) ||
+								![d.vertex,d.fragment].every(x => !x || (codes.has(x.module) && allowedShaders.has(x.module)))) return;
+							const hit = prepared.get('render' + JSON.stringify(canonical(d, engineRef)));
+							const index = hit?.timing?.index;
+							if (hit?.pipeline && Number.isSafeInteger(index) && index >= 0 &&
+								index < plan.count && offscreenPass(pack.pipelines[index])) return hit;
+						};
+					}
+				} catch (_) { ordered = null; }
+			}
 			pack['pipelines'].forEach(function(entry, index) {
 				if (proof?.prefetchMore && reserve.includes(index)) return;
+				if (ordered?.has(index)) return;
 				if (sentSync && index < schedule.sync) return;
 				const name = entry['group'];
 				if (!groupReplay || typeof name !== 'string' || !name.length || name.length > 96 ||

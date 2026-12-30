@@ -240,11 +240,151 @@ const WebGPUTextureStream = (function () {
 			base = first;
 		}
 		let url;
+		// Exact residency is opt-in. The current chain stays valid until every byte
+		// of the replacement has been verified, uploaded and accepted. A second resize
+		// must wait for the host to rebind and release the retired view.
+		const paged = !forMaterial && options['exactResidency'] === true;
+		const slice = options['uploadSliceBytes'] ?? 262144;
+		let pages = 0, uploaded = 0, migrated = 0, peak = 0, largest = 0;
+		async function checkedGPU(record) {
+			live();
+			device['pushErrorScope']('out-of-memory');
+			device['pushErrorScope']('validation');
+			let failure, scopes;
+			try { record(); } catch (error) { failure = error; }
+			finally { scopes = Promise.all([device['popErrorScope'](), device['popErrorScope']()]); }
+			const [validation, memoryError] = await scopes;
+			live();
+			if (failure || validation || memoryError) throw failure || validation || memoryError;
+		}
+		async function nextSlice() {
+			live();
+			await new Promise((resolve, reject) => {
+				const abort = () => reject(new DOMException('Texture stream canceled', 'AbortError'));
+				cancel.signal.addEventListener('abort', abort, { once: true });
+				const done = () => {
+					cancel.signal.removeEventListener('abort', abort);
+					resolve();
+				};
+				if (typeof requestAnimationFrame === 'function') requestAnimationFrame(done);
+				else setTimeout(done, 16);
+			});
+			live();
+		}
+		async function resize(target) {
+			check(!retired && target <= info.tail);
+			const size = imageBytes(target);
+			roomFor(size);
+			const count = info.levels.length - target;
+			const extent = [Math.max(1, info.w >> target), Math.max(1, info.h >> target), 1];
+			check(!info.family || (!(extent[0] % 4) && !(extent[1] % 4)));
+			check(Number.isSafeInteger(slice) && slice >= info.levels[target].pitch && slice <= maxFile);
+			let next, replacement, published = false, used = 0, full = null;
+			owner.bytes += size;
+			allocation += size;
+			peak = Math.max(peak, allocation);
+			try {
+				await checkedGPU(() => {
+					replacement = device['createTexture']({
+						'format': info.format, 'size': extent, 'mipLevelCount': count,
+						'usage': GPUTextureUsage['TEXTURE_BINDING'] | GPUTextureUsage['COPY_DST'] | GPUTextureUsage['COPY_SRC']
+					});
+				});
+				// Copy only levels present in both complete chains. Never read back.
+				if (texture) {
+					const common = Math.max(target, base);
+					await checkedGPU(() => {
+						const commands = device['createCommandEncoder']();
+						for (let i = common; i < info.levels.length; i++) {
+							commands['copyTextureToTexture'](
+								{ 'texture': texture, 'mipLevel': i - base },
+								{ 'texture': replacement, 'mipLevel': i - target }, info.levels[i].extent);
+						}
+						device['queue']['submit']([commands['finish']()]);
+					});
+					migrated += imageBytes(common);
+				}
+				for (let end = base; end > target;) {
+					const first = end === info.levels.length ? info.tail : end - 1;
+					const bytes = imageBytes(first) - imageBytes(end);
+					let data;
+					if (!full) {
+						const hash = info.groups[first];
+						try { data = await verified(new URL(hash + '.bin', url), bytes, hash); }
+						catch (_) {
+							live();
+							full = await verified(new URL(info.full + '.ktx2', url), info.bytes, info.full);
+							complete = true;
+						}
+					}
+					// KTX2 payload is reverse mip order, tightly packed at EOF.
+					if (full) {
+						const start = full.length - info.total + imageBytes(end);
+						data = full.subarray(start, start + bytes);
+					}
+					let offset = 0;
+					for (let mip = end - 1; mip >= first; mip--) {
+						const level = info.levels[mip], block = info.family ? 4 : 1;
+						for (let row = 0; row < level.length / level.pitch;) {
+							if (slice - used < level.pitch) {
+								await nextSlice();
+								used = 0;
+							}
+							const rows = Math.min(level.length / level.pitch - row, Math.floor((slice - used) / level.pitch));
+							const n = rows * level.pitch;
+							await checkedGPU(() => device['queue']['writeTexture'](
+								{ 'texture': replacement, 'mipLevel': mip - target, 'origin': [0, row * block, 0] },
+								data.subarray(offset, offset + n), { 'bytesPerRow': level.pitch },
+								[level.extent[0], rows * block, 1]));
+							used += n;
+							largest = Math.max(largest, used);
+							uploaded += n;
+							pages++;
+							row += rows;
+							offset += n;
+						}
+					}
+					check(offset === bytes);
+					end = first;
+				}
+				await checkedGPU(() => {
+					next = replacement['createView']({ 'baseMipLevel': 0, 'mipLevelCount': count });
+				});
+				live();
+				if (texture) {
+					retired = texture;
+					previewSize = imageBytes(base);
+				}
+				texture = replacement;
+				base = target;
+				view = next;
+				published = true;
+				return view;
+			} finally {
+				if (!published) {
+					replacement?.['destroy']();
+					if (!cancel.signal.aborted) {
+						allocation -= size;
+						owner.bytes -= size;
+					}
+				}
+			}
+		}
+		async function setResidency(target) {
+			live();
+			check(paged && !busy && Number.isInteger(target) && target >= 0 && target <= info.tail);
+			if (target === base) return view;
+			busy = true;
+			try { return await resize(target); }
+			finally { busy = false; }
+		}
+
 		async function refine(target = 0) {
 			live();
 			check(!busy && Number.isInteger(target) && target >= 0 && target < info.levels.length);
 			busy = true;
 			try {
+				if (paged) return base > target ? await resize(target) : view;
 				while (base > target) {
 					if (retained) roomFor(info.total);
 					const first = base === info.levels.length ? info.tail : base - 1;
@@ -299,7 +439,7 @@ const WebGPUTextureStream = (function () {
 				}
 			}
 			previewSize = imageBytes(info.tail);
-			roomFor(compact ? previewSize : info.total);
+			roomFor((compact || paged) ? previewSize : info.total);
 			base = info.levels.length;
 			await refine(info.tail);
 			live();
@@ -308,11 +448,13 @@ const WebGPUTextureStream = (function () {
 				get 'baseLevel'() { return base; },
 				'format': info.format,
 				'refine': refine,
+				'setResidency': paged ? setResidency : undefined,
 				'destroy': destroy,
 				'releasePreview': releasePreview,
 				'acceptMaterial': forMaterial ? acceptMaterial : undefined,
 				'stats': () => ({ 'receivedBytes': transfer, 'textureBytes': allocation,
-					'retainedBytes': retained?.byteLength || 0, 'fullFallback': complete }),
+					'retainedBytes': retained?.byteLength || 0, 'fullFallback': complete,
+					...(paged ? { 'peakBytes': peak, 'pageWrites': pages, 'uploadedBytes': uploaded, 'copiedBytes': migrated, 'maxSliceBytes': largest } : {}) }),
 			};
 		} catch (error) {
 			live();

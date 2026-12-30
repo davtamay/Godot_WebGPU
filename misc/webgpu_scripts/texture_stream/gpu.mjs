@@ -194,6 +194,22 @@ async function probe(pins) {
 		compact.destroy();
 		row.compact = slim;
 
+		const exact = await window.openStream(() => runtime, pin, { exactResidency: true, uploadSliceBytes: 65536 });
+		row.exact = [];
+		for (const level of [2,1,0,1,2,0]) {
+			const oldLevel = exact.baseLevel, previous = exact.view;
+			const next = await exact.setResidency(level);
+			const pixels = await compare(next, level);
+			await compare(previous, oldLevel);
+			const overlap = exact.stats().textureBytes;
+			exact.releasePreview();
+			const stats = exact.stats();
+			check(stats.maxSliceBytes <= 65536 && stats.retainedBytes === 0, 'Unbounded writes');
+			check(stats.textureBytes === [349552,87408,21872][level], 'Unexpected residency ' + stats.textureBytes);
+			row.exact.push({level, pixels, overlap, ...stats});
+		}
+		exact.destroy();
+
 		const cancel = new AbortController();
 		const pending = await window.openStream(() => runtime, pin, { signal: cancel.signal, compactPreview: true });
 		let requested = 0;

@@ -697,7 +697,7 @@ test('driver adoption on a mismatched canvas never grants base pack coverage', a
 	Object.assign(stats, { adopted: 0, reused: 0, adopt_miss: 0 });
 	proof.expected = 0;
 	const use = (companion = t, lost = false) => {
-		Function('proof','stats','window','deviceLost','companion','requested','lookup', source.slice(start, end))
+		Function('proof','stats','window','deviceLost','companion','requested','lookup','exactOffscreen', source.slice(start, end))
 			(proof,stats,scope,lost,companion,() => {},() => assert.fail('base lookup'));
 		return proof.readyRender(t.desc);
 	};

@@ -248,6 +248,98 @@ const GodotWebGPU = {
 		// A host may also provide a frozen-scene pump without signing a
 		// first-frame profile. It must explicitly own both callbacks.
 		const startup = window['__godotWebGPUStartup'];
+		// A host may opt into pacing while rendering expensive screen content.
+		// Use elapsed time at the callback, so a late presentation never has
+		// to wait through another mandatory refresh. At 60 Hz this usually
+		// selects every second slot. Leave unrelated runners and XR alone.
+		// Opt-in flat-screen cadence. Work admission is independent of render
+		// quality and correctness. Never sleep or replace the browser's RAF.
+		const screenBudget = window['godotScreenBudget'];
+		if (typeof screenBudget === 'function') {
+			const raf = MainLoop.requestAnimationFrame;
+			const clock = performance;
+			const active = () => !document.hidden && !window['__godotXRSession'] &&
+					!(typeof GodotWebXR !== 'undefined' && GodotWebXR.session) && MainLoop.timingValue === 1 && screenBudget() === true;
+			const target = 1000 / 30;
+			let last = -Infinity;
+			let lastStamp = -Infinity;
+			let lastRender = 0;
+			let cooldown = 0;
+			let burst = 0;
+			let busy = false;
+			let hot = false;
+			let ticks = 0;
+			let follows = 0;
+			let late = 0;
+			let deferred = 0;
+			let pressureFrames = 0;
+			let highest = 0;
+			let smooth = 0;
+			const reset = () => {
+				last = lastStamp = -Infinity;
+				burst = cooldown = smooth = 0;
+				busy = false;
+			};
+			const controller = Object.freeze({
+				// Optional platform integration. No device identification or
+				// assumption that the browser provides temperature telemetry.
+				'setThermalPressure': value => { hot = value === true; },
+				'pressured': () => busy || hot,
+				// Bound deferrals by a caller's monotonically increasing age.
+				// The owner must not pass urgent loads or active teardown here.
+				'admit': (age, maxDelay) => {
+					if (!(busy || hot) || !Number.isFinite(age) || age < 0 ||
+							!Number.isFinite(maxDelay) || age >= maxDelay || !active()) return true;
+					deferred++;
+					return false;
+				},
+				'snapshot': () => ({ ticks, follows, late, deferred, pressureFrames, highest, hot, busy, lastRender }),
+			});
+			window['godotScreenCadence'] = controller;
+			const schedule = function (callback) {
+				if (callback !== MainLoop.runner || !active()) {
+					reset();
+					return raf.call(MainLoop, callback);
+				}
+				if (last !== -Infinity) lastRender = clock.now() - last;
+				function run(ts) {
+					if (MainLoop.runner !== callback || MainLoop.requestAnimationFrame !== schedule || !active()) {
+						reset();
+						return callback(ts);
+					}
+					const now = clock.now();
+					const gap = now - last;
+					// Respect presentation slots rather than accumulating drift
+					// after a delayed callback. Do not emit a catch-up burst.
+					if (gap < 20 || (gap < 25 && ts - lastStamp < target - 3)) {
+						follows++;
+						return raf.call(MainLoop, run);
+					}
+					if (gap > 250) reset();
+					if (last !== -Infinity) {
+						highest = Math.max(highest, gap);
+						const bad = gap > 41 || lastRender > 18;
+						if (bad) late++;
+						burst = Math.max(0, Math.min(8, burst + (bad ? 3 : -1)));
+						if (burst >= 4 || gap > 49 || lastRender > 24) {
+							busy = true;
+							cooldown = 12;
+						}
+						smooth = bad ? 0 : smooth + 1;
+						if (cooldown) cooldown--;
+						if (!cooldown && smooth >= 6) busy = false;
+					}
+					if (busy || hot) pressureFrames++;
+					last = now;
+					lastStamp = ts;
+					ticks++;
+					return callback(ts);
+				}
+				return raf.call(MainLoop, run);
+			};
+			MainLoop.requestAnimationFrame = schedule;
+		}
+
 		const host = window['__godotPrimeFrames'];
 		const ordinary = !!(owner && !owner['watch'] && startup?.desktopQueue === true &&
 				typeof host === 'function' && typeof host['warmBudget'] === 'function');
@@ -911,7 +1003,11 @@ const GodotWebGPU = {
 	godot_js_webgpu_loading_shown: function () {
 		// The start-up loading screen is still up (GodotWebGPUHold).
 		if (!GodotWebGPUHold.timer && !GodotWebGPUStream.waiting) {
-			return 0;
+			// A host may still have its own opaque cover on the very first
+			// view. Do not start speculative fallback compiles between the
+			// engine hold and its first visible frame. All required binds,
+			// pending counters, submission fences and visibility gates remain.
+			return typeof window !== 'undefined' && window['godotCoveredScreen']?.() === true ? 1 : 0;
 		}
 		if (GodotWebGPUHold.timer && !GodotWebGPUStream.waiting && typeof window !== 'undefined'
 				&& window['__godotPrimeFrames']?.['warmBudget']?.()) {

@@ -1,0 +1,96 @@
+// Run the exact scheduler snippet through normal, late, XR and stopped callbacks.
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const path=require('node:path');
+const source=fs.readFileSync(path.resolve(__dirname,'../../../platform/web/js/libs/library_godot_webgpu.js'),'utf8');
+const begin=source.indexOf("const screenBudget = window['godotScreenBudget'];");
+const end=source.indexOf("const host = window['__godotPrimeFrames'];",begin);
+assert(begin>=0 && end>begin);
+const script=source.slice(begin,end);
+const policy="\nwindow.godotCoveredScreen=()=>primed&&!live&&!lost&&!paused&&!done&&!loading&&current===0&&generation===1&&\n !document.hidden&&!window.__godotXRSession&&!by('veil').hidden&&window.vixEngine.getWebDeliveryProfile().godotWorkers<=4;\nwindow.godotScreenBudget=()=>live&&current===0&&!paused&&!lost&&!done&&!loading&&window.vixEngine.getWebDeliveryProfile().godotWorkers<=4;\n";
+function check(options={},src=script) {
+ const queue=[],seen=[];
+ let now=0;
+ const runner=ts=>seen.push(ts);
+ const original=f=>queue.push(f);
+ const env={window:{godotScreenBudget:()=>!env.suspended},MainLoop:{timingValue:1,runner,requestAnimationFrame:original},document:{hidden:false},performance:{now:()=>now},GodotWebXR:{session:null},...options};
+ vm.runInNewContext(src,env);
+ const push=(fn=runner)=>env.MainLoop.requestAnimationFrame(fn);
+ const step=(ts,t=ts)=>{now=t;assert.equal(queue.length,1);queue.shift()(ts)};
+ return {env,push,step,seen,queue,original};
+}
+const off=check({window:{}});
+assert.equal(off.env.MainLoop.requestAnimationFrame,off.original);
+for(const hz of [60,90,120]){
+ const t=check();t.push();
+ for(let i=0;i<hz;i++){
+  const count=t.seen.length;t.step(1000*i/hz);
+  if(count!==t.seen.length)t.push();
+ }
+ assert.ok(t.seen.length>=30&&t.seen.length<=41);
+}
+const t=check();t.push();t.step(0);t.push();t.step(17);assert.deepEqual(t.seen,[0]);t.step(34);t.push();t.step(99);assert.deepEqual(t.seen,[0,34,99]);
+for(const mutate of [x=>x.document.hidden=true,x=>x.MainLoop.timingValue=2,x=>x.window.__godotXRSession={},x=>x.GodotWebXR.session={},x=>x.suspended=true]){
+ const x=check();x.push();x.step(0);x.push();mutate(x.env);x.step(10);x.push();x.step(13);assert.deepEqual(x.seen,[0,10,13]);
+}
+const x=check();x.push();x.step(0);x.push(()=>x.seen.push(999));x.step(2);assert.deepEqual(x.seen,[0,999]);
+const host={window:{vixEngine:{getWebDeliveryProfile:()=>({driver:'webgpu',godotWorkers:4,xrCompatible:false})}},live:true,current:0,paused:false,lost:false,done:false,loading:null,pending:()=>false};
+vm.runInNewContext(policy,host);const yes=host.window.godotScreenBudget;
+assert.equal(yes(),true);
+for(const [k,val] of Object.entries({live:false,current:1,paused:true,lost:true,loading:{}})){
+ const temp=host[k];host[k]=val;assert.equal(yes(),false,k);host[k]=temp;
+}
+host.window.vixEngine.getWebDeliveryProfile=()=>({driver:'webgpu',godotWorkers:8});assert.equal(yes(),false);
+const marker="godot_js_webgpu_loading_shown: ";
+const compile=source.indexOf(marker);
+assert(compile>0);
+const predicate=source.slice(compile+marker.length,source.indexOf('\n\t},',compile)+3);
+const view={hidden:false};
+Object.assign(host,{live:false,primed:true,generation:1,document:{hidden:false},by:()=>view,
+  GodotWebGPUHold:{timer:0},GodotWebGPUStream:{waiting:false}});
+const shown=vm.runInContext('('+predicate+')', host);
+assert.equal(shown(),0);
+host.window.vixEngine.getWebDeliveryProfile=()=>({driver:'webgpu',godotWorkers:4});
+assert.equal(shown(),1);
+for(const [k,v] of Object.entries({primed:false,loading:{},live:true,paused:true,lost:true,generation:2,current:1,done:true})){
+ const old=host[k];host[k]=v;assert.equal(shown(),0,k);host[k]=old;
+}
+host.window.__godotXRSession={};assert.equal(shown(),0);delete host.window.__godotXRSession;
+view.hidden=true;assert.equal(shown(),0);
+host.GodotWebGPUStream.waiting=true;assert.equal(shown(),1);host.GodotWebGPUStream.waiting=false;
+host.GodotWebGPUHold.timer=1;host.window.__godotPrimeFrames={warmBudget:()=>true};assert.equal(shown(),2);
+host.GodotWebGPUHold.timer=0;delete host.window.godotCoveredScreen;
+assert.equal(shown(),0);
+console.log('PASS host handoff, original hold, desktop pump and release');
+console.log('PASS 60/90/120 Hz, inactive, hidden, late, XR, pause, transitions, high worker counts');
+
+{
+ const x=check(),control=x.env.window.godotScreenCadence;
+ assert.equal(control.pressured(),false);
+ x.push();x.step(1);x.push();x.step(57);
+ assert.equal(control.pressured(),true);
+ // Give required work a finite deadline even under continued pressure.
+ assert.equal(control.admit(0,55),false);
+ assert.equal(control.admit(55,55),true);
+ assert.equal(control.admit(-1,55),true);
+ assert.equal(control.admit(5,NaN),true);
+ for(let i=1;i<=12;i++){x.push();x.step(57+i*33)}
+ assert.equal(control.pressured(),false);
+ control.setThermalPressure(true);
+ assert.equal(control.admit(8,10),false);
+ assert.equal(control.admit(10,10),true);
+ x.env.window.__godotXRSession={};
+ assert.equal(control.admit(0,55),true);
+ x.env.window.__godotXRSession=null;
+ control.setThermalPressure(false);
+ assert.equal(control.pressured(),false);
+ assert.equal(control.snapshot().deferred,2);
+}
+{
+ const x=check(),control=x.env.window.godotScreenCadence;
+ x.push();x.step(10);x.push();x.step(20);x.step(33,36);x.push();x.step(490);
+ assert.deepEqual(x.seen,[10,33,490]);
+ assert.equal(control.snapshot().highest,26);
+ assert.equal(control.pressured(),false);
+}
+console.log('PASS sustained pressure and recovery, platform heat, deadlines, XR bypass, suspension');
