@@ -4,9 +4,13 @@
 // Godot leaves HoldPending unset until a frame has actually been held.
 (function (host) {
  'use strict';
- host.GodotCoveredFrames = function (limit = 5) {
-  let owner, token, frame, streak = 0;
+ host.GodotCoveredFrames = function (limit = 5, confirmScene = false) {
+  let owner, token, frame, proof, streak = 0;
   return function observe(device, generation, tick, submitted, stable) {
+   const current = confirmScene && device ? host.__godotWebGPUWarmOwners?.get(device) : null;
+   if (proof) proof.coveredFrame = 0;
+   if (proof !== current) streak = 0;
+   proof = current;
    if (!device || !Number.isSafeInteger(tick) || !stable || submitted !== device ||
        host.document.hidden || host.__godotXRSession || host.__godotWebGPUCompilesPending !== 0 ||
        (host.__godotWebGPUHoldPending !== undefined && host.__godotWebGPUHoldPending !== 0) || host.__godotWebGPUPackPending !== 0 ||
@@ -19,6 +23,9 @@
    token = generation;
    frame = tick;
    streak = Math.min(streak + 1, limit);
+   if (proof && limit >= 5 && Number.isSafeInteger(limit) && streak === limit && proof.stats === host.__godotWebGPUPackStats) {
+    proof.coveredFrame = host.performance.now();
+   }
    return streak === limit;
   };
  };

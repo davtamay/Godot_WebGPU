@@ -669,6 +669,27 @@ const GodotWebGPU = {
 		last_frame: 0,
 		last_gap: 0,
 		clean_frames: 0,
+		// An opted-in covered host can prove that the first scene really arrived
+		// even if no pipeline was ever held. Each acquisition needs fresh evidence.
+		// Keep the normal smooth-frame, final GPU fence and host ownership checks.
+		covered_frame: function (device, now) {
+			const h = GodotWebGPUHold;
+			const owner = window['__godotWebGPUWarmOwners']?.get(device);
+			if (!owner || !owner['coveredFrame']) {
+				return false;
+			}
+			const at = owner['coveredFrame'];
+			owner['coveredFrame'] = 0;
+			const stats = owner['stats'];
+			return Number.isFinite(at) && now >= at && now - at <= h.GAP_MS &&
+				!!h.timer && !h.long && !h.seen_hold && !h.hold && !h.compiles && !owner['watch'] &&
+				!document.hidden && !!document.getElementById(h.ID) && !window['__godotXRSession'] &&
+				!!stats && stats === window['__godotWebGPUPackStats'] && owner['expected'] > 0 && owner['requested'] > 0 &&
+				stats['compiled'] === owner['expected'] && !stats['failed'] && !stats['trim_failed'] &&
+				!GodotWebGPUStream.waiting && !window['__godotWebGPUWarmPending'] &&
+				window['__godotWebGPUCompilesPending'] === 0 && !window['__godotWebGPUHoldPending'] &&
+				window['__godotWebGPUPackPending'] === 0;
+		},
 		// Each engine frame acquires the canvas texture once.
 		frame: function () {
 			const hold = GodotWebGPUHold;
@@ -683,7 +704,7 @@ const GodotWebGPU = {
 			hold.last_frame = time;
 			const device = Module['preinitializedWebGPUDevice'];
 			const watch = window['__godotWebGPUWarmOwners']?.get(device)?.['watch'];
-			if (hold.pending(time) > 0 && !watch?.['permit'](hold, device, GodotWebGPUStream.waiting)) {
+			if (hold.pending(time) > 0 && !watch?.['permit'](hold, device, GodotWebGPUStream.waiting) && !hold.covered_frame(device, time)) {
 				hold.clean_frames = 0;
 				return;
 			}
