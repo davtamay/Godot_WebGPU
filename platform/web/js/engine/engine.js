@@ -424,6 +424,7 @@ const Engine = (function () {
 						const preparing = search.get('recordpipelines') === 'prepare' && !!me.config.pipelinePack;
 						const startup = window['__godotWebGPUStartup'];
 						if (startup && !me.config.requiresWebXR) {
+							startup['meshPace'] = !recording && search.get('mesh_pace') === '1';
 							if (!recording && search.get('own_pack') === '1' && device['lost']) {
 								const owners = new WeakSet([device]);
 								startup['packFileDevices'] = owners;

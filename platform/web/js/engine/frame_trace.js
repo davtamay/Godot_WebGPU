@@ -15,6 +15,7 @@ const WebFrameTrace = (function () {
 		const startup = host['__godotWebGPUStartup'];
 		let driver = 'pending';
 		let features = [];
+		let immediateLimit = null;
 		let gpuTiming = false;
 		let phase = '';
 		let reason = '';
@@ -26,10 +27,12 @@ const WebFrameTrace = (function () {
 		let over50 = 0;
 		let peakMemory = 0;
 		let missed = 0;
+		let measuredXR = 0;
 		let stereo = 0;
 		let missing = 0;
 		const ring = Array.from({ length: capacity }, () => ({}));
 		const peaks = [];
+		const transfers = {};
 		const first = [];
 		const reset = () => {
 			last = null;
@@ -64,6 +67,8 @@ const WebFrameTrace = (function () {
 			driver = webgpu ? 'webgpu' : 'webgl2';
 			if (webgpu && device) {
 				features = Array.from(device.features || []).sort();
+				const limit = device['limits']?.['maxImmediateSize'];
+				if (Number.isSafeInteger(limit) && limit >= 0) immediateLimit = limit;
 				gpuTiming = search.get('trace_gpu') === '1' && features.includes('timestamp-query');
 				if (device.lost) device.lost.then(() => stop('device-lost'), () => stop('device-lost'));
 			}
@@ -71,7 +76,7 @@ const WebFrameTrace = (function () {
 		}
 		function push(start, end, gpu, memory, fields, i, session, views, target, binding) {
 			if (reason) return;
-			if (doc.hidden || (session && session.visibilityState && session.visibilityState !== 'visible') ||
+			if ((session ? session.visibilityState && session.visibilityState !== 'visible' : doc.hidden) ||
 					!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
 				pause();
 				return;
@@ -80,29 +85,31 @@ const WebFrameTrace = (function () {
 			const hz = session && session.frameRate;
 			const rate = Number.isFinite(hz) && hz >= 24 && hz <= 240 ? hz : 0;
 			const row = ring[count % capacity];
-			const gap = last && rate === lastRate && start > last ? start - last : 0;
+			const gap = last !== null && rate === lastRate && start > last ? start - last : 0;
 			const slots = gap && rate ? Math.max(0, Math.round(gap * rate / 1000) - 1) : 0;
 			const group = host['__godotRenderGroupStats'];
 			row['frame'] = ++count;
-			row['startMs'] = round(start);
+			// Threaded Emscripten may use an epoch-based clock. Export page-relative times.
+			const origin = host.performance?.timeOrigin;
+			row['startMs'] = round(origin && start >= origin ? start - origin : start);
 			row['gapMs'] = gap ? round(gap) : null;
 			row['iterationMs'] = round(end - start);
 			row['lastResolvedGpuMs'] = gpuTiming && gpu > 0 && gpu < 60000 ? round(gpu) : null;
 			row['wasmBytes'] = memory;
 			row['phase'] = phase;
 			row['textureMs'] = round(fields[i]);
-			row['textureBytes'] = fields[i + 1];
+			row['textureSourceBytes'] = fields[i + 1];
 			row['arrayMs'] = round(fields[i + 2]);
-			row['arrayBytes'] = fields[i + 3];
+			row['arraySourceBytes'] = fields[i + 3];
 			row['directLayers'] = fields[i + 4];
 			row['geometryMs'] = round(fields[i + 5]);
-			row['geometryBytes'] = fields[i + 6];
+			row['geometryCopyBytes'] = fields[i + 6];
 			row['stagingFlushMs'] = round(fields[i + 7]);
 			row['syncPipelineRequests'] = fields[i + 8];
 			row['bundleBuilds'] = fields[i + 9];
 			row['bundleHits'] = fields[i + 10];
 			row['pending'] = host['__godotWebGPUCompilesPending'] || 0;
-			row['packPending'] = host['__godotWebGPUPackPending'] || 0;
+			row['packPending'] = Math.max(0, host['__godotWebGPUPackPending'] || 0);
 			row['groupHits'] = group?.['hits'] || 0;
 			row['groupMisses'] = group?.['miss'] || 0;
 			row['xr'] = session ? binding : null;
@@ -113,6 +120,7 @@ const WebFrameTrace = (function () {
 			if (session) {
 				if (views === 2 && target) stereo++;
 				else missing++;
+				if (gap && rate) measuredXR++;
 				missed += slots;
 			}
 			if (gap) {
@@ -126,6 +134,9 @@ const WebFrameTrace = (function () {
 					if (peaks.length > 12) peaks.pop();
 				}
 			}
+			for (const key of ['arraySourceBytes', 'textureSourceBytes', 'geometryCopyBytes', 'stagingFlushMs']) {
+				if (row[key] > (transfers[key]?.[key] || 0)) transfers[key] = { ...row };
+			}
 			if (first.length < 16) first.push({ ...row });
 			last = start;
 			lastRate = rate;
@@ -135,10 +146,10 @@ const WebFrameTrace = (function () {
 			const rows = [];
 			for (let n = Math.max(0, count - capacity); n < count; n++) rows.push(ring[n % capacity]);
 			return JSON.parse(JSON.stringify({
-				'version': 1, 'driver': driver, 'features': features, 'gpuTiming': gpuTiming, 'end': reason || null,
+				'version': 1, 'driver': driver, 'features': features, 'maxImmediateSize': immediateLimit, 'gpuTiming': gpuTiming, 'end': reason || null,
 				'marks': startup?.['marks'] || {}, 'count': count, 'intervals': intervals, 'over50': over50,
 				'peakWasmBytes': peakMemory, 'stereoFrames': stereo, 'missingStereoTarget': missing,
-				'estimatedMissedXRIntervals': missed, 'first': first, 'peaks': peaks, 'recent': rows,
+				'measuredXRIntervals': measuredXR, 'estimatedMissedXRIntervals': measuredXR ? missed : null, 'first': first, 'peaks': peaks, 'recent': rows, 'transfers': transfers,
 			}));
 		}
 		doc.addEventListener('visibilitychange', pause);

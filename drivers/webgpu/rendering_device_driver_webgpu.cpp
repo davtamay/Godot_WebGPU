@@ -4471,6 +4471,9 @@ void RenderingDeviceDriverWebGPU::command_copy_buffer_to_texture(CommandBufferID
 				layout.bytesPerRow = w * 4;
 				layout.rowsPerImage = region.texture_region_size.y;
 				WGPUExtent3D extent = { w, (uint32_t)region.texture_region_size.y, (uint32_t)region.texture_region_size.z };
+				if (WebGPUFrameTrace::enabled) {
+					WebGPUFrameTrace::sample[trace_array ? WebGPUFrameTrace::ARRAY_BYTES : WebGPUFrameTrace::TEXTURE_BYTES] += expanded.size();
+				}
 				wgpuQueueWriteTexture(queue, &dst_info, expanded.ptr(), expanded.size(), &layout, &extent);
 			}
 			return;

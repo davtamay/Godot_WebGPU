@@ -36,6 +36,11 @@
 #include "scene/resources/surface_tool.h"
 #include "servers/rendering/rendering_server.h"
 
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && defined(__EMSCRIPTEN_PTHREADS__) && !defined(PROXY_TO_PTHREAD_ENABLED)
+#include "core/io/resource_loader.h"
+#include "drivers/webgpu/mesh_budget_webgpu.h"
+#endif
+
 #ifndef PHYSICS_3D_DISABLED
 #include "scene/resources/3d/concave_polygon_shape_3d.h"
 #include "scene/resources/3d/convex_polygon_shape_3d.h"
@@ -1716,6 +1721,18 @@ void ArrayMesh::_set_surfaces(const Array &p_surfaces) {
 	} else {
 		// if mesh does not exist (first time this is loaded, most likely),
 		// we can create it with a single call, which is a lot more efficient and thread friendly
+#if defined(WEB_ENABLED) && defined(WEBGPU_ENABLED) && defined(__EMSCRIPTEN_PTHREADS__) && !defined(PROXY_TO_PTHREAD_ENABLED)
+		if (WebGPUMeshBudget::state.load() && !Thread::is_main_thread() && ResourceLoader::is_within_load()) {
+			uint64_t bytes = 0;
+			for (const RenderingServerTypes::SurfaceData &surface : surface_data) {
+				bytes += uint64_t(surface.vertex_data.size()) + surface.attribute_data.size() + surface.index_data.size() + surface.skin_data.size();
+				for (const RenderingServerTypes::SurfaceData::LOD &lod : surface.lods) {
+					bytes += lod.index_data.size();
+				}
+			}
+			WebGPUMeshBudget::acquire(bytes);
+		}
+#endif
 		mesh = RS::get_singleton()->mesh_create_from_surfaces(surface_data, blend_shapes.size());
 		RS::get_singleton()->mesh_set_blend_shape_mode(mesh, (RSE::BlendShapeMode)blend_shape_mode);
 		RS::get_singleton()->mesh_set_path(mesh, get_path());

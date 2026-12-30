@@ -52,11 +52,16 @@
 #include "drivers/webgpu/first_images_webgpu.h"
 #include "drivers/webgpu/frame_trace_webgpu.h"
 #include "drivers/webgpu/large_textures_webgpu.h"
+#include "drivers/webgpu/mesh_budget_webgpu.h"
 #include "scene/main/window.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
 static bool trace_gpu = false;
+#if defined(__EMSCRIPTEN_PTHREADS__) && !defined(PROXY_TO_PTHREAD_ENABLED)
+static bool pace_meshes = false;
+extern "C" int godot_js_webgpu_mesh_pacing();
+#endif
 extern "C" {
 int godot_js_webgpu_trace_mode(int p_webgpu);
 void godot_js_webgpu_trace_frame(double p_start, double p_end, double p_gpu, const double *p_fields);
@@ -410,6 +415,11 @@ void main_loop_callback() {
 	const double trace_start = WebGPUFrameTrace::enabled ? emscripten_get_now() : 0;
 #endif
 	const bool quit = os->main_loop_iterate();
+#if defined(WEBGPU_ENABLED) && defined(__EMSCRIPTEN_PTHREADS__) && !defined(PROXY_TO_PTHREAD_ENABLED)
+	if (pace_meshes) {
+		WebGPUMeshBudget::advance(!quit && Engine::get_singleton()->get_frames_drawn() >= 8);
+	}
+#endif
 #ifdef WEBGPU_ENABLED
 	if (WebGPUFrameTrace::enabled) {
 		double gpu_ms = 0;
@@ -548,6 +558,9 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 	const int trace_mode = godot_js_webgpu_trace_mode(os->get_current_rendering_driver_name() == "webgpu");
 	WebGPUFrameTrace::enabled = trace_mode != 0;
 	trace_gpu = trace_mode == 2;
+#ifdef __EMSCRIPTEN_PTHREADS__
+	pace_meshes = os->get_current_rendering_driver_name() == "webgpu" && godot_js_webgpu_mesh_pacing();
+#endif
 #endif
 
 	main_started = true;

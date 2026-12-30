@@ -31,6 +31,11 @@
 /* global WebGPU, GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold, GodotWebGPUStream, _wgpuTextureRelease */ // WebGPU + _wgpuTextureRelease: emdawnwebgpu port; GodotWebGPUXR, GodotWebGPULoss, GodotWebGPUHold: emitted from the $-objects below at link time.
 
 const GodotWebGPU = {
+	godot_js_webgpu_mesh_pacing__sig: 'i',
+	godot_js_webgpu_mesh_pacing: function () {
+		return window['__godotWebGPUStartup']?.['meshPace'] && !window['__godotXRSession'] ? 1 : 0;
+	},
+
 	godot_js_webgpu_trace_mode__sig: 'ii',
 	godot_js_webgpu_trace_mode: function (webgpu) {
 		const trace = Module['godotFrameTrace'];
