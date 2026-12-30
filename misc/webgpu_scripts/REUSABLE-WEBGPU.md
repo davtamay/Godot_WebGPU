@@ -82,6 +82,26 @@ For recorded desktop loads only, set `"scene_only": true` in schedule.json to li
 
 Re-record demand with `record_scene_demand=1` added to the covered flags. During training an existing profile can fall back to ordinary startup while measuring the new queue. Inspect `window.__firstFrameStats.sceneSample` after a stable covered sample. Check requests, lookups and signature on repeated recordings and update those three proof fields offline. Keep the original image hash and camera checks. A diagnostic sample never approves its own frame. Rebuild the profile, remove the recording flag and require verified-visible on fresh visits. Recheck the first use of later effects and scenes. Turning the option off also requires the corresponding unfocused demand profile.
 
+## Pinning worker settings to a startup recording
+
+Where a covered first frame depends on batching, include `"workers": [4, 8]` in the input schedule for `prepare-webgpu-frame.py`. The values are the **measured** Godot and Emscripten pool sizes in that order. Record the exact request signature, draw count and pixels again for each pair. Worker partitioning can change the number of draws and the light variants requested by a frame. Keep all recorded descriptors, including variants not observed in one visit. When the runtime does not match, the loader rejects the covered shortcut. Old schedules without this field keep their previous behavior.
+
+## Large texture fallback on threaded Web
+
+For a desktop build compiled with WebGPU, opt in by adding `--parallel-etc-rows` to the user arguments after the engine's `--` delimiter. Keep other arguments intact. This is for large, block-aligned RGB and RG ETC images when hardware texture upload is unavailable. It has no benefit when the adapter consumes the compressed texture directly.
+
+The CPU decoder borrows existing parked workers only when both task queues are empty. A worker, an occupied pool, shutdown or an unsupported mip uses the existing decoder. The main thread owns the output until all rows are joined. This option is disabled by default. Measure the worst first-input frame, peak memory and sustained pacing before enabling on a device. Run `python -B misc/webgpu_scripts/test-etc-decode-rows.py` in a C++ compiler shell.
+
+## Preparing WebXR destinations
+
+1. Record on the target browser and WebGPU configuration using an XR-capable template with `requiresWebXR`. Use `?recordpipelines=xr&pack_groups=1` for training. This opt-in recording includes created pipelines, even fallbacks that never bind in the recorded view. Ordinary recording still captures just the bound pipelines.
+2. Exercise the projection layer before recording a destination. Call `window.__godotWebGPUSetPipelineGroup("atrium")` on entry and `window.__godotWebGPUSetPipelineGroup("")` on return. Save the recording as `webgpu_pipelines.pack` and re-export with matching editor, template and trim tools. Do not mix recordings from another revision.
+3. Set the engine configuration's `pipelinePack` to the exported pack URL and `xrPipelinePackSHA256` to the lowercase SHA-256 of its uncompressed bytes from the trusted build. Use one profile per compatible device class. Invalid verification, feature mismatch or a different canvas format falls back to ordinary compilation. No covered startup proof is used by this path.
+4. Set `window.__godotXRSession` to the current session while active and clear it at exit. From a visible session after verifying destination assets, call `Engine.prepareWebGPUGroup("atrium", signal, true)` once. This spaces submissions and caps concurrent work in that group at twelve. Only speculate one destination at a time. Abort the signal on withdrawal. At entry call `await Engine.prepareWebGPUGroup("atrium", signal)` to join. Keep normal scene validation and readiness checks in all cases. A failed batch leaves ordinary render demand available. A group is consumed once per device.
+5. Measure the whole approach as well as the crossing. Record first interaction separately from missed refresh estimates. A short approach can run out of preparation time. A recording can increase transfer and memory. Remove the digest **and** pipeline pack to restore ordinary XR loading.
+
+Run `node --test misc/webgpu_scripts/test-xr-preparation.mjs` for verification, cancellation, stale session, failure and concurrency coverage.
+
 ## Acceptance
 
 Compare cold launch, warm launch, navigation, first input, visible frame intervals and memory on the same content. Check a fast approach, reversal, device loss and damaged parts. Inspect visible detail, transitions and actor lighting on actual target hardware. Disable individual options that regress the project. No asset layout, gameplay distance or performance result is universal.
