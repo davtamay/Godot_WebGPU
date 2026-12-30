@@ -1,0 +1,51 @@
+# Opt-in WebGPU mip streaming
+
+Use one URL for a texture with several authored GPU formats. A web extension that already renders with Godot's WebGPU device can bind the returned `GPUTextureView`. A normal export makes no extra requests. Godot materials, `CompressedTexture2D`, and the PCK streaming queue remain unchanged. This API does not create a Godot RID.
+
+## Package an asset
+
+```sh
+python -B misc/webgpu_scripts/texture_stream/package.py public/oak oak-bc7.ktx2 oak-astc.ktx2 oak-etc.ktx2 oak-rgba.ktx2
+```
+
+The inputs must represent the same content and dimensions with the same transfer function. The packager checks dimensions and transfer. The author checks content and quality. The supported subset is straight-alpha 2D KTX2 with a complete mip chain, BT.709 primaries, linear or sRGB, the canonical libktx descriptor and the default right-down orientation. Accepted formats are RGBA8, BC3, BC7, ETC2 RGBA8 and ASTC 4×4. Compressed base sizes must be block aligned. The tool rejects arrays, cubes, alternative metadata, supercompression and Basis. The existing Basis decoder initializes from a complete source buffer. These sidecars use authored native blocks and have no shared transcoder tables.
+
+Serve the resulting directory over same-origin HTTPS. Keep the JSON pin printed by the command in the trusted application build. Prefix its `url` with the deployed directory, for example `/oak/`. The SHA-256 filenames support immutable caching. The packager emits both sidecars and complete originals, so deployment storage for these assets is about twice the original size. No server range support is required.
+
+## Bind a complete preview, then refine
+
+Call the method on the initialized engine instance. The loader uses its existing WebGPU device and honors `nobc` and `noetc`. The first supported compressed variant wins, with RGBA8 as the portable option if supplied. Keep a regular material or texture available for unsupported devices.
+
+```js
+const cancel = new AbortController();
+const asset = await engine.streamWebGPUTexture(pin, {
+    signal: cancel.signal,
+    maxTextureBytes: 16 * 1024 * 1024,
+    maxTransferBytes: 34 * 1024 * 1024,
+    fallback: () => null,
+});
+if (asset) {
+    bindExtensionTexture(asset.view);
+    // At a later visibility or distance threshold, promote one level.
+    if (asset.baseLevel > 0) {
+        try {
+            const view = await asset.refine(asset.baseLevel - 1);
+            bindExtensionTexture(view);
+        } catch (error) {
+            if (error.name !== 'AbortError') console.warn(error);
+        }
+    }
+    // Call asset.destroy() or cancel.abort() when leaving this zone.
+}
+```
+
+`bindExtensionTexture` represents the application's bind-group update. Existing bind groups keep sampling their old view until replaced. The first request verifies the pinned manifest, then one SHA-256 pinned sidecar containing the entire tail with dimensions up to 128. Levels upload smallest first. Each subsequent sidecar contains one finer level. `refine(0)` requests all remaining levels sequentially. Only one refinement can be active per handle. On a bad sidecar, the loader tries the selected complete KTX2 once within budget, verifies its independent digest and uploads only missing mips. If both fail during refinement the previously published view remains available for retry. An opening failure invokes the optional fallback or rejects. Cancellation and device loss invalidate the view without starting a fallback.
+
+Abort on owner shutdown and destroy the handle before discarding it. Runtime and device changes are checked when consuming responses and publishing views. A signal also interrupts outstanding fetches. This loader does not run an animation loop or decide when detail matters.
+
+## Limits and evidence
+
+- Maximum manifest size is 16 KiB. Each original is at most 32 MiB with dimensions at most 8192 and within the device limit. Each device accepts 16 live handles and 64 MiB of logical texture allocations. The default lifetime transfer budget reserves up to two originals plus the manifest. Request budgets use declared decoded byte lengths, including failed attempts. Oversized bodies are canceled as soon as an excess chunk arrives.
+- The full mip chain is allocated on the GPU at opening. `asset.stats()` reports received body bytes, logical unpadded texture bytes and whether the whole file fallback succeeded. Actual GPU allocation, browser caching, transient verification copies and transport overhead are separate costs.
+- Run `python -B misc/webgpu_scripts/texture_stream/test.py` with Node 22+ on PATH, or pass `--node /path/to/node`. Optionally pass `--ctex /path/to/D609/project/.godot/imported` to wrap the D609 checks and prism payloads without recompression. These tests use a local observing queue and compare every submitted byte with its KTX2 level index.
+- D609 checks BC3 and ETC2 each used 22,582 bytes for the initial preview including the two-variant manifest, and 350,262 bytes through full refinement versus 349,936 bytes for the complete KTX2. Prism BC7 and ASTC used 22,581 initially and 350,261 through refinement versus 349,920 complete. Both reserved 349,552 logical GPU bytes per texture. The initial saving applies only while detail stays deferred. These are offline fixture byte counts. Hardware timings, visible transitions, material integration and VIX suitability remain open.
