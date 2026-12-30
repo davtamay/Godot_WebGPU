@@ -38,6 +38,70 @@ A minimal `shots.json` follows. Frame order is chronological. Each frame uses a 
 - [Default limits](capture_sequence.py) are starting points in 8-bit code levels. The clipping metric is the larger of the absolute changes in near-black and near-white pixel fractions, with every channel at most 3 or at least 252. Rec. 709 coefficients are applied to display code values. These measurements cannot prove internal FP16 accuracy, HDR quality, depth correctness or GPU bandwidth savings.
 - A temporal change shared by both recordings cancels. Use a fully resident or otherwise trusted baseline to catch streaming pops. Comparing separated poses only checks those poses. The script cannot establish actual camera alignment or detect an event between two captures.
 
+## Tracking actors and illumination
+
+Add the following fields inside a frame. Move each rectangle with its subject on each frame. For a stable light reference, choose an adjacent diffuse patch under the same illumination, clear of the character and moving shadows.
+
+```json
+{
+  "probes": {
+    "mono": {
+      "face": {
+        "rect": [456, 132, 476, 149], "max_delta": 9,
+        "anchor": "wall", "max_contrast_delta": 8, "max_step": 6,
+        "min_luma": 35, "dark_below": 12, "max_dark_fraction": 0.15
+      },
+      "wall": {"rect": [620, 132, 656, 168], "max_delta": 5}
+    }
+  }
+}
+```
+
+- `max_delta` bounds the absolute change of mean luma against the reference. Optional `min_luma` and paired `dark_below` / `max_dark_fraction` catch silhouettes even if the reference is also dark. Set them per subject and lighting condition.
+- `max_contrast_delta` bounds the change in the subject-minus-anchor luma difference between recordings. This helps separate changes to overall exposure from changes to character lighting.
+- `max_step` follows that signed error across consecutive samples, using the subject alone if no anchor was specified. A missing tracked probe, changed anchor or changed step limit requires a new shot with `"cut": true`. Cuts also reset the whole-frame motion comparison. Align camera, actor, HUD and post-effects before interpreting any difference.
+
+## Optional perceptual comparison
+
+Install [flip-evaluator](https://pypi.org/project/flip-evaluator/) in an isolated Python environment with NumPy and Pillow. The adapter uses [NVIDIA FLIP](https://github.com/NVlabs/flip) in LDR mode, independently for each cropped sRGB eye. Tested with version 1.7 on Windows x64. No package is downloaded by the tool.
+
+```sh
+python -m pip install numpy pillow flip-evaluator==1.7
+python -B capture_sequence.py shots.json reference candidate --report comparison.json --flip-maps errors
+```
+
+Add `"flip": {"ppd": 67, "max_mean": 0.002, "max_local": 0.05}` at the manifest root. Pixels per degree depend on resolution and viewing geometry. The values here illustrate the syntax. Calibrate against repeated controls for each capture route. Omit either limit to measure without rejecting on that metric. Omitting `flip` entirely skips the dependency.
+
+The report includes mean, p99, peak and worst sliding-window mean plus its eye-relative location. Optional `--flip-maps` writes lossless float32 NumPy arrays with one scalar per cropped pixel into a separate directory. Use a new directory for each run. Existing maps are never replaced. FLIP measures still frames. Use the separate motion and probe checks for temporal changes.
+
+## Foliage alpha coverage
+
+Audit the actual stored mip levels. From a trusted Godot editor tool with access to the active `Texture2D`, save the chain to a fresh path. Check the shader and material overrides for the actual cutoff and sampler. Example for an RGBA8 source using clamped linear mip filtering follows.
+
+```gdscript
+func save_mips(texture: Texture2D, output_path: String) -> void:
+    var image := texture.get_image()
+    assert(image and image.has_mipmaps() and image.get_format() == Image.FORMAT_RGBA8)
+    assert(not FileAccess.file_exists(output_path))
+    var output := FileAccess.open(output_path, FileAccess.WRITE)
+    assert(output)
+    output.store_buffer(image.get_data())
+    output.close()
+    print(image.get_size())
+```
+
+```sh
+python -B foliage_mips.py needles.rgba --size 512 256 --cutoff 0.32 --report coverage.json
+```
+
+Supply headerless RGBA8 with every level through 1×1. The script validates the byte count and hashes the input. It compares texel-center coverage to a clamped bilinear model sampled at least twice per axis per texel on a grid at least 32×32, plus half-LOD trilinear transitions. A sample survives when its alpha is at least the cutoff. `--band` measures cutoff sensitivity in byte levels on each side.
+
+`--max-drift` compares coverage with the base level. `--max-step` compares adjacent levels and their halfway samples. `--max-sensitive` limits the fraction whose classification changes across the band. All three default to 0.05, or five percentage points. Solid and empty levels are also flagged. Levels below `--min-texels` (default 32) are still reported. Set it to 1 to gate the full tail including 1×1, where a deterministic binary cutoff can only yield zero or full coverage.
+
+For each non-base level, `closest_byte_cutoff` is the integer threshold from 1 to 255 that best approximates the base coverage under bilinear sampling. Ties favor the current cutoff. This diagnostic does not change measured results. Consider testing a coverage-preserving mip authoring adjustment when `coverage_at_closest` is good. Avoid changing the global cutoff based on one level.
+
+This is a texture-space diagnostic for direct alpha scissoring. It cannot reproduce perspective, per-card UV density, anisotropy, repeat wrapping, alpha-to-coverage, shader modulation or the actual LOD selected in motion. Confirm a suspected transition in matched moving captures before adjusting authored mips or a distant LOD.
+
 ## Native LOD borders
 
 Use a surface inventory and a packed little-endian byte buffer. Each level must reuse the original surface's vertex array and material slot. This matches Godot ArrayMesh index-only LODs. A four-vertex square might have this inventory.

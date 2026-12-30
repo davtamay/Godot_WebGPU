@@ -67,7 +67,52 @@ def hotspot(values, window, offset):
     return float(response[y, x]) / (n * n), [int(x) + offset[0], int(y) + offset[1]]
 
 
-def analyze(reference, candidate, previous, probes, rect, window, limits):
+def perceptual(reference, candidate, options, window, rect, maps, tag):
+    """Load FLIP only when requested. Process each eye independently in sRGB."""
+    require(isinstance(options, dict) and set(options) <= {"ppd", "max_mean", "max_local"}, "Invalid FLIP options")
+    ppd = limit(options["ppd"])
+    require(1 <= ppd <= 300, "Expected FLIP pixels per degree in [1, 300]")
+    try:
+        from importlib.metadata import version
+
+        import flip_evaluator
+    except ImportError as exc:
+        raise ValueError("FLIP requested. Install flip-evaluator in the analysis environment") from exc
+
+    def srgb(a):
+        return np.ascontiguousarray(a, dtype=np.float32) / 255.0
+
+    errors, _, _ = flip_evaluator.evaluate(
+        srgb(reference),
+        srgb(candidate),
+        "LDR",
+        inputsRGB=True,
+        applyMagma=False,
+        computeMeanError=False,
+        parameters={"ppd": float(ppd)},
+    )
+    require(errors.shape == (*candidate.shape[:2], 1) and np.isfinite(errors).all(), "Invalid FLIP map")
+    errors = errors[:, :, 0]
+    local, at = hotspot(errors, window, rect)
+    result = {
+        "version": version("flip-evaluator"),
+        "ppd": ppd,
+        "mean": float(errors.mean(dtype=np.float64)),
+        "local": local,
+        "window": at,
+        "p99": float(np.percentile(errors, 99)),
+        "peak": float(errors.max()),
+    }
+    if maps is not None:
+        maps.mkdir(parents=True, exist_ok=True)
+        filename = tag + ".npy"
+        with (maps / filename).open("xb") as out:
+            np.save(out, errors, allow_pickle=False)
+        result["map"] = filename
+    return result
+
+
+def analyze(reference, candidate, previous, probes, rect, window, limits, prior_probes=None):
     """Compare one cropped eye. previous is the preceding signed luma error."""
     require(reference.shape == candidate.shape, "Mismatched eye dimensions")
     weights = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
@@ -106,16 +151,69 @@ def analyze(reference, candidate, previous, probes, rect, window, limits):
     subjects = {}
     x, y, right, bottom = rect
     for name, probe in probes.items():
+        require(
+            set(probe)
+            <= {
+                "rect",
+                "max_delta",
+                "anchor",
+                "max_contrast_delta",
+                "max_step",
+                "min_luma",
+                "dark_below",
+                "max_dark_fraction",
+            },
+            "Unknown probe field: " + name,
+        )
         px, py, u, v = probe["rect"]
         sample = region([px - x, py - y, u - x, v - y], (right - x, bottom - y))
-        delta = float(residual[sample].mean())
+        delta = float(residual[sample].mean(dtype=np.float64))
         subjects[name] = {
-            "reference": round(float(a[sample].mean()), 4),
-            "candidate": round(float(b[sample].mean()), 4),
-            "delta": round(delta, 4),
+            "reference": float(a[sample].mean(dtype=np.float64)),
+            "candidate": float(b[sample].mean(dtype=np.float64)),
+            "delta": delta,
         }
         if abs(delta) > limit(probe["max_delta"]):
             failures.append("probe:" + name)
+        if "min_luma" in probe and subjects[name]["candidate"] < limit(probe["min_luma"]):
+            failures.append("dim:" + name)
+        if "dark_below" in probe or "max_dark_fraction" in probe:
+            threshold = limit(probe["dark_below"])
+            allowed = limit(probe["max_dark_fraction"])
+            require(threshold <= 255 and allowed <= 1, "Invalid probe darkness limits")
+            fraction = float((b[sample] < threshold).mean())
+            subjects[name]["dark_fraction"] = fraction
+            if fraction > allowed:
+                failures.append("dark:" + name)
+    for name, probe in probes.items():
+        subject = subjects[name]
+        anchor = probe.get("anchor")
+        contrast = subject["delta"]
+        if anchor is not None:
+            require(anchor in subjects and anchor != name, "Invalid probe anchor for " + name)
+            contrast -= subjects[anchor]["delta"]
+            subject["anchor"] = anchor
+        subject["contrast_delta"] = contrast
+        if "max_contrast_delta" in probe:
+            require(anchor is not None, "Missing probe anchor for " + name)
+            if abs(contrast) > limit(probe["max_contrast_delta"]):
+                failures.append("contrast:" + name)
+        if "max_step" in probe:
+            maximum = limit(probe["max_step"])
+            subject["step_limit"] = maximum
+            if prior_probes is not None:
+                prior = prior_probes.get(name, {})
+                require(
+                    prior.get("step_limit") == maximum and prior.get("anchor") == anchor,
+                    "Changed tracked probe: " + name,
+                )
+                step = contrast - prior["contrast_delta"]
+                subject["step"] = step
+                if abs(step) > maximum:
+                    failures.append("step:" + name)
+    for name, prior in (prior_probes or {}).items():
+        if "step_limit" in prior:
+            require("step_limit" in subjects.get(name, {}), "Lost tracked probe: " + name)
     return residual, {
         "max_channel": peak,
         "changed_pixels": int(np.count_nonzero(rgb)),
@@ -126,7 +224,7 @@ def analyze(reference, candidate, previous, probes, rect, window, limits):
     }
 
 
-def evaluate(plan, reference_root, candidate_root):
+def evaluate(plan, reference_root, candidate_root, flip_maps=None):
     require(plan.get("version") == 1 and plan["frames"], "Missing frames or unsupported version")
     size = plan["size"]
     require(len(size) == 2 and all(type(k) is int and k > 0 for k in size), "Invalid image size")
@@ -143,6 +241,8 @@ def evaluate(plan, reference_root, candidate_root):
         require(key in limits, "Unknown limit: " + key)
         limits[key] = limit(value)
     previous = {}
+    prior_probes = {}
+    require(flip_maps is None or "flip" in plan, "FLIP maps require FLIP settings")
     results = {}
     passed = True
     for frame in plan["frames"]:
@@ -151,6 +251,7 @@ def evaluate(plan, reference_root, candidate_root):
         require(type(frame.get("cut", False)) is bool, "cut must be boolean")
         if frame.get("cut"):
             previous.clear()
+            prior_probes.clear()
         reference, sha = read(reference_root, frame["reference"], size)
         candidate, current = read(candidate_root, frame["candidate"], size)
         if "reference_sha256" in frame:
@@ -170,7 +271,17 @@ def evaluate(plan, reference_root, candidate_root):
             r = reference[:, i * width : (i + 1) * width][crop]
             c = candidate[:, i * width : (i + 1) * width][crop]
             require(np.any(r != r[0, 0]), f"Uniform reference image: {label}/{eye}")
-            previous[eye], metrics = analyze(r, c, previous.get(eye), probes.get(eye, {}), rect, window, limits)
+            previous[eye], metrics = analyze(
+                r, c, previous.get(eye), probes.get(eye, {}), rect, window, limits, prior_probes.get(eye)
+            )
+            prior_probes[eye] = metrics["probes"]
+            if "flip" in plan:
+                options = plan["flip"]
+                metrics["flip"] = perceptual(r, c, options, window, rect, flip_maps, f"{len(results):06d}-{eye}")
+                for key in ("mean", "local"):
+                    field = "max_" + key
+                    if field in options and metrics["flip"][key] > limit(options[field]):
+                        metrics["failures"].append("flip:" + key)
             if metrics["max_channel"] > cap:
                 metrics["failures"].append("max_channel")
             if not np.any(c != c[0, 0]):
@@ -200,10 +311,11 @@ def main():
     parser.add_argument("reference", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--flip-maps", type=Path, help="Save per-eye FLIP error arrays as .npy (exclusive create)")
     args = parser.parse_args()
     try:
         plan = json.loads(args.manifest.read_bytes())
-        result = evaluate(plan, args.reference, args.candidate)
+        result = evaluate(plan, args.reference, args.candidate, args.flip_maps)
         data = json.dumps(result, indent=2, allow_nan=False)
         if args.report:
             output = args.report.resolve()
@@ -216,7 +328,7 @@ def main():
         else:
             print(data)
         return 0 if result["pass"] else 1
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RuntimeError) as exc:
         print(f"Invalid capture evidence: {exc}", file=sys.stderr)
         return 2
 
