@@ -24,7 +24,7 @@ def install(project):
         staged.mkdir()
         for name in ('plugin.cfg', 'plugin.gd', 'exporter.gd', 'world.gd', 'stream_gpu_bridge.gd', 'plan.gd', 'gate.gd', 'interior_light.gd', 'bake.py'):
             shutil.copyfile(ROOT / 'world_stream_addon' / name, staged / name)
-        for name in ('stream_content.gd', 'stream_world.gd', 'stream_slice.gd'):
+        for name in ('stream_content.gd', 'stream_world.gd', 'stream_slice.gd', 'host_work_budget.gd'):
             shutil.copyfile(ROOT / 'content_runtime' / name, staged / name)
         (staged / 'content_runtime').mkdir()
         for name in ('measure_stream_bounds.gd', 'check_stream_fidelity.gd'):

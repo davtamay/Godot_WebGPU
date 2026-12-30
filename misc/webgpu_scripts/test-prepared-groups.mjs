@@ -684,3 +684,37 @@ test('canvas mismatch accepts verified explicit offscreen groups only', async ()
 	assert.equal(await t.run('later'), false);
 	assert.equal(t.issued.length, 0);
 });
+
+test('driver adoption on a mismatched canvas never grants base pack coverage', async () => {
+	const t = setup(true, 1, true);
+	for (const d of [t.body.rows[0].d, t.desc]) d.depthStencil = { format: 'depth32float' };
+	t.sign();
+	const start = source.indexOf("proof['readyRender'] = function");
+	const end = source.indexOf('\n\t\t\t};', start) + 6;
+	assert(start > 0 && end > start);
+	const proof = t.owner, stats = proof.stats;
+	const scope = { __godotWebGPUPackStats: stats };
+	Object.assign(stats, { adopted: 0, reused: 0, adopt_miss: 0 });
+	proof.expected = 0;
+	const use = (companion = t, lost = false) => {
+		Function('proof','stats','window','deviceLost','companion','requested','lookup', source.slice(start, end))
+			(proof,stats,scope,lost,companion,() => {},() => assert.fail('base lookup'));
+		return proof.readyRender(t.desc);
+	};
+	assert.equal(use(), null);
+	assert(await t.run('later'));
+	assert(use());
+	assert.equal(proof.expected, 0);
+	assert.equal(stats.offscreen_adopted, 1);
+	assert.equal(use(t, true), null);
+	assert.equal(use({ ...t, offscreenOnly: false }), null);
+	proof.watch = {};
+	assert.equal(use(), null);
+	delete proof.watch;
+	t.env.__godotXRSession = {};
+	assert.equal(use(), null);
+	delete t.env.__godotXRSession;
+	t.shutdown();
+	assert.equal(use(), null);
+	assert.equal(stats.offscreen_adopted, 1);
+});

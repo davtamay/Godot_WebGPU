@@ -1492,6 +1492,7 @@ const WebGPUPipelinePack = (function () {
 		});
 		return {
 			shutdown,
+			offscreenOnly,
 			covers(code) {
 				// Only a joined group can delay creating its original modules.
 				// Never let an unconfirmed prediction change the active scene.
@@ -2095,10 +2096,12 @@ const WebGPUPipelinePack = (function () {
 			stats['adopted'] = 0;
 			stats['adopt_miss'] = 0;
 			proof['readyRender'] = function(desc) {
-				if (deviceLost || !proof['expected'] || proof['stats'] !== window['__godotWebGPUPackStats']) {
-					return null;
-				}
-				const entry = lookup('render', desc);
+				if (deviceLost || proof['stats'] !== window['__godotWebGPUPackStats']) return null;
+				// A canvas mismatch cannot certify the base pack. Only a demanded,
+				// verified offscreen group can supply this exact driver descriptor.
+				const grouped = !proof['expected'];
+				if (grouped && (!companion?.offscreenOnly || proof.watch)) return null;
+				const entry = grouped ? companion.lookup(desc) : lookup('render', desc);
 				if (!entry || !entry.pipeline) {
 					stats['adopt_miss']++;
 					return null;
@@ -2106,6 +2109,7 @@ const WebGPUPipelinePack = (function () {
 				requested(entry);
 				stats['reused']++;
 				stats['adopted']++;
+				if (grouped) stats['offscreen_adopted'] = (stats['offscreen_adopted'] || 0) + 1;
 				return entry.pipeline;
 			};
 		}
