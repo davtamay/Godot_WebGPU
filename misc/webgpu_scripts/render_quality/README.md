@@ -94,13 +94,29 @@ func save_mips(texture: Texture2D, output_path: String) -> void:
 python -B foliage_mips.py needles.rgba --size 512 256 --cutoff 0.32 --report coverage.json
 ```
 
-Supply headerless RGBA8 with every level through 1×1. The script validates the byte count and hashes the input. It compares texel-center coverage to a clamped bilinear model sampled at least twice per axis per texel on a grid at least 32×32, plus half-LOD trilinear transitions. A sample survives when its alpha is at least the cutoff. `--band` measures cutoff sensitivity in byte levels on each side.
+Supply headerless RGBA8 with every level through 1×1. The script validates the byte count and hashes the input. It compares texel-center coverage to a bilinear model sampled at least twice per axis per texel on a grid at least 32×32, plus half-LOD trilinear transitions. The audit defaults to `--address clamp`. Specify `--address repeat` for a tiled source. A sample survives when its alpha is at least the cutoff. `--band` measures cutoff sensitivity in byte levels on each side.
 
 `--max-drift` compares coverage with the base level. `--max-step` compares adjacent levels and their halfway samples. `--max-sensitive` limits the fraction whose classification changes across the band. All three default to 0.05, or five percentage points. Solid and empty levels are also flagged. Levels below `--min-texels` (default 32) are still reported. Set it to 1 to gate the full tail including 1×1, where a deterministic binary cutoff can only yield zero or full coverage.
 
 For each non-base level, `closest_byte_cutoff` is the integer threshold from 1 to 255 that best approximates the base coverage under bilinear sampling. Ties favor the current cutoff. This diagnostic does not change measured results. Consider testing a coverage-preserving mip authoring adjustment when `coverage_at_closest` is good. Avoid changing the global cutoff based on one level.
 
-This is a texture-space diagnostic for direct alpha scissoring. It cannot reproduce perspective, per-card UV density, anisotropy, repeat wrapping, alpha-to-coverage, shader modulation or the actual LOD selected in motion. Confirm a suspected transition in matched moving captures before adjusting authored mips or a distant LOD.
+This is a texture-space diagnostic for direct alpha scissoring. It cannot reproduce perspective, per-card UV density, anisotropy, mirrored wrapping, alpha-to-coverage, shader modulation or the actual LOD selected in motion. Confirm a suspected transition in matched moving captures before adjusting authored mips or a distant LOD.
+
+## Optional offline alpha authoring
+
+Use `author_foliage_mips.py` on a separate authored RGBA8 chain when the audit shows filtered coverage loss. Provide the **actual** direct alpha cutoff and sampler address mode. Only linear mip filtering with clamp or repeat on both axes is supported. Use straight-alpha textures whose RGB and other channels are independent of the stored alpha. Do not apply this to premultiplied colors, atlas islands requiring separate treatment, packed masks or alpha-to-coverage.
+
+```sh
+python -B test_author_foliage_mips.py
+python -B author_foliage_mips.py source.rgba --size 512 256 --cutoff 0.32 --address clamp --levels 6 7 --output trial.rgba --report trial.json
+python -B foliage_mips.py trial.rgba --size 512 256 --cutoff 0.32 --address clamp --min-texels 1
+```
+
+The author requires new output and report paths. It searches a uniform per-level alpha gain from 0.5 through 1.5 in 1/256 steps by binary search, comparing filtered coverage to the unchanged base. When several gains give the same improvement, it checks the middle and ends of the range for sensitivity within two alpha code levels. RGB, fully opaque and transparent texels, original per-texel scissor decisions and every unselected mip remain byte-identical in their respective channels or masks. No shader, address state or cutoff changes are made. A changed alpha can still change filtered fragments near an edge.
+
+Only explicitly selected non-base levels with at least eight texels and both dimensions at least two are eligible. The report includes both audits and a denser check of adjacent transitions at eighth-LOD intervals. Exit 0 writes a separate candidate when the audit through eight texels and eligible transition checks pass. Exit 1 writes just a rejection report for failed gates or no improvement. Exit 2 means invalid input or I/O failure.
+
+Always inspect the untouched tail and its incoming transition. The last full-chain audit in the example deliberately includes collapsed levels and can reject an otherwise usable candidate. A partly covered cutout cannot maintain coverage at 1×1 by scalar rescaling. If the distant LOD remains visible into that transition, test an aggregate crown or earlier handoff before promotion. Validate motion and cast shadows in actual captures.
 
 ## Native LOD borders
 
