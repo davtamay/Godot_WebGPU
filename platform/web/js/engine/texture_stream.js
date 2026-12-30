@@ -68,7 +68,7 @@ const WebGPUTextureStream = (function () {
 		return owner;
 	}
 
-	async function open(runtime, pin, options = {}) {
+	async function open(runtime, pin, options = {}, forMaterial = false) {
 		const module = runtime();
 		const device = module?.['preinitializedWebGPUDevice'];
 		const cancel = new AbortController();
@@ -152,6 +152,7 @@ const WebGPUTextureStream = (function () {
 		// Never leave a device-wide error scope open across an await.
 		async function upload(bytes, first, offset) {
 			live();
+			if (forMaterial) return stageImage(bytes, first, offset);
 			const bias = compact && first === info.tail ? info.tail : 0;
 			const fresh = !texture || !!retained;
 			const reserve = fresh ? (bias ? previewSize : info.total) : 0;
@@ -200,6 +201,44 @@ const WebGPUTextureStream = (function () {
 				}
 			}
 		}
+		// ImageTexture uploads through Godot. Do not allocate an additional
+		// browser texture. Each delivery is a complete native Image mip chain.
+		let previousBytes = 0;
+		function acceptMaterial() {
+			live();
+			owner.bytes -= previousBytes;
+			allocation -= previousBytes;
+			previousBytes = 0;
+			if (base === 0) view = null;
+		}
+		function imageBytes(first) {
+			return info.levels.slice(first).reduce((n, level) => n + level.length, 0);
+		}
+		function stageImage(bytes, first, offset) {
+			const size = imageBytes(first);
+			roomFor(size);
+			const width = Math.max(1, info.w >> first), height = Math.max(1, info.h >> first);
+			check(!info.family || (width % 4 === 0 && height % 4 === 0));
+			const data = new Uint8Array(size);
+			// KTX2 sidecars store smaller levels first. Image uses largest first.
+			let end = size;
+			if (view) {
+				end -= view['data'].length;
+				data.set(view['data'], end);
+			}
+			for (let mip = base - 1; mip >= first; --mip) {
+				const length = info.levels[mip].length;
+				end -= length;
+				data.set(bytes.subarray(offset, offset + length), end);
+				offset += length;
+			}
+			check(end === 0 && offset === bytes.length);
+			previousBytes = allocation;
+			owner.bytes += size;
+			allocation += size;
+			view = { 'width': width, 'height': height, 'data': data };
+			base = first;
+		}
 		let url;
 		async function refine(target = 0) {
 			live();
@@ -210,6 +249,10 @@ const WebGPUTextureStream = (function () {
 					if (retained) roomFor(info.total);
 					const first = base === info.levels.length ? info.tail : base - 1;
 					const length = info.levels.slice(first, base).reduce((n, level) => n + level.length, 0);
+					if (forMaterial) {
+						check(!previousBytes);
+						roomFor(imageBytes(first));
+					}
 					const hash = info.groups[first];
 					let bytes;
 					try {
@@ -248,9 +291,14 @@ const WebGPUTextureStream = (function () {
 			check(Number.isSafeInteger(memory) && memory > 0);
 			// A compressed preview must itself be a legal, block-aligned base.
 			const aligned = n => Math.max(1, n >> info.tail) % 4 === 0;
-			compact = options['compactPreview'] === true && info.tail > 0 &&
+			compact = (forMaterial || options['compactPreview'] === true) && info.tail > 0 &&
 				(!info.family || (aligned(info.w) && aligned(info.h)));
-			previewSize = info.levels.slice(info.tail).reduce((n, level) => n + level.length, 0);
+			if (forMaterial && info.family) {
+				for (let mip = 1; mip <= info.tail; ++mip) {
+					check(Math.max(1, info.w >> mip) % 4 === 0 && Math.max(1, info.h >> mip) % 4 === 0);
+				}
+			}
+			previewSize = imageBytes(info.tail);
 			roomFor(compact ? previewSize : info.total);
 			base = info.levels.length;
 			await refine(info.tail);
@@ -262,6 +310,7 @@ const WebGPUTextureStream = (function () {
 				'refine': refine,
 				'destroy': destroy,
 				'releasePreview': releasePreview,
+				'acceptMaterial': forMaterial ? acceptMaterial : undefined,
 				'stats': () => ({ 'receivedBytes': transfer, 'textureBytes': allocation,
 					'retainedBytes': retained?.byteLength || 0, 'fullFallback': complete }),
 			};
@@ -272,5 +321,77 @@ const WebGPUTextureStream = (function () {
 			throw error;
 		}
 	}
-	return { open };
+	// A pollable lease for JavaScriptBridge. The game owns one material slot.
+	// Its previous ImageTexture stays valid until the new one has been bound.
+	function material(runtime, serializedPin, limit) {
+		const cancel = new AbortController();
+		let handle, waiting = true, valid = false;
+		const ticket = {
+			'status': 'loading',
+			'level': -1,
+			'close': close,
+			'accept': () => {
+				if (!valid || !live()) return false;
+				handle['acceptMaterial']();
+				ticket['data'] = null;
+				ticket['status'] = 'bound';
+				valid = false;
+				return true;
+			},
+			'next': () => {
+				if (!handle || valid || waiting || !live() || handle['baseLevel'] <= 0) return false;
+				waiting = true;
+				ticket['status'] = 'loading';
+				handle['refine'](handle['baseLevel'] - 1).then(publish).catch(reject);
+				return true;
+			},
+			'alive': live,
+		};
+		function close() {
+			cancel.abort();
+			handle?.['destroy']();
+			ticket['data'] = null;
+			ticket['status'] = 'closed';
+			valid = false;
+		}
+		function live() {
+			if (cancel.signal.aborted) return false;
+			try {
+				if (handle) void handle['view'];
+				return true;
+			} catch (_) {
+				close();
+				return false;
+			}
+		}
+		function reject() {
+			if (!live()) return;
+			ticket['status'] = 'failed';
+			waiting = false;
+		}
+		function publish() {
+			if (!live()) return;
+			const image = handle['view'];
+			ticket['width'] = image['width'];
+			ticket['height'] = image['height'];
+			ticket['format'] = handle['format'];
+			ticket['data'] = image['data'];
+			ticket['level'] = handle['baseLevel'];
+			ticket['received'] = handle['stats']()['receivedBytes'];
+			ticket['status'] = 'ready';
+			waiting = false;
+			valid = true;
+		}
+		try {
+			const pin = JSON.parse(serializedPin);
+			open(runtime, pin, { 'signal': cancel.signal, 'maxTextureBytes': limit }, true).then(h => {
+				handle = h;
+				publish();
+			}).catch(reject);
+		} catch (_) {
+			reject();
+		}
+		return ticket;
+	}
+	return { open, material };
 }());

@@ -206,3 +206,13 @@ During a verified frozen cover a host with the covered-frame helper can call `Go
 Some handheld browsers advertise immersive VR through a legacy WebGL bridge while offering WebGPU on screen. A generic VR probe can time out on a cold navigation. When the player chooses a flat session, construct the engine with `new Engine({ ...config, webgpuAdaptive: 'screen' })` before canvas acquisition. This explicitly selects the flat device, streaming window and pipeline pack, while an active session still takes precedence. The delivery profile reports support as `screen` for this choice.
 
 Keep a separate immersive action on the same launch screen when supported. For that action, use the original config with `webgpuAdaptive: 'vr'`, `'ar'` or `'either'` and the existing immersive gesture. Use a single Engine instance for the selected action. If the launch intent is undecided, wait before preparing the device or a cached game. Existing automatic presets keep conservative fallback behavior on timeout.
+
+## M653 single export
+
+Use one threaded Web release and a common asset manifest. The delivery profile chooses capabilities at runtime. Keep touch, mouse, settings and immersive session initiation on the same page. Enter immersive sessions from a user gesture. Continue to use the screen path when support is absent. Validate the target browser's secure context, cross-origin isolation and shader packs for actual devices.
+
+* [Texture streaming](texture_stream/README.md#material-slots) documents verified coarse-to-fine material leases and a shared admission budget.
+* [Prepared scenes and transfer](content_runtime/PACED_SCENES.md) describes explicit intent, cancellation, bounded work and optional precompressed HTTP representations.
+* [Geometry tools](content_runtime/GEOMETRY.md) measure and rebuild static batches offline. Validate representative and held-out views and actual frame times before adopting any rebuilt mesh.
+* [Foliage](render_quality/FOLIAGE_SHADOWS.md) and [lighting and camera matching](render_quality/PROBE_AND_CAMERA.md) are visual experiments. Re-bake changed shader variants and check head, foliage and receiver coverage before use.
+* The covered-frame optimization requires the existing ready proof, an eligible frozen desktop queue and a compatible host. Its extra work is bounded. Foreground input remains under game control. Re-test first visible input separately from page and scene readiness.

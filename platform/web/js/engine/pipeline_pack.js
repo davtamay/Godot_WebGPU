@@ -1378,6 +1378,26 @@ const WebGPUPipelinePack = (function () {
 				if (offscreenOnly && !offscreenGroup(g.rows)) throw Error('canvas-dependent group');
 				metrics.parsed = performance.now();
 				b.rows = g.rows.length;
+				// An opted-in frozen desktop host can leave compile capacity
+				// for its first interaction. Keep the verified bytes and join
+				// immediately on real demand. Never delay an explicit request.
+				if (bounded && b.hint && metrics.starts === 1 && !offscreenOnly && !owner.watch &&
+					!env.__godotXRSession && !env.document.hidden && env.__godotWebGPUStartup?.desktopQueue === true &&
+					owner.stats === env.__godotWebGPUPackStats && env.__godotPrimeFrames?.warmBudget?.() === true) {
+					await new Promise(resolve => {
+						const resume = () => {
+							env.clearTimeout(timer);
+							b.abort.signal.removeEventListener('abort', resume);
+							delete b.resume;
+							resolve();
+						};
+						const timer = env.setTimeout(resume, 560);
+						b.resume = resume;
+						b.abort.signal.addEventListener('abort', resume, { once: true });
+					});
+					if (!valid(b)) throw Error('retired');
+					metrics.hintYield = performance.now() - metrics.parsed;
+				}
 				b.hit = await build(g, metrics, () => valid(b), b);
 				if (!valid(b) || !b.hit) throw Error('invalid');
 				b.ready = true;
@@ -1419,6 +1439,7 @@ const WebGPUPipelinePack = (function () {
 				if (!hint) {
 					if (batch.hint) metrics.joins++;
 					batch.hint = false;
+					batch.resume?.();
 					batch.shared = true;
 				}
 				return batch.promise;

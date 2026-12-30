@@ -1,6 +1,6 @@
 # Opt-in WebGPU mip streaming
 
-Use one URL for a texture with several authored GPU formats. A web extension that already renders with Godot's WebGPU device can bind the returned `GPUTextureView`. A normal export makes no extra requests. Godot materials, `CompressedTexture2D`, and the PCK streaming queue remain unchanged. This API does not create a Godot RID.
+Use one URL for a texture with several authored GPU formats. A web extension that already renders with Godot's WebGPU device can bind the returned `GPUTextureView`. A normal export makes no extra requests. The direct extension API below creates no Godot RID. See [Material slots](#material-slots) for the optional ImageTexture bridge.
 
 ## Package an asset
 
@@ -85,3 +85,37 @@ The first command checks the fixture and SHA-256 pins without starting a browser
 The reference uploads each original KTX2 level directly from its index. A compute shader samples every texel at an explicit LOD with nearest filtering and compares RGBA8 readbacks. Each fixture must match 21,845 coarse texels and 349,525 full-chain texels, without a full-file retry. A separate fetch is aborted during refinement and must reject without publishing a finer view or retaining the allocation. A uniform reference, GPU validation error, software adapter or no supported fixture fails the run. Check the reported adapter and skipped fixtures before interpreting the result. This checks sampling and cancellation, with no frame-time or rendered-scene comparison.
 
 The GPU harness checks both allocation modes. It reads the old view again after promotion and before retirement. To sample an authorized physical device, set `GODOT_TEXTURE_CDP_PORT` to a private, temporary loopback forwarding port for its Chrome session. The harness brings a new tab to the foreground, intercepts its fixture requests locally and closes it on completion. Clear the variable and remove the forward after use. With no port it launches its own desktop browser. Keep debugging endpoints private.
+
+## Material slots
+
+Copy `stream_material.gd` and optionally `refinement_budget.gd` into your project. Store the engine instance on the page before starting it, for example `window.gameEngine = engine`. Use one binding per owned BaseMaterial3D texture slot. Keep a fallback texture on the material and include the same material variant in the shader bake. This path requires pre-encoded, verified KTX2 assets packaged as above. It does not transcode Basis or rewrite a project's PCK.
+
+```gdscript
+var lease = preload("stream_material.gd").new()
+var budget = preload("refinement_budget.gd").new()
+
+func prepare(pin: Dictionary, material: StandardMaterial3D) -> void:
+    if OS.has_feature("web"):
+        var engine = JavaScriptBridge.get_interface("window").gameEngine
+        if engine:
+            lease.start(engine, pin, material, BaseMaterial3D.TEXTURE_ALBEDO)
+
+func tick(target_us: int, spare_bytes: int, peak_bytes: int, needs_detail: bool,
+        gpu_us: int, suspended: bool, hot: bool) -> void:
+    # Observe once per frame, then process all leases sharing this budget.
+    budget.observe(Time.get_ticks_usec(), target_us, spare_bytes, gpu_us, suspended, hot)
+    var state: String = lease.poll()
+    budget.settle(lease, state)
+    if state == "bound" and lease.level > 0:
+        budget.request(lease, peak_bytes, needs_detail)
+    elif state == "failed":
+        lease.close()
+
+func _exit_tree() -> void:
+    lease.close()
+    budget.settle(lease, "closed")
+```
+
+The page method `streamWebGPUMaterial(serializedPin, maxTextureBytes)` returns a pollable ticket. Its compressed chain is passed through JavaScriptBridge into a Godot Image. An ImageTexture takes the place of the previous texture only after validation. There is no parallel WebGPU extension texture. Supported chains are RGBA8, BC3, BC7, ETC2 RGBA8 and ASTC 4×4 with all levels through 1×1. Compressed top dimensions must be block aligned. Use sRGB only on albedo and emission. A call to `refine()` requests one finer level. Poll on the main thread until bound, failed or closed. Closing cancels requests, drops the ticket and restores the original texture only if the lease still owns the slot. Close before changing zones or replacing an engine. Retain independent leases only on independently owned materials.
+
+Use a conservative estimate of additional peak bytes for staging, bridge and Image copies, GPU overlap and driver overhead. The loader limit covers asset storage only. It cannot enforce a process memory cap. Pass the current display or headset period, measured GPU duration (−1 if unavailable) and real spare budget. Suspend for hidden or transitioning views and pass explicit thermal pressure only when a host actually reports it. Late frames or GPU pressure also pause admission without needing temperature access. One admission at a time, at least 500 ms of stable cadence between promotions. Keep polling until settled even during a hold. Check projected need for both eyes. Mandatory assets follow normal demand. No automatic reduction of viewport, mesh or shadow quality occurs.

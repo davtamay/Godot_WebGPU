@@ -68,6 +68,7 @@ function mock(features, search = '') {
 	});
 	observed.runtime = { preinitializedWebGPUDevice: device };
 	observed.open = (options, input = pin) => api.open(() => observed.runtime, input, options);
+	observed.material = (limit = 1 << 22, input = pin) => api.material(() => observed.runtime, JSON.stringify(input), limit);
 	observed.lose = lose;
 	return observed;
 }
@@ -281,3 +282,73 @@ for (const fault of ['budget', 'retry', 'missing', 'destroy', 'lost', 'throw', '
 	assert.equal(m.scopes, 0);
 }
 console.log('PASS compact preview, peak limits, handoff, retries, unwind and ownership');
+
+async function settled(ticket, state) {
+	for (let i = 0; ticket.status === 'loading' && i < 200; i++) await new Promise(done => setTimeout(done, 2));
+	assert.equal(ticket.status, state);
+}
+for (const family of ['bc', 'etc2', 'astc', 'rgba']) {
+	const variant = manifest.variants.find(v => v.format.startsWith(family));
+	if (!variant) continue;
+	const m = mock([family]);
+	const lease = m.material();
+	const src = read(variant.full + '.ktx2');
+	for (const base of [2, 1, 0]) {
+		await settled(lease, 'ready');
+		assert.equal(lease.level, base);
+		assert.equal(lease.width, 512 >> base);
+		assert.equal(lease.height, 512 >> base);
+		assert.equal(lease.format, variant.format);
+		assert.equal(lease.next(), false);
+		let position = 0;
+		for (let mip = base; mip < 10; ++mip) {
+			const offset = Number(src.readBigUInt64LE(80 + mip * 24));
+			const n = Number(src.readBigUInt64LE(88 + mip * 24));
+			assert.deepEqual(Buffer.from(lease.data.subarray(position, position + n)), src.subarray(offset, offset + n));
+			position += n;
+		}
+		assert.equal(position, lease.data.length);
+		assert.equal(lease.received, pin.bytes + position);
+		assert.equal(lease.accept(), true);
+		assert.equal(lease.accept(), false);
+		assert.equal(lease.data, null);
+		assert.equal(lease.next(), base > 0);
+	}
+	assert.equal(m.allocated, 0);
+	assert.equal(m.requests.length, 4);
+	lease.close();
+	assert.equal(lease.alive(), false);
+}
+for (const fault of ['abort', 'lost', 'replacement', 'fallback', 'budget', 'badpin']) {
+	const m = mock(features);
+	const ticket = m.material(fault === 'budget' ? 24000 : 1 << 22, fault === 'badpin' ? {} : pin);
+	if (fault === 'badpin') {
+		await settled(ticket, 'failed');
+		assert.equal(m.requests.length, 0);
+		ticket.close();
+		continue;
+	}
+	await settled(ticket, 'ready');
+	assert(ticket.accept());
+	if (fault === 'fallback') m.respond = key => key.endsWith('.bin') ? new Response(null, { status: 404 }) : null;
+	assert(ticket.next());
+	if (fault === 'budget') {
+		await settled(ticket, 'failed');
+		assert.equal(m.requests.length, 2);
+	} else if (fault === 'fallback') {
+		await settled(ticket, 'ready');
+		assert.equal(ticket.level, 0);
+		assert.equal(ticket.data.length, 349552);
+		assert(ticket.accept());
+	} else {
+		if (fault === 'abort') ticket.close();
+		if (fault === 'lost') m.lose();
+		if (fault === 'replacement') m.runtime = null;
+		await new Promise(resolve => setTimeout(resolve, 5));
+		assert(!ticket.alive());
+		assert.equal(ticket.data, null);
+	}
+	ticket.close();
+	assert.equal(m.allocated, 0);
+}
+console.log('PASS material lease, verified native mip bytes, handoff, zero duplicate browser textures and failures');

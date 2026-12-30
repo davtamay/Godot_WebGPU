@@ -966,6 +966,9 @@ const Engine = (function () {
 			},
 		};
 
+		proto['streamWebGPUMaterial'] = function (serializedPin, limit) {
+			return WebGPUTextureStream.material(() => this.rtenv, serializedPin, limit);
+		};
 		proto['streamWebGPUTexture'] = function (pin, options) {
 			return WebGPUTextureStream.open(() => this.rtenv, pin, options);
 		};

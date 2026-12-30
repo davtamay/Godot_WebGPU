@@ -245,16 +245,35 @@ const GodotWebGPU = {
 		// Route only this module's covered main loop through the verified
 		// scheduler. Never change the global browser RAF function or XR.
 		const owner = window['__godotWebGPUWarmOwners']?.get(device);
-		if (owner?.['watch'] && !window['__godotXRSession']) {
+		// A host may also provide a frozen-scene pump without signing a
+		// first-frame profile. It must explicitly own both callbacks.
+		const startup = window['__godotWebGPUStartup'];
+		const host = window['__godotPrimeFrames'];
+		const ordinary = !!(owner && !owner['watch'] && startup?.desktopQueue === true &&
+				typeof host === 'function' && typeof host['warmBudget'] === 'function');
+		if ((owner?.['watch'] || ordinary) && !window['__godotXRSession']) {
+			let remaining = 32;
+			// A final clean frame clears the timer one RAF before removing
+			// the DOM overlay. Never advance a frozen frame in that interval.
+			const frozen = () => !!(GodotWebGPUHold.timer && !GodotWebGPUStream.waiting && !document.hidden &&
+					!window['__godotXRSession'] && !(typeof GodotWebXR !== 'undefined' && GodotWebXR.session) &&
+					MainLoop.timingValue === 1 && window['__godotPrimeFrames'] === host &&
+					window['__godotWebGPUStartup'] === startup && startup.desktopQueue === true &&
+					window['__godotWebGPUWarmOwners']?.get(device) === owner && !owner['watch'] &&
+					owner.stats && owner.stats === window['__godotWebGPUPackStats'] && !owner.stats.failed &&
+					!owner.stats.trim_failed && host['warmBudget']?.() === true);
 			const original = MainLoop.requestAnimationFrame;
 			const schedule = function (callback) {
 				const resume = () => original.call(MainLoop, callback);
 				const prime = window['__godotPrimeFrames'];
 				const current = window['__godotWebGPUWarmOwners']?.get(device) === owner;
-				if (current && typeof prime === 'function' && callback === MainLoop.runner && MainLoop.timingValue === 1
+				const active = ordinary && remaining-- > 0 && prime === host && !document.hidden &&
+						!window['__godotXRSession'] && !(typeof GodotWebXR !== 'undefined' && GodotWebXR.session) &&
+						(GodotWebGPUHold.timer || GodotWebGPUStream.waiting);
+				if (current && (!ordinary || (active && frozen())) && typeof prime === 'function' && callback === MainLoop.runner && MainLoop.timingValue === 1
 						&& !window['__godotXRSession'] && !(typeof GodotWebXR !== 'undefined' && GodotWebXR.session)) {
 					const run = () => {
-						if (MainLoop.runner === callback && MainLoop.requestAnimationFrame === schedule) {
+						if (MainLoop.runner === callback && MainLoop.requestAnimationFrame === schedule && (!ordinary || frozen())) {
 							callback();
 						} else {
 							resume();
@@ -264,7 +283,7 @@ const GodotWebGPU = {
 						return;
 					}
 				}
-				if ((!current || (!owner['watch'] && !owner['cover'])) && MainLoop.requestAnimationFrame === schedule) {
+				if ((!current || (!active && !owner['watch'] && !owner['cover'])) && MainLoop.requestAnimationFrame === schedule) {
 					MainLoop.requestAnimationFrame = original;
 				}
 				return resume();
@@ -974,6 +993,17 @@ const GodotWebGPU = {
 		const owners = window['__godotWebGPUWarmOwners'];
 		const device = Module['preinitializedWebGPUDevice'];
 		const proof = owners && device && owners.get(device);
+		// A completed pack and a frozen cover can defer speculative
+		// effect compiles. This is not a claim of complete first-bind
+		// coverage. Keep every scene fallback and real bind unchanged.
+		if (proof && proof.expected > 0 && !proof.watch && !window['__godotXRSession'] && !document.hidden &&
+				proof.stats === window['__godotWebGPUPackStats'] && !proof.stats.failed && !proof.stats.trim_failed &&
+				proof.stats.compiled === proof.expected && window['__godotWebGPUPackPending'] === 0 &&
+				proof.requested > 0 && window['__godotWebGPUStartup']?.desktopQueue === true &&
+				window['__godotPrimeFrames']?.['warmBudget']?.() === true) {
+			proof.stats.coveredFocus = (proof.stats.coveredFocus || 0) + 1;
+			return 1;
+		}
 		// A measured scene-only profile narrows speculative work. Native
 		// first-bind demand, fallback materials and validation stay enabled.
 		const plan = window['__godotReadyPlan'];

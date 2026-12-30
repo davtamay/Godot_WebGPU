@@ -718,3 +718,60 @@ test('driver adoption on a mismatched canvas never grants base pack coverage', a
 	assert.equal(use(), null);
 	assert.equal(stats.offscreen_adopted, 1);
 });
+
+test('desktop frozen hint yields interruptibly and joins real demand', async () => {
+	const t = setup();
+	t.env.__godotWebGPUStartup = { desktopQueue: true };
+	t.env.__godotPrimeFrames = { warmBudget: () => true };
+	let paused;
+	const parked = new Promise(resolve => { paused = resolve; });
+	t.env.setTimeout = (fn, ms) => {
+		if (ms === 560) paused();
+		return setTimeout(fn, ms);
+	};
+	const hint = t.run('later', undefined, true);
+	await parked;
+	assert.equal(t.stats.issued, 0);
+	const demand = t.run('later');
+	assert.equal(await demand, true);
+	assert.equal(await hint, true);
+	assert.equal(t.stats.joins, 1);
+	assert.equal(t.stats.issued, 1);
+	assert(t.stats.hintYield < 560);
+});
+
+test('cancel during a parked hint cannot start any GPU job', async () => {
+	const t = setup();
+	t.env.__godotWebGPUStartup = { desktopQueue: true };
+	t.env.__godotPrimeFrames = { warmBudget: () => true };
+	const controller = new AbortController();
+	let paused;
+	const parked = new Promise(resolve => { paused = resolve; });
+	t.env.setTimeout = (fn, ms) => {
+		if (ms === 560) paused();
+		return setTimeout(fn, ms);
+	};
+	const hint = t.run('later', controller.signal, true);
+	await parked;
+	controller.abort();
+	assert.equal(await hint, false);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(t.stats.issued, 0);
+	assert.equal(t.stats.canceled, 1);
+});
+
+test('hidden, XR and unguarded hosts never park a group', async () => {
+	for (const configure of [
+		t => { t.env.__godotXRSession = {}; },
+		t => { t.env.document.hidden = true; },
+		t => { t.env.__godotPrimeFrames.warmBudget = () => false; },
+		t => { t.env.__godotWebGPUStartup.desktopQueue = false; },
+	]) {
+		const t = setup();
+		t.env.__godotWebGPUStartup = { desktopQueue: true };
+		t.env.__godotPrimeFrames = { warmBudget: () => true };
+		configure(t);
+		assert.equal(await t.run('later', undefined, true), !t.env.__godotXRSession);
+		assert.equal(t.stats.hintYield, undefined);
+	}
+});
