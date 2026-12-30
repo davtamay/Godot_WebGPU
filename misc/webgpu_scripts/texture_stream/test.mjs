@@ -21,16 +21,18 @@ function mock(features, search = '') {
 		popErrorScope() { observed.scopes--; return Promise.resolve(observed.error); },
 		createTexture(descriptor) {
 			observed.allocated++;
-			assert.equal(descriptor.mipLevelCount, 10);
-			assert.deepEqual([...descriptor.size], [512, 512, 1]);
+			const bias = 10 - descriptor.mipLevelCount;
+			assert.ok(bias === 0 || bias === 2);
+			const written = new Set();
+			assert.deepEqual([...descriptor.size], [512 >> bias, 512 >> bias, 1]);
 			const variant = manifest.variants.find(v => v.format === descriptor.format);
 			const all = read(variant.full + '.ktx2');
 			return {
-				all, raw: variant.format.startsWith('rgba'),
+				all, bias, written, raw: variant.format.startsWith('rgba'),
 				destroy() { observed.destroyed++; },
 				createView(desc) {
-					assert.equal(desc.baseMipLevel + desc.mipLevelCount, 10);
-					for (let n = desc.baseMipLevel; n < 10; ++n) assert.ok(writes.includes(n));
+					assert.equal(desc.baseMipLevel + desc.mipLevelCount, 10 - bias);
+					for (let n = desc.baseMipLevel; n < 10 - bias; ++n) assert.ok(written.has(n));
 					views.push(desc.baseMipLevel);
 					return desc;
 				},
@@ -38,6 +40,8 @@ function mock(features, search = '') {
 		},
 		queue: {
 			writeTexture({ texture, mipLevel }, bytes, { bytesPerRow }, size) {
+				texture.written.add(mipLevel);
+				mipLevel += texture.bias;
 				const offset = Number(texture.all.readBigUInt64LE(80 + mipLevel * 24));
 				const length = Number(texture.all.readBigUInt64LE(88 + mipLevel * 24));
 				assert.deepEqual(Buffer.from(bytes), texture.all.subarray(offset, offset + length));
@@ -201,3 +205,79 @@ assert.equal(bounded.baseLevel, 2);
 bounded.destroy();
 stream.destroy();
 console.log('PASS exact queue bytes, ordered views, fallback, device policy, cancellation, corruption, retry and limits');
+
+// A small independent preview survives a failed promotion and remains
+// usable across a successful bind-group change, up to explicit release.
+for (const family of ['bc', 'etc2', 'astc', 'rgba']) {
+	const variant = manifest.variants.find(v => v.format.startsWith(family));
+	if (!variant) continue;
+	const m = mock([family]);
+	const stream = await m.open({ compactPreview: true });
+	const preview = stream.view;
+	const size = read(variant.groups[2] + '.bin').length;
+	assert.equal(stream.stats().textureBytes, size);
+	assert.equal(stream.stats().retainedBytes, size);
+	assert.equal(preview.baseMipLevel, 0);
+	assert.equal(preview.mipLevelCount, 8);
+	stream.releasePreview();
+	assert.equal(m.destroyed, 0);
+	m.error = new Error('Promotion validation');
+	await assert.rejects(stream.refine(1), /Promotion validation/);
+	m.error = null;
+	assert.equal(stream.view, preview);
+	assert.equal(stream.baseLevel, 2);
+	assert.equal(stream.stats().textureBytes, size);
+	assert.equal(m.destroyed, 1);
+	await stream.refine(1);
+	assert.equal(stream.view.baseMipLevel, 1);
+	assert.equal(stream.stats().retainedBytes, 0);
+	assert.equal(m.destroyed, 1);
+	const dual = stream.stats().textureBytes;
+	stream.releasePreview();
+	stream.releasePreview();
+	assert.equal(stream.stats().textureBytes, dual - size);
+	assert.equal(m.destroyed, 2);
+	await stream.refine();
+	assert.equal(stream.baseLevel, 0);
+	assert.equal(m.requests.filter(x => x === variant.groups[2] + '.bin').length, 1);
+	stream.destroy();
+	assert.equal(m.allocated, m.destroyed);
+	assert.equal(m.scopes, 0);
+}
+for (const fault of ['budget', 'retry', 'missing', 'destroy', 'lost', 'throw', 'cancel']) {
+	const m = mock(features);
+	const opts = { compactPreview: true };
+	if (fault === 'budget') opts.maxTextureBytes = 349552;
+	if (fault === 'missing') m.respond = key => key.endsWith('.bin') ? new Response(null, { status: 404 }) : null;
+	const stream = await m.open(opts);
+	const preview = stream.view;
+	if (fault === 'budget') {
+		await assert.rejects(stream.refine());
+		assert.equal(m.requests.length, 2);
+		assert.equal(m.allocated, 1);
+		assert.equal(stream.view, preview);
+	} else if (fault === 'throw' || fault === 'cancel') {
+		const device = m.runtime.preinitializedWebGPUDevice;
+		if (fault === 'throw') device.queue.writeTexture = () => { throw Error('No write'); };
+		else device.popErrorScope = () => { m.scopes--; stream.destroy(); return Promise.resolve(); };
+		await assert.rejects(stream.refine(), fault === 'throw' ? /No write/ : { name: 'AbortError' });
+		if (fault === 'throw') assert.equal(stream.view, preview);
+	} else {
+		if (fault === 'retry') m.respond = key => key.endsWith('.bin') ? new Response(null, { status: 404 }) : null;
+		await stream.refine();
+		assert.equal(stream.baseLevel, 0);
+		assert.equal(stream.stats().fullFallback, fault === 'retry' || fault === 'missing');
+		assert.equal(m.allocated, fault === 'missing' ? 1 : 2);
+		if (fault === 'lost') {
+			m.lose();
+			await Promise.resolve();
+			assert.equal(m.destroyed, 2);
+		}
+	}
+	stream.destroy();
+	assert.equal(m.destroyed, m.allocated);
+	assert.equal(stream.stats().textureBytes, 0);
+	assert.equal(stream.stats().retainedBytes, 0);
+	assert.equal(m.scopes, 0);
+}
+console.log('PASS compact preview, peak limits, handoff, retries, unwind and ownership');

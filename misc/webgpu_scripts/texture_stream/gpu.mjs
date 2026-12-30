@@ -12,8 +12,12 @@ const args = process.argv.slice(2);
 const require = createRequire(resolve(process.env.PLAYWRIGHT_ROOT || '.', 'package.json'));
 const { chromium } = require('playwright');
 const source = readFileSync(new URL('../../../platform/web/js/engine/texture_stream.js', import.meta.url), 'utf8');
+let browser, page;
+// Opt in to an existing, user-authorized device over a loopback forwarding port.
+// Only the new probe tab receives request interception. Never change other tabs.
+const port = process.env.GODOT_TEXTURE_CDP_PORT;
+if (port) assert(/^[1-9][0-9]{0,4}$/.test(port) && Number(port) < 65536);
 const dir = mkdtempSync(join(tmpdir(), 'godot-webgpu-textures-'));
-let browser;
 try {
 	const script = fileURLToPath(new URL('gpu_fixture.py', import.meta.url));
 	const pins = JSON.parse(execFileSync(process.env.PYTHON || 'python', [
@@ -38,12 +42,15 @@ try {
 	if (args.includes('--prepare-only')) {
 		console.log('Prepared', files.size, 'verified local files. No browser started.');
 	} else {
-		browser = await chromium.launch({
+		browser = port ? await chromium.connectOverCDP('http://127.0.0.1:' + port, {
+			noDefaults: true, timeout: 10000,
+		}) : await chromium.launch({
 			channel: process.env.CHROME_CHANNEL,
 			executablePath: process.env.CHROMIUM_PATH,
 			args: ['--enable-gpu', '--force_high_performance_gpu', '--disable-renderer-backgrounding'],
 		});
-		const page = await browser.newPage();
+		page = port ? await browser.contexts()[0].newPage() : await browser.newPage();
+		if (port) await page.bringToFront();
 		await page.route('**/*', route => {
 			const url = new URL(route.request().url());
 			if (url.origin !== 'http://localhost') return route.abort();
@@ -59,6 +66,7 @@ try {
 		assert.ok(result.tests.length, 'No supported compressed format. Hardware result unavailable.');
 	}
 } finally {
+	await page?.close().catch(() => {});
 	await browser?.close();
 	rmSync(dir, { recursive: true, force: true });
 }
@@ -166,8 +174,28 @@ async function probe(pins) {
 		row.full = stream.stats();
 		stream.destroy();
 
+		const compact = await window.openStream(() => runtime, pin, { compactPreview: true });
+		const old = compact.view;
+		const slim = { coarse: compact.stats() };
+		check(compact.baseLevel === 2 && slim.coarse.textureBytes < row.coarse.textureBytes &&
+			slim.coarse.textureBytes === slim.coarse.retainedBytes, 'Expected a tail allocation');
+		slim.coarsePixels = await compare(old, 2);
+		const mid = await compact.refine(1);
+		slim.both = compact.stats();
+		check(slim.both.textureBytes === slim.coarse.textureBytes + row.full.textureBytes &&
+			slim.both.retainedBytes === 0, 'Missing handoff accounting');
+		slim.middlePixels = await compare(mid, 1);
+		slim.previousPixels = await compare(old, 2);
+		compact.releasePreview();
+		slim.fullPixels = await compare(await compact.refine(), 0);
+		slim.full = compact.stats();
+		check(!slim.full.fullFallback && slim.full.receivedBytes === row.full.receivedBytes &&
+			slim.full.textureBytes === row.full.textureBytes, 'Extra transfer or retained preview');
+		compact.destroy();
+		row.compact = slim;
+
 		const cancel = new AbortController();
-		const pending = await window.openStream(() => runtime, pin, { signal: cancel.signal });
+		const pending = await window.openStream(() => runtime, pin, { signal: cancel.signal, compactPreview: true });
 		let requested = 0;
 		window.fetch = (url, init) => {
 			requested++;

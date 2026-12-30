@@ -85,7 +85,8 @@ const WebGPUTextureStream = (function () {
 				allocation = 0;
 			}
 			texture?.['destroy']();
-			texture = view = null;
+			retired?.['destroy']();
+			texture = view = retired = retained = null;
 		}
 		function live() {
 			if (cancel.signal.aborted || signal?.aborted || runtime() !== module || module?.['preinitializedWebGPUDevice'] !== device || owner?.lost) {
@@ -125,36 +126,79 @@ const WebGPUTextureStream = (function () {
 			check(Array.from(new Uint8Array(result), b => b.toString(16).padStart(2, '0')).join('') === hash);
 			return bytes;
 		}
+		const memory = options['maxTextureBytes'] ?? maxFile;
+		let compact = false, retained, retired;
+		let previewSize = 0;
+		function roomFor(bytes) {
+			check(allocation + bytes <= memory && owner.bytes + bytes <= maxFile * 2);
+		}
+		// Only the caller knows when all commands using the preview have been
+		// submitted and all its bind groups have been replaced.
+		function releasePreview() {
+			if (!retired) return;
+			retired['destroy']();
+			retired = null;
+			owner.bytes -= previewSize;
+			allocation -= previewSize;
+		}
+		function writeLevels(target, bytes, offset, end, first, bias) {
+			for (let mip = end - 1; mip >= first; --mip) {
+				const level = info.levels[mip];
+				device['queue']['writeTexture']({ 'texture': target, 'mipLevel': mip - bias },
+					bytes.subarray(offset, offset + level.length), { 'bytesPerRow': level.pitch }, level.extent);
+				offset += level.length;
+			}
+		}
 		// Never leave a device-wide error scope open across an await.
 		async function upload(bytes, first, offset) {
 			live();
-			device['pushErrorScope']('out-of-memory');
-			device['pushErrorScope']('validation');
-			let next, failure, scopes;
+			const bias = compact && first === info.tail ? info.tail : 0;
+			const fresh = !texture || !!retained;
+			const reserve = fresh ? (bias ? previewSize : info.total) : 0;
+			roomFor(reserve);
+			allocation += reserve;
+			owner.bytes += reserve;
+			let target = fresh ? null : texture, next, scopes, failure, published = false;
 			try {
-				if (!texture) {
-					texture = device['createTexture']({
-						'size': [info.w, info.h, 1], 'format': info.format, 'mipLevelCount': info.levels.length,
-						'usage': GPUTextureUsage['TEXTURE_BINDING'] | GPUTextureUsage['COPY_DST'],
-					});
+				device['pushErrorScope']('out-of-memory');
+				device['pushErrorScope']('validation');
+				try {
+					if (fresh) {
+						target = device['createTexture']({
+							'size': [Math.max(1, info.w >> bias), Math.max(1, info.h >> bias), 1],
+							'format': info.format, 'mipLevelCount': info.levels.length - bias,
+							'usage': GPUTextureUsage['TEXTURE_BINDING'] | GPUTextureUsage['COPY_DST'],
+						});
+					}
+					// Reuse verified tail bytes once on promotion. No GPU readback
+					// and no extra request, even if the next sidecar needs a retry.
+					if (retained) writeLevels(target, retained, 0, info.levels.length, base, 0);
+					writeLevels(target, bytes, offset, base, first, bias);
+					next = target['createView']({ 'baseMipLevel': first - bias, 'mipLevelCount': info.levels.length - first });
+				} catch (error) {
+					failure = error;
+				} finally {
+					scopes = Promise.all([device['popErrorScope'](), device['popErrorScope']()]);
 				}
-				for (let mip = base - 1; mip >= first; --mip) {
-					const level = info.levels[mip];
-					device['queue']['writeTexture']({ 'texture': texture, 'mipLevel': mip }, bytes.subarray(offset, offset + level.length),
-						{ 'bytesPerRow': level.pitch }, level.extent);
-					offset += level.length;
-				}
-				next = texture['createView']({ 'baseMipLevel': first, 'mipLevelCount': info.levels.length - first });
-			} catch (error) {
-				failure = error;
+				const [validation, memoryError] = await scopes;
+				live();
+				if (failure || validation || memoryError) throw failure || validation || memoryError;
+				if (retained) retired = texture;
+				retained = bias ? bytes : null;
+				texture = target;
+				view = next;
+				base = first;
+				published = true;
 			} finally {
-				scopes = Promise.all([device['popErrorScope'](), device['popErrorScope']()]);
+				if (fresh && !published) {
+					target?.['destroy']();
+					// Cancellation has already released all reservations.
+					if (!cancel.signal.aborted) {
+						owner.bytes -= reserve;
+						allocation -= reserve;
+					}
+				}
 			}
-			const [validation, memory] = await scopes;
-			live();
-			if (failure || validation || memory) throw failure || validation || memory;
-			view = next;
-			base = first;
 		}
 		let url;
 		async function refine(target = 0) {
@@ -163,6 +207,7 @@ const WebGPUTextureStream = (function () {
 			busy = true;
 			try {
 				while (base > target) {
+					if (retained) roomFor(info.total);
 					const first = base === info.levels.length ? info.tail : base - 1;
 					const length = info.levels.slice(first, base).reduce((n, level) => n + level.length, 0);
 					const hash = info.groups[first];
@@ -173,6 +218,7 @@ const WebGPUTextureStream = (function () {
 						live();
 						// The packager requires a tightly packed reverse mip chain at
 						// EOF. Reuse already published levels on a full-file retry.
+						if (!texture) roomFor(info.total);
 						const full = await verified(new URL(info.full + '.ktx2', url), info.bytes, info.full);
 						const remaining = info.levels.slice(0, base).reduce((n, level) => n + level.length, 0);
 						await upload(full, 0, full.length - remaining);
@@ -199,10 +245,13 @@ const WebGPUTextureStream = (function () {
 			const manifest = await verified(url, pin['bytes'], pin['sha256']);
 			live();
 			info = select(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifest)), device);
-			const memory = options['maxTextureBytes'] ?? maxFile;
-			check(Number.isSafeInteger(memory) && memory >= info.total && owner.bytes + info.total <= maxFile * 2);
-			allocation = info.total;
-			owner.bytes += allocation;
+			check(Number.isSafeInteger(memory) && memory > 0);
+			// A compressed preview must itself be a legal, block-aligned base.
+			const aligned = n => Math.max(1, n >> info.tail) % 4 === 0;
+			compact = options['compactPreview'] === true && info.tail > 0 &&
+				(!info.family || (aligned(info.w) && aligned(info.h)));
+			previewSize = info.levels.slice(info.tail).reduce((n, level) => n + level.length, 0);
+			roomFor(compact ? previewSize : info.total);
 			base = info.levels.length;
 			await refine(info.tail);
 			live();
@@ -212,7 +261,9 @@ const WebGPUTextureStream = (function () {
 				'format': info.format,
 				'refine': refine,
 				'destroy': destroy,
-				'stats': () => ({ 'receivedBytes': transfer, 'textureBytes': allocation, 'fullFallback': complete }),
+				'releasePreview': releasePreview,
+				'stats': () => ({ 'receivedBytes': transfer, 'textureBytes': allocation,
+					'retainedBytes': retained?.byteLength || 0, 'fullFallback': complete }),
 			};
 		} catch (error) {
 			live();
