@@ -1685,7 +1685,53 @@ const WebGPUPipelinePack = (function () {
 		}).catch(() => null);
 	}
 
-	function compile(device, url, compression, download, trackDemand, preflight) {
+	// Keep XR preparation separate from covered desktop demand tracking.
+	// Limit outstanding driver work and spread submissions across the approach.
+	// A crossing joins its own batch. Loss, visibility changes or cancellation
+	// retire unsent work. An ordinary render request always has its normal fallback.
+	function xrBatches(env, owner, groups, prepare, report, alive) {
+		const batches = new Map();
+		return function(name, signal, speculative) {
+			const active = batches.get(name);
+			if (active) return active;
+			const indices = groups.get(name);
+			if (!indices || !alive()) return Promise.resolve(false);
+			const session = env.__godotXRSession;
+			const valid = () => alive() && !signal?.aborted && !env.document.hidden &&
+				(!session || (session === env.__godotXRSession && session.visibilityState === 'visible'));
+			if (!valid() || (speculative && !session)) return Promise.resolve(false);
+			groups.delete(name);
+			owner.groups_started++;
+			const batch = Promise.resolve().then(async () => {
+				let complete = true;
+				const running = new Set();
+				for (const index of indices) {
+					if (running.size >= 12) await Promise.race(running);
+					if (!valid()) return false;
+					const work = Promise.resolve(prepare(index)).then(result => {
+						if (!result) complete = false;
+					}, () => { complete = false; }).finally(() => running.delete(work));
+					running.add(work);
+					report();
+					if (speculative && index !== indices[indices.length - 1]) {
+						await new Promise(resolve => setTimeout(resolve, 12));
+					}
+				}
+				await Promise.all(running);
+				return complete && valid();
+			}).catch(() => false);
+			batches.set(name, batch);
+			return batch;
+		};
+	}
+
+	async function verifiedXRPack(text, digest, subtle) {
+		if (!subtle || !/^[a-f0-9]{64}$/.test(digest)) return false;
+		const hash = await subtle.digest('SHA-256', new TextEncoder().encode(text));
+		return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('') === digest;
+	}
+
+	function compile(device, url, compression, download, trackDemand, preflight, xrDigest) {
 		let companion = null;
 		const manifest = window.__godotRenderGroups;
 		const plan = window['__earlyCompute'];
@@ -2044,6 +2090,11 @@ const WebGPUPipelinePack = (function () {
 				report();
 				return;
 			}
+			if (xrDigest && (trackDemand || !await verifiedXRPack(text, xrDigest, window.crypto?.subtle) || deviceLost)) {
+				stats.xr_status = 'unverified';
+				report();
+				return;
+			}
 			const parsed = ahead || unpack(text);
 			if (!parsed) {
 				report();
@@ -2062,6 +2113,11 @@ const WebGPUPipelinePack = (function () {
 				return;
 			}
 			const canvas = navigator['gpu']['getPreferredCanvasFormat']();
+			if (xrDigest && (header.canvas !== canvas || header.version !== 1)) {
+				stats.xr_status = 'incompatible';
+				report();
+				return;
+			}
 			let late = null,
 				lateInfo = null;
 			if (overlap && header.canvas === canvas && pack && extra) {
@@ -2291,8 +2347,9 @@ const WebGPUPipelinePack = (function () {
 			// group (or after a failed compile) still follows ordinary demand.
 			// Keep the complete descriptor and trim indexing for that fallback.
 			const options = proof && !deviceLost && new URLSearchParams(search);
-			const groupReplay = options && options.get('pack_groups') === '1';
 			const sameCanvas = canvas === header['canvas'];
+			const xrReplay = !!xrDigest && sameCanvas && header.version === 1 && !deviceLost;
+			const groupReplay = xrReplay || (options && options.get('pack_groups') === '1');
 			// A named group records later use. On a format mismatch it may
 			// schedule only explicit offscreen targets. The pack cannot prove
 			// coverage or supply readyRender on this path. Never remap a format.
@@ -2397,7 +2454,9 @@ const WebGPUPipelinePack = (function () {
 				stats['boot_submitted'] = timings.length;
 				stats['groups_started'] = 0;
 				const batches = new Map();
-				window['__godotWebGPUPrepareGroup'] = function(name) {
+				window['__godotWebGPUPrepareGroup'] = xrReplay ? xrBatches(window, stats, groups,
+					index => prepare(pack['pipelines'][index], index), report,
+					() => !deviceLost && window['__godotWebGPUPackStats'] === stats) : function(name) {
 					if (deviceLost || window['__godotWebGPUPackStats'] !== stats) {
 						return Promise.resolve(false);
 					}

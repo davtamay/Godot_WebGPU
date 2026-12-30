@@ -455,12 +455,16 @@ const Engine = (function () {
 						}
 						WebGPUPipelinePack['share'](device);
 						if (recording) {
-							WebGPUPipelinePack['record'](device, preparing);
+							// XR crossings also wait for asynchronous scene fallbacks that
+							// were created but never bound on the training visit.
+							const xrCreated = me.config.requiresWebXR && search.get('recordpipelines') === 'xr';
+							WebGPUPipelinePack['record'](device, preparing || xrCreated);
 						}
 						if (me.config.pipelinePack && (!recording || preparing)) {
 							WebGPUPipelinePack['compile'](device, me.config.pipelinePack, me.config.compression, function (url) {
 								return preloader.fetchFile(url);
-							}, !me.config.requiresWebXR && !recording && search.get('pack_focus') === '1', url === me.config.pipelinePack ? aheadPack : null);
+							}, !me.config.requiresWebXR && !recording && search.get('pack_focus') === '1', url === me.config.pipelinePack ? aheadPack : null,
+							me.config.requiresWebXR && !recording ? me.config.xrPipelinePackSHA256 : '');
 						}
 					}
 					return device;
@@ -802,8 +806,8 @@ const Engine = (function () {
 	SafeEngine['verifyWebGPUZone'] = function (bytes, size, digest, signal) {
 		return WebGPUZone.verify(bytes, size, digest, signal);
 	};
-	SafeEngine['prepareWebGPUGroup'] = function (name, signal) {
-		return window['__godotWebGPUPrepareGroup']?.(name, signal) || Promise.resolve(false);
+	SafeEngine['prepareWebGPUGroup'] = function (name, signal, speculative = false) {
+		return window['__godotWebGPUPrepareGroup']?.(name, signal, speculative) || Promise.resolve(false);
 	};
 	SafeEngine['updateWebGPUApproach'] = function (name, metres, verified, generation) {
 		window['__godotWebGPUApproach']?.(name, metres, verified, generation);

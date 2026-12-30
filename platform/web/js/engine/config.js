@@ -197,6 +197,8 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 * @type {string}
 		 */
 		pipelinePack: '',
+		/** SHA-256 of a WebXR projection pipeline recording with named destinations. */
+		xrPipelinePackSHA256: '',
 		/**
 		 * The part of the engine the game starts without (see
 		 * ``WebSplitEngine``). Empty when the engine is in one piece.
