@@ -103,11 +103,27 @@ const GodotWebXR = {
 					if (session !== GodotWebXR.session) {
 						return;
 					}
+					// Optional application observer. Only time callbacks owned by the
+					// active XR session. Never wait on the GPU or expose pose samples.
+					const observer = window['godotXRFrameObserver'];
+					const start = typeof observer === 'function' ? performance.now() : null;
 					try {
 						GodotWebXR.frame = frame;
 						GodotWebXR.pose = frame.getViewerPose(GodotWebXR.space);
 						GodotWebXR.frame_subimage = null;
 						callback(time);
+						if (start !== null && session === GodotWebXR.session) {
+							try {
+								observer(session, time, performance.now() - start,
+										GodotWebXR.pose ? GodotWebXR.pose.views.length : 0,
+										!!(GodotWebXR.frame_subimage || GodotWebXR.disable_webxr_layers),
+										GodotWebXR.gpu_binding ? 'webgpu' : 'webgl', HEAPU8.buffer.byteLength);
+							} catch (error) {
+								// A failed profiler must never interrupt presentation.
+								if (window['godotXRFrameObserver'] === observer) window['godotXRFrameObserver'] = null;
+								GodotRuntime.error('WebXR frame observer disabled: ' + String(error));
+							}
+						}
 						if (!GodotWebXR.diagnostic_frame_reported && GodotWebXR.pose
 							&& (GodotWebXR.frame_subimage || GodotWebXR.disable_webxr_layers)) {
 							GodotWebXR.diagnostic_frame_reported = true;
