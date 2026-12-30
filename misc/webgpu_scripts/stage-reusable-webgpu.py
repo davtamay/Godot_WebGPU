@@ -20,6 +20,7 @@ SCRIPTS = (
     "prepare-webgpu-frame.py", "REUSABLE-WEBGPU.md", "partition-content.py",
     "prepare-startup.py", "shader_dictionary.py", "capture-startup.mjs",
     "page-problems.mjs", "steady-clock.mjs", "serve.py",
+    "order-webgpu-xr-group.py", "xr-frame-meter.js",
 )
 
 
@@ -50,7 +51,7 @@ def stage(out, tint, trim, notices):
         if z.testzip() or head.encode() not in z.read("godot.wasm") or head.encode() not in editor.read_bytes():
             raise ValueError("Rebuild the editor and threaded release template from HEAD")
         loader = z.read("godot.js")
-        if b"verifyWebGPUZone" not in loader or b"claimVerifiedPack" not in loader:
+        if not all(api in loader for api in (b"verifyWebGPUZone", b"claimVerifiedPack", b"getWebFrameTrace", b"array_upload")):
             raise ValueError("Missing WebGPU runtime")
     files = {
         editor.name: editor, console.name: console, "tint.exe": tint,

@@ -122,6 +122,24 @@ python -B misc/webgpu_scripts/test-order-webgpu-xr-group.py
 
 The tool writes a new pack and prints its digest. It assigns long compilations to earlier slots within the named destination, preserving each paired trim entry, the boot slots and all other groups. Configure the candidate URL and digest together. Use only for separate XR recordings. Descriptor indices and hashes are specific to the recording, so keep existing proofs and manifests on their original pack. Repeat testing with fresh device sessions. Compare both the frame gaps on approach and the time to interaction. Revert to the original pack and its digest if either regresses.
 
+## Measuring a streamed scene
+
+Use `?frame_trace=1` on a WebGPU template with the regular browser main loop. Read `Engine.getWebFrameTrace()` outside the measured interval. Call `Engine.setWebFramePhase("approach")` or another short label to mark a phase. Only letters, numbers, dots, dashes and underscores are accepted. Pass an empty string to clear it. No upload, browser extension, project patch or second animation loop is required.
+
+* The effective driver is read after Godot starts. A WebGL fallback reports no active WebGPU capabilities. A missing immediate-data limit is unknown. The ordinary push-constant path stays in use.
+* Startup marks and frame starts use page-relative milliseconds. The trace retains the first 16 iterations, 360 recent iterations, the 12 largest gaps with their preceding rows, and the largest transfer samples. A gap ends at the start of the row. Check both sides. Driver work covers the period since the previous completed iteration, including work outside the iteration and initial scene loading in the first sample. Individual scopes can overlap. Geometry counts requested copy bytes. Texture counts include source padding and may include constant regions that the queue skips. Staging flush time covers deferred shadow writes. These are CPU measurements and estimates of transfer demand.
+* Add `trace_gpu=1` to request root viewport timestamps when supported. The last resolved sample can repeat and arrive several frames late. Missing results are null. Timestamp instrumentation costs extra passes. Compare timing with both options disabled before accepting a change.
+* WASM bytes measure memory capacity. Driver memory, process RSS and compositor drop counts require separate tools. Estimated XR misses count gaps between engine iterations with known session refresh. Pacing or skipped engine frames also count. Session changes and visibility transitions break cadence. Use the packaged `xr-frame-meter.js` when measuring XR callback cadence separately.
+* Re-export shaders from the matching editor whenever changing engine commits. Keep each device-specific pipeline recording and its digests with that export.
+
+## Optional streaming controls
+
+`?mesh_pace=1` gates initial ArrayMesh uploads on background loader threads after eight drawn frames. A shared soft budget charges a mesh plus its base and LOD buffer sizes. Whole meshes stay intact. The browser thread never waits on this gate. A worker can wait up to 18 ms per admission and a stalled frame releases the budget until another frame arrives. Measure synchronous requests, load completion and door latency as well as the longest moving gap. Leave off for XR, recording and any project with insufficient approach time.
+
+With the initial texture upload option enabled, `?first_upload=1&array_upload=1` tests direct initialization of immutable 2D arrays. Eligible arrays have 2–32 layers, at least 64 KiB per layer, at most 32 MiB in total and at most 192 writes. All levels must validate before the first write. Supported formats include R8, RGBA8, RGBA16Float, RGB9E5, BC1 and BC5 where the device already uses the native format. A worker hands the entire validated operation to the browser thread synchronously. Large bursts can hurt cadence. Keep ordinary staging for projects that show no gain. Both switches default off, and both are excluded from WebXR exports.
+
+For partitioned content see [the streaming budget guide](content_runtime/STREAMING_BUDGET.md) and [the add-on](world_stream_addon/README.md). Use the [capture and LOD checks](render_quality/README.md) for motion, stereo, local shading and boundary regressions.
+
 ## Acceptance
 
 Compare cold launch, warm launch, navigation, first input, visible frame intervals and memory on the same content. Check a fast approach, reversal, device loss and damaged parts. Inspect visible detail, transitions and actor lighting on actual target hardware. Disable individual options that regress the project. No asset layout, gameplay distance or performance result is universal.
