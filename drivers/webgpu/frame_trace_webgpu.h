@@ -17,10 +17,20 @@ enum Field {
 	PIPELINES,
 	BUNDLE_BUILDS,
 	BUNDLE_HITS,
+	RENDER_SYNC_MS,
+	RENDER_DRAW_MS,
+	SUBMITS,
+	ACQUIRED,
 	NUM_FIELDS,
 };
 inline double sample[NUM_FIELDS] = {};
 inline bool enabled = false;
+
+inline void count(Field p_field) {
+	if (enabled) {
+		sample[p_field]++;
+	}
+}
 
 struct Scope {
 	Field field;

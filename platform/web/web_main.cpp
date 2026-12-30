@@ -46,6 +46,7 @@
 #include "platform/web/api/javascript_bridge_singleton.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "servers/rendering/dynamic_resolution_controller.h"
 
 #ifdef WEBGPU_ENABLED
 #include "drivers/webgpu/file_access_streamed_webgpu.h"
@@ -313,6 +314,7 @@ void main_loop_callback() {
 			SortArray<uint64_t> sorter;
 			sorter.sort(refresh_window, REFRESH_WINDOW);
 			refresh_usec = refresh_window[REFRESH_WINDOW / 4];
+			DynamicResolutionController::set_refresh_interval_usec(refresh_usec);
 			refresh_window_count = 0;
 		}
 	}
@@ -427,7 +429,7 @@ void main_loop_callback() {
 			// This is the last resolved viewport sample. Do not stall for a current timestamp.
 			gpu_ms = RenderingServer::get_singleton()->viewport_get_measured_render_time_gpu(SceneTree::get_singleton()->get_root()->get_viewport_rid());
 		}
-		static_assert(WebGPUFrameTrace::NUM_FIELDS == 11);
+		static_assert(WebGPUFrameTrace::NUM_FIELDS == 15);
 		godot_js_webgpu_trace_frame(trace_start, emscripten_get_now(), gpu_ms, WebGPUFrameTrace::sample);
 		for (double &value : WebGPUFrameTrace::sample) {
 			value = 0;

@@ -148,7 +148,9 @@ const WebGPUPipelinePack = (function () {
 
 	// Preserve demand order for the first burst. Submit each later speculative
 	// pipeline on a separate frame. An earlier real lookup keeps the native path.
-	function paceFollow(host, indices, current, issue, report, stats) {
+	function paceFollow(host, indices, current, issue, report, stats, headroom = false) {
+		let outstanding = 0;
+		let idle = 0;
 		const jobs = [];
 		let pos = 0;
 		let frame = 0;
@@ -158,6 +160,7 @@ const WebGPUPipelinePack = (function () {
 			if (closed) return;
 			closed = true;
 			if (frame) host.cancelAnimationFrame(frame);
+			if (idle) host.cancelIdleCallback(idle);
 			host.document.removeEventListener('visibilitychange', cancel);
 			host.removeEventListener('pagehide', cancel);
 		}
@@ -166,15 +169,41 @@ const WebGPUPipelinePack = (function () {
 			stats.followInterrupted = true;
 			close();
 		}
+		function schedule() {
+			frame = host.requestAnimationFrame(() => {
+				frame = 0;
+				if (!live()) return cancel();
+				// Keep speculative compilation outside input, update and draw.
+				if (headroom && host.requestIdleCallback && host.cancelIdleCallback) {
+					idle = host.requestIdleCallback(deadline => {
+						idle = 0;
+						if (!live()) return cancel();
+						if (!deadline.didTimeout && deadline.timeRemaining() < 2) return schedule();
+						next();
+					}, { timeout: 34 });
+				} else next();
+			});
+		}
 		function next() {
-			frame = 0;
 			if (!live()) return cancel();
-			const stop = Math.min(indices.length, pos === 0 ? 4 : pos + 1);
-			while (pos < stop) jobs.push(issue(indices[pos++]));
+			// A verified reveal can start a bounded batch before interaction.
+			// Back off on slow submit calls or outstanding compilations.
+			const start = headroom ? performance.now() : 0;
+			const stop = Math.min(indices.length, headroom ? pos + 4 : (pos === 0 ? 4 : pos + 1));
+			while (pos < stop && (!headroom || outstanding < 4)) {
+				const job = issue(indices[pos++]);
+				jobs.push(job);
+				if (headroom && job) {
+					outstanding++;
+					const settled = () => { outstanding--; };
+					Promise.resolve(job).then(settled, settled);
+				}
+				if (headroom && performance.now() - start >= 1.25) break;
+			}
 			report();
 			stats.followBatches = (stats.followBatches || 0) + 1;
 			if (pos < indices.length) {
-				frame = host.requestAnimationFrame(next);
+				schedule();
 			} else {
 				Promise.all(jobs).then(results => {
 					if (!live()) return cancel();
@@ -186,7 +215,8 @@ const WebGPUPipelinePack = (function () {
 		}
 		host.document.addEventListener('visibilitychange', cancel);
 		host.addEventListener('pagehide', cancel);
-		next();
+		if (headroom) schedule();
+		else next();
 	}
 
 	function coveredFrame(env, d, owner, plan) {
@@ -1199,7 +1229,21 @@ const WebGPUPipelinePack = (function () {
 		};
 	}
 
-	function installRenderGroups(env, owner, manifest, header, parent, alive, build, bounded = false) {
+	// A recorded destination can be reused across RGBA/BGRA swapchains
+	// only if every attachment is explicit and independent of both formats.
+	// Reuse still requires a verified base, sidecar and exact native descriptor.
+	function offscreenGroup(rows) {
+		return Array.isArray(rows) && rows.length > 0 && rows.every(row => {
+			const d = row?.d;
+			if (!d?.vertex || d.compute || !Number.isInteger(d.layout) || d.layout < 0) return false;
+			const targets = d.fragment ? d.fragment.targets : [];
+			if (!Array.isArray(targets)) return false;
+			if (!targets.length) return ['depth16unorm', 'depth24plus', 'depth24plus-stencil8', 'depth32float', 'depth32float-stencil8'].includes(d.depthStencil?.format);
+			return targets.every(t => t && ['rgb10a2unorm', 'rg11b10ufloat', 'r16float', 'rg16float', 'r32float', 'rg32float'].includes(t.format));
+		});
+	}
+
+	function installRenderGroups(env, owner, manifest, header, parent, alive, build, bounded = false, offscreenOnly = false) {
 		const previous = env.__godotWebGPUPrepareGroup;
 		const metrics = env.__godotRenderGroupStats = {
 			starts: 0,
@@ -1331,6 +1375,7 @@ const WebGPUPipelinePack = (function () {
 						.features) ||
 					!Array.isArray(g.rows) || !g.rows.length || g.rows.length > 128 || g.modules.length > 256 || g.trim.length > 256 || g.layouts
 					.length > 128) throw Error('version');
+				if (offscreenOnly && !offscreenGroup(g.rows)) throw Error('canvas-dependent group');
 				metrics.parsed = performance.now();
 				b.rows = g.rows.length;
 				b.hit = await build(g, metrics, () => valid(b), b);
@@ -2188,7 +2233,11 @@ const WebGPUPipelinePack = (function () {
 			// Groups also work without a recorded first frame. Verify the
 			// exact pack before trusting its exported companion.
 			let groupsVerified = hasGroups && header.canvas === canvas && late && manifest.base === latePlan.pack;
-			if (hasGroups && header.canvas === canvas && !groupsVerified && /^[a-f0-9]{64}$/.test(manifest.base)) {
+			const offscreenGroups = hasGroups && !xrDigest && header.version === 1 && header.canvas !== canvas &&
+				[canvas, header.canvas].every(fmt => ['rgba8unorm', 'bgra8unorm'].includes(fmt)) &&
+				lateQuery.get('pack_offscreen_groups') === '1' && lateQuery.get('pack_groups') === '1' &&
+				lateQuery.get('gate_prepare') === '1';
+			if (hasGroups && (header.canvas === canvas || offscreenGroups) && !groupsVerified && /^[a-f0-9]{64}$/.test(manifest.base)) {
 				try {
 					const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 					const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
@@ -2483,7 +2532,7 @@ const WebGPUPipelinePack = (function () {
 						paceFollow(window, reserve, () => !deviceLost && !stats.failed && !stats.trim_failed &&
 							!proof.watch && window.__godotReadyPlan === activePlan && window.__firstFrameStats === verified &&
 							window.__godotWebGPUWarmOwners?.get(device) === proof && window.__godotWebGPUPackStats === stats,
-							i => prepare(pack.pipelines[i], i), report, stats);
+							i => prepare(pack.pipelines[i], i), report, stats, lateQuery.get('headroom_follow') === '1');
 						return;
 					}
 					const promises = reserve.map(i => prepare(pack.pipelines[i], i));
@@ -2564,14 +2613,14 @@ const WebGPUPipelinePack = (function () {
 			}
 			if (proof && !deviceLost && canvas === header['canvas']) {
 				proof['expected'] = pack['pipelines'].length - reserve.length;
-				if (groupsVerified && groupReplay && sameCanvas && !stats.groups && !window.__godotXRSession && window.__godotRenderGroups ===
-					manifest) {
-					companion = installRenderGroups(window, proof, manifest, header, url,
-						() => !deviceLost && window.__godotWebGPUWarmOwners?.get(device) === proof,
-						buildRenderGroup(device, createModule, create.createRenderPipelineAsync, codes, layouts, allowedLayouts,
-							allowedShaders),
-						lateQuery.get('gate_prepare') === '1');
-				}
+			}
+			if (proof && !deviceLost && groupsVerified && groupReplay && (sameCanvas || offscreenGroups) &&
+					!stats.groups && !window.__godotXRSession && window.__godotRenderGroups === manifest) {
+				companion = installRenderGroups(window, proof, manifest, header, url,
+					() => !deviceLost && window.__godotWebGPUWarmOwners?.get(device) === proof,
+					buildRenderGroup(device, createModule, create.createRenderPipelineAsync, codes, layouts, allowedLayouts,
+						allowedShaders),
+					lateQuery.get('gate_prepare') === '1', !sameCanvas);
 			}
 			report();
 		}).catch(function(err) {

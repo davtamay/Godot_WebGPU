@@ -22,6 +22,27 @@ const WebFrameTrace = (function () {
 		let last = null;
 		let lastSession = null;
 		let lastRate = 0;
+		let sequence = 0;
+		let input = null;
+		const inputs = [];
+		const stalls = [];
+		let observer = null;
+		// Capture timing only. Never retain key values, coordinates, nodes or scripts.
+		function onInput(event) {
+			if (reason || doc.hidden || event.repeat || event.isPrimary === false) return;
+			const at = host.performance?.now?.();
+			if (!Number.isFinite(at)) return;
+			input = { 'id': ++sequence, 'kind': event.type, 'dispatchMs': round(at), 'iteration': null,
+				'submitted': null, 'acquired': null, 'responseMs': null };
+			inputs.push(input);
+			if (inputs.length > 48) inputs.shift();
+		}
+		function response(id) {
+			if (reason || !input || input['id'] !== id || input['responseMs'] !== null) return false;
+			input['responseMs'] = round(host.performance.now());
+			return true;
+		}
+		const pointer = host.PointerEvent ? 'pointerdown' : 'touchstart';
 		let count = 0;
 		let intervals = 0;
 		let over50 = 0;
@@ -52,12 +73,16 @@ const WebFrameTrace = (function () {
 			}
 		};
 		function pause() {
+			input = null;
 			watch(null);
 			reset();
 		}
 		function stop(why) {
 			if (reason) return;
 			reason = why;
+			observer?.disconnect();
+			host.removeEventListener('keydown', onInput, true);
+			host.removeEventListener(pointer, onInput, true);
 			pause();
 			doc.removeEventListener('visibilitychange', pause);
 			host.removeEventListener('pagehide', pause);
@@ -108,6 +133,17 @@ const WebFrameTrace = (function () {
 			row['syncPipelineRequests'] = fields[i + 8];
 			row['bundleBuilds'] = fields[i + 9];
 			row['bundleHits'] = fields[i + 10];
+			row['renderSyncMs'] = round(fields[i + 11]);
+			row['renderDrawMs'] = round(fields[i + 12]);
+			row['submits'] = fields[i + 13];
+			row['acquisitions'] = fields[i + 14];
+			row['inputId'] = input?.['id'] ?? null;
+			if (input && row['startMs'] >= input['dispatchMs']) {
+				input['iteration'] ??= count;
+				if (row['submits']) input['submitted'] ??= count;
+				if (row['acquisitions']) input['acquired'] ??= count;
+			}
+			row['packRaw'] = host['__godotWebGPUPackPending'] ?? null;
 			row['pending'] = host['__godotWebGPUCompilesPending'] || 0;
 			row['packPending'] = Math.max(0, host['__godotWebGPUPackPending'] || 0);
 			row['groupHits'] = group?.['hits'] || 0;
@@ -146,21 +182,40 @@ const WebFrameTrace = (function () {
 			const rows = [];
 			for (let n = Math.max(0, count - capacity); n < count; n++) rows.push(ring[n % capacity]);
 			return JSON.parse(JSON.stringify({
-				'version': 1, 'driver': driver, 'features': features, 'maxImmediateSize': immediateLimit, 'gpuTiming': gpuTiming, 'end': reason || null,
+				'version': 2, 'inputs': inputs, 'stalls': stalls,
+				'driver': driver, 'features': features, 'maxImmediateSize': immediateLimit, 'gpuTiming': gpuTiming, 'end': reason || null,
 				'marks': startup?.['marks'] || {}, 'count': count, 'intervals': intervals, 'over50': over50,
 				'peakWasmBytes': peakMemory, 'stereoFrames': stereo, 'missingStereoTarget': missing,
 				'measuredXRIntervals': measuredXR, 'estimatedMissedXRIntervals': measuredXR ? missed : null, 'first': first, 'peaks': peaks, 'recent': rows, 'transfers': transfers,
 			}));
 		}
+		host.addEventListener('keydown', onInput, true);
+		host.addEventListener(pointer, onInput, { capture: true, passive: true });
+		const Observer = host.PerformanceObserver;
+		const type = ['long-animation-frame', 'longtask'].find(name => Observer?.supportedEntryTypes?.includes(name));
+		if (type) {
+			try {
+				observer = new Observer(list => {
+					if (reason || doc.hidden) return;
+					for (const e of list.getEntries()) {
+						stalls.push({ 'kind': type, 'startMs': round(e.startTime), 'durationMs': round(e.duration) });
+						if (stalls.length > 48) stalls.shift();
+					}
+				});
+				observer.observe({ type });
+			} catch (_) { observer?.disconnect(); }
+		}
 		doc.addEventListener('visibilitychange', pause);
 		host.addEventListener('pagehide', pause);
 		active = runtime['godotFrameTrace'] = {
-			'mode': mode, 'push': push, 'stop': stop, 'read': read,
+			'mode': mode, 'push': push, 'response': response, 'inputId': () => input?.['id'] ?? null, 'stop': stop, 'read': read,
 			'phase': name => { phase = typeof name === 'string' && /^[a-zA-Z0-9_.-]{1,48}$/.test(name) ? name : ''; },
 		};
 	}
 	return {
 		'attach': attach,
+		'inputId': () => active?.['inputId']() ?? null,
+		'response': id => active?.['response'](id) ?? false,
 		'read': () => active ? active['read']() : null,
 		'phase': name => active?.['phase'](name),
 	};

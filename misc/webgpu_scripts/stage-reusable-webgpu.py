@@ -31,7 +31,7 @@ def git(*args):
 def kit_sources():
     paths = ["LICENSE.txt", "COPYRIGHT.txt", "AUTHORS.md", "docs/webgpu-*.md",
              TOOLS + "content_runtime/", TOOLS + "world_stream_addon/",
-             TOOLS + "verified_pack/", TOOLS + "render_quality/"]
+             TOOLS + "verified_pack/", TOOLS + "render_quality/", TOOLS + "texture_stream/"]
     return {rel: ROOT / rel for rel in git("ls-files", *paths).splitlines() + [TOOLS + x for x in SCRIPTS]}
 
 
@@ -51,7 +51,7 @@ def stage(out, tint, trim, notices):
         if z.testzip() or head.encode() not in z.read("godot.wasm") or head.encode() not in editor.read_bytes():
             raise ValueError("Rebuild the editor and threaded release template from HEAD")
         loader = z.read("godot.js")
-        if not all(api in loader for api in (b"verifyWebGPUZone", b"claimVerifiedPack", b"getWebFrameTrace", b"array_upload")):
+        if not all(api in loader for api in (b"verifyWebGPUZone", b"claimVerifiedPack", b"getWebFrameTrace", b"array_upload", b"streamWebGPUTexture", b"headroom_follow")):
             raise ValueError("Missing WebGPU runtime")
     files = {
         editor.name: editor, console.name: console, "tint.exe": tint,

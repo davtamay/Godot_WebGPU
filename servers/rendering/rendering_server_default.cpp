@@ -30,6 +30,10 @@
 
 #include "rendering_server_default.h"
 
+#if defined(WEBGPU_ENABLED) && defined(__EMSCRIPTEN__) && !defined(PROXY_TO_PTHREAD_ENABLED)
+#include "drivers/webgpu/frame_trace_webgpu.h"
+#endif
+
 #include "core/object/callable_mp.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
@@ -444,6 +448,9 @@ void RenderingServerDefault::set_physics_interpolation_enabled(bool p_enabled) {
 /* EVENT QUEUING */
 
 void RenderingServerDefault::sync() {
+#if defined(WEBGPU_ENABLED) && defined(__EMSCRIPTEN__) && !defined(PROXY_TO_PTHREAD_ENABLED)
+	WebGPUFrameTrace::Scope wall_time(WebGPUFrameTrace::RENDER_SYNC_MS, Thread::is_main_thread() && WebGPUFrameTrace::enabled);
+#endif
 	if (create_thread) {
 		command_queue.sync();
 	} else {
@@ -452,6 +459,9 @@ void RenderingServerDefault::sync() {
 }
 
 void RenderingServerDefault::draw(bool p_present, double frame_step) {
+#if defined(WEBGPU_ENABLED) && defined(__EMSCRIPTEN__) && !defined(PROXY_TO_PTHREAD_ENABLED)
+	WebGPUFrameTrace::Scope wall_time(WebGPUFrameTrace::RENDER_DRAW_MS, Thread::is_main_thread() && WebGPUFrameTrace::enabled);
+#endif
 	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "Manually triggering the draw function from the RenderingServer can only be done on the main thread. Call this function from the main thread or use call_deferred().");
 	// Needs to be done before changes is reset to 0, to not force the editor to redraw.
 	RS::get_singleton()->emit_signal(SNAME("frame_pre_draw"));

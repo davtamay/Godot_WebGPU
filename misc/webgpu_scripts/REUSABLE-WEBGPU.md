@@ -150,6 +150,16 @@ With the initial texture upload option enabled, `?first_upload=1&array_upload=1`
 
 For partitioned content see [the streaming budget guide](content_runtime/STREAMING_BUDGET.md) and [the add-on](world_stream_addon/README.md). Use the [capture and LOD checks](render_quality/README.md) for motion, stereo, local shading and boundary regressions.
 
+## Frame timing and optional streaming
+
+Use `?frame_trace=1` for the version 2 frame ring. `Engine.getWebFrameTrace()` returns the last 360 iterations, timings of up to 48 recent primary inputs and up to 48 browser stalls when available. Obtain the input ID from `Engine.getWebInputId()` during handling and pass it to `Engine.markWebResponse(id)` when the game actually responds. The mark is application-defined and rejects stale IDs. No key values, coordinates or DOM targets are recorded. Frame submission, canvas acquisition and callback times do not prove physical scanout. Render sync and draw are main-thread wall times and may overlap other counters. Use `Engine.setWebFramePhase('approach')` for phase correlation. Device loss stops recording. Inspect `packRaw` for sentinel values.
+
+With a verified desktop first-frame profile, scene order, desktop queue and `pace_follow=1`, test `headroom_follow=1` to issue follow-up pipeline work in available idle intervals. The maximum batch is four in flight and a soft 1.25 ms of issuing work. An individual call can exceed that. A missing idle API uses animation callbacks. Ordinary demand still runs, so validate the requested order, late hits and entry times. Disable this switch to restore one follow-up per frame after the original prefix.
+
+For grouped non-XR preparation, add `pack_offscreen_groups=1` to the exact bounded group options. A BGRA8 and RGBA8 mismatch can reuse a complete independently verified group only if every target is on the explicit offscreen list or depth-only. Unknown, mixed or display targets reject the whole group. Feature, engine, base pack, sidecar, device lifetime and exact pipeline descriptor checks still apply. This cannot authorize a different canvas format for first-frame proof or immersive replay.
+
+See [cell admission](content_runtime/STREAMING_BUDGET.md), [compressed mip streaming](texture_stream/README.md) and [offline foliage, actor and temporal checks](render_quality/README.md). Keep these opt-in paths separate from the deployment decision. Test the same exported files and URL across devices.
+
 ## Acceptance
 
 Compare cold launch, warm launch, navigation, first input, visible frame intervals and memory on the same content. Check a fast approach, reversal, device loss and damaged parts. Inspect visible detail, transitions and actor lighting on actual target hardware. Disable individual options that regress the project. No asset layout, gameplay distance or performance result is universal.

@@ -17,7 +17,7 @@ const {
 } = Function(source.slice(0, entry) + 'return {installRenderGroups,buildRenderGroup,gatePredictor}; }());return WebGPUPipelinePack;')();
 const sha = b => createHash('sha256').update(b).digest('hex');
 
-function setup(bounded = true, rows = 1) {
+function setup(bounded = true, rows = 1, offscreen = false) {
 	const header = {
 		engine: 'a'.repeat(40),
 		canvas: 'bgra8unorm',
@@ -158,7 +158,7 @@ function setup(bounded = true, rows = 1) {
 			}
 		}
 	};
-	Object.assign(t, installRenderGroups(env, owner, manifest, header, 'index.pipelines.pack', () => t.active, builder, bounded));
+	Object.assign(t, installRenderGroups(env, owner, manifest, header, 'index.pipelines.pack', () => t.active, builder, bounded, offscreen));
 	t.run = (...a) => env.__godotWebGPUPrepareGroup(...a);
 	t.stats = env.__godotRenderGroupStats;
 	t.hint = (distance, epoch = 1) => env.__godotWebGPUApproach('later', distance, true, epoch);
@@ -663,4 +663,24 @@ test('no more than one speculative issue until frame and no stale resume after a
 	} finally {
 		globalThis.requestAnimationFrame = old
 	}
+});
+
+test('canvas mismatch accepts verified explicit offscreen groups only', async () => {
+	for (const valid of [true, false]) {
+		for (const fmt of (valid ? ['rgb10a2unorm', 'depth32float'] : ['rgba8unorm', 'bgra8unorm', 'unknown', null])) {
+			const t = setup(true, 1, true);
+			const d = t.body.rows[0].d;
+			if (fmt === 'depth32float') d.depthStencil = { format: fmt };
+			else if (fmt) d.fragment = { module: 0, entryPoint: 'main', targets: [{ format: fmt }] };
+			t.sign();
+			assert.equal(await t.run('later'), valid, String(fmt));
+			assert.equal(t.issued.length, Number(valid));
+		}
+	}
+	const t = setup(true, 2, true);
+	t.body.rows[0].d.depthStencil = { format: 'depth32float' };
+	t.body.rows[1].d.fragment = { targets: [{ format: 'rgb10a2unorm' }, { format: 'rgba8unorm' }] };
+	t.sign();
+	assert.equal(await t.run('later'), false);
+	assert.equal(t.issued.length, 0);
 });

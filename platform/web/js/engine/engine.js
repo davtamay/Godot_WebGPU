@@ -886,6 +886,9 @@ const Engine = (function () {
 			},
 		};
 
+		proto['streamWebGPUTexture'] = function (pin, options) {
+			return WebGPUTextureStream.open(() => this.rtenv, pin, options);
+		};
 		Engine.prototype = proto;
 		return new Engine(initConfig);
 	}
@@ -906,6 +909,12 @@ const Engine = (function () {
 	// These remain inert unless the running export opted into frame tracing.
 	SafeEngine['getWebFrameTrace'] = function () {
 		return typeof WebFrameTrace !== 'undefined' ? WebFrameTrace['read']() : null;
+	};
+	SafeEngine['getWebInputId'] = function () {
+		return typeof WebFrameTrace !== 'undefined' ? WebFrameTrace['inputId']() : null;
+	};
+	SafeEngine['markWebResponse'] = function (id) {
+		return typeof WebFrameTrace !== 'undefined' && WebFrameTrace['response'](id);
 	};
 	SafeEngine['setWebFramePhase'] = function (phase) {
 		if (typeof WebFrameTrace !== 'undefined') WebFrameTrace['phase'](phase);

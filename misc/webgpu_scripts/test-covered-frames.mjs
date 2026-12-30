@@ -249,12 +249,13 @@ test('worker-bound profiles decline a missing, stale or mutable worker pair befo
 	}
 });
 
-function pacedCase() {
+function pacedCase(headroom = false, fakeIdle = null) {
 	const host = new EventTarget();
 	host.document = new EventTarget();
 	let callback = null;
 	host.requestAnimationFrame = fn => { callback = fn; return 1; };
 	host.cancelAnimationFrame = () => { callback = null; };
+	if (fakeIdle) Object.assign(host, fakeIdle);
 	const step = () => {
 		const fn = callback;
 		callback = null;
@@ -265,7 +266,7 @@ function pacedCase() {
 	paceFollow(host, state.rows, () => state.active, i => {
 		calls.push(i);
 		return Promise.resolve(true);
-	}, () => {}, stats);
+	}, () => {}, stats, headroom);
 	return state;
 }
 
@@ -311,4 +312,49 @@ test('stale completion cannot publish a successful follow-up', async () => {
 	await new Promise(resolve => setImmediate(resolve));
 	assert.equal(t.stats.followCount, undefined);
 	assert.equal(t.stats.followInterrupted, true);
+});
+
+test('bounded batches respect outstanding jobs and retain demand order', async () => {
+	const t = pacedCase(true);
+	assert.deepEqual(t.calls, []);
+	t.step();
+	t.step(); // unresolved prefix
+	assert.deepEqual(t.calls, [0, 1, 2, 3]);
+	await Promise.resolve();
+	t.step();
+	assert.equal(t.calls.length, 8);
+	await Promise.resolve();
+	t.step();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(t.calls, t.rows);
+	assert.equal(t.stats.followCount, 11);
+});
+test('hidden headroom work leaves the tail on demand', async () => {
+	const t = pacedCase(true);
+	t.step();
+	t.host.document.hidden = true;
+	await Promise.resolve();
+	t.step();
+	assert.equal(t.calls.length, 4);
+	assert(t.stats.followInterrupted);
+});
+
+test('busy idle deadline defers and an XR transition drops the scheduled tail', async () => {
+	let pending = null;
+	const t = pacedCase(true, {
+		requestIdleCallback(fn) { pending = fn; return 1; },
+		cancelIdleCallback() { pending = null; },
+	});
+	t.step();
+	pending({ timeRemaining: () => 1 });
+	assert.deepEqual(t.calls, []);
+	t.step();
+	pending({ timeRemaining: () => 8 });
+	assert.deepEqual(t.calls, [0, 1, 2, 3]);
+	await Promise.resolve();
+	t.step();
+	t.host.__godotXRSession = {};
+	pending({ timeRemaining: () => 8 });
+	assert.equal(t.calls.length, 4);
+	assert(t.stats.followInterrupted);
 });

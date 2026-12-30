@@ -669,6 +669,7 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 			}
 		}
 		wgpuQueueSubmit(queue, wgpu_buffers.size(), wgpu_buffers.ptr());
+		WebGPUFrameTrace::count(WebGPUFrameTrace::SUBMITS);
 		for (uint32_t i = 0; i < p_cmd_buffers.size(); i++) {
 			CommandBufferInfo *cb_info = (CommandBufferInfo *)p_cmd_buffers[i].id;
 			wgpuCommandBufferRelease(cb_info->command_buffer);
@@ -985,6 +986,7 @@ void RenderingDeviceDriverWebGPU::_resolve_timestamp_pools() {
 	}
 	WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
 	wgpuQueueSubmit(queue, 1, &cb);
+	WebGPUFrameTrace::count(WebGPUFrameTrace::SUBMITS);
 	wgpuCommandBufferRelease(cb);
 	wgpuCommandEncoderRelease(enc);
 
@@ -2115,6 +2117,7 @@ RenderingDeviceDriver::FramebufferID RenderingDeviceDriverWebGPU::swap_chain_acq
 			return FramebufferID();
 	}
 
+	WebGPUFrameTrace::count(WebGPUFrameTrace::ACQUIRED);
 	swap_chain->current_texture = surface_texture.texture;
 	WGPUTextureView view = wgpuTextureCreateView(surface_texture.texture, nullptr);
 	ERR_FAIL_NULL_V(view, FramebufferID());
@@ -3166,6 +3169,7 @@ void RenderingDeviceDriverWebGPU::buffer_readback_async(VectorView<BufferReadbac
 	}
 	WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
 	wgpuQueueSubmit(queue, 1, &commands);
+	WebGPUFrameTrace::count(WebGPUFrameTrace::SUBMITS);
 	wgpuCommandBufferRelease(commands);
 	wgpuCommandEncoderRelease(encoder);
 	WGPUBufferMapCallbackInfo callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
