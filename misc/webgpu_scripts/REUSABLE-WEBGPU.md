@@ -200,3 +200,9 @@ During a verified frozen cover a host with the covered-frame helper can call `Go
 ### Renderer-specific calibration
 
 `render_quality/compatibility_tone.gd` shallow-copies the active environment only on the compatibility renderer. Apply it once when attaching a WorldEnvironment. Select exposure and ambient compensation from matched poses in your project, check actors in shadow, highlight clipping, color and holdout views. Leave the profile empty when there is no usable reference. The WebGPU environment is unchanged.
+
+### One export with a choice of presentation
+
+Some handheld browsers advertise immersive VR through a legacy WebGL bridge while offering WebGPU on screen. A generic VR probe can time out on a cold navigation. When the player chooses a flat session, construct the engine with `new Engine({ ...config, webgpuAdaptive: 'screen' })` before canvas acquisition. This explicitly selects the flat device, streaming window and pipeline pack, while an active session still takes precedence. The delivery profile reports support as `screen` for this choice.
+
+Keep a separate immersive action on the same launch screen when supported. For that action, use the original config with `webgpuAdaptive: 'vr'`, `'ar'` or `'either'` and the existing immersive gesture. Use a single Engine instance for the selected action. If the launch intent is undecided, wait before preparing the device or a cached game. Existing automatic presets keep conservative fallback behavior on timeout.

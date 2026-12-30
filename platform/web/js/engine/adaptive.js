@@ -5,6 +5,9 @@ const WebAdaptive = (function () {
 
 	function probe(mode) {
 		if (window['__godotXRSession']) return Promise.resolve('active');
+		// The caller selected a screen session before creating the canvas.
+		// Mobile browsers may advertise immersive VR even on a handheld.
+		if (mode === 'screen') return Promise.resolve('screen');
 		return new Promise(function (resolve) {
 			const timer = setTimeout(() => resolve('timeout'), 150);
 			function finish(value) {
@@ -69,7 +72,7 @@ const WebAdaptive = (function () {
 				const slots = saveData || (limitedRAM && memory <= 2) ? 1 : (limitedRAM || limitedCPU ? 2 : 3);
 				pending = ready.then(function (result) {
 					const support = window['__godotXRSession'] ? 'active' : result;
-					const immersive = support !== 'absent' && support !== 'unsupported';
+					const immersive = support !== 'absent' && support !== 'unsupported' && support !== 'screen';
 					// Never run a flat recording through stereo replay, or
 					// substitute an unverified recording for a missing XR one.
 					const digest = config.xrPipelinePackSHA256;

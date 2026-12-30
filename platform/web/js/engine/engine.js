@@ -36,7 +36,7 @@ const Engine = (function () {
 			const initial = this.delivery;
 			initial.ready.then((result) => {
 				if (this.delivery !== initial || this.deliveryLocked || !this.config.webgpuPrepareDevice ||
-						(result !== 'absent' && result !== 'unsupported')) return;
+						(result !== 'absent' && result !== 'unsupported' && result !== 'screen')) return;
 				const flat = Object.assign({}, this.config, { requiresWebXR: false });
 				if (canPrepareDevice(flat)) prepareDevice(this, flat);
 			});
@@ -831,7 +831,7 @@ const Engine = (function () {
 				} catch (_) { return; }
 				const source = me.delivery;
 				source.ready.then(function (status) {
-					if ((status !== 'absent' && status !== 'unsupported') || me.delivery !== source || me.deliveryLocked ||
+					if ((status !== 'absent' && status !== 'unsupported' && status !== 'screen') || me.delivery !== source || me.deliveryLocked ||
 							me.startRequested || me.cachedLaunch || window['__godotXRSession'] || document.hidden ||
 							!Number.isInteger(navigator.hardwareConcurrency) || navigator.hardwareConcurrency < 16 ||
 							!(navigator.deviceMemory >= 8) || navigator.connection?.saveData ||

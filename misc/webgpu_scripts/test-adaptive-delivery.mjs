@@ -124,3 +124,24 @@ test('fixed XR export avoids negotiation', async () => {
 	assert(data.adapters[0].xrCompatible);
 	assert.equal(engine.getWebDeliveryProfile(), null);
 });
+
+test('explicit screen launch skips a mobile VR bridge without losing pack streaming', async () => {
+	const { data, engine, done } = boot({ mode: 'screen', support: () => true, binding: false });
+	await done;
+	assert.deepEqual(data.sessions, []);
+	assert.equal(engine.getWebDeliveryProfile().support, 'screen');
+	assert.equal(engine.getWebDeliveryProfile().xrCompatible, false);
+	assert.equal(engine.getWebDeliveryProfile().driver, 'webgpu');
+	assert.equal(data.adapters.length, 1);
+	assert(!data.adapters[0].xrCompatible);
+	assert.deepEqual(data.packs[0][5], ['a', 'b']);
+	assert.deepEqual(data.warm, [['flat.pack', '']]);
+});
+
+test('a live immersive session takes priority over a screen launch request', async () => {
+	const { data, engine, done } = boot({ mode: 'screen', active: true });
+	await done;
+	assert.equal(engine.getWebDeliveryProfile().support, 'active');
+	assert.equal(engine.getWebDeliveryProfile().xrCompatible, true);
+	assert.deepEqual(data.warm, [['stereo.pack', digest]]);
+});
