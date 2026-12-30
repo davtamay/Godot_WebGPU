@@ -1396,6 +1396,13 @@ const WebGPUPipelinePack = (function () {
 		});
 		return {
 			shutdown,
+			covers(code) {
+				// Only a joined group can delay creating its original modules.
+				// Never let an unconfirmed prediction change the active scene.
+				if (!bounded) return false;
+				const current = batch?.ready && !batch.hint ? batch : resident;
+				return !!current && valid(current) && current.hit.covers(code);
+			},
 			lookup(d) {
 				if (batch?.hint && !valid(batch)) cancel();
 				if (resident && !valid(resident)) dropResident();
@@ -1428,6 +1435,7 @@ const WebGPUPipelinePack = (function () {
 				modules = new Map(),
 				groups = new Map(),
 				pls = new Map();
+			const used = new Set();
 			const original = code => ids.has(code) ? 'm' + ids.get(code) : null;
 			const key = d => JSON.stringify(canonical(d, () => undefined));
 			const list = g.layouts.map(row => {
@@ -1448,6 +1456,7 @@ const WebGPUPipelinePack = (function () {
 					if (d[k]) {
 						const module = original(g.modules[d[k].module]);
 						if (!module || typeof d[k].entryPoint !== 'string') throw Error('module');
+						used.add(g.modules[d[k].module]);
 						if (stages[k] && (!g.trim[stages[k].m] || typeof stages[k].entryPoint !== 'string')) throw Error('trim');
 						desc[k] = {
 							...d[k],
@@ -1553,7 +1562,7 @@ const WebGPUPipelinePack = (function () {
 				if (!current() || !result.every(Boolean)) return;
 			}
 			m.complete += index.size;
-			return d => {
+			const hit = d => {
 				if (!allowedLayouts.has(d.layout) || !d.vertex || d.layout === 'auto' ||
 					!Object.keys(d).every(k => ['vertex', 'fragment', 'layout', 'primitive', 'multisample', 'depthStencil', 'label']
 						.includes(k)) ||
@@ -1561,6 +1570,8 @@ const WebGPUPipelinePack = (function () {
 				const k = JSON.stringify(canonical(d, v => codes.has(v) ? original(codes.get(v)) : layouts.get(v)));
 				return index.get(k);
 			};
+			hit.covers = code => used.has(code);
+			return hit;
 		};
 	}
 
@@ -1681,6 +1692,7 @@ const WebGPUPipelinePack = (function () {
 		const extraEnabled = extrasAllowed(new URLSearchParams(window.location.search), trackDemand, plan);
 		const latePlan = window['__webgpuFirstRender'];
 		const lateQuery = new URLSearchParams(window.location.search);
+		const deferGroupModules = lateQuery.get('group_modules') !== '0';
 		const overlap = !!(latePlan && trackDemand && device['lost'] && lateQuery.get('ready_overlap') === '1' &&
 			lateQuery.get('pack_focus') === '1' && !lateQuery.has('recordpipelines') && !lateQuery.has('notrim'));
 		const hasGroups = !!(trackDemand && device.lost && manifest?.v === 1 && manifest.groups &&
@@ -1815,10 +1827,15 @@ const WebGPUPipelinePack = (function () {
 		// module is only created if a pipeline outside the pack needs it.
 		const trimmedCodes = new Set();
 		const standIns = new WeakMap();
-		const standIn = function(desc) {
+		const standIn = function(desc, group = false) {
 			const object = {
 				'label': desc['label'] || '',
 				'getCompilationInfo': function() {
+					if (group) {
+						const held = standIns.get(object);
+						held.module ||= createModule(held.desc);
+						return held.module['getCompilationInfo']();
+					}
 					return Promise.resolve({
 						'messages': []
 					});
@@ -1865,6 +1882,18 @@ const WebGPUPipelinePack = (function () {
 				stats['modules_reused']++;
 				if (companion && Object.keys(desc).every(k => k === 'label' || k === 'code')) allowedShaders.add(cached.module);
 				return cached.module;
+			}
+			// The prepared render pipeline already owns its stages. Avoid sending
+			// large original WGSL to the driver a second time during a crossing.
+			// A different layout, entry point or specialization falls through to
+			// withModules, even after the group is evicted. Snapshot input now.
+			if (deferGroupModules && companion && !deviceLost && desc && typeof desc.code === 'string' &&
+				(desc.label === undefined || desc.label === '') && desc.compilationHints === undefined &&
+				Object.keys(desc).every(k => k === 'code' || k === 'label') && companion.covers(desc.code)) {
+				const held = standIn({ 'code': desc.code, 'label': desc.label }, true);
+				allowedShaders.add(held);
+				stats['group_modules_deferred'] = (stats['group_modules_deferred'] || 0) + 1;
+				return held;
 			}
 			const module = createModule(desc);
 			codes.set(module, desc['code']);

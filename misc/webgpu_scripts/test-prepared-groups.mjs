@@ -164,6 +164,93 @@ function setup(bounded = true, rows = 1) {
 	t.hint = (distance, epoch = 1) => env.__godotWebGPUApproach('later', distance, true, epoch);
 	return t;
 }
+// Use the actual device wrapper to exercise an unexpected pipeline request
+// after the group that deferred its original source has been evicted.
+function moduleFixture(companion, enabled = true, lost = false) {
+	const device = {}, stats = {}, native = [];
+	const createModule = desc => {
+		const module = { desc, getCompilationInfo: async () => ({ messages: ['driver'] }) };
+		native.push(module);
+		return module;
+	};
+	const begin = source.indexOf('const trimmedCodes = new Set();');
+	const end = source.indexOf("wrapMethod(device, 'createBindGroupLayout'", begin);
+	assert(begin > 0 && end > begin);
+	const wrap = Function('device', 'companion', 'deferGroupModules', 'deviceLost', 'createModule', 'stats',
+		'const hasGroups=true, extraEnabled=false, overlap=false, codes=new WeakMap(), allowedShaders=new WeakSet(), reusableModules=new Map();' +
+		source.slice(begin, end) + 'return withModules;');
+	return { device, native, stats, materialize: wrap(device, companion, enabled, lost, createModule, stats) };
+}
+
+test('only demanded and validated group sources qualify for module deferral', async () => {
+	const t = setup();
+	t.body.modules.push('unused');
+	t.sign();
+	t.env.__godotGateProfile.entries[t.manifest.groups.later.sha] = { ms: 4100, margin: 950 };
+	sample(t, [4, 3.8, 3.6]);
+	await until(() => t.stats.complete === 1);
+	assert(!t.covers('A'));
+	assert(await t.run('later'));
+	assert(t.covers('A'));
+	assert(!t.covers('B'));
+	assert(!t.covers('unused'));
+	t.env.__godotXRSession = {};
+	assert(!t.covers('A'));
+	delete t.env.__godotXRSession;
+	t.manifest.groups.later.sha = '9'.repeat(64);
+	assert(!t.covers('A'));
+	t.shutdown();
+	assert(!t.covers('A'));
+});
+
+test('unprepared variant after eviction creates the original once and keeps caller descriptors intact', async () => {
+	const t = setup();
+	assert(await t.run('later'));
+	const { device, stats, native, materialize } = moduleFixture(t);
+	const input = { code: 'A' };
+	const module = device.createShaderModule(input);
+	input.code = 'changed';
+	assert.equal(native.length, 0);
+	assert.equal(stats.group_modules_deferred, 1);
+	t.shutdown();
+	const different = { vertex: { module, entryPoint: 'other' } };
+	const actual = materialize(different);
+	assert.equal(actual.vertex.entryPoint, 'other');
+	assert.equal(different.vertex.module, module);
+	assert.equal(actual.vertex.module, native[0]);
+	assert.equal(native[0].desc.code, 'A');
+	assert.equal(materialize({ compute: { module } }).compute.module, native[0]);
+	assert.deepEqual(await module.getCompilationInfo(), { messages: ['driver'] });
+	assert.equal(native.length, 1);
+});
+
+test('diagnostics materialize a deferred source before any pipeline request', async () => {
+	const t = setup();
+	assert(await t.run('later'));
+	const { device, native, materialize } = moduleFixture(t);
+	const module = device.createShaderModule({ code: 'A', label: '' });
+	assert.deepEqual(await module.getCompilationInfo(), { messages: ['driver'] });
+	assert.equal(materialize({ fragment: { module } }).fragment.module, native[0]);
+	assert.equal(native.length, 1);
+	t.shutdown();
+});
+
+test('named, hinted, unknown, lost, unbounded and disabled requests stay native', async () => {
+	const t = setup(), plain = setup(false);
+	assert(await t.run('later'));
+	assert(await plain.run('later'));
+	const { device, native } = moduleFixture(t);
+	for (const desc of [{code:'C'}, {code:'A',label:'named'}, {code:'A',compilationHints:[]}, {code:'A',extra:true}]) {
+		assert.equal(device.createShaderModule(desc).desc, desc);
+	}
+	assert.equal(native.length, 4);
+	for (const ctx of [moduleFixture(t, false), moduleFixture(t, true, true), moduleFixture(plain)]) {
+		assert.equal(ctx.device.createShaderModule({code:'A'}), ctx.native[0]);
+	}
+	t.shutdown();
+	plain.shutdown();
+});
+
 test('lazy single flight, compiled executable and exact stage constants', async () => {
 	const t = setup();
 	assert(!await t.run('else'));

@@ -19,7 +19,7 @@ function fixture(data=body,head=header,status=200,extra='',search=''){
         if(!blocked)return Promise.resolve(row.pipeline);
         return new Promise((resolve,reject)=>waiting.push({resolve:()=>resolve(row.pipeline),reject}));
     };
-    const context={window,performance,console:{log(){},warn(){}},navigator:{gpu:{getPreferredCanvasFormat:()=> 'bgra8unorm'}},DecompressionStream,Response,
+    const context={window,performance,console:{log(){},warn(){}},navigator:{gpu:{getPreferredCanvasFormat:()=> 'bgra8unorm'}},DecompressionStream,Response,URLSearchParams,
         fetch:async()=>new Response(data===null?'':JSON.stringify(head)+'\n'+JSON.stringify(data)+extra,{status})};
     vm.runInNewContext(source+'\nthis.Pack=WebGPUPipelinePack;',context);
     const descriptor=()=>({layout:device.createPipelineLayout({bindGroupLayouts:[device.createBindGroupLayout({entries:body.bgls[0]})]}),compute:{module:device.createShaderModule({code:body.modules[0]}),entryPoint:'main',constants:{m:7,p:3}}});

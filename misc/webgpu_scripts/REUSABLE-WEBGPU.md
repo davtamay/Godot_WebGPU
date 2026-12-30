@@ -52,6 +52,10 @@ Train the complete round trip. Keep the branch group selected through the return
 
 The optional groups argument `--fragment-tools <directory>` specializes missing fragment stages through tint-trim and spirv-opt. It leaves vertex stages untouched and retains the original modules, layouts and constants. The tools run on the build machine, with unsupported forms and failed conversions keeping the full shader. Arithmetic can change by small amounts. Check representative images and budget up to two groups of 16 MiB of serialized data plus the expanded objects and GPU allocations. The six-job limit is shared across cancellations.
 
+### Deferred shader modules on entry
+
+For a verified destination joined with gate preparation, unnamed shader sources referenced by its prepared pipelines can stay in JavaScript until needed. A request for compilation diagnostics or an uncovered pipeline creates the original shader on demand. The loader still checks the entire pipeline descriptor. Speculative groups alone do not qualify. Check `window.__godotWebGPUPackStats?.group_modules_deferred` alongside actual group hits, misses and transition times. Add `&group_modules=0` to disable just this optimization. Test the first use of variants outside the recording, including on return trips.
+
 ## Advanced covered startup
 
 This optional path requires a frozen scene behind an application-controlled opaque cover. It is for builds with their own instrumented recording. Skip this section for an ordinary project. Do not reuse another game's plan, camera sample, GPU profile or frame digest.
