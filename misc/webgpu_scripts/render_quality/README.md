@@ -118,6 +118,39 @@ Only explicitly selected non-base levels with at least eight texels and both dim
 
 Always inspect the untouched tail and its incoming transition. The last full-chain audit in the example deliberately includes collapsed levels and can reject an otherwise usable candidate. A partly covered cutout cannot maintain coverage at 1×1 by scalar rescaling. If the distant LOD remains visible into that transition, test an aggregate crown or earlier handoff before promotion. Validate motion and cast shadows in actual captures.
 
+## Distant cutout handoff for large spray crowns
+
+Use [foliage_handoff.gdshaderinc](foliage_handoff.gdshaderinc) **only on a separate trial material** for centered needle sprays with one clamped image per card. A partly covered cutout cannot use a solid 1×1 mip as a silhouette. This helper gradually replaces filtered alpha with a smooth ellipse in card UVs as the texel footprint increases. It retains the source sample for color. The ellipse adds no procedural needles, screen-space dither or per-frame randomness.
+
+Copy the include and [spray_handoff.gdshader](spray_handoff.gdshader) side by side in a private project. The example retains two-sided Lambertian lighting, a small backlight contribution, shadow attenuation, indirect emission and the 0.32 scissor. Apply it to a dedicated large-crown surface. Keep saplings and low-density shrubs on their own control material.
+
+```gdscript
+func try_crown(crown: MeshInstance3D, slot: int, atlas: Texture2D) -> void:
+    var trial := ShaderMaterial.new()
+    trial.shader = preload("res://spray_handoff.gdshader")
+    trial.set_shader_parameter("needles", atlas)
+    crown.set_surface_override_material(slot, trial)
+```
+
+For a MultiMesh with several surfaces, assign the material to the crown surface of its private mesh resource. Duplicating a shared mesh first avoids changing the control. For an existing custom material, include the helper and change only the alpha calculation. Call it unconditionally inside `fragment()` before discards. Preserve the original scissor threshold, color, normal, depth and light functions. Rebuild the affected shader variants for the target backend.
+
+- The two extent values are full diameters in UV units. The example is centered on the UV square with a full-width major axis. Its minor axis is four times the measured base coverage divided by π. Both diameters must be positive and at most one. This model assumes aligned elliptical silhouettes. Avoid texture atlases containing multiple islands, repeating wrap, asymmetric shapes or alpha-to-coverage.
+- The footprint range in source texels per pixel is 32 to 64 in this example, spanning LOD 5 to 6. Select the finish before the first collapsed mip. Alpha stays unchanged below the start. Oblique cards can cross the threshold even at short camera distances. The same shader executes for shadow casters with light-space derivatives. Verify the shadow separately.
+- Keep the original chain while testing this shader. An offline alpha change can move its transition. Measure combinations independently.
+
+### Perspective motion check
+
+Supply an RGBA8 chain and a JSON list of sprays. Each spray is a list of six XYZ points in one coordinate space. Pair the low and high V endpoints at U values 0, 0.5 and 1 in order. The three endpoint pairs must have matching width vectors. Each half is a parallelogram. The camera orbits the center of the geometry bounds, and angles are degrees about Y measured from +Z.
+
+```sh
+python -B test_foliage_route.py
+python -B foliage_route.py pine.rgba crowns.json --size 512 256 --frames 121 --distances 45 240 --angles -15 15 --viewport 1600 622 --fov 69 --cutoff 0.32 --extent 1 0.50066 --span 32 64 --report sweep.json
+```
+
+The CPU model projects each half, samples pixel centers, reconstructs perspective-correct UVs and approximates derivatives from neighboring lanes in 2×2 quads. It compares clamped trilinear alpha with the proposed handoff. The default screen requires far samples, unchanged near samples, improved mean absolute coverage error versus base coverage, error at most 0.05 and a largest frame step at most 0.05. Calibrate `--max-step` and `--max-error` for the route and sampling cadence. A near-only control may legitimately fail to reach the handoff or improve the mean.
+
+Coverage counts all projected fragments before overdraw. Visible pixel count takes their union. The relative silhouette step divides the absolute area change by the mean of two neighboring areas with a one-pixel floor. Changes include expected camera motion. Half-storage disagreement tests rounding only. This check cannot establish renderer parity, MSAA behavior, shadows or GPU timing. Compare matched original and trial captures on each renderer. Include near controls, a fixed-distance turn, a moving approach, a shadow-only receiver and a higher-resolution original as an area reference. Repeat with small crowns separately. A closer mean can hide worse temporal stability.
+
 ## Native LOD borders
 
 Use a surface inventory and a packed little-endian byte buffer. Each level must reuse the original surface's vertex array and material slot. This matches Godot ArrayMesh index-only LODs. A four-vertex square might have this inventory.
