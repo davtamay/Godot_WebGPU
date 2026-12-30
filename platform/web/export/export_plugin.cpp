@@ -523,19 +523,31 @@ void EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPreset
 	};
 	// With everything the resources refer to, and what scripts name in r_named.
 	HashSet<String> seen;
-	auto add_resources = [&](List<String> &p_resources, List<String> *r_named) {
+	auto add_resources = [&](List<String> &p_resources, List<String> *r_named, List<String> *r_literal_dependencies = nullptr) {
 		while (!p_resources.is_empty()) {
 			String resource = p_resources.front()->get();
 			p_resources.pop_front();
-			if (resource.contains("::")) {
-				resource = resource.get_slice("::", 2); // uid::type::path
+			if (r_literal_dependencies) {
+				// Script strings are only guesses. Reject project escapes before probing files.
+				resource = ResourceUID::ensure_path_nocheck(resource).simplify_path();
+				if (!resource.begins_with("res://") || resource == "res://.." || resource.begins_with("res://../")) {
+					continue;
+				}
+			} else {
+				if (resource.contains("::")) {
+					resource = resource.get_slice("::", 2); // uid::type::path
+				}
+				resource = ResourceUID::ensure_path(resource);
 			}
-			resource = ResourceUID::ensure_path(resource);
 			if (resource.is_empty() || seen.has(resource)) {
 				continue;
 			}
-			seen.insert(resource);
-			ResourceLoader::get_dependencies(resource, &p_resources);
+			// Keep pack-only entries and redirects below, even without a source file.
+			// A missing guess must not suppress a later authored dependency.
+			if (!r_literal_dependencies || FileAccess::exists(resource) || ResourceLoader::exists(resource)) {
+				seen.insert(resource);
+				ResourceLoader::get_dependencies(resource, r_literal_dependencies ? r_literal_dependencies : &p_resources);
+			}
 			if (r_named && resource.get_extension() == "gd") {
 				const PackedStringArray parts = FileAccess::get_file_as_string(resource).split("\"");
 				for (const String &part : parts) {
@@ -599,7 +611,9 @@ void EditorExportPlatformWeb::_order_pack_for_start(const Ref<EditorExportPreset
 		}
 	}
 	const uint32_t scene_count = order.size();
-	add_resources(named, nullptr);
+	// Only direct script literals are heuristic. Follow their dependencies normally.
+	add_resources(named, nullptr, &resources);
+	add_resources(resources, nullptr);
 	for (uint32_t i = 0; i < count; i++) {
 		add_file(files[i].path);
 	}
