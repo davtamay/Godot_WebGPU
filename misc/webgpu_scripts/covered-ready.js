@@ -1,0 +1,25 @@
+// Count real, consecutive quiet samples behind the renderer's cover.
+// The host must still wait for the cover to close, check all pending work,
+// fence the final submission and recheck ownership before revealing.
+// Godot leaves HoldPending unset until a frame has actually been held.
+(function (host) {
+ 'use strict';
+ host.GodotCoveredFrames = function (limit = 5) {
+  let owner, token, frame, streak = 0;
+  return function observe(device, generation, tick, submitted, stable) {
+   if (!device || !Number.isSafeInteger(tick) || !stable || submitted !== device ||
+       host.document.hidden || host.__godotXRSession || host.__godotWebGPUCompilesPending !== 0 ||
+       (host.__godotWebGPUHoldPending !== undefined && host.__godotWebGPUHoldPending !== 0) || host.__godotWebGPUPackPending !== 0 ||
+       !(host.__godotWebGPUPackStats?.compiled > 0) || host.__godotWebGPUPackStats.failed || host.__godotWebGPUPackStats?.trim_failed) {
+    streak = 0;
+    return false;
+   }
+   if (owner !== device || token !== generation || tick !== frame + 1) streak = 0;
+   owner = device;
+   token = generation;
+   frame = tick;
+   streak = Math.min(streak + 1, limit);
+   return streak === limit;
+  };
+ };
+})(window);

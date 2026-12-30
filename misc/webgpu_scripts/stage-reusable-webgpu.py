@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOLS = "misc/webgpu_scripts/"
 SCRIPTS = (
     "install-world-stream.py", "build-stream-world.py", "prepare-webgpu-groups.py",
-    "prepare-webgpu-frame.py", "REUSABLE-WEBGPU.md", "partition-content.py",
+    "covered-ready.js", "prepare-webgpu-frame.py", "REUSABLE-WEBGPU.md", "partition-content.py",
     "prepare-startup.py", "shader_dictionary.py", "capture-startup.mjs",
     "page-problems.mjs", "steady-clock.mjs", "serve.py",
     "order-webgpu-xr-group.py", "xr-frame-meter.js",
