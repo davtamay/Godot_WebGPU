@@ -19,6 +19,25 @@ for (const stage of ['pose','callback','diagnostic']) {
     released(xr);
   });
 }
+test('frame observer gets session totals and disables itself on failure',()=>{
+  const {xr,draw,context,errors}=harness();
+  const samples=[];
+  context.window.godotXRFrameObserver=(...sample)=>samples.push(sample);
+  draw(()=>xr.getSubImage());
+  assert.equal(samples.length,1);
+  const [session,time,duration,...metrics]=samples[0];
+  assert.equal(session,xr.session);
+  assert.equal(time,123);
+  assert.ok(Number.isFinite(duration) && duration>=0);
+  assert.deepEqual(metrics,[2,true,'webgpu',context.HEAPU8.byteLength]);
+  context.window.godotXRFrameObserver=()=>{throw Error('observer failure');};
+  draw(()=>xr.getSubImage());
+  assert.equal(context.window.godotXRFrameObserver,null);
+  assert.match(errors.at(-1),/observer failure/);
+  released(xr);
+  draw(()=>xr.getSubImage());
+  released(xr);
+});
 test('session teardown from inside callback immediately releases subimage',()=>{
   const {xr,draw,api,start,imports}=harness();
   for(let i=0;i<25;i++) {
@@ -37,14 +56,22 @@ test('input callback throws, input event frame released',()=>{
   const end=source.indexOf("session.addEventListener('visibilitychange'",start);
   assert.ok(start>=0 && end>start);
   const listeners={};
-  context.session={addEventListener:(k,fn)=>{listeners[k]=fn;}};
+  context.session=xr.session;
+  context.session.addEventListener=(k,fn)=>{listeners[k]=fn;};
+  const inputSource={};
+  xr.input_sources=[inputSource];
   context.oninputevent=()=>{throw Error('input failure');};
   xr.getInputSourceId=()=>0;
   vm.runInContext(source.slice(start,end),context);
+  assert.equal(Object.keys(listeners).length,4);
   for (const fn of Object.values(listeners)) {
-    assert.throws(()=>fn({frame:{}}),/input failure/);
+    fn({frame:{},inputSource:{}}); // Stale slot.
+    assert.throws(()=>fn({frame:{},inputSource}),/input failure/);
     released(xr);
   }
+  xr.session={};
+  for (const fn of Object.values(listeners)) fn({frame:{},inputSource});
+  released(xr);
 });
 test('cached lookup, one query per view and distinct motion extents',()=>{
   const {draw,api,calls,words,xr}=harness();

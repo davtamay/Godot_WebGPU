@@ -1,6 +1,6 @@
 """Compile extracted production predicates and queue update code with mock handles."""
 from pathlib import Path
-import sys, subprocess, tempfile
+import os, sys, subprocess, tempfile
 root=Path(sys.argv[1])/'drivers/webgpu'
 s=(root/'rendering_device_driver_webgpu.cpp').read_text()
 h=(root/'rendering_device_driver_webgpu.h').read_text()
@@ -235,7 +235,12 @@ with tempfile.TemporaryDirectory() as d:
     trim = '-DWEBGPU_TRIM_INDIRECT_UPLOADS'
     for opts in ([['-DOLD']] if base else [[], [skip], [trim], [skip, trim]]):
         print('Testing', ' '.join(opts) or 'control', flush=True)
-        subprocess.run(['g++','-std=c++17','-O2','-fsanitize=undefined','-fno-sanitize-recover=undefined',*opts,str(p),'-o',d+'/test'],check=True)
+        # Windows clang++ distributions may omit the UBSan runtime. Keep the
+        # same checks, trapping on violations without a runtime dependency.
+        compiler = os.environ.get('CXX', 'g++')
+        trap = os.name == 'nt' and 'clang' in Path(compiler).name.lower()
+        sanitizer = '-fsanitize-trap=undefined' if trap else '-fno-sanitize-recover=undefined'
+        subprocess.run([compiler,'-std=c++17','-O2','-fsanitize=undefined',sanitizer,*opts,str(p),'-o',d+'/test'],check=True)
         if '--pixels' in sys.argv[2:]:
             routes = subprocess.check_output([d+'/test', '--routes'], text=True)
             subprocess.run(['node', Path(__file__).with_name('first-instance.mjs'), routes], check=True)

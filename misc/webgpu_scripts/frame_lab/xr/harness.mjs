@@ -20,6 +20,7 @@ export function harness() {
   // Emscripten emits the $GodotWebXR object as the runtime global GodotWebXR.
   // Scope library registration separately to avoid shadowing that runtime object.
   const context = vm.createContext({
+    window:{}, performance, HEAPU8: new Uint8Array(4096),
     LibraryManager: {library:api}, autoAddDeps() {}, mergeInto: Object.assign,
     Module: {GodotWebGPUXR:textureAPI}, MainLoop: {},
     GodotRuntime:{ error: e=>errors.push(e), setHeapValue:(p,v)=>{words[p/4]=v;} },

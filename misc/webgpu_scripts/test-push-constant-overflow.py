@@ -39,12 +39,13 @@ LOCAL_VECTOR = r'''
 #define unlikely(x) (x)
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
+inline unsigned sort_calls = 0;
 template<class T> struct LocalVector : std::vector<T> {
     uint32_t size() const { return uint32_t(std::vector<T>::size()); }
     T *ptr() { return this->data(); }
     const T *ptr() const { return this->data(); }
     bool is_empty() const { return this->empty(); }
-    void sort() { std::sort(this->begin(), this->end()); }
+    void sort() { ++sort_calls; std::sort(this->begin(), this->end()); }
 };
 '''
 HASHFUNCS = r'''
@@ -79,6 +80,8 @@ using WGPUComputePassEncoder = void *;
 int dispatches = 0;
 void wgpuComputePassEncoderDispatchWorkgroups(WGPUComputePassEncoder, uint32_t, uint32_t, uint32_t) { dispatches++; }
 struct RenderingDeviceDriverWebGPU {
+    bool perf_counters_enabled = true;
+    struct { uint32_t push_calls = 0, push_reuses = 0; } perf;
     static const uint32_t PUSH_CONSTANT_SLOT_SIZE = PushConstantSlotsWebGPU::SLOT_SIZE;
     static const uint32_t PUSH_CONSTANT_RING_MAX_SIZE = 32 * 1024 * 1024;
     struct ShaderID { uint64_t id; };
@@ -398,7 +401,36 @@ void test_random(uint32_t p_slots, bool p_upload_all, uint32_t p_hash_mask) {
     hash_mask = UINT32_MAX;
 }
 
+void test_dirty_order() {
+    PushConstantSlotsWebGPU slots;
+    const auto owner = slots.create_owner();
+    slots.set_upload_all(true);
+    slots.reset(16 * 256);
+    sort_calls = 0;
+    for (uint32_t i = 0; i < 16; ++i) {
+        CHECK(slots.push_owned(owner, &i, 1) == i * 256);
+    }
+    const auto &initial = slots.take_dirty_spans();
+    CHECK(!sort_calls && initial.size() == 2 && initial[0] == 0 && initial[1] == 15 * 256 + 4);
+    slots.begin_frame();
+    for (uint32_t i : {15, 15, 8, 0, 0}) {
+        CHECK(slots.reuse(owner, i * 256, &i, 1) == PushConstantSlotsWebGPU::REUSE_OK);
+    }
+    const auto &runs = slots.take_dirty_spans();
+    CHECK(sort_calls == 1 && runs.size() == 6);
+    CHECK(runs[0] == 0 && runs[1] == 4 && runs[2] == 2048 && runs[3] == 2052);
+    CHECK(runs[4] == 3840 && runs[5] == 3844);
+    slots.begin_frame();
+    for (uint32_t i : {2, 2, 4}) {
+        CHECK(slots.reuse(owner, i * 256, &i, 1) == PushConstantSlotsWebGPU::REUSE_OK);
+    }
+    const auto &ordered = slots.take_dirty_spans();
+    CHECK(sort_calls == 1 && ordered.size() == 2 && ordered[0] == 512 && ordered[1] == 1028);
+    CHECK(slots.take_dirty_spans().is_empty());
+}
+
 int main() {
+    test_dirty_order();
     test_overflow();
     test_shared();
     test_bundle();
@@ -429,5 +461,5 @@ with tempfile.TemporaryDirectory() as directory:
         command = [compiler.WhereIs('cl'), '/nologo', '/EHsc', '/std:c++17', '/I' + str(root), '/I' + str(DRIVER), str(cpp), str(DRIVER / 'push_constant_slots_webgpu.cpp'), '/Fe' + str(binary)]
     else:
         command = [os.environ.get('CXX', 'c++'), '-std=c++17', '-g', '-I', str(root), '-I', str(DRIVER), str(cpp), str(DRIVER / 'push_constant_slots_webgpu.cpp'), '-o', str(binary)]
-    subprocess.run(command, cwd=root, env=env, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(command, cwd=root, env=env, check=True)
     sys.exit(subprocess.run([str(binary)], cwd=root).returncode)
