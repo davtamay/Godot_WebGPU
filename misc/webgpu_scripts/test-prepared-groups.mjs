@@ -775,3 +775,41 @@ test('hidden, XR and unguarded hosts never park a group', async () => {
 		assert.equal(t.stats.hintYield, undefined);
 	}
 });
+
+test('a resident return survives a prediction reset but never overrides current lookup', async () => {
+	const t = setup();
+	assert(await t.run('later'));
+	destination(t, 'garden');
+	const building = t.run('garden', undefined, true, true);
+	t.env.__godotWebGPUApproach('', 0, false, 2);
+	assert(await building);
+	t.env.__godotWebGPUApproach('', 0, false, 3);
+	assert.equal(t.stats.canceled, 0);
+	assert(await t.run('garden'));
+	assert.equal(t.reads, 2);
+	assert(await t.run('later'));
+	assert.equal(t.reads, 2);
+	t.shutdown();
+});
+test('a retained hint is bounded, cancelable and released on hide', async () => {
+	const t = setup();
+	assert(await t.run('later'));
+	destination(t, 'garden');
+	assert(await t.run('garden', undefined, true, true));
+	t.env.document.hidden = true;
+	t.env.__godotWebGPUApproach('', 0, false, 1);
+	assert.equal(t.stats.canceled, 1);
+	t.env.document.hidden = false;
+	assert(await t.run('later'));
+	const abort = new AbortController();
+	const work = t.run('garden', abort.signal, true, true);
+	abort.abort();
+	assert.equal(await work, false);
+	assert(await t.run('later'));
+	assert(await t.run('garden', undefined, true, true));
+	destination(t, 'cellar');
+	assert(await t.run('cellar'));
+	assert.equal(t.stats.canceled, 3);
+	assert.equal(t.stats.fail, 0);
+	t.shutdown();
+});

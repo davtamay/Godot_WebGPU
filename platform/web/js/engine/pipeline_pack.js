@@ -1417,7 +1417,11 @@ const WebGPUPipelinePack = (function () {
 			}
 		}
 
-		function load(name, signal, hint = false) {
+		function load(name, signal, hint = false, retainForReturn = false) {
+			// A verified doorway may remain reachable even while the objective
+			// points elsewhere. Reuse the single bounded speculation slot.
+			const keep = retainForReturn === true && hint === true && bounded &&
+				!env.document.hidden && (batch?.ready || resident?.ready);
 			if (!live() || typeof name !== 'string' || !name || name.length > 96 || signal?.aborted) return Promise.resolve(false);
 			if (batch && !valid(batch)) cancel();
 			if (resident && !valid(resident)) dropResident();
@@ -1436,6 +1440,7 @@ const WebGPUPipelinePack = (function () {
 				return Promise.resolve(false);
 			}
 			if (batch?.name === name) {
+				if (batch.hint && keep) batch.keep = true;
 				if (!hint) {
 					if (batch.hint) metrics.joins++;
 					batch.hint = false;
@@ -1465,6 +1470,7 @@ const WebGPUPipelinePack = (function () {
 				hit: null,
 				hint,
 				sha: item.sha,
+				keep,
 				bytes: item.bytes,
 				issued: 0,
 				read: 0,
@@ -1490,7 +1496,7 @@ const WebGPUPipelinePack = (function () {
 			return b.promise;
 		}
 		const revoke = () => {
-			if (batch?.hint) cancel()
+			if (batch?.hint && (!batch.keep || env.document.hidden || !valid(batch))) cancel()
 		};
 		const observe = gatePredictor(env.__godotGateProfile, manifest, (name, eta) => {
 			if (!live() || env.document?.hidden || resident?.name === name ||

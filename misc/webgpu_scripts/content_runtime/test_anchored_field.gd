@@ -1,0 +1,57 @@
+extends SceneTree
+## Run alongside the three helpers with a headless debug/editor binary.
+const Field = preload("anchored_field.gd")
+const Baker = preload("anchored_baker.gd")
+const Slot = preload("suspended_scene.gd")
+
+func _initialize():
+ var bake := Baker.new()
+ var pose := Transform3D(Basis(Vector3.UP, 0.61).scaled(Vector3(0.8, 1.2, 1.1)), Vector3(-8.1, 7.0, 1.0))
+ assert(bake.add(1, pose))
+ assert(bake.add(1, Transform3D.IDENTITY))
+ assert(bake.add(1, pose))
+ var bytes := bake.encode()
+ var field := Field.new()
+ assert(not field.prepare(bytes, {}, {}))
+ var data = bytes_to_var(bytes)
+ data[2] += 1
+ assert(not field.prepare(var_to_bytes(data), {1: BoxMesh.new()}, {}))
+ assert(field.prepare(bytes, {1: BoxMesh.new()}, {}))
+ var raw = field.batches[Vector3i(1, -2, 0)]
+ assert(raw.size() == 24)
+ for row in 3:
+  assert(raw[row * 4 + 3] == pose.origin[row])
+  for column in 3:
+   assert(raw[row * 4 + column] == pose.basis[column][row])
+ var host := Node3D.new()
+ var parent := Node.new()
+ parent.add_child(host)
+ assert(not field.add_slice(host, 1, 50000))
+ assert(field.add_slice(host, 1, 50000))
+ assert(field.add_slice(host, 1, 50000))
+ assert(field.positions == 3 and host.get_child_count() == 2)
+ var part := host.get_child(0)
+ var proxy := MultiMeshInstance3D.new()
+ proxy.multimesh = part.multimesh
+ assert(not field.retire_proxies([proxy, proxy], 2))
+ assert(not field.retire_proxies([proxy], 1))
+ assert(proxy.visible)
+ assert(field.retire_proxies([proxy], 2))
+ assert(not proxy.visible)
+ proxy.free()
+ var slot := Slot.new()
+ for repeat in 4:
+  assert(slot.park(parent, host, {"part": part}))
+  assert(not slot.park(parent, host, {}))
+  assert(slot.available())
+  var saved = slot.take()
+  assert(saved.scene == host and saved.context.part == part and part.multimesh.instance_count == 2)
+  assert(slot.take().is_empty())
+  parent.add_child(saved.scene)
+ assert(slot.park(parent, host, {}))
+ slot.clear()
+ slot.clear()
+ assert(not is_instance_valid(part))
+ parent.free()
+ print("PASS negative cells, 3x4 transforms, partial slices, repeated transfers and disposal")
+ quit()
