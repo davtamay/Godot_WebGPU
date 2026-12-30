@@ -21,12 +21,26 @@ func cancel_pending() -> void:
 	_generation += 1
 	# Shared transport may still populate the disk cache. It no longer owns
 	# permission to install a file for this consumer, even after a late reply.
-	for pack in _packs.values():
-		if not pack.has("token"): continue
-		var status: Dictionary = JSON.parse_string(_store.status(pack.token))
-		_store.forget(pack.token)
-		pack.erase("token")
-		if status.state == "ready": DirAccess.remove_absolute(status.path)
+	for pack in _packs.values(): _forget_pending(pack)
+
+func _forget_pending(pack: Dictionary) -> void:
+	if not pack.has("token"): return
+	var status: Dictionary = JSON.parse_string(_store.status(pack.token))
+	_store.forget(pack.token)
+	pack.erase("token")
+	if status.state == "ready": DirAccess.remove_absolute(status.path)
+
+func _wanted(id: String) -> bool:
+	return not _closing and (scene_slice == null or scene_slice.mode == "off" or scene_slice.demand.has(id))
+
+func _cancel(id: String) -> bool:
+	var slot: Dictionary = _slots[id]
+	_discard_standby(slot)
+	for bundle in slot.packs: _drop_pack(bundle)
+	_slots.erase(id)
+	if scene_slice != null: scene_slice.cancelled()
+	_event(id,"cancelled")
+	return false
 
 func _discard_standby(slot: Dictionary) -> void:
 	if is_instance_valid(slot.standby): slot.standby.free()
@@ -36,10 +50,11 @@ func _exit_tree() -> void:
 	cancel_pending()
 	for slot in _slots.values(): _discard_standby(slot)
 
-func _scene_turn() -> bool:
-	while not _closing and scene_slice != null and not scene_slice.take_turn():
+func _scene_turn(id: String, stage: String, cost: int = 0) -> bool:
+	while _wanted(id) and scene_slice != null and not scene_slice.take_turn(id,stage,cost):
+		if scene_slice.mode != "off": scene_slice.check_deadline(id,Time.get_ticks_usec())
 		await get_tree().process_frame
-	return not _closing
+	return _wanted(id)
 
 func preparation_work_ms() -> float:
 	if _preparation_frame != Engine.get_process_frames():
@@ -47,13 +62,13 @@ func preparation_work_ms() -> float:
 		_preparation_usec = 0
 	return _preparation_usec / 1000.0
 
-func _preparation_turn() -> void:
+func _preparation_turn(id: String) -> void:
 	# All concurrent leases share this budget; resuming two loads must not
 	# silently double the upload allowance. A single resource is indivisible.
-	while not _closing and (preparation_work_ms() >= maxf(0.1, preparation_budget_ms) or (scene_slice != null and scene_slice.mesh_busy)):
+	while _wanted(id) and (preparation_work_ms() >= maxf(0.1, preparation_budget_ms) or (scene_slice != null and scene_slice.mesh_busy)):
 		await get_tree().process_frame
 
-func _prepare_resources(packed: PackedScene) -> Dictionary:
+func _prepare_resources(packed: PackedScene, id: String) -> Dictionary:
 	var states: Array[SceneState] = [packed.get_state()]
 	var visited: Dictionary = {}
 	var warmed: Dictionary = {}
@@ -69,8 +84,8 @@ func _prepare_resources(packed: PackedScene) -> Dictionary:
 			var nested := scene_state.get_node_instance(node_index)
 			if nested != null: states.append(nested.get_state())
 			for property_index in scene_state.get_node_property_count(node_index):
-				await _preparation_turn()
-				if _closing: return result
+				await _preparation_turn(id)
+				if not _wanted(id): return result
 				var started := Time.get_ticks_usec()
 				var value: Variant = scene_state.get_node_property_value(node_index, property_index)
 				var mesh: Mesh = value if value is Mesh else (value.mesh if value is MultiMesh else null)
@@ -192,9 +207,9 @@ func _event(id: String, value: String, extra: Dictionary = {}) -> void:
 	print("ENGINE_RESIDENCY ", JSON.stringify(data))
 	changed.emit(id, value)
 
-func _retain_pack(id: String, slot: Dictionary, priority: float) -> bool:
-	while _packs.has(id) and _packs[id].state == "loading": await get_tree().process_frame
-	if _closing: return false
+func _retain_pack(id: String, slot: Dictionary, priority: float, consumer: String) -> bool:
+	while _wanted(consumer) and _packs.has(id) and _packs[id].state == "loading": await get_tree().process_frame
+	if not _wanted(consumer): return false
 	if _packs.has(id):
 		_packs[id].refs += 1
 		return true
@@ -206,19 +221,23 @@ func _retain_pack(id: String, slot: Dictionary, priority: float) -> bool:
 		pack.token = token
 		var result: Dictionary
 		while true:
-			if generation != _generation:
+			if generation != _generation or not _wanted(consumer):
+				_forget_pending(pack)
 				_packs.erase(id)
 				return false
 			result = JSON.parse_string(_store.status(token))
 			slot.progress = result
 			if result.state != "pending": break
 			await get_tree().process_frame
-		if result.state == "verified":
-			if not await _scene_turn() or generation != _generation:
+		if result.state == "verified" or (result.state == "ready" and scene_slice != null and scene_slice.mode != "off"):
+			if not await _scene_turn(consumer,"mount") or generation != _generation:
+				_forget_pending(pack)
 				_packs.erase(id)
 				return false
-			# From here to load_resource_pack there must be no yield. On
-			# failure the next request starts from a freshly verified buffer.
+		# From here to load_resource_pack there must be no yield. On
+		# failure the next request starts from a freshly verified buffer.
+		var mount_start := Time.get_ticks_usec()
+		if result.state == "verified":
 			result = JSON.parse_string(_store.mount(token, generation))
 		pack.erase("token")
 		_store.forget(token)
@@ -235,6 +254,11 @@ func _retain_pack(id: String, slot: Dictionary, priority: float) -> bool:
 			return false
 		if result.get("owned", false): _owned_mounts += 1
 		else: _copied_mounts += 1
+		if scene_slice != null and scene_slice.mode != "off":
+			var elapsed := Time.get_ticks_usec()-mount_start
+			scene_slice.observe("mount",elapsed)
+			preparation_work_ms()
+			_preparation_usec += elapsed
 	pack.state = "ready"
 	return true
 
@@ -263,7 +287,8 @@ func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 	for dependency in spec.get("dependencies", []):
 		if dependency not in bundle_ids: bundle_ids.append(dependency)
 	for bundle in bundle_ids:
-		if not await _retain_pack(bundle, slot, priority):
+		if not await _retain_pack(bundle, slot, priority, id):
+			if not _wanted(id): return _cancel(id)
 			_fail(id, "Content transfer or mount failed: " + bundle)
 			return false
 		slot.packs.append(bundle)
@@ -275,10 +300,14 @@ func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 	# Native builds and the pipeline-recording export use the same scenes locally.
 	# The scheduler already overlaps bounded units. Nested fan-out for every
 	# small shared-resource graph adds work and complicates dependency lifetime.
-	if not await _scene_turn():
-		_fail(id, "Content preparation canceled")
-		return false
+	if not await _scene_turn(id,"resource",int(spec.get("upload_bytes",-1))): return _cancel(id)
+	var requested := Time.get_ticks_usec()
 	var error := ResourceLoader.load_threaded_request(resource, "PackedScene", false)
+	if scene_slice != null and scene_slice.mode != "off":
+		var elapsed := Time.get_ticks_usec()-requested
+		scene_slice.observe("resource",elapsed)
+		preparation_work_ms()
+		_preparation_usec += elapsed
 	if error != OK:
 		_fail(id, "Resource request failed: %d" % error)
 		return false
@@ -298,21 +327,21 @@ func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 		_fail(id, "Resource load failed")
 		return false
 	var packed := ResourceLoader.load_threaded_get(resource) as PackedScene
+	# Even on a reversal collect the completed token exactly once before
+	# releasing the packs which supplied the threaded job.
+	if not _wanted(id): return _cancel(id)
 	if packed == null:
 		_fail(id, "Content is not a scene")
 		return false
 	var loaded := Time.get_ticks_usec()
-	var preparation := await _prepare_resources(packed)
-	if _closing:
-		_fail(id, "Content preparation canceled")
-		return false
+	var preparation := await _prepare_resources(packed,id)
+	if not _wanted(id): return _cancel(id)
 	if scene_slice != null:
-		if not await _scene_turn():
-			_fail(id, "Standby canceled")
-			return false
+		if not await _scene_turn(id,"standby"): return _cancel(id)
 		var before := Time.get_ticks_usec()
 		slot.standby = packed.instantiate()
 		var elapsed := Time.get_ticks_usec() - before
+		scene_slice.observe("standby",elapsed)
 		preparation_work_ms()
 		_preparation_usec += elapsed
 		preparation.standby_ms = elapsed / 1000.0
@@ -322,6 +351,7 @@ func prepare(id: String, spec: Dictionary, priority: float = 0.0) -> bool:
 	else:
 		slot.packed = packed
 	slot.state = "prepared"
+	if scene_slice != null: scene_slice.check_deadline(id,Time.get_ticks_usec(),true)
 	preparation.merge({"milliseconds":(Time.get_ticks_usec()-started)/1000.0,
 		"transfer_mount_ms":(mounted-started)/1000.0,"resource_load_ms":(loaded-mounted)/1000.0,
 		"preparation_wall_ms":(Time.get_ticks_usec()-loaded)/1000.0})

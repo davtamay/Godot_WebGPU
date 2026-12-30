@@ -15,6 +15,12 @@ var accept_node: Callable
 var pinned_areas: Dictionary = {}
 var _prefetch_cell := ""
 var _plan_prefetch := ""
+var _prefetch_due := 0
+var _plan_gate_due := 0
+var _plan_start_usec := 0
+var _plan_frame := 0
+var _plan_jobs := {}
+var _admission := false
 var visibility_camera: Camera3D
 var content: Node
 var scene_slice: RefCounted
@@ -450,6 +456,7 @@ func configure(manifest: Dictionary, parent: Node, store: Node = null) -> void:
 	assert(manifest.get("version") == 1)
 	config = manifest
 	settings = config.settings
+	_admission = scene_slice != null and scene_slice.mode != "off"
 	cells = config.cells
 	content = store if store != null else get_tree().root.get_node("StreamContent")
 	content.begin_transfer_plan()
@@ -491,9 +498,11 @@ func cell_roots(id: String) -> Array:
 	if not cells.has(id) or _invalidated.has(id): return []
 	return content.scene_roots(id)
 
-func prefetch_cell(id: String) -> void:
+func prefetch_cell(id: String, eta: float = INF) -> void:
 	# A gate can nominate one cell. Hints confer neither visibility nor a pin.
 	if not id.is_empty() and not cells.has(id): return
+	if _admission:
+		_prefetch_due = Time.get_ticks_usec()+int(clampf(eta,0.0,3600.0)*1000000.0) if is_finite(eta) else 0
 	if _prefetch_cell == id: return
 	_prefetch_cell = id
 	_tick = 0.0
@@ -510,8 +519,8 @@ func cell_ready(id: String) -> bool:
 	return not paused and cells.has(id) and not _invalidated.has(id) and content.state(id) == "ready" \
 		and (scene_slice == null or not scene_slice.mesh_busy) and _graphics_idle_frames >= 2 and content.graphics_pending() <= 0
 
-func _take_scene_turn() -> bool:
-	return scene_slice == null or scene_slice.take_turn()
+func _take_scene_turn(id: String = "") -> bool:
+	return scene_slice == null or scene_slice.take_turn(id,"activate" if not id.is_empty() else "")
 
 func area_state(id: String) -> String:
 	var any_live := false
@@ -624,6 +633,11 @@ func progress_text(id: String) -> String:
 
 func _begin_plan() -> void:
 	_plan_prefetch = _prefetch_cell
+	if _admission:
+		_plan_start_usec = Time.get_ticks_usec()
+		_plan_frame = Engine.get_process_frames()
+		_plan_gate_due = _prefetch_due
+		_plan_jobs = {}
 	_planning = true
 	_plan_ids = cells.keys()
 	_plan_compact = settings.get("compact_plans",false) and _single_view()
@@ -696,6 +710,19 @@ func _advance_plan(deadline_usec: int) -> void:
 			needed = true
 			_last_needed[id] = _clock
 			priority = maxf(priority,4500.0)
+		if _admission and scene_slice.demand.has(id):
+			scene_slice.check_deadline(id,_plan_start_usec)
+		if _admission and needed:
+			var eta := 0.0 if required else minf(arrival,3600.0)
+			if predicted: eta = minf(eta,float(settings.get("camera_lookahead_seconds",0.5)))
+			var due := _plan_start_usec+int(eta*1000000.0)
+			if id == _plan_prefetch and _plan_gate_due > 0: due = mini(due,_plan_gate_due)
+			var current: String = content.state(id)
+			priority = scene_slice.schedule(_plan_jobs,id,required,due,_plan_start_usec,_plan_frame,preparation,current in ["ready","prepared"])
+			# Keep the previous proximity order for equal travel deadlines.
+			priority -= minf(distance,10000.0)*0.000001
+		elif _admission:
+			priority = -1000000.0-distance
 		# Transfer priorities still account for every cell and shared bundle.
 		# Only dormant cells with no possible lease are outside the frame loop.
 		if not _plan_compact or needed or _previous_demand.has(id) or content.state(id) != "absent":
@@ -734,6 +761,7 @@ func _advance_plan(deadline_usec: int) -> void:
 		_complete_plan()
 
 func _complete_plan() -> void:
+	if _admission: scene_slice.demand = _plan_jobs
 	if settings.get("index_movement", false) and _grid_ids.is_empty() and _grid_build_ids.is_empty():
 		_grid_build_ids = _plan_ids
 		_grid_radius = settings.get("required_distance", 6.0)
@@ -755,7 +783,7 @@ func _prepare(id: String, priority: float) -> void:
 	# A bounded planning estimate avoids treating network transfer as future CPU
 	# preparation cost. Transfer cost is separately measured by the content store.
 	if ok: _prepare_seconds = lerpf(_prepare_seconds,clampf((Time.get_ticks_usec()-started)/1000000.0,0.01,0.5),0.2)
-	else: _retry_at[id] = _clock + 2.0
+	elif not _admission or content.state(id) == "failed": _retry_at[id] = _clock + 2.0
 
 func _prioritize_required_cells() -> bool:
 	# Opt-in for single-view worlds. Never infer both eyes from a mono frustum.
@@ -777,6 +805,7 @@ func _process(delta: float) -> void:
 	_sample_camera(delta)
 	_tick -= delta
 	var start := Time.get_ticks_usec()
+	if _admission: scene_slice.open_frame(Engine.get_process_frames(),start)
 	var frame_budget: float = settings.get("frame_budget_ms",2.0)
 	# Resource preparation resumes before _process. Account for that work in
 	# the same frame instead of adding activation on top of an upload spike.
@@ -882,13 +911,14 @@ func _process(delta: float) -> void:
 			if not graphics_ready:
 				waiting_graphics = true
 				continue
-			if not _take_scene_turn(): break
+			if not _take_scene_turn(row.id): break
 			var before := Time.get_ticks_usec()
 			var cell: Dictionary = cells[row.id]
 			var parent: Node = areas[cell.area]
 			if cell.parent != ".": parent = parent.get_node(cell.parent)
 			_graphics_idle_frames = 0
 			content.activate(row.id,parent,true,accept_node)
+			if _admission: scene_slice.observe("activate",Time.get_ticks_usec()-before)
 			if content.state(row.id) != "ready": break
 			cell_activated.emit(row.id,cell.area)
 			_activation_cost = lerpf(_activation_cost,(Time.get_ticks_usec()-before)/1000.0,0.2)
@@ -941,12 +971,14 @@ func _record_work(start: int, preceding_preparation_ms: float) -> void:
 	if work_ms > float(settings.get("frame_budget_ms",2.0)): _over_budget += 1
 
 func metrics() -> Dictionary:
-	return {"cells":cells.size(),"scheduled_cells":_rows.size(),"compact":_compact,"indexed_cells":_grid_ids.size(),
+	var result := {"cells":cells.size(),"scheduled_cells":_rows.size(),"compact":_compact,"indexed_cells":_grid_ids.size(),
 		"preparing":_preparing,"activated":_activated,"retired":_retired,
 		"graphics_wait_frames":_graphics_wait_frames,
 		"view":view_status(),"visible_missing":_visible_missing,"predicted_cells":_predicted_cells,
 		"peak_frame_work_ms":_peak_frame_work_ms,"budget_overruns":_over_budget,"budget_pressure":_budget_pressure,
 		"residency":content.snapshot()}
+	if _admission: result.admission = scene_slice.metrics()
+	return result
 
 func release_all() -> void:
 	paused = true

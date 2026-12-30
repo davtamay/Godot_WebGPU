@@ -68,6 +68,12 @@ Each cell is indivisible. Subdivide expensive cells at authoring time, especiall
 
 For optional browser pack ownership see [the export switches and tests](../content_runtime/STREAMING_BUDGET.md). A normal export retains the copy path.
 
+### Optional admission control
+
+For static cells safe to instantiate outside the tree, add `"admission_mode": "combined"`, `"upload_budget_bytes": 2097152` and `"max_wait_frames": 8` to the build plan's `settings`. Use the same target `frame_budget_ms` across trials. Provide measured upload estimates in each area's `upload_bytes_by_root` table, then bake a fresh world and select its manifest on the host and export preset. The example values are test inputs. See [budget modes, estimation and limits](../content_runtime/STREAMING_BUDGET.md#cell-admission) before choosing a device profile.
+
+Any enabled mode uses paced preparation. When **Scene Units Per Frame** is zero, admission control uses one unit. Disable the mode and set the unit count to zero to restore synchronous instantiation. Keep the previous generated manifest for rollback if a new bake changed cell boundaries.
+
 ## Optional interior lighting
 
 For rooms with static baked light and moving actors that receive insufficient indirect light, use a room-local Environment copy and explicitly select actors. Keep the helper alive for the visit. Tune the ambient values for the room. This changes ambient lighting for the whole environment and disables GI only for the selected meshes.

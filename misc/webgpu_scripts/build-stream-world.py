@@ -48,6 +48,21 @@ def build(project, plan, output):
     profile = {'application': plan['application'], 'prefetch': [], 'bundles': {},
                'include_runtime': [output+'/world.json'], 'source_only': []}
     evidence = {'sources': {}, 'nodes': {}, 'resources': {}, 'max_unit_nodes': 0}
+    settings = world['settings']
+    mode = settings.get('admission_mode', 'off')
+    if mode not in ('off', 'time', 'bytes', 'combined'):
+        raise ValueError('Invalid admission_mode')
+    for key, limit in (('upload_budget_bytes', 2**32), ('max_wait_frames', 600)):
+        value = settings.get(key, 1)
+        if type(value) is not int or not 1 <= value <= limit:
+            raise ValueError('Invalid ' + key)
+    # Keep authored cell boundaries identical across the three trials when
+    # the same export budget is supplied, even with runtime byte checks off.
+    upload_limit = settings.get('upload_budget_bytes') if mode != 'off' else None
+    if mode in ('bytes', 'combined') and upload_limit is None:
+        raise ValueError('Expected upload_budget_bytes')
+    if mode != 'off':
+        evidence['admission'] = {'mode': mode, 'unknown': [], 'oversized': []}
     max_nodes = plan.get('max_unit_nodes', 32)
     if not isinstance(max_nodes, int) or not 4 <= max_nodes <= 128:
         raise ValueError('max_unit_nodes must be 4..128')
@@ -139,7 +154,8 @@ def build(project, plan, output):
             raise ValueError('Area anchors must be resource-free')
         anchor_path = f'{relative}/root.tscn'
         generated[anchor_path] = '[gd_scene format=4]\n\n' + ''.join(anchors)
-        world['areas'][area] = {key: value for key, value in spec.items() if key not in ('scene', 'private_resources', 'containers')}
+        world['areas'][area] = {key: value for key, value in spec.items()
+                                if key not in ('scene', 'private_resources', 'containers', 'upload_bytes_by_root')}
         world['areas'][area]['root'] = 'res://' + anchor_path
         world['areas'][area]['cells'] = []
 
@@ -151,6 +167,13 @@ def build(project, plan, output):
         for path, id_ in texture_ids.items():
             profile['bundles'][id_] = {'resources': [path]}
 
+        # Use profiled uploads, never source text or compressed transport sizes.
+        # Children inside a declared atomic unit cannot be separated safely.
+        costs = spec.get('upload_bytes_by_root', {})
+        roots = {members[0][0] for members in units.values()}
+        if not isinstance(costs, dict) or set(costs) - roots or any(
+                type(size) is not int or not 0 <= size <= 2**32 for size in costs.values()):
+            raise ValueError('Invalid upload_bytes_by_root for ' + area)
         batches = []
         for (parent, name), members in units.items():
             if len(members) > max_nodes:
@@ -178,10 +201,15 @@ def build(project, plan, output):
             if parent in containers:
                 position = [(lo + hi) * .5 for lo, hi in zip(*spec['bounds'])]
             band = math.floor(position[2] / spec.get('cell_size', 8))
-            batch = next((b for b in reversed(batches) if b['parent'] == parent and b['band'] == band and len(b['members']) + len(members) <= max_nodes), None)
+            cost = costs.get(members[0][0])
+            batch = next((b for b in reversed(batches)
+                          if b['parent'] == parent and b['band'] == band and len(b['members']) + len(members) <= max_nodes
+                          and (upload_limit is None or (cost is not None and b['cost'] is not None
+                                                       and b['cost'] + cost <= upload_limit))), None)
             if batch is None:
-                batch = {'parent': parent, 'band': band, 'members': [], 'positions': []}
+                batch = {'parent': parent, 'band': band, 'members': [], 'positions': [], 'cost': 0}
                 batches.append(batch)
+            batch['cost'] = batch['cost'] + cost if batch['cost'] is not None and cost is not None else None
             batch['members'].extend(members)
             batch['positions'].append(position)
 
@@ -205,6 +233,15 @@ def build(project, plan, output):
                                   'dependencies': [shared_id, *private], 'parent': parent, 'bounds': bounds,
                                   'nodes': len(batch['members']), 'paths': [p for p, _ in batch['members']]}
             world['areas'][area]['cells'].append(id_)
+            if mode != 'off':
+                if batch['cost'] is None:
+                    evidence['admission']['unknown'].append(id_)
+                else:
+                    if batch['cost'] > 2**32:
+                        raise ValueError('Cell upload estimate exceeds 4 GiB. Set an export budget to split ' + id_)
+                    world['cells'][id_]['upload_bytes'] = batch['cost']
+                    if upload_limit and batch['cost'] > upload_limit:
+                        evidence['admission']['oversized'].append(id_)
             evidence['max_unit_nodes'] = max(evidence['max_unit_nodes'], len(batch['members']))
         profile['prefetch'].extend([scene_id, shared_id, *texture_ids.values()])
 

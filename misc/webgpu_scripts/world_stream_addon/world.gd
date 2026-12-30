@@ -35,7 +35,8 @@ const Slice = preload("stream_slice.gd")
 @export var incremental_publication := false
 @export var enable_gates := true
 ## Opt in only for independent cells safe to instantiate outside the active tree.
-## Zero preserves the original synchronous instantiate-and-attach policy.
+## Zero keeps the original synchronous policy unless the manifest requests
+## admission control. In that case the default is one unit per frame.
 @export_range(0, 8, 1) var scene_units_per_frame := 0
 @export var gpu_bridge: Node
 ## Opt-in event history. Set before starting the world. Zero disables collection.
@@ -165,9 +166,9 @@ func _ready() -> void:
 	if _limit > 0: _store.changed.connect(_record_change)
 	world = Scheduler.new()
 	add_child(world)
-	if scene_units_per_frame > 0:
+	if scene_units_per_frame > 0 or data.settings.get("admission_mode","off") != "off":
 		var slice := Slice.new()
-		slice.configure(scene_units_per_frame, int(float(data.settings.get("frame_budget_ms", 2.0)) * 1000.0))
+		slice.configure(scene_units_per_frame, int(float(data.settings.get("frame_budget_ms", 2.0)) * 1000.0),data.settings)
 		slice.mesh_busy = _mesh_busy
 		world.scene_slice = slice
 		_store.scene_slice = slice
@@ -234,7 +235,7 @@ func _process(delta: float) -> void:
 				chosen = node.target_cell
 	if _limit > 0 and chosen != _hint and not chosen.is_empty(): _record_change(chosen,"prefetch")
 	_hint = chosen
-	world.prefetch_cell(chosen)
+	world.prefetch_cell(chosen,soonest)
 	_offer_pipeline(cell_id,group,closest if cell_id != "" else 0.0)
 
 func stream_metrics() -> Dictionary:

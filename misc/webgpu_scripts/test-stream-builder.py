@@ -48,6 +48,54 @@ class BuilderTest(unittest.TestCase):
             self.assertIn('roughness = 0.37',(root/'generated/area/resources/mat.tres').read_text())
             with self.assertRaises(ValueError):builder.build(root,plan,'generated')
 
+    def test_profiled_batches_only_split_between_atomic_roots(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            plan = self.fixture(root, '[node name="Child" type="Node3D" parent="Box3"]\n')
+            plan['settings'] = dict(admission_mode='combined', upload_budget_bytes=100, max_wait_frames=5)
+            area = plan['areas']['area']
+            area['cell_size'] = 1000
+            area['upload_bytes_by_root'] = {f'Box{i}': cost for i, cost in enumerate([0, 40, 60, 110, 20, 50, 40])}
+            builder.build(root, plan, 'generated')
+            world = json.loads((root/'generated/world.json').read_text())
+            report = json.loads((root/'generated/provenance.json').read_text())['admission']
+            self.assertEqual(report['mode'], 'combined')
+            self.assertEqual(len(report['oversized']), 1)
+            self.assertEqual(len(report['unknown']), 1)
+            cells = world['cells']
+            oversized = cells[report['oversized'][0]]
+            self.assertEqual(oversized['paths'], ['Box3', 'Box3/Child'])
+            self.assertEqual(oversized['upload_bytes'], 110)
+            self.assertEqual(cells[report['unknown'][0]]['paths'], ['Box7'])
+            self.assertNotIn('upload_bytes', cells[report['unknown'][0]])
+            self.assertTrue(any(c['paths'] == ['Box1', 'Box2'] and c['upload_bytes'] == 100 for c in cells.values()))
+            self.assertEqual(sum(len(c['paths']) for c in cells.values()), 9)
+            self.assertEqual(sum(c.get('upload_bytes', 0) for c in cells.values()), 320)
+            self.assertNotIn('upload_bytes_by_root', world['areas']['area'])
+            self.assertEqual(world['settings'], plan['settings'])
+            for mode in ('time','bytes'):
+                plan['settings']['admission_mode'] = mode
+                builder.build(root, plan, mode)
+                other = json.loads((root/mode/'world.json').read_text())['cells']
+                for key in cells:
+                    self.assertEqual(cells[key]['paths'], other[key]['paths'])
+                    self.assertEqual(cells[key].get('upload_bytes'), other[key].get('upload_bytes'))
+
+    def test_invalid_admission_configuration_rejected_before_writes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            plan = self.fixture(root)
+            for settings in (dict(admission_mode='unknown'), dict(admission_mode='bytes'),
+                             dict(upload_budget_bytes=0), dict(upload_budget_bytes=True),
+                             dict(max_wait_frames=1.5), dict(max_wait_frames=601)):
+                plan['settings'] = settings
+                with self.assertRaises(ValueError): builder.build(root, plan, 'generated')
+            plan['settings'] = dict(admission_mode='time')
+            for hints in ({'Missing': 1}, {'Box0': -5}, {'Box0': True}, {'Box0': 2**32+1}):
+                plan['areas']['area']['upload_bytes_by_root'] = hints
+                with self.assertRaises(ValueError): builder.build(root, plan, 'generated')
+            self.assertFalse((root/'generated').exists())
+
     def test_cross_unit_path_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);plan=self.fixture(root,'[node name="Follower" type="Node3D" parent="."]\nnode = NodePath("../Box0")\n')

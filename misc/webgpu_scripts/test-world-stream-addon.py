@@ -10,6 +10,7 @@ import tempfile
 
 here = Path(__file__).resolve().parent
 editor = str(Path(sys.argv[1]).resolve(strict=True))
+admission = '--admission' in sys.argv[2:]
 
 
 def run(*args, cwd, timeout=75):
@@ -59,6 +60,10 @@ world_stream/manifest="res://stream/world.json"
             data += f'\n[node name="Box{i}" type="MeshInstance3D" parent="."]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, {x+i}, 0, 0)\nmesh = SubResource("box")\n'
         (project / (zone + ".tscn")).write_text(data)
         plan["areas"][zone] = {"scene":"res://" + zone + ".tscn", "bounds_padding":1}
+    if admission:
+        plan['settings'].update(admission_mode='combined', upload_budget_bytes=100, max_wait_frames=6)
+        for area in plan['areas'].values():
+            area['upload_bytes_by_root'] = {'Box0': 35, 'Box1': 40}
     (project / "plan.json").write_text(json.dumps(plan))
     run(sys.executable, here / "install-world-stream.py", project, cwd=work)
     # Drive the same file selection signal as the menu, only in the temporary test project.
@@ -81,6 +86,9 @@ func _exercise_menu() -> void:
     build = run(editor, "--headless", "--path", project, "--editor", "--quit-after", "1200", cwd=work)
     assert "WORLD_STREAM_MENU_FINISHED" in build and "Verified world manifest res://stream/world.json" in build, build[-850:]
     assert "STREAM_BOUNDS " in build and "STREAM_FIDELITY " in build, build[-850:]
+    if admission:
+        cells = json.loads((project/'stream/world.json').read_text())['cells']
+        assert [c['upload_bytes'] for c in cells.values()] == [75, 75]
     (addon / "plugin.cfg").write_text(original)
     harness.unlink()
     run(editor, "--headless", "--path", project, "--editor", "--import", cwd=work)
@@ -100,3 +108,5 @@ func _exercise_menu() -> void:
         print("Loading", pack.name, "without the source project")
         result = run(editor, "--headless", "--main-pack", pack, "--", "packed", cwd=work)
         assert "WORLD_STREAM_TEST baked=true activations=2 ok=true" in result
+        if admission:
+            assert '"byte_limit":100' in result and '"mode":"combined"' in result
