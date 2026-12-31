@@ -15,6 +15,89 @@ const Engine = (function () {
 	let loadPath = '';
 	let initPromise = null;
 
+	// Per-page opt-in for exports sharing the same first scene across presentation
+	// modes. The ordinary verifier owns these bytes. No adapter or XR choice here.
+	let sceneLead = null;
+
+	function sceneKey(config, file) {
+		const parts = config.mainPackParts;
+		const size = config.fileSizes?.[file];
+		const scene = config.mainPackScene;
+		const start = config.mainPackStart;
+		const unit = 8 * 1024 * 1024;
+		if (!Number.isSafeInteger(size) || size > 128 * 1024 * 1024 || size <= 3 * unit ||
+				!Number.isSafeInteger(start) || start < 1 || start > unit ||
+				!Number.isSafeInteger(scene) || scene < 2 * unit || scene > size ||
+				!Array.isArray(parts) || parts.length !== Math.ceil(size / unit) ||
+				!parts.every(h => typeof h === 'string' && /^[0-9a-f]{64}$/.test(h))) return null;
+		const url = new URL(file, window.location.href);
+		if (url.origin !== window.location.origin || url.username || url.password || url.search || url.hash) return null;
+		return JSON.stringify([file, url.href, size, start, scene, parts, window['__godotSceneTail']]);
+	}
+
+	function takeSceneLead(config, file, enabled, slots) {
+		const job = sceneLead;
+		if (!job) return null;
+		sceneLead = null;
+		clearTimeout(job.timer);
+		if (!enabled || config.compression || window['__godotXRSession'] ||
+				(slots && slots < 3) || sceneKey(config, file) !== job.key || job.failed) {
+			job.worker.terminate();
+			return null;
+		}
+		preloader.observeStream(file, job.status);
+		const metrics = window['__godotWebGPUStartup'];
+		if (metrics) metrics['sceneLead'] = { start: job.start, adopted: performance.now(), bytes: job.status.loaded, parts: job.parts };
+		job.worker.postMessage('resume');
+		return job.ready.then(function () {
+			preloader.preloadedFiles.push(...job.loader.preloadedFiles);
+			preloader.streamed = job.loader.streamed;
+			preloader.whole = job.loader.whole;
+		}, function (err) {
+			// A blocked worker can be retried through the ordinary loader.
+			// Integrity and stream failures remain fatal.
+			if (!job.blocked) throw err;
+			return preloader.preloadStreamed(file, file, config.fileSizes[file], config.mainPackStart,
+					config.mainPackScene, config.mainPackParts, slots);
+		});
+	}
+
+	function prepareSceneLead(config, options) {
+		try {
+			if (sceneLead || initPromise || !config?.webgpuAdaptiveStartup || !config.webgpuStreamParts ||
+					!config.experimentalWebGPU || !config.executable || config.engineRest || config.compression ||
+					document.hidden || !window.isSecureContext || !window.crossOriginIsolated || !navigator.gpu ||
+					window['__godotXRSession'] || WebSplitEngine.isRecording() ||
+					!(navigator.hardwareConcurrency >= 8) || !(navigator.deviceMemory >= 8) ||
+					!window.crypto?.subtle || typeof Worker !== 'function' || typeof SharedArrayBuffer !== 'function') return false;
+			const conn = navigator.connection;
+			const query = new URLSearchParams(window.location.search);
+			if (conn?.saveData || conn?.type === 'cellular' || /^(slow-2g|2g|3g)$/.test(conn?.effectiveType) ||
+					query.has('recordpipelines') || query.has('no_cached_launch') || query.has('no_scene_lead') ||
+					query.has('nostreampack') || query.has('nofirstimages') ||
+					(query.has('pack_parts') && query.get('pack_parts') !== '1')) return false;
+			const file = config.mainPack || config.executable + '.pck';
+			const key = sceneKey(config, file);
+			if (!key) return false;
+			const count = options?.['parts'] === 1 ? 1 : 2;
+			const job = { key, loader: new Preloader(), parts: count, start: performance.now(), failed: false };
+			job.ready = job.loader.preloadStreamed(file, file, config.fileSizes[file], config.mainPackStart,
+					config.mainPackScene, config.mainPackParts, 3, job);
+			if (!job.worker) return false;
+			sceneLead = job;
+			job.ready.catch(function () { job.failed = true; });
+			job.timer = setTimeout(function () {
+				if (sceneLead === job) {
+					sceneLead = null;
+					job.worker.terminate();
+				}
+			}, 30000);
+			return true;
+		} catch (_) {
+			return false;
+		}
+	}
+
 	/**
 	 * @classdesc The ``Engine`` class provides methods for loading and starting exported projects on the Web. For default export
 	 * settings, this is already part of the exported HTML page. To understand practical use of the ``Engine`` class,
@@ -640,7 +723,7 @@ const Engine = (function () {
 					const enable = usePackParts(this.config, new URLSearchParams(window.location.search));
 					const parts = enable ? this.config.mainPackParts : null;
 					const slots = this.delivery?.requests(Array.isArray(parts) && parts.length > 1);
-					return preloader.preloadStreamed(pack, pack, this.config.fileSizes[pack], this.config.mainPackStart, this.config.mainPackScene, parts, slots);
+					return takeSceneLead(this.config, pack, enable, slots) || preloader.preloadStreamed(pack, pack, this.config.fileSizes[pack], this.config.mainPackStart, this.config.mainPackScene, parts, slots);
 				};
 				return delivery ? delivery.then(load) : load();
 			},
@@ -816,7 +899,11 @@ const Engine = (function () {
 			 * Optional repeat-visit preparation. Only call from a launch page whose
 			 * assets may be loaded before the Play gesture. No game loop or XR request.
 			 */
-			'prepareCachedGame': function () {
+			'prepareCachedGame': function (options) {
+				// Explicit opt-in for smaller worker pools after a complete, verified
+				// visit. Respect the original screen/XR decision and user data policy.
+				const compact = options?.['allowCompactPool'] === true &&
+						navigator.connection?.type !== 'cellular';
 				const me = this;
 				const config = me.config;
 				if (!me.delivery || !config.experimentalWebGPU || !config.webgpuAdaptiveStartup ||
@@ -842,7 +929,7 @@ const Engine = (function () {
 				source.ready.then(function (status) {
 					if ((status !== 'absent' && status !== 'unsupported' && status !== 'screen') || me.delivery !== source || me.deliveryLocked ||
 							me.startRequested || me.cachedLaunch || window['__godotXRSession'] || document.hidden ||
-							!Number.isInteger(navigator.hardwareConcurrency) || navigator.hardwareConcurrency < 16 ||
+							!Number.isInteger(navigator.hardwareConcurrency) || navigator.hardwareConcurrency < (compact ? 8 : 16) ||
 							!(navigator.deviceMemory >= 8) || navigator.connection?.saveData ||
 							/^(slow-2g|2g|3g)$/.test(navigator.connection?.effectiveType) ||
 							window['__godotImageOrder']?.sha !== stamp) return;
@@ -986,7 +1073,43 @@ const Engine = (function () {
 	}
 
 	// Closure compiler exported static methods.
+	SafeEngine['prepareSceneLead'] = prepareSceneLead;
 	SafeEngine['load'] = Engine.load;
+	/**
+	 * Hint a same-origin shared WASM binary while screen and XR remain undecided.
+	 * Optional on launch pages that already start downloading game content.
+	 * No device acquisition, runtime, threads, or pack reads. A miss is harmless.
+	 */
+	SafeEngine['preloadLaunchBinary'] = function (config) {
+		try {
+			if (!config?.experimentalWebGPU || !config.webgpuAdaptiveStartup || !config.executable ||
+					config.engineRest || document.hidden || !window.isSecureContext || !window.crossOriginIsolated ||
+					!navigator.gpu || window['__godotXRSession'] || WebSplitEngine.isRecording()) return false;
+			const connection = navigator.connection;
+			if (connection?.saveData || connection?.type === 'cellular' ||
+					/^(slow-2g|2g|3g)$/.test(connection?.effectiveType)) return false;
+			const query = new URLSearchParams(window.location.search);
+			if (query.has('recordpipelines') || query.has('no_cached_launch') || query.has('no_binary_hint')) return false;
+			const file = config.executable + '.wasm';
+			if (!(config.fileSizes?.[file] > 0)) return false;
+			const url = new URL(file, document.baseURI);
+			if (url.origin !== window.location.origin || url.search || url.hash || url.username || url.password) return false;
+			if (document.querySelector('link[data-godot-launch-binary]')) return false;
+			const link = document.createElement('link');
+			if (!link.relList?.supports?.('preload')) return false;
+			link.rel = 'preload';
+			link.as = 'fetch';
+			link.crossOrigin = 'anonymous';
+			link.type = 'application/wasm';
+			link.href = url.href;
+			link.setAttribute('data-godot-launch-binary', '');
+			document.head.appendChild(link);
+			return true;
+		} catch (_) {
+			return false;
+		}
+	};
+
 	SafeEngine['unload'] = Engine.unload;
 	SafeEngine['verifyWebGPUZone'] = function (bytes, size, digest, signal) {
 		return WebGPUZone.verify(bytes, size, digest, signal);

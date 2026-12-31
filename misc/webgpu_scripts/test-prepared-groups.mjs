@@ -813,3 +813,52 @@ test('a retained hint is bounded, cancelable and released on hide', async () => 
 	assert.equal(t.stats.fail, 0);
 	t.shutdown();
 });
+
+
+function firstFrameFixture(offscreen = false) {
+	const t = setup(true, 1, offscreen);
+	if (offscreen) {
+		t.body.rows[0].d.depthStencil = { format: 'depth32float' };
+		t.sign();
+	}
+	let resume;
+	const parked = new Promise(resolve => { resume = resolve; });
+	t.env.__godotPrioritizeFirstFrame = true;
+	t.env.__godotWebGPUStartup = {};
+	t.env.__godotWebGPUCompilesPending = 3;
+	t.env.document.getElementById = id => id === 'godot-webgpu-preparing';
+	t.env.requestAnimationFrame = fn => setImmediate(fn);
+	t.env.cancelAnimationFrame = clearImmediate;
+	t.env.setTimeout = (fn, ms) => {
+		if (ms === 2400) resume(fn);
+		return setTimeout(fn, ms);
+	};
+	return {t, parked};
+}
+
+for (const mode of ['ready', 'demand', 'retired', 'timeout', 'uncovered', 'offscreen']) {
+	test('first-scene priority releases verified group on ' + mode, async () => {
+		const {t, parked} = firstFrameFixture(mode === 'offscreen');
+		const ctrl = new AbortController();
+		const hint = t.run('later', ctrl.signal, true);
+		const wake = await parked;
+		assert.equal(t.stats.issued, 0);
+		if (mode === 'ready' || mode === 'offscreen') t.env.__godotWebGPUCompilesPending = 0;
+		if (mode === 'demand') assert.equal(await t.run('later'), true);
+		if (mode === 'retired') ctrl.abort();
+		if (mode === 'timeout') wake();
+		if (mode === 'uncovered') t.env.document.getElementById = () => null;
+		assert.equal(await hint, mode !== 'retired');
+		assert.equal(t.stats.issued, mode === 'retired' ? 0 : 1);
+		if (mode !== 'retired') assert(t.stats.firstFrameYield >= 0);
+	});
+}
+test('first-scene priority stays off without opt-in, cover, or hint', async () => {
+	for (const mode of ['off','uncovered','actual']) {
+		const {t}=firstFrameFixture();
+		if (mode==='off') delete t.env.__godotPrioritizeFirstFrame;
+		if (mode==='uncovered') t.env.document.getElementById=()=>null;
+		assert.equal(await t.run('later', undefined, mode !== 'actual'), true);
+		assert.equal(t.stats.firstFrameYield, undefined);
+	}
+});

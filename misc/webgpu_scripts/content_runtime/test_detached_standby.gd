@@ -1,0 +1,40 @@
+extends SceneTree
+const Slot = preload("detached_standby.gd")
+
+func sample(tag: String) -> PackedScene:
+	var node := Node3D.new()
+	node.name = tag
+	var result := PackedScene.new()
+	assert(result.pack(node) == OK)
+	node.free()
+	return result
+
+func _initialize():
+	var slot := Slot.new()
+	var first := sample("One")
+	var second := sample("Two")
+	assert(not slot.prepare(1, first, false))
+	assert(not slot.prepare(1, first, true))
+	slot.cancel()
+	assert(slot.poll(true))
+	assert(slot.take(1, first) == null)
+	assert(not slot.prepare(2, second, true))
+	assert(slot.poll(true))
+	assert(slot.matches(2, second))
+	assert(slot.take(1, second) == null)
+	assert(slot.take(2, first) == null)
+	var result := slot.take(2, second)
+	assert(result.name == "Two" and result.get_parent() == null and not result.is_inside_tree())
+	result.free()
+	assert(slot.take(2, second) == null)
+	assert(not slot.prepare(3, first, true))
+	assert(slot.poll(true))
+	assert(not slot.prepare(4, second, true))
+	assert(slot.poll(true))
+	assert(not slot.matches(3, first))
+	assert(slot.matches(4, second))
+	slot.close()
+	assert(not slot.matches(4, second))
+	assert(slot.starts == 4 and slot.uses == 1 and slot.drops == 3)
+	print("PASS detached ownership, stale work, exact identity, cancellation and close")
+	quit()

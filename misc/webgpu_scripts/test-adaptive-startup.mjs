@@ -95,3 +95,23 @@ test('an absent or invalid cover and a stale device cannot widen warmup',()=>{
  stats.failed=1;assert(!permit(gpu,true));stats.failed=0;
  env.document.getElementById=()=>null;assert(!permit(gpu,true));
 });
+
+test('compact pool opt-in shares one verified repeat launch',async()=>{
+ for(const hardwareConcurrency of [8,12,15]){
+  const x=setup();x.nav.hardwareConcurrency=hardwareConcurrency;
+  x.engine.prepareCachedGame({allowCompactPool:true});
+  x.engine.prepareCachedGame({allowCompactPool:true});
+  await tick();
+  assert.deepEqual(x.data,{modules:1,packs:1});
+  assert.equal(await x.engine.startGame(),true);
+  assert.deepEqual(x.data,{modules:1,packs:1});
+ }
+});
+test('compact pool retains cache, transport, XR and memory gates',async()=>{
+ const guarded={...cases,limited:x=>x.nav.hardwareConcurrency=7,cell:x=>x.nav.connection={type:'cellular'}};
+ for(const [key,change]of Object.entries(guarded)){
+  const x=setup();x.nav.hardwareConcurrency=8;change(x);
+  x.engine.prepareCachedGame({allowCompactPool:true});await tick();
+  assert.deepEqual(x.data,{modules:0,packs:0},key);
+ }
+});

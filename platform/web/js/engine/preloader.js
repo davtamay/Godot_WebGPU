@@ -612,6 +612,18 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	const STREAM_WORKER = `
 onmessage = async function (event) {
 	const { file, extension, bytes, state, start, scene, stall, keep, parts } = event.data;
+	// A speculative load may read at most two verified chunks. The chosen
+	// presentation resumes this same worker, including normal fallback.
+	const leadParts = event.data.leadParts === 1 ? 1 : 2;
+	let opened = !event.data.hold;
+	const admitted = opened ? Promise.resolve() : new Promise(resolve => {
+		onmessage = function (msg) {
+			if (msg.data === 'resume') {
+				opened = true;
+				resolve();
+			}
+		};
+	});
 	const kept = [];
 	let keptLength = 0;
 	let validator = '';
@@ -704,8 +716,10 @@ onmessage = async function (event) {
 		const slots = event.data.slots === 1 || event.data.slots === 2 ? event.data.slots : 3;
 		const pending = new Map();
 		for (let next = 0; next < parts.length; next++) {
+			if (!opened && next >= leadParts) await admitted;
 			while (pending.size < slots && next + pending.size < parts.length) {
 				const index = next + pending.size;
+				if (!opened && index >= leadParts) break;
 				// The worker can start the tail as soon as the verified first
 				// scene is published, without a main-thread round trip.
 				if (split && index === parts.length - 1 && at < scene) break;
@@ -735,6 +749,7 @@ onmessage = async function (event) {
 		// Missing or corrupt part. Retry the original full file, validating
 		// its remaining bytes against this export before publishing them.
 	}
+	if (!opened) await admitted;
 	const download = async function () {
 		const controller = new AbortController();
 		let timer = 0;
@@ -861,7 +876,13 @@ onmessage = async function (event) {
 	// Preloads a file into shared memory and resolves when its first `start`
 	// bytes are there; the engine's file system waits for the others if they are
 	// read before they arrive. Anything that prevents this preloads as usual.
-	this.preloadStreamed = function (file, path, fileSize, start, scene, parts, slots) {
+	this.observeStream = function (file, status) {
+		status.poll();
+		loadingFiles[file] = status;
+		queueProgress();
+	};
+
+	this.preloadStreamed = function (file, path, fileSize, start, scene, parts, slots, lead) {
 		const me = this;
 		const sceneSize = scene > start && scene < fileSize ? scene : fileSize;
 		let bytes = new Uint8Array(0);
@@ -878,6 +899,10 @@ onmessage = async function (event) {
 				worker = null;
 			}
 			URL.revokeObjectURL(source);
+		}
+		if (lead) {
+			if (!worker) return null;
+			lead.worker = worker;
 		}
 		if (!worker) {
 			return this.preload(file, path, fileSize);
@@ -896,7 +921,8 @@ onmessage = async function (event) {
 			},
 		};
 		loadingFiles[file] = status;
-		queueProgress();
+		if (lead) lead.status = status;
+		else queueProgress();
 		return new Promise(function (resolve, reject) {
 			let started = false;
 			let sceneArrived = noop;
@@ -985,6 +1011,12 @@ onmessage = async function (event) {
 			};
 			// The page's security policy may not allow this worker.
 			worker.onerror = function () {
+				if (lead && !started) {
+					lead.blocked = true;
+					worker.terminate();
+					reject(new Error('Early pack worker failed'));
+					return;
+				}
 				failed({});
 			};
 			worker.postMessage({
@@ -995,6 +1027,8 @@ onmessage = async function (event) {
 				'start': start,
 				'scene': sceneSize,
 				'sceneTail': window['__godotSceneTail'],
+				'hold': !!lead,
+				'leadParts': lead?.parts,
 				'parts': parts,
 				'slots': slots,
 				'stall': STALL_MS,

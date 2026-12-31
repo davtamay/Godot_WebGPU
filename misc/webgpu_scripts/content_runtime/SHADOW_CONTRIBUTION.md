@@ -1,0 +1,9 @@
+# Skipping shadows with zero contribution
+
+Use `shadow_contribution.optimize(raw, enabled=True, shadow_mips=1, immersive=False)` only at export for a flat-screen pipeline pack whose directional shadow atlas has a single mip level. Leave the feature off for multi-level shadows, unknown atlas layouts, or immersive rendering. Rebuild dependent group identifiers, byte counts, digests and launch bindings when the result changes. The original pipeline layout, fallback shaders and row indices must be preserved.
+
+The exporter recognizes exact, reviewed half-precision single-light fragments by digest. A new shader is inert until reviewed. Eligible shaders evaluate the existing clamped fade before cascade selection. At exactly one, the original visibility is fully replaced with one. The new branch avoids the matrix transform, offset generation and eight hardware comparisons at that endpoint. Lit samples use the same locations and filter at explicit level zero, avoiding implicit derivatives inside a non-uniform branch. No shadow distance, softness, cast flag or transition width changes.
+
+Only the one-sided variants whose direct diffuse and specular terms both contain a clamped cosine may skip those terms at exactly zero. A two-sided surface can receive transmitted light even when its cosine is negative. The exporter keeps that contribution. Indirect illumination, material derivatives, coverage and fog remain outside the new direct-light branch.
+
+Run `python -B test_shadow_contribution.py` here. Also call `check_pack(original_bytes, result_bytes)` in that test module against the real pack. It checks stage identities and surviving lines. Confirm the shadow depth texture has one mip on the target device. Inspect edge pixels at multiple distances. Work avoided in shader code does not guarantee a GPU time improvement.

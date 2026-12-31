@@ -37,3 +37,26 @@ test('no gap or double count at window boundaries', () => {
 	tick(0); tick(1); tick(2); tick(3); tick(4); meter.flush();
 	assert.deepEqual(samples.map(r => [r.frames, r.fps, r.slots]), [[3, 72, 2], [2, 72, 2]]);
 });
+
+test('successive late callbacks count separately from skipped slots', () => {
+	const { meter, samples, tick } = setup();
+	[0, 2, 5, 6, 9].forEach(n => tick(n));
+	meter.flush();
+	const r = samples[0];
+	assert.deepEqual([r.lateIntervals, r.missed, r.longestLateRun, r.maxSkipped, r.budgetMs], [3, 5, 2, 2, 13.89]);
+});
+test('new session, binding and backward clock do not fabricate stalls', () => {
+	const { meter, samples, session, tick } = setup();
+	tick(0); tick(1); tick(-40); tick(5); tick(6);
+	const other = { ...session };
+	meter.push(other, 900, 1, 2, true, 'webgpu', 1024);
+	meter.push(other, 1800, 1, 2, true, 'webgl', 1024);
+	meter.flush();
+	assert.deepEqual(samples.map(r => [r.reason, r.badClock, r.missed]), [['session', 1, 0], ['binding', 0, null], ['end', 0, null]]);
+});
+test('unknown rate leaves slot costs unknown', () => {
+	const { meter, samples, session, tick } = setup();
+	delete session.frameRate;
+	tick(0); tick(12); meter.flush();
+	for (const k of ['lateIntervals','missed','longestLateRun','maxSkipped','budgetMs']) assert.equal(samples[0][k], null);
+});

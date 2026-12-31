@@ -94,3 +94,20 @@ console.log('PASS 60/90/120 Hz, inactive, hidden, late, XR, pause, transitions, 
  assert.equal(control.pressured(),false);
 }
 console.log('PASS sustained pressure and recovery, platform heat, deadlines, XR bypass, suspension');
+
+// Stable 120 Hz panels should not request a thermally expensive 40 fps.
+for (const hz of [60, 90, 120]) {
+ const x=check();x.push();
+ for(let j=0;j<hz*10;j++){
+  const n=x.seen.length;x.step(j*1000/hz);
+  if(x.seen.length!==n)x.push();
+ }
+ assert.equal(x.seen.length,300);
+}
+{
+ const x=check();
+ x.push();x.step(0);x.push();x.step(53,69);x.push();x.step(86,87);
+ assert.deepEqual(x.seen,[0,53,86]);
+ assert.equal(x.env.window.godotScreenCadence.snapshot().recovered,1);
+}
+console.log('PASS high refresh pacing and delayed callback recovery');

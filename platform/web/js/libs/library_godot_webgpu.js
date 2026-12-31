@@ -263,6 +263,10 @@ const GodotWebGPU = {
 			const target = 1000 / 30;
 			let last = -Infinity;
 			let lastStamp = -Infinity;
+			let sampleStamp = -Infinity;
+			let rapid = 0;
+			let recovered = 0;
+			let held = 0;
 			let lastRender = 0;
 			let cooldown = 0;
 			let burst = 0;
@@ -276,7 +280,8 @@ const GodotWebGPU = {
 			let highest = 0;
 			let smooth = 0;
 			const reset = () => {
-				last = lastStamp = -Infinity;
+				last = lastStamp = sampleStamp = -Infinity;
+			rapid = 0;
 				burst = cooldown = smooth = 0;
 				busy = false;
 			};
@@ -293,7 +298,7 @@ const GodotWebGPU = {
 					deferred++;
 					return false;
 				},
-				'snapshot': () => ({ ticks, follows, late, deferred, pressureFrames, highest, hot, busy, lastRender }),
+				'snapshot': () => ({ ticks, follows, late, deferred, pressureFrames, highest, hot, busy, lastRender, recovered, held }),
 			});
 			window['godotScreenCadence'] = controller;
 			const schedule = function (callback) {
@@ -311,11 +316,24 @@ const GodotWebGPU = {
 					const gap = now - last;
 					// Respect presentation slots rather than accumulating drift
 					// after a delayed callback. Do not emit a catch-up burst.
-					if (gap < 20 || (gap < 25 && ts - lastStamp < target - 3)) {
+					// Stable high-refresh panels can deliver 3 callbacks in 25 ms.
+					// Wait for the target slot until the display slows or stalls.
+					const refresh = ts - sampleStamp;
+					sampleStamp = ts;
+					rapid = refresh > 6 && refresh < 10 ? Math.min(3, rapid + 1) : 0;
+					const due = ts - lastStamp >= target - 3;
+					const paced = rapid >= 3 && gap < target - 3 && !due;
+					// A delayed browser callback can make our CPU gap seem short
+					// even when a new visual slot is due. Never run twice inside
+					// one 60 Hz period and never dispatch without a real callback.
+					const recover = busy && due && gap >= 1000 / 60 && gap < 20;
+					if (paced && gap >= 25) held++;
+					if (recover) recovered++;
+					if (paced || (!recover && gap < 20) || (gap < 25 && !due)) {
 						follows++;
 						return raf.call(MainLoop, run);
 					}
-					if (gap > 250) reset();
+					if (gap > 250) { reset(); sampleStamp = ts; }
 					if (last !== -Infinity) {
 						highest = Math.max(highest, gap);
 						const bad = gap > 41 || lastRender > 18;

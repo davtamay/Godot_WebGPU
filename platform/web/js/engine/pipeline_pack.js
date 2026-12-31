@@ -1378,6 +1378,47 @@ const WebGPUPipelinePack = (function () {
 				if (offscreenOnly && !offscreenGroup(g.rows)) throw Error('canvas-dependent group');
 				metrics.parsed = performance.now();
 				b.rows = g.rows.length;
+				// While the initial scene is covered, leave compiler capacity
+				// to the visible scene. Download and verification still overlap.
+				// The verified offscreen-only path qualifies too. Its validation
+				// above is independent of when we submit work.
+				// Actual demand, shutdown and an expired allowance wake immediately.
+				const initial = () => bounded && b.hint && metrics.starts === 1 &&
+					!owner.watch && !env.__godotXRSession && !env.document.hidden &&
+					env.__godotWebGPUStartup?.desktopQueue !== true &&
+					env['__godotPrioritizeFirstFrame'] === true &&
+					owner.stats === env.__godotWebGPUPackStats &&
+					typeof env.requestAnimationFrame === 'function' && typeof env.cancelAnimationFrame === 'function' &&
+					!!env.document.getElementById?.('godot-webgpu-preparing');
+				if (initial()) {
+					await new Promise(resolve => {
+						let frame, timer, done = false;
+						const resume = () => {
+							if (done) return;
+							done = true;
+							env.clearTimeout(timer);
+							if (frame !== undefined) env.cancelAnimationFrame(frame);
+							b.abort.signal.removeEventListener('abort', resume);
+							delete b.resume;
+							resolve();
+						};
+						const poll = () => {
+							if (done) return;
+							if (!valid(b) || !initial() || (env.__godotWebGPUCompilesPending === 0 &&
+								!env.__godotWebGPUHoldPending && !env.__godotWebGPUPackPending)) {
+								resume();
+							} else {
+								frame = env.requestAnimationFrame(poll);
+							}
+						};
+						b.resume = resume;
+						b.abort.signal.addEventListener('abort', resume, { once: true });
+						timer = env.setTimeout(resume, 2400);
+						frame = env.requestAnimationFrame(poll);
+					});
+					if (!valid(b)) throw Error('retired');
+					metrics.firstFrameYield = performance.now() - metrics.parsed;
+				}
 				// An opted-in frozen desktop host can leave compile capacity
 				// for its first interaction. Keep the verified bytes and join
 				// immediately on real demand. Never delay an explicit request.
@@ -1513,6 +1554,19 @@ const WebGPUPipelinePack = (function () {
 			env.__godotWebGPUApproach = observe;
 			env.document?.addEventListener?.('visibilitychange', hide);
 		}
+		// Install in the closure owning the verified batch and its retained return.
+// The probe has no scheduling, ownership or cancellation effects.
+function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
+    if (!bounded || !Number.isSafeInteger(expected) || expected <= 0 ||
+        !stats || stats.active !== 0 || stats.fail !== 0 || typeof name !== 'string') return false;
+    for (const slot of [batch, resident]) {
+        if (slot && slot.name === name && slot.ready === true && typeof slot.hit === 'function' &&
+            slot.rows === expected && slot.issued === expected && valid(slot)) return true;
+    }
+    return false;
+}
+
+		load.isPrepared = (name,count) => preparedGroup(name,count,batch,resident,valid,bounded,metrics);
 		env.__godotWebGPUPrepareGroup = load;
 		env.addEventListener('pagehide', shutdown, {
 			once: true
