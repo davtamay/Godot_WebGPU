@@ -673,6 +673,9 @@ const Engine = (function () {
 							}
 							return bytes;
 						});
+					}, function () {
+						return me.cachedLaunch?.menuFirst && !me.startRequested && !me.config.requiresWebXR &&
+								!window['__godotXRSession'] && !document.hidden;
 					}).then(function (module) {
 						me.rtenv = module;
 						if (me.config.unloadAfterInit) {
@@ -936,7 +939,11 @@ const Engine = (function () {
 					const work = Promise.all([me.init(exe), me.preloadMainPack(pack)]);
 					// An early rejection remains observable to startGame.
 					work.catch(function () {});
-					me.cachedLaunch = { exe, pack, stamp, work, parts: config.mainPackParts };
+					// Desktop opt-in only. Avoid requesting the entire pthread pool while
+					// the menu, browser WASM cache and device are still being prepared.
+					const menuFirst = options?.['menuFirst'] === true && navigator.userAgentData?.mobile === false &&
+							navigator.connection?.type !== 'cellular' && navigator.hardwareConcurrency >= 16;
+					me.cachedLaunch = { exe, pack, stamp, work, parts: config.mainPackParts, menuFirst };
 				}).catch(function () {});
 			},
 

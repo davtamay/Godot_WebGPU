@@ -22,7 +22,7 @@ const WebGPUStartup = {
 		WebGPUStartup.metrics['downloads'].push(row);
 		return row;
 	},
-	'init': function (config, path, responsePromise, devicePromise, recoverResponse) {
+	'init': function (config, path, responsePromise, devicePromise, recoverResponse, fromMenu) {
 		const metrics = WebGPUStartup.metrics;
 		const mark = WebGPUStartup['mark'];
 		const modulePromise = responsePromise.then(function (response) {
@@ -41,11 +41,11 @@ const WebGPUStartup = {
 			const failed = new Promise(function (resolve, reject) { fail = reject; });
 			// A rejected custom instantiateWasm otherwise leaves Emscripten's
 			// module Promise pending forever and hides the loading error.
-			options['instantiateWasm'] = function (imports, done) {
+			function compile() {
 				mark('wasm_compile_start');
 				// Compilation overlaps transfer. Separating instantiation exposes
 				// its cost without recompiling the module or buffering its bytes.
-				Promise.resolve().then(function () {
+				return Promise.resolve().then(function () {
 					return typeof WebAssembly.compileStreaming === 'function'
 						? WebAssembly.compileStreaming(wasm)
 						: wasm.arrayBuffer().then(function (bytes) { return WebAssembly.compile(bytes); });
@@ -66,6 +66,15 @@ const WebGPUStartup = {
 					});
 				}).then(function (compiled) {
 					mark('wasm_compile_end');
+					return compiled;
+				});
+			}
+			// Emscripten creates its entire pthread pool synchronously in Godot().
+			// Compile through the original streaming/retry path first on verified,
+			// explicitly staged menu launches. Other starts keep parallel creation.
+			const staged = fromMenu && fromMenu() ? compile() : null;
+			options['instantiateWasm'] = function (imports, done) {
+				(staged || compile()).then(function (compiled) {
 					mark('wasm_instantiate_start');
 					return WebAssembly.instantiate(compiled, imports).then(function (instance) {
 						mark('wasm_instantiate_end');
@@ -76,8 +85,11 @@ const WebGPUStartup = {
 				}).catch(fail);
 				return {};
 			};
-			mark('module_start');
-			return Promise.race([Godot(options), failed]);
+			function begin() {
+				mark('module_start');
+				return Promise.race([Godot(options), failed]);
+			}
+			return staged ? staged.then(begin) : begin();
 		}).then(function (module) {
 			mark('module_ready');
 			// Persistent storage and the device request are independent.

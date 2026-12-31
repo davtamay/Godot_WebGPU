@@ -65,3 +65,87 @@ test('no speculation without XR and failed compile cannot announce ready',async(
  t.release[0](true);t.release[1](false);
  assert(!await a);
 });
+
+test('demand wakes the paced submission and takes ownership from an aborted hint',async()=>{
+ const t=setup(6),abort=new AbortController();
+ const a=t.load('g',abort.signal,true);
+ await tick();
+ assert.deepEqual(t.issued,[0]);
+ assert.equal(t.load('g'),a);
+ abort.abort();
+ await tick();
+ assert.deepEqual(t.issued,[0,1,2,3,4,5]);
+ assert.equal(t.owner.groups_started,1);
+ assert.equal(t.owner.xr_promoted,1);
+ t.release.forEach(done=>done(true));
+ assert(await a);
+});
+test('a canceled hint resumes from rows already verified on the same device',async()=>{
+ const t=setup(4),abort=new AbortController();
+ const a=t.load('g',abort.signal,true);
+ await tick();abort.abort();t.release[0](true);
+ assert(!await a);
+ const demand=t.load('g');
+ await tick();
+ assert.deepEqual(t.issued,[0,1,2,3]);
+ t.release.forEach(done=>done(true));
+ assert(await demand);
+ assert(await t.load('g'));
+ assert.equal(t.issued.length,4);
+ t.active.value=false;
+ assert(!await t.load('g'));
+});
+test('failed row retries without duplicating successful siblings',async()=>{
+ const t=setup(3);
+ const a=t.load('g');await tick();
+ t.release.forEach((done,i)=>done(i!==1));
+ assert(!await a);
+ const demand=t.load('g');await tick();
+ assert.deepEqual(t.issued,[0,1,2,1]);
+ t.release.at(-1)(true);
+ assert(await demand);
+});
+test('a replaced session cannot validate old readiness or duplicate a running row',async()=>{
+ const t=setup(3);
+ const a=t.load('g',null,true);
+ await tick();
+ t.env.__godotXRSession={visibilityState:'visible'};
+ const demand=t.load('g');await tick();
+ assert.notEqual(a,demand);
+ assert.deepEqual(t.issued,[0,1,2]);
+ t.release.forEach(done=>done(true));
+ assert(!await a);
+ assert(await demand);
+ t.env.document.hidden=true;
+ assert(!await t.load('g'));
+});
+test('one shared limit across groups, urgent crossing gets first available slots',async()=>{
+ const owner={groups_started:0},env={document:{hidden:false},__godotXRSession:{visibilityState:'visible'}};
+ const indices=n=>Array.from({length:15},(_,i)=>i+n);
+ const groups=new Map([['hint',indices(0)],['urgent',indices(100)]]);
+ const issued=[],release=[];
+ let peak=0,outstanding=0;
+ const load=xrBatches(env,owner,groups,i=>{
+  peak=Math.max(peak,++outstanding);
+  issued.push(i);
+  return new Promise(ok=>release.push(()=>{outstanding--;ok(true)}));
+ },()=>{},()=>true);
+ const hint=load('hint',undefined,true);
+ await tick();
+ const demand=load('urgent');
+ await tick();
+ assert.equal(issued.length,12);
+ assert.equal(issued[0],0);
+ await new Promise(resolve=>setTimeout(resolve,22));
+ release.splice(0).forEach(f=>f());
+ await tick();
+ assert.deepEqual(issued.slice(1),indices(100));
+ release.splice(0).forEach(f=>f());
+ assert(await demand);
+ assert.equal(load('hint'),hint);
+ await tick();release.splice(0).forEach(f=>f());
+ await tick();release.splice(0).forEach(f=>f());
+ assert(await hint);
+ assert.equal(peak,12);
+ assert.equal(outstanding,0);
+});

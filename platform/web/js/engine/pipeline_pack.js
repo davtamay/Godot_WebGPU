@@ -1949,38 +1949,81 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 	// A crossing joins its own batch. Loss, visibility changes or cancellation
 	// retire unsent work. An ordinary render request always has its normal fallback.
 	function xrBatches(env, owner, groups, prepare, report, alive) {
-		const batches = new Map();
+		// The recording was verified before dispatch. Reuse only successful or
+		// still-running rows on this device, never an obsolete readiness result.
+		const batches = new Map(), rows = new Map(), running = new Set();
+		function issue(index) {
+			if (rows.has(index)) return rows.get(index);
+			const work = Promise.resolve(prepare(index)).then(Boolean, () => false).then(ok => {
+				running.delete(work);
+				if (!ok) rows.delete(index);
+				return ok;
+			});
+			rows.set(index, work);
+			running.add(work);
+			report();
+			return work;
+		}
+		const valid = task => alive() && !task.signal?.aborted && !env.document.hidden &&
+			task.session === env.__godotXRSession && (!task.session || task.session.visibilityState === 'visible');
 		return function(name, signal, speculative) {
-			const active = batches.get(name);
-			if (active) return active;
 			const indices = groups.get(name);
-			if (!indices || !alive()) return Promise.resolve(false);
-			const session = env.__godotXRSession;
-			const valid = () => alive() && !signal?.aborted && !env.document.hidden &&
-				(!session || (session === env.__godotXRSession && session.visibilityState === 'visible'));
-			if (!valid() || (speculative && !session)) return Promise.resolve(false);
-			groups.delete(name);
-			owner.groups_started++;
-			const batch = Promise.resolve().then(async () => {
-				let complete = true;
-				const running = new Set();
-				for (const index of indices) {
-					if (running.size >= 12) await Promise.race(running);
-					if (!valid()) return false;
-					const work = Promise.resolve(prepare(index)).then(result => {
-						if (!result) complete = false;
-					}, () => { complete = false; }).finally(() => running.delete(work));
-					running.add(work);
-					report();
-					if (speculative && index !== indices[indices.length - 1]) {
-						await new Promise(resolve => setTimeout(resolve, 12));
-					}
+			const job = { signal, session: env.__godotXRSession, hint: !!speculative };
+			if (!indices || !valid(job) || (job.hint && !job.session)) return Promise.resolve(false);
+			const active = batches.get(name);
+			if (active && valid(active)) {
+				if (active.hint && !job.hint) {
+					// Demand assumes ownership. Aborting an old hint cannot now
+					// cancel a crossing or keep it waiting behind the hint timer.
+					active.signal = signal;
+					active.hint = false;
+					active.wake?.();
+					owner.xr_promoted = (owner.xr_promoted || 0) + 1;
 				}
-				await Promise.all(running);
-				return complete && valid();
-			}).catch(() => false);
-			batches.set(name, batch);
-			return batch;
+				return active.promise;
+			}
+			const current = () => batches.get(name) === job && valid(job);
+			owner.groups_started++;
+			job.promise = Promise.resolve().then(async () => {
+				const own = [];
+				for (const index of indices) {
+					while (current() && !rows.has(index)) {
+						if (running.size >= 12) {
+							await Promise.race(running);
+							continue;
+						}
+						// Never wait on the completion of another group. A hint
+						// yields its next submission slot to an urgent crossing.
+						if (job.hint && Array.from(batches.values()).some(b => !b.hint && !b.finished && valid(b))) {
+							await pause();
+							continue;
+						}
+						break;
+					}
+					if (!current()) return false;
+					const fresh = !rows.has(index);
+					own.push(issue(index));
+					if (fresh && job.hint && index !== indices[indices.length - 1]) await pause();
+				}
+				const results = await Promise.all(own);
+				return current() && results.every(Boolean);
+			}).catch(() => false).then(ok => {
+				job.finished = true;
+				if (!ok && batches.get(name) === job) batches.delete(name);
+				return ok;
+			});
+			function pause() {
+				return new Promise(resolve => {
+					job.wake = () => {
+						clearTimeout(timer);
+						delete job.wake;
+						resolve();
+					};
+					const timer = setTimeout(job.wake, 12);
+				});
+			}
+			batches.set(name, job);
+			return job.promise;
 		};
 	}
 
