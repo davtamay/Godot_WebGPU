@@ -30,3 +30,5 @@ window.godotCoveredScreen = () => firstView && !playing && !aborted &&
 ```
 
 The driver continues to observe loading mode 1 until the host releases the cover. This keeps speculative fallback requests from competing with required startup work. The built-in loading hold and verified desktop warmup have priority. This does not set, hide, or reset any pipeline counters. Required work, visible waits and the final queue fence are still enforced. Once visible, leave the cadence policy independent of unrelated background pipeline counts. Never advertise a visible scene as covered.
+
+A shorter burst can also trigger a single deferral near the 25 ms boundary. Two or more misses in the rolling window, a pressure score of at least four and a healthy preceding interval must all be present. The CPU gap must be at least 24 and less than 26 ms. The existing callback age and first opportunity limits still apply. A slow interval itself does not trigger this exception. This trades a small number of submissions for steadier pacing and needs a live check on each display.

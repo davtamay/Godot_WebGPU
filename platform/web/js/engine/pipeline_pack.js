@@ -1763,7 +1763,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 	// A profiling hint can change when we prepare a descriptor, never what we return.
 	// An asynchronous demand starts its exact job synchronously and then joins the normal
 	// prepared map. A synchronous miss stays on the original native path.
-	function orderedDemand(env, device, plan, base, pack, canonical, codeIndex, valid, prepare, stats) {
+	function orderedDemand(env, device, plan, base, pack, canonical, codeIndex, valid, prepare, stats, demandOnly = false) {
 		if (!plan || !Object.isFrozen(plan) || !Object.isFrozen(plan.order) || !Array.isArray(plan.order) ||
 			!plan.order.length || plan.order.length > 128 || plan.base !== base || !/^[a-f0-9]{64}$/.test(base) ||
 			plan.count !== pack.pipelines.length || plan.canvas !== env.navigator.gpu.getPreferredCanvasFormat() ||
@@ -1836,7 +1836,9 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 			started = true;
 			schedule();
 		}
-		env.__godotBeginOrderedDemand = begin;
+		// A profile measured through the next transition can omit
+		// speculation entirely. Exact asynchronous demand remains active.
+		if (!demandOnly) env.__godotBeginOrderedDemand = begin;
 		return {has:i => indices.has(i), revealed:() => started, demand:key => issue(key, true), stop};
 	}
 
@@ -2037,7 +2039,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 	// Optional startup-only descriptors. Use the same shader modules, explicit
 	// layouts and exact demand lookup as the original verified desktop pack.
 	// Never modify the base manifest, ordinary ordinals, XR pack or group pins.
-	async function coveredDemand(env, device, proof, stats, source, pack, valid) {
+	async function coveredDemand(env, device, proof, stats, source, pack, valid, follow) {
 		const plan = env['__godotCoveredDemand'], startup = env['__godotWebGPUStartup'];
 		const current = () => plan && valid() && env['__godotCoveredDemand'] === plan &&
 			env['__godotWebGPUStartup'] === startup && startup?.desktopQueue === true &&
@@ -2069,6 +2071,18 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				const key = JSON.stringify(canonical(d, () => undefined));
 				if (seen.has(key)) return [];
 				seen.add(key);
+			}
+			// Optional later-use ordinals share the verified base digest.
+			// An invalid schedule must not discard valid first-view rows.
+			const after = spec.after;
+			if (startup['launchWorker'] && follow && after && Array.isArray(after.order) &&
+				after.order.length > 0 && after.order.length * 3 <= spec.count &&
+				after.canvas === env.navigator?.gpu?.getPreferredCanvasFormat() &&
+				Number.isInteger(after.workers) && after.workers > 0 && startup.poolSizes?.[0] === after.workers) {
+				follow.order = Object.freeze(after.order);
+				follow.demandOnly = after.demandOnly === true;
+				follow.workers = after.workers;
+				follow.canvas = after.canvas;
 			}
 			return spec.rows;
 		} catch (_) { return []; }
@@ -2837,12 +2851,33 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				!xrDigest && !late && !ordered && !extraEnabled && !schedule && trim && trackDemand && !proof?.watch) {
 				const base = manifest.base;
 				const valid = () => !deviceLost && window.__godotRenderGroups === manifest && manifest.base === base;
-				covered = await coveredDemand(window, device, proof, stats, base, pack, valid);
+				const follow = {};
+				covered = await coveredDemand(window, device, proof, stats, base, pack, valid, follow);
 				if (!valid() || window.__godotWebGPUPackStats !== stats || window.__godotXRSession ||
 					window.document.hidden || window.__godotWebGPUWarmOwners?.get(device) !== proof) covered = [];
 				if (covered.length) {
 					stats['coveredDemand'] = covered.length;
 					covered.forEach((entry, i) => prepare(entry, pack.pipelines.length + i));
+					// The existing ordered loader validates every offscreen
+					// descriptor and handles early demand by its original key.
+					// The host owns the reveal and the idle-frame predicate.
+					const host = window.__godotOrderedDemand;
+					if (follow.order && typeof host?.cool === 'function' &&
+						!options.has('no_screen_follow') && !window.__godotBeginOrderedDemand) {
+						const hint = Object.freeze({ base, count: pack.pipelines.length, ...follow, cool: () => host.cool() });
+						try {
+							ordered = orderedDemand(window, device, hint, base, pack, canonical, codeIndex,
+								() => valid() && window.__godotOrderedDemand === host &&
+									window['__godotWebGPUPackStats'] === stats && window.__godotWebGPUWarmOwners?.get(device) === proof,
+								(row, i) => {
+									const job = prepare(row, i);
+									if (job) proof['expected']++;
+									report();
+									return job;
+								}, stats, follow.demandOnly);
+							if (ordered) stats['screenFollow'] = follow.order.length;
+						} catch (_) { ordered = null; }
+					}
 				}
 			}
 			pack['pipelines'].forEach(function(entry, index) {
@@ -2914,7 +2949,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				});
 			}
 			if (proof && !deviceLost && canvas === header['canvas']) {
-				proof['expected'] = pack['pipelines'].length - reserve.length + covered.length;
+				proof['expected'] = pack['pipelines'].length - reserve.length + covered.length - (stats['screenFollow'] || 0);
 			}
 			if (proof && !deviceLost && groupsVerified && groupReplay && (sameCanvas || offscreenGroups) &&
 					!stats.groups && !window.__godotXRSession && window.__godotRenderGroups === manifest) {
@@ -2926,7 +2961,8 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 			}
 			report();
 		}).catch(function(err) {
-			pending = 0;
+			// A late setup error may leave real promises outstanding.
+			// Let each one retire its own counter exactly once.
 			report();
 			console.warn(`WebGPU: could not use the pipeline pack: ${err}`); // eslint-disable-line no-console
 		});

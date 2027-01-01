@@ -143,3 +143,18 @@ for (const late of [true,false]){
  assert.equal(t.env.window.godotScreenCadence.snapshot().spaced,0);
 }
 console.log('PASS no additional spacing after a late or skipped callback');
+
+// Two long intervals and one healthy dispatch leave the burst score at 5.
+// Its presentation stamp trails the CPU by 10 ms, so 24 ms can look due.
+for (const [n,gap,wait] of [[1,24,false],[2,23.9,false],[2,24,true],[2,25.9,true],[2,26,false]]) {
+ const t=check();
+ t.push();t.step(0);
+ for(let i=1;i<=n;i++){t.push();t.step(i*55)}
+ const base=n*55+35;
+ t.push();t.step(base-10,base);
+ t.push();t.step(base+gap-1,base+gap);
+ assert.equal(t.seen.length,n+3-Number(wait));
+ assert.equal(t.env.window.godotScreenCadence.snapshot().spaced,Number(wait));
+ if(wait){t.step(base+34,base+35);assert.equal(t.seen.length,n+3)}
+}
+console.log('PASS bounded recovery near the 25 ms fallback during a burst');

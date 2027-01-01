@@ -535,6 +535,7 @@ const Engine = (function () {
 					const job = this.compileOnWorker && WebGPUStartup['compileLaunch'](file, size);
 					if (job) {
 						workerLaunch = true;
+						if (startupWorkers) startupWorkers['launchWorker'] = true;
 						loadPath = basePath;
 						loadPromise = job.then(module => module || preloader.loadPromise(file, size, true));
 						requestAnimationFrame(preloader.animateProgress);

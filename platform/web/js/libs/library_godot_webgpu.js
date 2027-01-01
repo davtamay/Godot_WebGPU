@@ -342,7 +342,11 @@ const GodotWebGPU = {
 					// Do not compound a skipped callback or a late browser
 					// delivery. Reserve at least half a 60 Hz slot for rendering.
 					const age = now - ts;
-					const space = busy && missed >= 5 && firstCallback && age >= 0 && age < target / 4 && gap < 26;
+					// In a burst, an otherwise healthy interval can land right
+					// on the 25 ms fallback boundary. Suppress this one early
+					// retry after two misses, never immediately after a stall.
+					const rebound = missed >= 2 && burst >= 4 && smooth > 0 && gap >= 24;
+					const space = busy && (missed >= 5 || rebound) && firstCallback && age >= 0 && age < target / 4 && gap < 26;
 					if (space && !paced && (recover || gap >= 20) && (gap >= 25 || due)) spaced++;
 					if (paced && gap >= 25) held++;
 					if (recover && !space) recovered++;
