@@ -13,7 +13,7 @@ const WebGPUTextureStream = (function () {
 		if (!ok) throw new Error('Invalid or unavailable WebGPU texture stream');
 	}
 
-	function select(manifest, device) {
+	function select(manifest, device, preferSmallest = false) {
 		const w = manifest['width'], h = manifest['height'], variants = manifest['variants'];
 		const limit = Math.min(8192, device['limits']['maxTextureDimension2D']);
 		check(manifest['version'] === 1 && [w, h].every(n => Number.isInteger(n) && n > 0 && n <= limit));
@@ -48,7 +48,7 @@ const WebGPUTextureStream = (function () {
 				bytes >= total + 80 + count * 24 + 44);
 			const disabled = location.search.includes(family === 'bc' ? 'nobc' : 'noetc');
 			if (!family || (!disabled && device['features'].has('texture-compression-' + family))) {
-				if (!selected || !selected.family) {
+				if (!selected || !selected.family || (preferSmallest && family && total < selected.total)) {
 					selected = { format, family, levels, total, tail, groups, full, bytes, w, h };
 				}
 			}
@@ -272,6 +272,9 @@ const WebGPUTextureStream = (function () {
 		// must wait for the host to rebind and release the retired view.
 		const paged = !forMaterial && options['exactResidency'] === true;
 		const slice = options['uploadSliceBytes'] ?? 262144;
+		// Optional refinement only. Initial preview and demand must stay live.
+		const frameBudget = paged && options['frameBudget'];
+		let deferrals = 0;
 		let pages = 0, uploaded = 0, migrated = 0, peak = 0, largest = 0;
 		async function checkedGPU(record) {
 			live();
@@ -356,6 +359,12 @@ const WebGPUTextureStream = (function () {
 							if (slice - used < level.pitch) {
 								await nextSlice();
 								used = 0;
+							}
+							if (!used && texture && frameBudget && typeof frameBudget.admit === 'function') {
+								while (frameBudget.admit('asset', performance.now()) === false) {
+									deferrals++;
+									await nextSlice();
+								}
 							}
 							const rows = Math.min(level.length / level.pitch - row, Math.floor((slice - used) / level.pitch));
 							const n = rows * level.pitch;
@@ -454,7 +463,7 @@ const WebGPUTextureStream = (function () {
 			owner.live.add(destroy);
 			const manifest = await verified(url, pin['bytes'], pin['sha256']);
 			live();
-			info = select(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifest)), device);
+			info = select(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifest)), device, options['preferSmallest'] === true);
 			check(Number.isSafeInteger(memory) && memory > 0);
 			// A compressed preview must itself be a legal, block-aligned base.
 			const aligned = n => Math.max(1, n >> info.tail) % 4 === 0;
@@ -482,7 +491,7 @@ const WebGPUTextureStream = (function () {
 				'evictMaterial': keepTail ? evictMaterial : undefined,
 				'stats': () => ({ 'receivedBytes': transfer, 'textureBytes': allocation,
 					'retainedBytes': retained?.byteLength || 0, 'fullFallback': complete,
-					...(paged ? { 'peakBytes': peak, 'pageWrites': pages, 'uploadedBytes': uploaded, 'copiedBytes': migrated, 'maxSliceBytes': largest } : {}) }),
+					...(paged ? { 'peakBytes': peak, 'pageWrites': pages, 'uploadedBytes': uploaded, 'copiedBytes': migrated, 'maxSliceBytes': largest, ...(frameBudget ? { 'budgetWaits': deferrals } : {}) } : {}) }),
 			};
 		} catch (error) {
 			live();

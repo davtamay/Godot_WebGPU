@@ -1172,7 +1172,7 @@ const WebGPUPipelinePack = (function () {
 	// returns a slot until its submitted work settles. No validation scope crosses
 	// an await, so foreground rendering cannot land in a speculative error scope.
 	function pipelineSlots(device, metrics, cap) {
-		const pending = new Set();
+		const pending = new Set(), depthPending = new Set();
 		return async function submit(rows, issue, current, job) {
 			const own = [];
 			let failed = false;
@@ -1180,14 +1180,18 @@ const WebGPUPipelinePack = (function () {
 				// When the current screen has missed its deadline, drain
 				// speculative work before competing with another visible frame.
 				const limit = () => {
-					if (job.approachOnly) return Math.min(2, cap);
+					// The two-job depth limit is a sublimit, not a limit on
+					// unrelated foreground work. Counting both starves shadow
+					// preparation until the last room pipeline completes.
+					if (job.approachOnly && depthPending.size >= 2) return 0;
 					if (job.hint && typeof window !== 'undefined' &&
 							window['godotScreenCadence']?.['pressured']?.() === true) return Math.min(3, cap);
 					return cap;
 				};
 				while (pending.size >= limit() && current() && !failed) await Promise.race(pending);
 				if (failed || !current()) break;
-				if (job.hint) {
+				const budget = typeof window !== 'undefined' && window['godotFrameBudget'];
+				while (job.hint) {
 					await new Promise(resolve => {
 						let timer, frame;
 						const wake = () => {
@@ -1206,8 +1210,13 @@ const WebGPUPipelinePack = (function () {
 							timer = setTimeout(wake, 1);
 						});
 					});
+					if (failed || !current() || !job.hint || job.abort.signal.aborted ||
+							!budget || budget.admit('render', performance.now(), pending.size)) break;
 				}
-				if (failed || !current()) break;
+				// Other jobs can claim capacity while a hint awaits the frame.
+				while (pending.size >= limit() && current() && !failed) await Promise.race(pending);
+				if (failed || !current() || job.abort.signal.aborted) break;
+				const began = budget && job.hint ? performance.now() : null;
 				device.pushErrorScope('validation');
 				let value, scope;
 				try {
@@ -1218,6 +1227,7 @@ const WebGPUPipelinePack = (function () {
 				} finally {
 					scope = device.popErrorScope()
 				}
+				if (began !== null) budget.charge('render', performance.now() - began);
 				job.issued++;
 				const counts = job.counts || metrics;
 				counts.issued++;
@@ -1225,12 +1235,15 @@ const WebGPUPipelinePack = (function () {
 				counts.peak = Math.max(counts.peak, counts.active);
 				const p = Promise.allSettled([value, scope]).then(([result, error]) => {
 					pending.delete(p);
+					if (job.approachOnly) depthPending.delete(p);
 					counts.active--;
 					const ok = result.status === 'fulfilled' && !!result.value && error.status === 'fulfilled' && !error.value;
 					if (!ok) failed = true;
+					else if (job.progress) job.progress();
 					return ok;
 				});
 				pending.add(p);
+				if (job.approachOnly) depthPending.add(p);
 				own.push(p);
 			}
 			const completed = await Promise.all(own);
@@ -1255,23 +1268,35 @@ const WebGPUPipelinePack = (function () {
 	// A destination may introduce shadow casters before the camera crosses
 	// into it. Its verified sidecar can carry a small, independent set of
 	// depth pipelines for that approach. Never publish an unvalidated job.
-	async function prepareApproach(env, group, owner, metrics, valid, build) {
-		const plan = group.approach;
-		if (!plan || !owner.hint || env.document?.hidden || env.__godotXRSession ||
-				env.__godotWebGPUStartup?.desktopQueue === true || !valid()) return;
+	async function prepareApproach(env, group, owner, metrics, valid, build, arriving = false) {
+		let plan = group.approach;
+		if (!plan || owner.hint === arriving || env.document?.hidden || env.__godotXRSession ||
+				(!arriving && env.__godotWebGPUStartup?.desktopQueue === true) || !valid()) return;
 		try {
 			if (!Array.isArray(plan.rows) || plan.rows.length > 24 || !offscreenGroup(plan.rows) ||
 					!plan.rows.every(row => !row.d.fragment?.targets?.length && !Object.keys(row.stages).length) ||
 					!Array.isArray(plan.layouts) || plan.layouts.length > 16 ||
 					!Array.isArray(plan.modules) || plan.modules.length > 32 ||
 					!Array.isArray(plan.trim) || plan.trim.length) return;
-			const active = () => valid() && owner.hint && !env.document.hidden && !env.__godotXRSession;
-			const job = { hint: true, abort: owner.abort, issued: 0, approachOnly: true };
+			// If the approach was interrupted by a real crossing, the departing
+			// scene can still request depth passes as the door opens. Reuse only
+			// exact recorded rows, with the same shared two-job limit. These
+			// optional jobs cannot hold the destination's readiness promise.
+			if (arriving) {
+				const ids = plan.arrival;
+				if (owner.depth || !Array.isArray(ids) || !ids.length || (ids.length > 8 && ids.length !== plan.rows.length) ||
+						new Set(ids).size !== ids.length ||
+						!ids.every(i => Number.isSafeInteger(i) && i >= 0 && i < plan.rows.length)) return;
+				plan = { ...plan, rows: ids.map(i => plan.rows[i]) };
+			}
+			const active = () => valid() && owner.hint !== arriving && !env.document.hidden && !env.__godotXRSession;
+			const job = { hint: !arriving, abort: owner.abort, issued: 0, approachOnly: true, progress: owner.progress };
 			const counters = { bounded: true, issued: 0, complete: 0, active: 0, peak: 0 };
 			const hit = await build(plan, counters, active, job);
 			if (hit && active()) {
 				owner.depth = hit;
-				metrics.approachPrepared = (metrics.approachPrepared || 0) + counters.complete;
+				if (arriving) metrics.arrivalPrepared = (metrics.arrivalPrepared || 0) + counters.complete;
+				else metrics.approachPrepared = (metrics.approachPrepared || 0) + counters.complete;
 			}
 		} catch (_) {
 			// A regular renderer request remains authoritative.
@@ -1291,7 +1316,7 @@ const WebGPUPipelinePack = (function () {
 			canceled: 0,
 			fail: 0
 		};
-		let batch = null, resident = null;
+		let batch = null, resident = null, parked = null;
 		const base = manifest.base;
 		const previousHint = env.__godotWebGPUApproach;
 		if (bounded) Object.assign(metrics, {
@@ -1307,11 +1332,12 @@ const WebGPUPipelinePack = (function () {
 		});
 		const live = () => alive() && !env.__godotXRSession && env.__godotRenderGroups === manifest &&
 			env.__godotWebGPUPackStats === owner.stats && env.__godotWebGPUPrepareGroup === load && !owner.watch;
-		const valid = b => (b === batch || b === resident) && !b.abort.signal.aborted && live() && (!bounded ||
+		const valid = b => (b === batch || b === resident || b === parked) && !b.abort.signal.aborted && live() && (!bounded ||
 			(base === manifest.base && b.sha === manifest.groups?.[b.name]?.sha && b.bytes === manifest.groups?.[b.name]?.bytes));
 		const retire = b => {
 			if (!bounded || !b.hint || b.retired) return;
 			b.retired = true;
+			metrics.lastRetired = { name: b.name, issued: b.issued, bytes: b.read, ready: b.ready };
 			metrics.wasted += b.issued;
 			metrics.withdrawn += Math.max(0, (b.rows || 0) - b.issued);
 			metrics.unusedBytes += b.read;
@@ -1333,9 +1359,20 @@ const WebGPUPipelinePack = (function () {
 			resident.abort.abort();
 			resident = null;
 		};
+		// One small, explicitly retained return table. It does not grant
+		// lookup rights or compete with an active room until actual demand.
+		const releaseReturn = () => {
+			if (!parked) return;
+			retire(parked);
+			parked.abort.abort();
+			parked.hit = null;
+			parked = null;
+			metrics.retainedBytes = 0;
+		};
 		const shutdown = () => {
 			cancel();
 			dropResident();
+			releaseReturn();
 			env.removeEventListener('pagehide', shutdown);
 			if (bounded && env.__godotWebGPUApproach === observe) {
 				if (previousHint) env.__godotWebGPUApproach = previousHint;
@@ -1414,6 +1451,12 @@ const WebGPUPipelinePack = (function () {
 				if (offscreenOnly && !offscreenGroup(g.rows)) throw Error('canvas-dependent group');
 				metrics.parsed = performance.now();
 				b.rows = g.rows.length;
+				if (bounded && env['godotTracePreparation'] === true) {
+					const traces = metrics.training ??= [];
+					if (traces.length >= 12) traces.shift();
+					b.trace = { sha: b.sha, name: b.name, rows: [], size: b.rows };
+					traces.push(b.trace);
+				}
 				// While the initial scene is covered, leave compiler capacity
 				// to the visible scene. Download and verification still overlap.
 				// The verified offscreen-only path qualifies too. Its validation
@@ -1478,6 +1521,9 @@ const WebGPUPipelinePack = (function () {
 				if (bounded && g.approach) {
 					await prepareApproach(env, g, b, metrics, () => valid(b), build);
 					if (!valid(b)) throw Error('retired');
+					if (!b.hint && !b.depth && metrics.starts === 1 && g.approach.arrival) {
+						void prepareApproach(env, g, b, metrics, () => (batch === b || resident === b) && valid(b), build, true);
+					}
 				}
 				b.hit = await build(g, metrics, () => valid(b), b);
 				if (!valid(b) || !b.hit) throw Error('invalid');
@@ -1506,6 +1552,8 @@ const WebGPUPipelinePack = (function () {
 			if (!live() || typeof name !== 'string' || !name || name.length > 96 || signal?.aborted) return Promise.resolve(false);
 			if (batch && !valid(batch)) cancel();
 			if (resident && !valid(resident)) dropResident();
+			if (parked && (!valid(parked) || env.document?.hidden)) releaseReturn();
+			if (parked?.name === name && hint) return Promise.resolve(false);
 			if (resident?.name === name) {
 				if (!hint) {
 					if (batch?.ready && !batch.hint) {
@@ -1523,7 +1571,10 @@ const WebGPUPipelinePack = (function () {
 			if (batch?.name === name) {
 				if (batch.hint && keep) batch.keep = true;
 				if (!hint) {
-					if (batch.hint) metrics.joins++;
+					if (batch.hint) {
+						metrics.joins++;
+						batch.demanded = performance.now();
+					}
 					batch.hint = false;
 					batch.resume?.();
 					batch.shared = true;
@@ -1543,7 +1594,24 @@ const WebGPUPipelinePack = (function () {
 				resident = batch;
 				batch = null;
 			}
+			if (batch?.keep && batch.hint && batch.ready && batch.rows <= 8 && batch.bytes <= 1536 * 1024 &&
+					!parked && !env.document.hidden && env['godotRetainReturn'] === true && valid(batch)) {
+				parked = batch;
+				batch = null;
+				metrics.retainedBytes = parked.bytes;
+				metrics.peakReturnBytes = Math.max(metrics.peakReturnBytes || 0, parked.bytes);
+			}
 			cancel();
+			if (!hint && parked?.name === name && valid(parked)) {
+				batch = parked;
+				parked = null;
+				batch.shared = true;
+				batch.hint = false;
+				batch.demanded = performance.now();
+				metrics.retainedBytes = 0;
+				metrics.returnReuses = (metrics.returnReuses || 0) + 1;
+				return batch.promise;
+			}
 			const b = batch = {
 				name,
 				abort: new AbortController(),
@@ -1551,6 +1619,7 @@ const WebGPUPipelinePack = (function () {
 				hit: null,
 				hint,
 				sha: item.sha,
+				demanded: hint ? null : performance.now(),
 				keep,
 				bytes: item.bytes,
 				issued: 0,
@@ -1565,9 +1634,23 @@ const WebGPUPipelinePack = (function () {
 			signal?.addEventListener('abort', stop, {
 				once: true
 			});
-			const timer = env.setTimeout(() => {
-				if (batch === b) cancel()
-			}, 15000);
+			// A slow, progressing hint must not lose a partially compiled group
+			// merely because a busy view could spare only a few jobs per frame.
+			// Retain the network and demand watchdogs, and a hard age limit.
+			let timer, settled = 0, lastSettled = 0, renewals = 0;
+			if (bounded && hint) b.progress = () => { settled++; };
+			const expire = () => {
+				if (batch !== b || b.ready || b.abort.signal.aborted) return;
+				if (!b.hint || settled <= lastSettled || renewals >= 2 || !valid(b) || env.document.hidden) {
+					cancel();
+					return;
+				}
+				lastSettled = settled;
+				renewals++;
+				metrics.progressRenewals = (metrics.progressRenewals || 0) + 1;
+				timer = env.setTimeout(expire, 15000);
+			};
+			timer = env.setTimeout(expire, 15000);
 			b.promise = Promise.race([fetchGroup(b, item), new Promise(resolve => b.abort.signal.addEventListener('abort', () => resolve(false), {
 				once: true
 			}))]).finally(() => {
@@ -1588,7 +1671,10 @@ const WebGPUPipelinePack = (function () {
 			return true;
 		}, revoke, () => performance.now());
 		const hide = () => {
-			if (env.document?.hidden) observe('', 0, false, 0)
+			if (env.document?.hidden) {
+				releaseReturn();
+				observe('', 0, false, 0);
+			}
 		};
 		if (bounded) {
 			env.__godotWebGPUApproach = observe;
@@ -1633,9 +1719,12 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				if (resident && !valid(resident)) dropResident();
 				// Only an exact completed depth descriptor is shareable before
 				// demand. The speculative destination table stays inaccessible.
-				if (batch?.depth && valid(batch) && !env.document.hidden && !d.fragment?.targets?.length) {
+				if ((batch?.depth || resident?.depth) && !env.document.hidden && !d.fragment?.targets?.length) {
 					try {
-						const shadow = batch.depth(d);
+						// A new prediction must not hide the demanded room's exact
+						// depth table while its last shadow requests are landing.
+						const shadow = (batch?.depth && valid(batch) && batch.depth(d)) ||
+							(resident?.depth && valid(resident) && resident.depth(d));
 						if (shadow?.pipeline) {
 							metrics.approachHits = (metrics.approachHits || 0) + 1;
 							return shadow;
@@ -1654,16 +1743,21 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 						if (entry) metrics.returnHits = (metrics.returnHits || 0) + 1;
 					}
 				} catch {}
-				if (entry) metrics.hits++;
-				else metrics.miss++;
+				if (entry) {
+					metrics.hits++;
+					entry.noteFirst?.();
+				} else metrics.miss++;
 				return entry;
 			}
 		};
 	}
 	// Match by the original stage source and complete explicit descriptor, even
 	// when the exporter has already removed dead branches from this variant.
-	function buildRenderGroup(device, createModule, make, codes, layouts, allowedLayouts, allowedShaders) {
-		let slots;
+	function buildRenderGroup(device, createModule, make, codes, layouts, allowedLayouts, allowedShaders, share = false) {
+		// A bounded recency cache per loader, device and base. Publish entries
+		// only after validation. Approach/depth jobs must not evict them.
+		let slots, prior;
+
 		return async function(g, m, current, b) {
 			const ids = new Map(g.modules.map((c, i) => [c, i]));
 			if (ids.size !== g.modules.length || !g.modules.every(x => typeof x === 'string' && x)) return;
@@ -1671,6 +1765,10 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				modules = new Map(),
 				groups = new Map(),
 				pls = new Map();
+			const reuse = share && m.bounded && !b.approachOnly && typeof g.base === 'string';
+			if (reuse && prior?.base !== g.base) prior = null;
+			const bank = reuse ? prior : null;
+			const counts = { modules: 0, layouts: 0, groups: 0, created: 0, jsMs: 0 };
 			const used = new Set();
 			const original = code => ids.has(code) ? 'm' + ids.get(code) : null;
 			const key = d => JSON.stringify(canonical(d, () => undefined));
@@ -1713,11 +1811,19 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				if (!map.has(k)) map.set(k, f());
 				return map.get(k)
 			};
-			const layout = i => unique(pls, i, () => device.createPipelineLayout({
+			const shared = (map, field, id, makeObject) => unique(map, id, () => {
+				const hit = bank?.[field]?.get(id);
+				if (hit) {
+					counts[field]++;
+					return hit;
+				}
+				if (field === 'modules') counts.created++;
+				return makeObject();
+			});
+			// Keep the complete ordered list, including empty group positions.
+			const layout = i => shared(pls, 'layouts', list[i], () => device.createPipelineLayout({
 				bindGroupLayouts: g.layouts[i].map(entries =>
-					unique(groups, key(entries), () => device.createBindGroupLayout({
-						entries
-					})))
+					shared(groups, 'groups', key(entries), () => device.createBindGroupLayout({ entries })))
 			}));
 			const issue = ({
 				d,
@@ -1725,6 +1831,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				text,
 				i
 			}) => {
+				const began = reuse && performance.now();
 				const desc = {
 					...d,
 					layout: layout(d.layout)
@@ -1733,7 +1840,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 					if (d[k]) {
 						const cut = stages[k],
 							code = cut ? g.trim[cut.m] : g.modules[d[k].module];
-						const module = unique(modules, code, () => createModule({
+						const module = shared(modules, 'modules', code, () => createModule({
 							code
 						}));
 						desc[k] = {
@@ -1752,11 +1859,21 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 						requests: 0
 					}
 				};
+				const sample = b.trace ? { index: i, compile: null, first: null } : null;
+				const issuedAt = sample && performance.now();
+				if (sample) {
+					b.trace.rows.push(sample);
+					entry.noteFirst = () => {
+						if (sample.first === null && b.demanded !== null) sample.first = performance.now() - b.demanded;
+					};
+				}
 				entry.promise = make(desc).then(p => {
+					if (sample) sample.compile = performance.now() - issuedAt;
 					entry.pipeline = p;
 					index.set(text, entry);
 					return p
 				}, () => null);
+				if (reuse) counts.jsMs += performance.now() - began;
 				return entry.promise;
 			};
 			if (m.bounded) {
@@ -1765,7 +1882,15 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				slots ??= pipelineSlots(device, m, 6);
 				// Keep exact descriptors and identities. Spread unusually large stages
 				// across compilation opportunities instead of submitting them together.
-				if (b.hint) {
+				// Read only a complete exporter-generated permutation from this
+				// digest-verified table. No row may be dropped or duplicated.
+				const rank = g.preparationOrder;
+				if (Array.isArray(rank) && rank.length === prepared.length &&
+						rank.every(i => Number.isSafeInteger(i) && i >= 0 && i < rank.length) &&
+						new Set(rank).size === prepared.length) {
+					prepared.splice(0, prepared.length, ...rank.map(i => prepared[i]));
+					m.ranked = (m.ranked || 0) + rank.length;
+				} else if (b.hint) {
 					const heavy = [],
 						light = [];
 					for (const row of prepared) {
@@ -1799,6 +1924,28 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				}
 				const result = await Promise.all(jobs);
 				if (!current() || !result.every(Boolean)) return;
+			}
+			if (reuse && current()) {
+				// Touch on successful group completion only. Keep shared inputs
+				// through a detour (such as a speculative return to the forest).
+				prior ??= { base: g.base, modules: new Map(), groups: new Map(), layouts: new Map(), units: 0 };
+				const remember = (dst, src, limit) => {
+					for (const [id, value] of src) {
+						if (!dst.delete(id)) prior.units += id.length;
+						dst.set(id, value);
+					}
+					while (dst.size > limit || (dst.size && prior.units > 4 * 1024 * 1024)) {
+						const oldest = dst.keys().next().value;
+						dst.delete(oldest);
+						prior.units -= oldest.length;
+					}
+				};
+				remember(prior.groups, groups, 96);
+				remember(prior.layouts, pls, 48);
+				remember(prior.modules, modules, 96);
+				const history = m.sharedInputs ??= [];
+				if (history.length >= 16) history.shift();
+				history.push({ name: g.group, ...counts, retainedUnits: prior.units });
 			}
 			m.complete += index.size;
 			const hit = d => {
@@ -3117,7 +3264,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				companion = installRenderGroups(window, proof, manifest, header, url,
 					() => !deviceLost && window.__godotWebGPUWarmOwners?.get(device) === proof,
 					buildRenderGroup(device, createModule, create.createRenderPipelineAsync, codes, layouts, allowedLayouts,
-						allowedShaders),
+						allowedShaders, window['godotShareGroupInputs'] === true),
 					lateQuery.get('gate_prepare') === '1', !sameCanvas);
 			}
 			// Optional movement recordings can introduce new light counts for
@@ -3143,7 +3290,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 							do {
 								await new Promise(resolve => window.requestAnimationFrame(() => window.setTimeout(resolve, 0)));
 								if (!valid()) return;
-							} while (busy());
+							} while (busy() || window['godotFrameBudget']?.admit('motion', performance.now()) === false);
 							const row = pack.pipelines[index];
 							if (!Number.isSafeInteger(index) || row?.kind !== 'render' || !constants ||
 									!row.desc.fragment?.targets?.length ||

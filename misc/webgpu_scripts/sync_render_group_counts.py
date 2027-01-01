@@ -32,6 +32,27 @@ def verified_rows(group_id,meta,base,header,data):
             if k not in ('vertex','fragment') or k not in d:raise ValueError('Invalid trim reference')
             ref(group['trim'],stage['m'])
     return len(rows)
+
+
+def verified_counts(manifest, read, pack):
+    """Validate every destination before emitting a host's transition counts."""
+    base = sha(pack)
+    groups = manifest['groups']
+    if manifest['v'] != 1 or manifest['base'] != base or not isinstance(groups, dict) or not groups:
+        raise ValueError('Wrong base or empty manifest')
+    header = parsed_json(pack.splitlines()[0])
+    counts = {}
+    for name, item in groups.items():
+        pin = item['sha']
+        if not isinstance(name, str) or not name or not isinstance(pin, str) or not re.fullmatch('[a-f0-9]{64}', pin):
+            raise ValueError('Invalid destination or digest')
+        n = verified_rows(name, item, base, header, read('group-' + pin + '.json'))
+        if n > 128:
+            raise ValueError('Oversized render group')
+        counts[name] = n
+    return counts
+
+
 def bind(cfg,root,bindings):
     """Return corrected config and counts. Supply {group_id: window_property}."""
     root=Path(root)

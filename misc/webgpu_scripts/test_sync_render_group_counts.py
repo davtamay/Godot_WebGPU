@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from sync_render_group_counts import bind,sha,setting
+from sync_render_group_counts import bind,sha,setting,verified_counts
 
 class CountBindingTests(unittest.TestCase):
     def setUp(self):
@@ -35,6 +35,16 @@ class CountBindingTests(unittest.TestCase):
         self.assertEqual(setting(fixed,'lobbyRows')[1],2)
         self.assertEqual(fixed.count('\r\n'),3)
         self.assertEqual(bind(fixed,self.folder,self.keys)[0],fixed)
+    def test_all_groups(self):
+        read=lambda k:(self.folder/k).read_bytes()
+        self.assertEqual(verified_counts(self.plan,read,self.pack),{'lobby':2,'5':1})
+        with self.assertRaises(ValueError):verified_counts(self.plan,read,self.pack+b' ')
+        self.group['rows']*=129
+        self.publish()
+        with self.assertRaises(ValueError):verified_counts(self.plan,read,self.pack)
+        self.plan['groups']['5']['sha']='../not-a-group'
+        with self.assertRaises(ValueError):verified_counts(self.plan,read,self.pack)
+
     def test_changed_content(self):
         self.path.write_bytes(b'corrupted')
         with self.assertRaises(ValueError):self.apply()

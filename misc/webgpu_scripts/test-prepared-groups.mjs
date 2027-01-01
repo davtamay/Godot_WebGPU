@@ -1006,3 +1006,239 @@ test('an active frame deadline reduces speculative submissions to three', async 
 		t.shutdown();
 	}
 });
+
+test('a small verified return hint survives a detour without granting lookup rights', async () => {
+	const t = setup();
+	t.env.godotRetainReturn = true;
+	t.env.godotTracePreparation = true;
+	assert(await t.run('later'));
+	destination(t, 'garden');
+	assert(await t.run('garden', undefined, true, true));
+	destination(t, 'cellar');
+	assert(await t.run('cellar', undefined, true));
+	assert(t.stats.retainedBytes > 0);
+	assert.equal(t.lookup(t.desc).pipeline.d.vertex.module.code, 'B');
+	assert(await t.run('cellar'));
+	assert.equal(t.lookup(t.desc).pipeline.d.vertex.module.code, 'cellar');
+	assert(await t.run('later'));
+	assert(await t.run('garden'));
+	assert.equal(t.lookup(t.desc).pipeline.d.vertex.module.code, 'garden');
+	assert.equal(t.reads, 3);
+	assert.equal(t.stats.returnReuses, 1);
+	assert.equal(t.stats.retainedBytes, 0);
+	assert.equal(t.stats.wasted, 0);
+	assert(t.stats.training.every(s => s.rows.every(x => x.compile >= 0 && Number.isFinite(x.first))));
+	t.shutdown();
+});
+
+for (const mode of ['digest', 'visibility', 'shutdown']) {
+	test('retained return table is retired on ' + mode, async () => {
+		const t = setup();
+		t.env.godotRetainReturn = true;
+		assert(await t.run('later'));
+		destination(t, 'garden');
+		assert(await t.run('garden', undefined, true, true));
+		destination(t, 'cellar');
+		assert(await t.run('cellar'));
+		assert(t.stats.retainedBytes > 0);
+		if (mode === 'digest') {
+			t.manifest.groups.garden.sha = '0'.repeat(64);
+			assert(await t.run('cellar'));
+		} else if (mode === 'visibility') {
+			t.env.document.hidden = true;
+			assert(await t.run('cellar'));
+		} else t.shutdown();
+		assert.equal(t.stats.retainedBytes, 0);
+		assert.equal(t.stats.wasted, 1);
+		if (mode !== 'shutdown') t.shutdown();
+	});
+}
+
+test('strict exporter ranking preserves every row and ignores malformed plans', async () => {
+	for (const hint of [false, true]) for (const [rank, expected] of [[[2, 0, 1], [2, 0, 1]], [[2, 2, 1], [0, 1, 2]], [[1], [0, 1, 2]]]) {
+		const t = setup(true, 3);
+		t.body.preparationOrder = rank;
+		t.sign();
+		assert(await t.run('later', undefined, hint));
+		assert.deepEqual(t.issued.map(d => d.multisample?.mask ?? 0), expected);
+		assert.equal(t.stats.complete, 3);
+		t.shutdown();
+	}
+});
+
+test('immediate arrival uses only verified depth rows and never grants extra readiness', async () => {
+	for (const ids of [[0], [], [-1], [1], [0, 0], ['0']]) {
+		const t = withApproach();
+		t.body.approach.arrival = ids;
+		t.sign();
+		assert(await t.run('later'));
+		await tick();
+		assert.equal(t.stats.complete, 1);
+		assert.equal(t.env.__godotWebGPUPrepareGroup.isPrepared('later', 2), false);
+		const expected = ids.length === 1 && ids[0] === 0;
+		assert.equal(!!t.lookup(t.depth)?.pipeline, expected);
+		assert.equal(t.stats.arrivalPrepared || 0, Number(expected));
+		t.shutdown();
+	}
+});
+
+test('a return prediction keeps the demanded depth table available only on an exact match', async () => {
+	const t = withApproach();
+	t.env.__godotWebGPUStartup = { desktopQueue: true };
+	t.body.approach.arrival = [0];
+	t.sign();
+	assert(await t.run('later'));
+	await tick();
+	assert.equal(t.stats.arrivalPrepared, 1);
+	destination(t, 'garden');
+	assert(await t.run('garden', undefined, true));
+	assert(t.lookup(t.depth)?.pipeline);
+	assert(!t.lookup({ ...t.depth, depthStencil: { format: 'depth32float' } }));
+	t.env.document.hidden = true;
+	assert(!t.lookup(t.depth));
+	t.shutdown();
+});
+
+test('a progressing hint survives its first timeout without losing its verified jobs', async () => {
+	const t = setup(true, 3);
+	const timers = new Set(), block = Promise.withResolvers();
+	t.env.setTimeout = (fn, ms) => {
+		if (ms !== 15000) return setTimeout(fn, ms);
+		timers.add(fn);
+		return fn;
+	};
+	t.env.clearTimeout = fn => { if (!timers.delete(fn)) clearTimeout(fn); };
+	function expire() {
+		assert.equal(timers.size, 1);
+		const [fn] = timers;
+		timers.delete(fn);
+		fn();
+	}
+	let count = 0;
+	Object.defineProperty(t, 'compiling', { get: () => ++count === 1 ? null : block.promise });
+	try {
+		const p = t.run('later', undefined, true);
+		await until(() => t.issued.length === 3 && t.stats.active === 2);
+		expire();
+		assert.equal(t.stats.progressRenewals, 1);
+		const demand = t.run('later');
+		block.resolve();
+		assert(await demand);
+		assert(await p);
+		assert.equal(t.reads, 1);
+		assert.equal(t.stats.wasted, 0);
+		assert.equal(timers.size, 0);
+	} finally {
+		block.resolve();
+		t.shutdown();
+	}
+});
+
+for (const state of ['stall', 'no-progress', 'hidden', 'demand', 'hard-limit']) {
+	test('bounded idle timeout for ' + state, async () => {
+		const t = setup(true, 6);
+		const blocks = Array.from({ length: 6 }, () => Promise.withResolvers());
+		let n = 0, timer;
+		Object.defineProperty(t, 'compiling', { get: () => blocks[n++].promise });
+		t.env.setTimeout = (fn, ms) => ms === 15000 ? (timer = fn) : setTimeout(fn, ms);
+		t.env.clearTimeout = h => { if (h !== timer) clearTimeout(h); };
+		try {
+			const p = t.run('later', undefined, state !== 'demand');
+			await until(() => t.issued.length === 6);
+			for (let i = 0; i < (state === 'hard-limit' ? 3 : 1); i++) {
+				if (state !== 'stall') {
+					blocks[i].resolve();
+					await until(() => t.stats.active === 5 - i);
+				}
+				if (state === 'hidden') t.env.document.hidden = true;
+				timer();
+			}
+			if (state === 'no-progress') timer();
+			assert.equal(await p, false);
+			assert.equal(t.stats.progressRenewals || 0, state === 'hard-limit' ? 2 : state === 'no-progress' ? 1 : 0);
+			assert(!t.lookup(t.desc));
+		} finally {
+			blocks.forEach(b => b.resolve());
+			t.shutdown();
+		}
+	});
+}
+
+function depthTable(size, rows = 1) {
+	const t = setup(true, rows);
+	const depthStencil = { format: 'depth16unorm' };
+	t.body.approach = {
+		layouts: t.body.layouts, modules: ['A'], trim: [],
+		rows: Array.from({length: size}, (_, mask) => ({
+			d: { ...t.body.rows[0].d, depthStencil, multisample: { mask } }, stages: {}
+		})),
+		arrival: Array.from({length: size}, (_, i) => i)
+	};
+	return t;
+}
+
+test('arrival allows a complete bounded depth table, never a large partial or duplicate plan', async () => {
+	for (const mode of ['all', 'partial', 'duplicate', 'large']) {
+		const t = depthTable(mode === 'large' ? 25 : 23);
+		if (mode === 'partial') t.body.approach.arrival.pop();
+		if (mode === 'duplicate') t.body.approach.arrival[1] = 0;
+		t.sign();
+		assert(await t.run('later'));
+		await tick();
+		assert.equal(t.stats.complete, 1);
+		assert.equal(t.stats.arrivalPrepared || 0, mode === 'all' ? 23 : 0);
+		t.shutdown();
+	}
+});
+
+test('a completed approach job renews a progressing hint before room submission', async () => {
+	const t = depthTable(2);
+	t.sign();
+	const block = Promise.withResolvers();
+	let timer, n = 0;
+	t.env.setTimeout = (fn, ms) => ms === 15000 ? (timer = fn) : setTimeout(fn, ms);
+	t.env.clearTimeout = token => { if (token !== timer) clearTimeout(token); };
+	Object.defineProperty(t, 'compiling', { get: () => n++ ? block.promise : null });
+	try {
+		const work = t.run('later', undefined, true);
+		await until(() => t.issued.length === 2);
+		assert.equal(t.stats.issued, 0);
+		timer();
+		assert.equal(t.stats.progressRenewals, 1);
+		block.resolve();
+		assert(await work);
+		assert.equal(t.stats.approachPrepared, 2);
+		assert.equal(t.stats.complete, 1);
+	} finally {
+		block.resolve();
+		t.shutdown();
+	}
+});
+
+test('depth jobs can advance alongside room work within two of six total slots', async () => {
+	const t = depthTable(3, 6);
+	t.sign();
+	const gates = Array.from({length: 9}, () => Promise.withResolvers());
+	let n = 0;
+	Object.defineProperty(t, 'compiling', { get: () => gates[n++].promise });
+	try {
+		const work = t.run('later');
+		await until(() => t.issued.length === 6);
+		const depthCount = () => t.issued.filter(d => d.depthStencil).length;
+		assert.equal(depthCount(), 2);
+		assert.equal(t.stats.active, 4);
+		gates[0].resolve();
+		await until(() => t.issued.length === 7);
+		assert.equal(depthCount(), 3);
+		assert.equal(t.stats.active, 4);
+		assert(!t.stats.arrivalPrepared);
+		gates.forEach(g => g.resolve());
+		assert(await work);
+		await tick();
+		assert.equal(t.stats.complete, 6);
+		assert.equal(t.stats.arrivalPrepared, 3);
+	} finally {
+		gates.forEach(g => g.resolve());
+		t.shutdown();
+	}
+});
