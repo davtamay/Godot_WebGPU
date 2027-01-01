@@ -277,11 +277,18 @@ const GodotWebGPU = {
 			let late = 0;
 			let deferred = 0;
 			let pressureFrames = 0;
+			// Keep a rolling second of missed slots on the optional 30 Hz path.
+			const misses = new Uint8Array(30);
+			let head = 0;
+			let missed = 0;
+			let spaced = 0;
 			let highest = 0;
 			let smooth = 0;
 			const reset = () => {
 				last = lastStamp = sampleStamp = -Infinity;
-			rapid = 0;
+				rapid = 0;
+				head = missed = 0;
+				misses.fill(0);
 				burst = cooldown = smooth = 0;
 				busy = false;
 			};
@@ -298,7 +305,7 @@ const GodotWebGPU = {
 					deferred++;
 					return false;
 				},
-				'snapshot': () => ({ ticks, follows, late, deferred, pressureFrames, highest, hot, busy, lastRender, recovered, held }),
+				'snapshot': () => ({ ticks, follows, late, deferred, pressureFrames, highest, hot, busy, lastRender, recovered, held, spaced }),
 			});
 			window['godotScreenCadence'] = controller;
 			const schedule = function (callback) {
@@ -327,14 +334,24 @@ const GodotWebGPU = {
 					// even when a new visual slot is due. Never run twice inside
 					// one 60 Hz period and never dispatch without a real callback.
 					const recover = busy && due && gap >= 1000 / 60 && gap < 20;
+					// A late frame can be followed by an immediate catch-up and
+					// another missed slot. Once five of the last thirty intervals
+					// missed 1.5 periods, allow a little more recovery time. Keep
+					// the browser clock, never wait on the GPU or change quality.
+					const space = busy && missed >= 5 && gap < 26;
+					if (space && !paced && (recover || gap >= 20) && (gap >= 25 || due)) spaced++;
 					if (paced && gap >= 25) held++;
-					if (recover) recovered++;
-					if (paced || (!recover && gap < 20) || (gap < 25 && !due)) {
+					if (recover && !space) recovered++;
+					if (space || paced || (!recover && gap < 20) || (gap < 25 && !due)) {
 						follows++;
 						return raf.call(MainLoop, run);
 					}
 					if (gap > 250) { reset(); sampleStamp = ts; }
 					if (last !== -Infinity) {
+						missed -= misses[head];
+						misses[head] = gap > 49 ? 1 : 0;
+						missed += misses[head];
+						head = (head + 1) % misses.length;
 						highest = Math.max(highest, gap);
 						const bad = gap > 41 || lastRender > 18;
 						if (bad) late++;

@@ -14,6 +14,12 @@ The export does not replace the global requestAnimationFrame function. With the 
 
 Run `node misc/webgpu_scripts/content_runtime/test_screen_cadence.cjs` from the engine root. Check movement and browser callback intervals independently on device. Capture foreground visibility, actual viewport size, temperature, and transition times. Preserve the same content for both tests.
 
+## Repeated missed frames
+
+Within the existing screen budget, a rolling 30-interval history records gaps above 49 ms. After at least five such misses, an already pressured screen waits for the next real browser callback if the CPU interval would be shorter than 26 ms. The aim is to reduce alternating short and long intervals. It can also reduce the number of frames submitted. An isolated hitch retains normal recovery. Ordinary cadence resumes as pressure subsides, and bypass or suspension clears the history.
+
+The snapshot field `spaced` counts callbacks deferred by this rule alone. No timer generates frames or changes the quality, visible resources or render resolution. Test actual display presentation on the device. A replay of browser timestamps cannot reproduce GPU feedback as submission times change.
+
 ## Finishing startup beneath a host cover
 
 When a host owns an additional opaque startup cover it can report that state to the driver. Keep the function synchronous and inexpensive. Use only the first fully covered screen and release immediately when it is shown or abandoned.

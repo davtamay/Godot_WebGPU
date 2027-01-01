@@ -111,3 +111,24 @@ for (const hz of [60, 90, 120]) {
  assert.equal(x.env.window.godotScreenCadence.snapshot().recovered,1);
 }
 console.log('PASS high refresh pacing and delayed callback recovery');
+
+// A single hitch must retain the normal recovery path. A cluster of
+// deadline misses suppresses one early catch-up, never an on-time frame.
+for (const [n,expected] of [[1,false],[4,false],[5,true]]) {
+ const t=check();
+ t.push();t.step(0);
+ for(let i=1;i<=n;i++){t.push();t.step(55*i)}
+ t.push();t.step(55*n+33,55*n+24);
+ assert.equal(t.seen.length,n+(expected?1:2));
+ assert.equal(t.env.window.godotScreenCadence.snapshot().spaced,expected?1:0);
+ if(expected){
+  t.step(55*n+50,55*n+41);
+  assert.equal(t.seen.length,n+2);
+  t.env.window.__godotXRSession={};t.push();t.step(55*n+55,55*n+49);
+  assert.equal(t.seen.length,n+3);
+  t.env.window.__godotXRSession=null;t.push();t.step(55*n+72);
+  t.push();t.step(55*n+105,55*n+96);
+  assert.equal(t.seen.length,n+5);
+ }
+}
+console.log('PASS repeated deadline misses, recovery, XR and clock reset');
