@@ -29,3 +29,26 @@ Place the returned JSON object literal in the existing startup script. Rebuild t
 Use this only for optional visual anticipation. Respect mandatory interactions and keep the normal deadline, original readiness checks, final scene validation, cover and cancellation. A missing signal, failed readiness check, stale epoch, negative target or elapsed window cannot authorize early release. The owner must discard the ticket on cancellation and pause checks when the scene is inactive.
 
 Run `node --test ../test-adaptive-startup.mjs test_intent_gate.mjs` and `python -B test_zone_manifest.py` in this directory.
+
+## Prioritize a prepared scene during a covered transition
+
+A prepared shader group can be ready while the driver is still compiling optional fallbacks one at a time. Each new compile can restart a host's quiet-frame count. Keep the existing completion checks and use `Engine.createWebGPUTransitionGuard(name, count, covered, budgetMs)` to defer the next speculative fallback only while the host is covering a transition. The guard returns a synchronous predicate or `null` when the group or cover cannot be confirmed.
+
+```js
+let transitionGuard = null;
+const bootCovered = window.godotCoveredScreen;
+window.godotCoveredScreen = () => transitionGuard?.() === true || bootCovered?.() === true;
+
+// After validating the data and joining the exact destination group
+function beginCoveredEntry(transition, gpu) {
+    transitionGuard = Engine.createWebGPUTransitionGuard(
+        transition.name, transition.pipelineCount,
+        () => activeTransition === transition && device === gpu &&
+              transition.covered && !visible && !paused && !failed,
+        500);
+}
+```
+
+Use a stable, positive ownership check. Clear the predicate on reveal, cancellation, replacement, failure and device loss. Do not renew it each frame. Use the correct expected row count for the pinned group. The upper bound is 500 ms. A failed check permanently releases the guard. Hidden documents and immersive sessions cannot opt in. The engine keeps required binds, verified downloads, actual pending counts, submission fences and final presentation checks. After reveal the ordinary fallback scheduler resumes. Measure both the entry time and the next few seconds of interaction.
+
+For a separately interruptible input, `Engine.canRetryWebGPUTransition(name, count)` checks for a prepared group and a single outstanding compile with no pack or frame hold. A host can then choose a slightly longer optional recheck window in `preparedDuringWindup`. For example, a 30 Hz game can check up to 200 ms instead of 80 ms when this predicate is true. This never grants access to a scene. Continue to require the original readiness test, honor the current generation and preserve the normal interaction deadline. Leave mandatory animations and unconfirmed predictions alone.

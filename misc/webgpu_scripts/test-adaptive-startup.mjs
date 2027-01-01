@@ -150,3 +150,102 @@ test('host readiness cannot mask a rejected engine preparation or start early',a
  await assert.rejects(x.engine.startGame({},new Promise(()=>{})),/module failed/);
  assert.equal(starts,0);
 });
+
+function transition() {
+ const {host,scope}=setup();
+ let time=840;
+ scope.performance.now=()=>time;
+ const group=host.__godotWebGPUPrepareGroup=()=>{throw Error('must not schedule work')};
+ group.isPrepared=(name,count)=>name==='next'&&count===7;
+ return {host,scope,group,create:scope.make.createWebGPUTransitionGuard,advance:ms=>{time+=ms}};
+}
+test('a joined transition pauses speculation for a bounded interval without changing pending work',()=>{
+ const x=transition();
+ x.host.__godotWebGPUCompilesPending=3;
+ const guard=x.create('next',7,()=>true);
+ assert.equal(guard(),true);
+ x.advance(499);
+ assert.equal(guard(),true);
+ x.advance(1);
+ assert.equal(guard(),false);
+ assert.equal(x.host.__godotWebGPUCompilesPending,3);
+ const short=x.create('next',7,()=>true,70);
+ x.advance(70);
+ assert.equal(short(),false);
+});
+test('guard admission requires positive coverage, matching preparation and a valid budget',()=>{
+ const x=transition();
+ for(const args of [['next',7,null],['next',7,()=>1],['next',7,()=>{throw Error()}],
+     ['other',7,()=>true],['next',6,()=>true],['',7,()=>true],
+     ...[0,-1,NaN,Infinity,501,'500'].map(ms=>['next',7,()=>true,ms])]){
+  assert.equal(x.create(...args),null);
+ }
+ delete x.host.__godotWebGPUPrepareGroup;
+ assert.equal(x.create('next',7,()=>true),null);
+});
+test('a guard cannot resume after observing cancellation, XR, hiding, lost ownership or invalid time',()=>{
+ for(const why of ['cancel','xr','hidden','group','check','clock','not ready','throw']){
+  const x=transition();
+  let cover=true,ready=true;
+  const check=x.group.isPrepared=()=>{if(ready===null)throw Error();return ready};
+  const guard=x.create('next',7,()=>cover);
+  if(why==='cancel')cover=false;
+  if(why==='xr')x.host.__godotXRSession={};
+  if(why==='hidden')x.host.document.hidden=true;
+  if(why==='group')x.host.__godotWebGPUPrepareGroup=Object.assign(()=>true,{isPrepared:check});
+  if(why==='check')x.group.isPrepared=()=>true;
+  if(why==='clock')x.advance(-1);
+  if(why==='not ready')ready=false;
+  if(why==='throw')ready=null;
+  assert.equal(guard(),false,why);
+  cover=ready=true;
+  x.host.document.hidden=false;
+  delete x.host.__godotXRSession;
+  x.host.__godotWebGPUPrepareGroup=x.group;
+  x.group.isPrepared=check;
+  x.advance(2);
+  assert.equal(guard(),false,why);
+ }
+});
+
+test('a longer recheck needs a prepared group and one outstanding compile on a visible flat screen',()=>{
+ const {host,scope}=transition();
+ const retry=scope.make.canRetryWebGPUTransition;
+ host.__godotWebGPUCompilesPending=1;
+ host.__godotWebGPUPackPending=0;
+ assert.equal(retry('next',7),true);
+ assert.equal(retry('other',7),false);
+ assert.equal(retry('next',5),false);
+ for(const [key,value] of [['__godotWebGPUCompilesPending',0],['__godotWebGPUCompilesPending',2],
+   ['__godotWebGPUHoldPending',1],['__godotWebGPUPackPending',1],['__godotXRSession',{}],
+   ['__godotWebGPUPrepareGroup',undefined],['__godotWebGPUPrepareGroup',{isPrepared:()=>1}],
+   ['__godotWebGPUPrepareGroup',{isPrepared:()=>{throw Error()}}]]){
+  const old=host[key];host[key]=value;
+  assert.equal(retry('next',7),false);
+  host[key]=old;
+ }
+ host.document.hidden=true;
+ assert.equal(retry('next',7),false);
+});
+
+test('the optional retry window can catch a later frame without overriding readiness or the deadline',async()=>{
+ const {preparedDuringWindup}=await import('./content_runtime/intent_gate.mjs');
+ const {scope,host}=transition();
+ host.__godotWebGPUPackPending=0;
+ function replay(pending,readyAt) {
+  host.__godotWebGPUCompilesPending=pending;
+  const action={epoch:1,target:7,started:0,
+   interruptible:scope.make.canRetryWebGPUTransition('next',7) ? .20 : .08};
+  for(const time of [.036,.073,.110,.146,.183,.220,.256]){
+   if(time>=readyAt)host.__godotWebGPUCompilesPending=0;
+   const released=preparedDuringWindup(action,1,time,target=>target===7&&
+    host.__godotWebGPUCompilesPending===0);
+   if(released)return time;
+  }
+  return null;
+ }
+ assert.equal(replay(1,.074),.110);
+ assert.equal(replay(1,.184),null);
+ assert.equal(replay(2,.074),null);
+ assert.equal(replay(1,Infinity),null);
+});

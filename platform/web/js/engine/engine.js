@@ -1131,6 +1131,45 @@ const Engine = (function () {
 	SafeEngine['prepareWebGPUGroup'] = function (name, signal, speculative = false) {
 		return window['__godotWebGPUPrepareGroup']?.(name, signal, speculative) || Promise.resolve(false);
 	};
+	// A host with its own transition cover can pause the next speculative
+	// fallback until the destination is visible. Return this predicate to
+	// godotCoveredScreen only while a verified, joined group owns the cover.
+	// Required binds, the existing pending counters and fences stay active.
+	SafeEngine['createWebGPUTransitionGuard'] = function (name, count, covered, budgetMs = 500) {
+		const group = window['__godotWebGPUPrepareGroup'];
+		const check = group?.['isPrepared'];
+		if (typeof check !== 'function' || typeof covered !== 'function' ||
+				typeof name !== 'string' || !name || !Number.isSafeInteger(count) || count < 1 ||
+				!Number.isFinite(budgetMs) || budgetMs <= 0 || budgetMs > 500) return null;
+		const start = performance.now();
+		let active = true;
+		function guard() {
+			if (!active) return false;
+			try {
+				const age = performance.now() - start;
+				active = age >= 0 && age < budgetMs && !document.hidden && !window['__godotXRSession'] &&
+						group === window['__godotWebGPUPrepareGroup'] && check === group['isPrepared'] &&
+						covered() === true && check.call(group, name, count) === true;
+			} catch (_) {
+				active = false;
+			}
+			return active;
+		}
+		return guard() ? guard : null;
+	};
+	// Only extend a host's optional input recheck when the verified group
+	// is ready and a single compile is draining. This cannot authorize entry.
+	SafeEngine['canRetryWebGPUTransition'] = function (name, count) {
+		if (document.hidden || window['__godotXRSession'] ||
+				window['__godotWebGPUCompilesPending'] !== 1 || window['__godotWebGPUPackPending'] !== 0 ||
+				(window['__godotWebGPUHoldPending'] ?? 0) !== 0 ||
+				typeof name !== 'string' || !name || !Number.isSafeInteger(count) || count < 1) return false;
+		try {
+			return window['__godotWebGPUPrepareGroup']?.['isPrepared']?.(name, count) === true;
+		} catch (_) {
+			return false;
+		}
+	};
 	SafeEngine['updateWebGPUApproach'] = function (name, metres, verified, generation) {
 		window['__godotWebGPUApproach']?.(name, metres, verified, generation);
 	};
