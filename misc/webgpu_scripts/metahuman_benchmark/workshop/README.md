@@ -1,0 +1,17 @@
+# Character variety workshop
+
+This is the source for an optional eight-actor stress fixture. It depends on locally supplied assets, an Unreal 5.9 authoring environment and a compatible Godot project. Normal Godot builds do not depend on these tools. The files here do not contain Creator meshes, maps, photos, Unreal packages, trained pipeline packs or game exports.
+
+## Entry points
+
+* [Workshop skill](metahuman-to-godot/SKILL.md) and [local requirements](metahuman-to-godot/references/workshop.md) describe the Windows workflow. Run the PowerShell script from this folder or install the metahuman-to-godot directory as a skill. Set MH_WORKSPACE to the external lab root. Use a disposable Creator project with the optional assets available. A single local reference guides bounded face edits. Distinct silhouettes come from the design table.
+* [Cast driver](mh730/overlay/mh_crowd.gd), [body controls](mh730/overlay/character_shape.gd) and [contact solver](mh730/overlay/ensemble_rig.gd) live at the root of the fixture overlay. Their res:// paths assume the carrier project. The design selects clothing, hair and proportions in the same slot. This example assumes a specific 80-joint binding and naming scheme. Copy the overlay into a private staging project with the matching meshes and materials. Preserve the texture imports and their generated Godot resources.
+* [Recipe for garments](outfits730/assemble.py) reads the local reference geometry and samples its joint weights. Work from an isolated outfits730 directory with app/outfits730 and the adjacent vix/project722 carrier ready. The [bake](outfits730/app/bake.gd) creates the mesh resources. Use a separate authoring project when rebuilding. Include a real two-sided woven garment in the WebGPU material bake. A bake containing only the skin shader missed a required material variant in Chrome.
+* [Hair preparation](hair730/cards.py) exports local cards into a fresh hair730/raw under MH_WORKSPACE. [The fitter](metahuman-to-godot/scripts/fit_hair.py) uses the donor scalp UVs to fit those cards. [Attachment](mh730/overlay/hair/attach.gd) applies the inverse head rest transform. The [scalp adjustment](hair730/scalp.gdshaderinc) applies to the reference face atlas only, before pigmentation. Never apply it to the body atlas.
+* [Lineup](lineup730/app/studio.gd) and [motion](lineup730/app/walk.gd) are native camera fixtures. Run the editor from a disposable Godot project with --script and pass the mounted game PCK, an overlay PCK or a dash, the count 8, and a destination PNG or existing frames folder after --. Keep camera size and ground contact fixed when comparing builds. Browser timing needs a separate run.
+
+## Verification
+
+With the carrier project and original local export present, run `python -B metahuman-to-godot/scripts/test_heads.py` from this folder. Check original geometry, perturbed geometry, malformed data and overwrite refusal. A complete styled job also needs the wardrobe and the local rendering harness described in the skill. Compare the chosen role's new face and hair at a fixed scale and verify that the other seven actors are unchanged.
+
+This is a stylized load test. Shared skin textures, rigid hair attachment, approximate garments and the common animation limit visual fidelity. Check motion clipping, actor readability and coverage before enabling a variant. A preview donor does not provide a full performance rig.

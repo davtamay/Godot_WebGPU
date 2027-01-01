@@ -1,0 +1,4 @@
+interface:
+  display_name: "MetaHuman to Godot"
+  short_description: "Create and stress-test game-ready MetaHumans"
+  default_prompt: "Use $metahuman-to-godot to create a character from my reference and test it in Godot."
