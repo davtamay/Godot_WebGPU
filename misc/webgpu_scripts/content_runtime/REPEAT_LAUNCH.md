@@ -31,3 +31,9 @@ With `--demand-only`, the host still supplies the idle predicate but the repeat 
 To compare, set `no_screen_follow` in the query string. Measure total response and movement with actual input, plus entry into nearby scenes. Compare `screenFollow`, `followDemand`, `followSubmitted`, failed compiles and frame intervals. Deferred jobs still cost time. The counters describe preparation and do not confirm display timing.
 
 Run `node --test misc/webgpu_scripts/test-screen-follow.mjs` and `python -B misc/webgpu_scripts/content_runtime/test_screen_follow.py` from the engine root.
+
+## Reusing specialized shader stages
+
+The verified covered-demand path looks up vertex and fragment specializations from the original pack. A new vertex buffer layout still gets its own native render pipeline with the requested buffer formats, bindings, targets and full request key. Both shader stages, module references, entry points, override values (including any override named `label`), pipeline layout and all other render state must match. The matching key ignores descriptor labels and the vertex buffer layout. Missing or conflicting complete recipes leave that request on the full shader path. WebGPU still validates the new pipeline. Rejection retries the original modules through the existing fallback.
+
+This uses the existing pack and covered list. It does not add a shader download or extend covered demand to other delivery profiles. It also applies on the first visit when that profile is enabled. Use `?no_covered_reuse` to disable the lookup. Inspect `coveredSpecializations` (number matched), `trim_failed` (fallback attempts), `failed` and actual first-use times. Recheck visuals and input on each new export. From the engine root, run `node --test misc/webgpu_scripts/test-covered-specializations.mjs misc/webgpu_scripts/test-covered-demand.mjs`.

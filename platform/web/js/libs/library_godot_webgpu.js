@@ -282,10 +282,12 @@ const GodotWebGPU = {
 			let head = 0;
 			let missed = 0;
 			let spaced = 0;
+			let advanced = 0;
+			let lastAdvance = -Infinity;
 			let highest = 0;
 			let smooth = 0;
 			const reset = () => {
-				last = lastStamp = sampleStamp = -Infinity;
+				last = lastStamp = sampleStamp = lastAdvance = -Infinity;
 				rapid = 0;
 				head = missed = 0;
 				misses.fill(0);
@@ -305,7 +307,7 @@ const GodotWebGPU = {
 					deferred++;
 					return false;
 				},
-				'snapshot': () => ({ ticks, follows, late, deferred, pressureFrames, highest, hot, busy, lastRender, recovered, held, spaced }),
+				'snapshot': () => ({ ticks, follows, late, deferred, pressureFrames, highest, hot, busy, lastRender, recovered, held, spaced, advanced }),
 			});
 			window['godotScreenCadence'] = controller;
 			const schedule = function (callback) {
@@ -350,7 +352,17 @@ const GodotWebGPU = {
 					if (space && !paced && (recover || gap >= 20) && (gap >= 25 || due)) spaced++;
 					if (paced && gap >= 25) held++;
 					if (recover && !space) recovered++;
-					if (space || paced || (!recover && gap < 20) || (gap < 25 && !due)) {
+					// On irregular displays the next callback can be a full slot
+					// away. After four misses and two healthy frames, use at most
+					// one early callback per six slots if the CPU has headroom.
+					// Leave stable high refresh, thermal and due-frame rules alone.
+					const advance = busy && !hot && missed >= 4 && smooth >= 2 && firstCallback &&
+							!rapid && !due && gap >= target / 2 && gap < 25 && lastRender <= target / 2 &&
+							now - lastAdvance >= 6 * target;
+					if (advance) {
+						advanced++;
+						lastAdvance = now;
+					} else if (space || paced || (!recover && gap < 20) || (gap < 25 && !due)) {
 						follows++;
 						return raf.call(MainLoop, run);
 					}

@@ -2036,6 +2036,37 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 		};
 	}
 
+	// A different vertex fetch layout can require another render pipeline
+	// while using exactly the same shader programs. Reuse only the export's
+	// specialization recipe. WebGPU validates each new pipeline separately.
+	function coveredSpecializations(pack, trim, covered) {
+		const empty = [];
+		if (!covered.length || !Array.isArray(trim?.pipelines) || !Array.isArray(trim.modules)) return empty;
+		const key = entry => {
+			const d = entry?.desc;
+			if (entry?.kind !== 'render' || !d?.vertex || !d.fragment || !Array.isArray(d.vertex.buffers) ||
+					!Number.isInteger(d.layout?.p)) return null;
+			const vertex = { ...d.vertex, buffers: undefined };
+			return JSON.stringify(canonical({ ...d, vertex }, () => undefined));
+		};
+		const recipes = new Map();
+		for (let i = 0; i < pack.pipelines.length; i++) {
+			const stages = trim.pipelines[i];
+			if (!stages || !stages.vertex || !stages.fragment || Object.keys(stages).length !== 2) continue;
+			if (![stages.vertex, stages.fragment].every(stage =>
+					Number.isSafeInteger(stage.m) && stage.m >= 0 && typeof trim.modules[stage.m] === 'string' &&
+					trim.modules[stage.m].length && typeof stage.entryPoint === 'string' && stage.entryPoint.length)) continue;
+			const id = key(pack.pipelines[i]);
+			if (id === null) continue;
+			// A conflicting recording cannot authorize either recipe.
+			const prior = recipes.get(id);
+			if (!prior && !recipes.has(id)) recipes.set(id, stages);
+			else if (prior && ['vertex', 'fragment'].some(k => prior[k].m !== stages[k].m ||
+					prior[k].entryPoint !== stages[k].entryPoint)) recipes.set(id, null);
+		}
+		return covered.map(entry => recipes.get(key(entry)) || null);
+	}
+
 	// Optional startup-only descriptors. Use the same shader modules, explicit
 	// layouts and exact demand lookup as the original verified desktop pack.
 	// Never modify the base manifest, ordinary ordinals, XR pack or group pins.
@@ -2636,7 +2667,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				});
 				return desc;
 			};
-			const prepare = function(entry, index) {
+			const prepare = function(entry, index, recipe) {
 				// Pipelines drawing to the recording's canvas format are of no
 				// use on a device with another one.
 				const text = JSON.stringify(entry['desc']);
@@ -2665,8 +2696,9 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 					}
 					row['submitted_ms'] = performance.now();
 					const make = create[entry['kind'] === 'render' ? 'createRenderPipelineAsync' : 'createComputePipelineAsync'];
-					if (trim && trim['pipelines'][index]) {
-						promise = make(trimmed(desc, trim['pipelines'][index])).catch(function() {
+					const stages = recipe === undefined ? trim && trim['pipelines'][index] : recipe;
+					if (stages) {
+						promise = make(trimmed(desc, stages)).catch(function() {
 							stats['trim_failed'] = (stats['trim_failed'] || 0) + 1;
 							return make(withModules(desc, null));
 						});
@@ -2857,7 +2889,9 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 					window.document.hidden || window.__godotWebGPUWarmOwners?.get(device) !== proof) covered = [];
 				if (covered.length) {
 					stats['coveredDemand'] = covered.length;
-					covered.forEach((entry, i) => prepare(entry, pack.pipelines.length + i));
+					const recipes = options.has('no_covered_reuse') ? [] : coveredSpecializations(pack, trim, covered);
+					stats['coveredSpecializations'] = recipes.filter(Boolean).length;
+					covered.forEach((entry, i) => prepare(entry, pack.pipelines.length + i, recipes[i] || null));
 					// The existing ordered loader validates every offscreen
 					// descriptor and handles early demand by its original key.
 					// The host owns the reveal and the idle-frame predicate.

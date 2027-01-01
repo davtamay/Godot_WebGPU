@@ -158,3 +158,33 @@ for (const [n,gap,wait] of [[1,24,false],[2,23.9,false],[2,24,true],[2,25.9,true
  if(wait){t.step(base+34,base+35);assert.equal(t.seen.length,n+3)}
 }
 console.log('PASS bounded recovery near the 25 ms fallback during a burst');
+
+
+// A recovered burst can use one real callback early, with CPU, thermal
+// and frequency limits. The first two healthy frames must be complete.
+for(const [n,healthy,hot,cpu,gap,expected] of [
+ [3,2,false,0,17,false],[4,1,false,0,17,false],[4,2,true,0,17,false],
+ [4,2,false,17,18,false],[4,2,false,0,16,false],[4,2,false,0,17,true],
+ [4,2,false,0,23,true],[4,2,false,0,25,false]
+]){
+ const t=check(),control=t.env.window.godotScreenCadence;
+ t.push();t.step(0);
+ for(let i=1;i<=n;i++){t.push();t.step(i*55)}
+ for(let i=1;i<=healthy;i++){t.push();t.step(n*55+33*i)}
+ const base=n*55+33*healthy;
+ control.setThermalPressure(hot);
+ // Move the schedule clock forward by the work done on the last frame.
+ if(cpu)t.env.performance.now=()=>base+cpu;
+ t.push();if(cpu)t.env.performance.now=()=>base+gap;
+ t.step(base+gap);
+ assert.equal(control.snapshot().advanced,Number(expected));
+ assert.equal(t.seen.length,n+healthy+1+Number(expected));
+ if(expected){
+  t.push();t.step(base+gap+17);
+  assert.equal(control.snapshot().advanced,1);
+  assert.equal(t.seen.length,n+healthy+2);
+  t.step(base+gap+34);
+  assert.equal(t.seen.length,n+healthy+3);
+ }
+}
+console.log('PASS limited early callback, CPU and thermal headroom and recovery bound');
