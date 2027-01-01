@@ -74,6 +74,44 @@ onmessage = async function (event) {
 			} catch (_) { cancel(); }
 		});
 	},
+	// Opt in only on exports built with the parallel ETC fallback. The
+	// decoder borrows idle workers or decodes on the original thread.
+	'repeatArguments': function (args, env, stamp) {
+		const state = WebGPUStartup.metrics;
+		const ordinary = Array.isArray(args) && (args.length === 0 ||
+				(args.length === 2 && args[0] === '--main-pack' && typeof args[1] === 'string'));
+		if (ordinary && state && state === env['__godotWebGPUStartup'] &&
+				state['desktopQueue'] === true && state['worker_compile'] === 'ready' && !env['__godotXRSession'] &&
+				stamp?.stamp && env['__godotImageOrder']?.sha === stamp.stamp &&
+				env['__godotImageOrder']?.['repeatEtcRows'] === true) {
+			state['parallelRows'] = true;
+			return args.concat('--', '--parallel-etc-rows');
+		}
+		return args;
+	},
+	// A threaded repeat launch can use the previous verified start as a
+	// conservative sizing hint. Grow only the single shared imported memory
+	// before instantiation, when no WASM thread can be accessing it yet.
+	'reserveLaunch': function (imports, pages) {
+		if (!Number.isSafeInteger(pages) || pages < 1 || pages > 1792 || typeof SharedArrayBuffer === 'undefined') return 0;
+		try {
+			let memory;
+			for (const namespace of Object.values(imports)) {
+				for (const value of Object.values(namespace)) {
+					if (!(value instanceof WebAssembly.Memory)) continue;
+					if (memory && memory !== value) return 0;
+					memory = value;
+				}
+			}
+			if (!memory || !(memory.buffer instanceof SharedArrayBuffer)) return 0;
+			const delta = pages - memory.buffer.byteLength / 65536;
+			if (delta <= 0) return 0;
+			memory.grow(delta);
+			return delta;
+		} catch (_) {
+			return 0;
+		}
+	},
 	'init': function (config, path, responsePromise, devicePromise, recoverResponse, fromMenu, workerLaunch) {
 		const metrics = WebGPUStartup.metrics;
 		const mark = WebGPUStartup['mark'];
@@ -138,6 +176,10 @@ onmessage = async function (event) {
 			const staged = fromMenu && fromMenu() ? compile() : null;
 			options['instantiateWasm'] = function (imports, done) {
 				(staged || compile()).then(function (compiled) {
+					if (workerLaunch && metrics?.['worker_compile'] === 'ready' && !window.__godotXRSession &&
+							!document.hidden && window.navigator?.deviceMemory >= 8 && window.navigator?.hardwareConcurrency >= 16) {
+						metrics['reservedPages'] = WebGPUStartup['reserveLaunch'](imports, metrics['launchPages']);
+					}
 					mark('wasm_instantiate_start');
 					return WebAssembly.instantiate(compiled, imports).then(function (instance) {
 						mark('wasm_instantiate_end');

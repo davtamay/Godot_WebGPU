@@ -75,3 +75,36 @@ test('avoid unsafe or ambiguous URLs and sizes',()=>{
  events.crossOriginIsolated=false;assert.equal(api.compileLaunch('index.wasm',8),null);
  assert.equal(stats.created,0);
 });
+
+test('repeat reserves only a bounded, unambiguous shared heap and tolerates failed growth',()=>{
+ const boot=vm.runInNewContext(source+'\nWebGPUStartup',{WebAssembly,SharedArrayBuffer});
+ const memory=new WebAssembly.Memory({initial:1,maximum:4,shared:true});
+ const plain=new WebAssembly.Memory({initial:1,maximum:4});
+ const imports={env:{memory}};
+ assert.equal(boot.reserveLaunch({env:{memory:plain}},2),0);
+ assert.equal(boot.reserveLaunch({...imports,extra:{plain}},2),0);
+ for(const n of [0,NaN,2.5,1793,5])assert.equal(boot.reserveLaunch(imports,n),0);
+ assert.equal(memory.buffer.byteLength,65536);
+ assert.equal(boot.reserveLaunch(imports,3),2);
+ assert.equal(memory.buffer.byteLength,196608);
+ assert.equal(boot.reserveLaunch(imports,3),0);
+});
+test('parallel decode retains the default pack and preserves custom arguments',()=>{
+ const boot=vm.runInNewContext(source+'\nWebGPUStartup',{});
+ const state=boot.metrics={desktopQueue:true,worker_compile:'ready'};
+ const env={__godotWebGPUStartup:state,__godotImageOrder:{sha:'ok',repeatEtcRows:true}};
+ const run=(args,stamp='ok')=>boot.repeatArguments(args,env,{stamp});
+ const args=Object.freeze(['--main-pack','a.pck']);
+ assert.deepEqual(run(args),[...args,'--','--parallel-etc-rows']);
+ assert.deepEqual(run([]),['--','--parallel-etc-rows']);
+ assert.equal(run(args,'other'),args);
+ for(const user of [['--debug'],['--','x'],[...args,'--','x']])assert.equal(run(user),user);
+ env.__godotXRSession={};
+ assert.equal(run(args),args);
+ env.__godotXRSession=null;
+ state.worker_compile='fallback';
+ assert.equal(run(args),args);
+ state.worker_compile='ready';
+ env.__godotImageOrder.repeatEtcRows=false;
+ assert.equal(run(args),args);
+});

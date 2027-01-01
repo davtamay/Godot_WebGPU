@@ -1177,7 +1177,15 @@ const WebGPUPipelinePack = (function () {
 			const own = [];
 			let failed = false;
 			for (const row of rows) {
-				while (pending.size >= cap && current() && !failed) await Promise.race(pending);
+				// When the current screen has missed its deadline, drain
+				// speculative work before competing with another visible frame.
+				const limit = () => {
+					if (job.approachOnly) return Math.min(2, cap);
+					if (job.hint && typeof window !== 'undefined' &&
+							window['godotScreenCadence']?.['pressured']?.() === true) return Math.min(3, cap);
+					return cap;
+				};
+				while (pending.size >= limit() && current() && !failed) await Promise.race(pending);
 				if (failed || !current()) break;
 				if (job.hint) {
 					await new Promise(resolve => {
@@ -1211,12 +1219,13 @@ const WebGPUPipelinePack = (function () {
 					scope = device.popErrorScope()
 				}
 				job.issued++;
-				metrics.issued++;
-				metrics.active++;
-				metrics.peak = Math.max(metrics.peak, metrics.active);
+				const counts = job.counts || metrics;
+				counts.issued++;
+				counts.active++;
+				counts.peak = Math.max(counts.peak, counts.active);
 				const p = Promise.allSettled([value, scope]).then(([result, error]) => {
 					pending.delete(p);
-					metrics.active--;
+					counts.active--;
 					const ok = result.status === 'fulfilled' && !!result.value && error.status === 'fulfilled' && !error.value;
 					if (!ok) failed = true;
 					return ok;
@@ -1241,6 +1250,33 @@ const WebGPUPipelinePack = (function () {
 			if (!targets.length) return ['depth16unorm', 'depth24plus', 'depth24plus-stencil8', 'depth32float', 'depth32float-stencil8'].includes(d.depthStencil?.format);
 			return targets.every(t => t && ['rgb10a2unorm', 'rg11b10ufloat', 'r16float', 'rg16float', 'r32float', 'rg32float'].includes(t.format));
 		});
+	}
+
+	// A destination may introduce shadow casters before the camera crosses
+	// into it. Its verified sidecar can carry a small, independent set of
+	// depth pipelines for that approach. Never publish an unvalidated job.
+	async function prepareApproach(env, group, owner, metrics, valid, build) {
+		const plan = group.approach;
+		if (!plan || !owner.hint || env.document?.hidden || env.__godotXRSession ||
+				env.__godotWebGPUStartup?.desktopQueue === true || !valid()) return;
+		try {
+			if (!Array.isArray(plan.rows) || plan.rows.length > 24 || !offscreenGroup(plan.rows) ||
+					!plan.rows.every(row => !row.d.fragment?.targets?.length && !Object.keys(row.stages).length) ||
+					!Array.isArray(plan.layouts) || plan.layouts.length > 16 ||
+					!Array.isArray(plan.modules) || plan.modules.length > 32 ||
+					!Array.isArray(plan.trim) || plan.trim.length) return;
+			const active = () => valid() && owner.hint && !env.document.hidden && !env.__godotXRSession;
+			const job = { hint: true, abort: owner.abort, issued: 0, approachOnly: true };
+			const counters = { bounded: true, issued: 0, complete: 0, active: 0, peak: 0 };
+			const hit = await build(plan, counters, active, job);
+			if (hit && active()) {
+				owner.depth = hit;
+				metrics.approachPrepared = (metrics.approachPrepared || 0) + counters.complete;
+			}
+		} catch (_) {
+			// A regular renderer request remains authoritative.
+			metrics.approachFailed = (metrics.approachFailed || 0) + 1;
+		}
 	}
 
 	function installRenderGroups(env, owner, manifest, header, parent, alive, build, bounded = false, offscreenOnly = false) {
@@ -1439,6 +1475,10 @@ const WebGPUPipelinePack = (function () {
 					if (!valid(b)) throw Error('retired');
 					metrics.hintYield = performance.now() - metrics.parsed;
 				}
+				if (bounded && g.approach) {
+					await prepareApproach(env, g, b, metrics, () => valid(b), build);
+					if (!valid(b)) throw Error('retired');
+				}
 				b.hit = await build(g, metrics, () => valid(b), b);
 				if (!valid(b) || !b.hit) throw Error('invalid');
 				b.ready = true;
@@ -1591,6 +1631,17 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 			lookup(d) {
 				if (batch?.hint && !valid(batch)) cancel();
 				if (resident && !valid(resident)) dropResident();
+				// Only an exact completed depth descriptor is shareable before
+				// demand. The speculative destination table stays inaccessible.
+				if (batch?.depth && valid(batch) && !env.document.hidden && !d.fragment?.targets?.length) {
+					try {
+						const shadow = batch.depth(d);
+						if (shadow?.pipeline) {
+							metrics.approachHits = (metrics.approachHits || 0) + 1;
+							return shadow;
+						}
+					} catch (_) {}
+				}
 				const current = batch?.ready && !batch.hint ? batch : resident;
 				if (!current || !valid(current)) return;
 				let entry;
@@ -1709,6 +1760,8 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				return entry.promise;
 			};
 			if (m.bounded) {
+				// Keep the shared submission limit across cancellations. Count
+				// auxiliary jobs separately from destination readiness.
 				slots ??= pipelineSlots(device, m, 6);
 				// Keep exact descriptors and identities. Spread unusually large stages
 				// across compilation opportunities instead of submitting them together.
@@ -1730,6 +1783,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 					}
 					prepared.splice(0, prepared.length, ...mixed);
 				}
+				b.counts = m;
 				if (!await slots(prepared, issue, current, b)) return;
 			} else {
 				const jobs = [];

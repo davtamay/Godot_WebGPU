@@ -535,7 +535,10 @@ const Engine = (function () {
 					const job = this.compileOnWorker && WebGPUStartup['compileLaunch'](file, size);
 					if (job) {
 						workerLaunch = true;
-						if (startupWorkers) startupWorkers['launchWorker'] = true;
+						if (startupWorkers) {
+							startupWorkers['launchWorker'] = true;
+							startupWorkers['launchPages'] = this.launchPages || 0;
+						}
 						loadPath = basePath;
 						loadPromise = job.then(module => module || preloader.loadPromise(file, size, true));
 						requestAnimationFrame(preloader.animateProgress);
@@ -839,7 +842,8 @@ const Engine = (function () {
 						if (me.config.webgpuAdaptiveFoveation && me.config.requiresWebXR && me.delivery) {
 							me.rtenv['godotAdaptiveFoveation'] = WebAdaptive.foveation();
 						}
-						me.rtenv['callMain'](me.config.args);
+						const args = WebGPUStartup['repeatArguments'](me.config.args, window, me.launchStamp);
+						me.rtenv['callMain'](args);
 						WebGPUStartup['mark']('main_returned');
 						const streamed = preloader.streamed;
 						const whole = preloader.whole;
@@ -895,7 +899,14 @@ const Engine = (function () {
 								WebGPUStartup['mark']('main_pack_complete');
 								const tag = me.launchStamp;
 								if (tag && window['__godotImageOrder']?.sha === tag.stamp) {
-									try { window.localStorage.setItem(tag.key, tag.stamp); } catch (_) {}
+									try {
+										window.localStorage.setItem(tag.key, tag.stamp);
+										// Only retain a bounded page count for the current content stamp.
+										const size = me.rtenv?.['HEAP8']?.byteLength;
+										if (size && window['__godotWebGPUStartup']?.desktopQueue === true) {
+											window.localStorage.setItem(tag.key + ':pages', tag.stamp + ':' + Math.min(1792, size / 65536));
+										}
+									} catch (_) {}
 								}
 							}
 							me.installServiceWorker();
@@ -953,7 +964,16 @@ const Engine = (function () {
 					me.compileOnWorker = options?.['workerCompile'] === true && config.unloadAfterInit &&
 							!config.compression && !WebSplitEngine.isRecording() &&
 							navigator.hardwareConcurrency >= 16 && navigator.connection?.type !== 'cellular';
-					const work = Promise.all([me.init(exe), me.preloadMainPack(pack)]);
+					if (me.compileOnWorker && !query.has('no_launch_reserve')) {
+						try {
+							const hint = window.localStorage.getItem(key + ':pages');
+							if (hint?.startsWith(stamp + ':')) me.launchPages = Number(hint.slice(stamp.length + 1));
+						} catch (_) {}
+					}
+					// Resume the verified lead before scheduling the compiler's
+					// worker pool on eligible repeat starts. Both remain required.
+					const work = Promise.all(me.compileOnWorker ?
+							[me.preloadMainPack(pack), me.init(exe)] : [me.init(exe), me.preloadMainPack(pack)]);
 					me.compileOnWorker = false;
 					// An early rejection remains observable to startGame.
 					work.catch(function () {});

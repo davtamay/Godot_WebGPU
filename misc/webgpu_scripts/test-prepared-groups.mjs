@@ -913,3 +913,96 @@ test('an aborted or retired preparation cannot extend the input window', async (
 	assert.equal(await job, false);
 	assert(!t.lookup(t.desc));
 });
+
+function withApproach() {
+	const t = setup();
+	const depthStencil = { format: 'depth16unorm' };
+	t.body.approach = {
+		layouts: t.body.layouts, modules: ['A'], trim: [],
+		rows: [{ d: { ...t.body.rows[0].d, depthStencil }, stages: {} }]
+	};
+	t.depth = { ...t.desc, depthStencil };
+	return t;
+}
+test('a verified hint exposes only its exact completed depth pass before demand', async () => {
+	const t = withApproach();
+	t.sign();
+	assert(await t.run('later', undefined, true));
+	assert.equal(t.stats.complete, 1);
+	assert.equal(t.stats.approachPrepared, 1);
+	assert(!t.lookup(t.desc));
+	assert(!t.lookup({ ...t.depth, depthStencil: { format: 'depth32float' } }));
+	assert(t.lookup(t.depth)?.pipeline);
+	assert.equal(t.stats.approachHits, 1);
+	t.env.document.hidden = true;
+	assert(!t.lookup(t.depth));
+	t.shutdown();
+});
+for (const mode of ['desktop', 'color', 'demand', 'oversize', 'trim']) {
+	test('optional depth work leaves ordinary group readiness intact on ' + mode, async () => {
+		const t = withApproach();
+		const plan = t.body.approach;
+		if (mode === 'desktop') t.env.__godotWebGPUStartup = { desktopQueue: true };
+		if (mode === 'color') plan.rows[0].d.fragment = { targets: [{ format: 'rgba8unorm' }] };
+		if (mode === 'oversize') plan.rows = Array(25).fill(plan.rows[0]);
+		if (mode === 'trim') plan.trim = ['B'];
+		t.sign();
+		assert(await t.run('later', undefined, mode !== 'demand'));
+		assert.equal(t.stats.complete, 1);
+		assert.equal(t.issued.length, 1);
+		assert(!t.lookup(t.depth));
+		assert(await t.run('later'));
+		assert(t.lookup(t.desc)?.pipeline);
+		t.shutdown();
+	});
+}
+
+for (const action of ['demand', 'pagehide', 'new digest', 'device lost']) {
+	test('a pending approach cannot publish after ' + action, async () => {
+		const t = withApproach(), block = Promise.withResolvers();
+		const group = t.body.approach, row = group.rows[0];
+		for (let i = 1; i < 8; i++) group.rows.push({ d: { ...row.d, multisample: { mask: i } }, stages: {} });
+		t.sign();
+		t.compiling = block.promise;
+		const hint = t.run('later', undefined, true);
+		await until(() => t.issued.length === 2);
+		await tick();
+		assert.equal(t.issued.length, 2);
+		assert(!t.lookup(t.depth));
+		let join;
+		if (action === 'demand') join = t.run('later');
+		if (action === 'pagehide') t.env.dispatchEvent(new Event('pagehide'));
+		if (action === 'new digest') t.manifest.groups.later.sha = '0'.repeat(64);
+		if (action === 'device lost') t.active = false;
+		block.resolve();
+		await hint;
+		if (join) {
+			assert(await join);
+			assert(t.lookup(t.desc)?.pipeline);
+		}
+		assert(!t.lookup(t.depth));
+		assert.equal(t.issued.length, join ? 3 : 2);
+		t.shutdown();
+	});
+}
+test('an active frame deadline reduces speculative submissions to three', async () => {
+	const t = setup(true, 10), block = Promise.withResolvers();
+	const previous = globalThis.window;
+	try {
+		t.compiling = block.promise;
+		globalThis.window = { godotScreenCadence: { pressured: () => true } };
+		const hint = t.run('later', undefined, true);
+		await until(() => t.issued.length >= 3);
+		await tick();
+		assert.equal(t.issued.length, 3);
+		block.resolve();
+		assert(await hint);
+		assert.equal(t.stats.peak, 3);
+		assert.equal(t.stats.complete, 10);
+	} finally {
+		block.resolve();
+		if (previous === undefined) delete globalThis.window;
+		else globalThis.window = previous;
+		t.shutdown();
+	}
+});
