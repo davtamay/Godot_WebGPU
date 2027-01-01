@@ -115,3 +115,38 @@ test('compact pool retains cache, transport, XR and memory gates',async()=>{
   assert.deepEqual(x.data,{modules:0,packs:0},key);
  }
 });
+
+for(const visit of ['first','cached']){
+ test(visit+' launch prepares assets in parallel and waits for published host data',async()=>{
+  const x=setup();
+  let publish,reads=0,manifest;
+  const ready=new Promise(resolve=>{publish=resolve}).then(value=>{manifest=value});
+  x.engine.start=async()=>{reads++;return manifest.zones[0]};
+  if(visit==='cached'){x.engine.prepareCachedGame();await tick()}
+  const pending=x.engine.startGame({},ready);
+  await tick();
+  assert.deepEqual(x.data,{modules:1,packs:1});
+  assert.equal(reads,0);
+  publish({zones:['room']});
+  assert.equal(await pending,'room');
+  assert.equal(reads,1);
+ });
+ test(visit+' launch cannot enter main after a host load failure',async()=>{
+  const x=setup();
+  let starts=0;
+  x.engine.start=async()=>{starts++};
+  if(visit==='cached'){x.engine.prepareCachedGame();await tick()}
+  const fault=new Error('manifest unavailable');
+  await assert.rejects(x.engine.startGame({},Promise.reject(fault)),e=>e===fault);
+  await tick();
+  assert.equal(starts,0);
+ });
+}
+test('host readiness cannot mask a rejected engine preparation or start early',async()=>{
+ const x=setup();
+ let starts=0;
+ x.engine.start=async()=>{starts++};
+ x.engine.init=async()=>{throw new Error('module failed')};
+ await assert.rejects(x.engine.startGame({},new Promise(()=>{})),/module failed/);
+ assert.equal(starts,0);
+});

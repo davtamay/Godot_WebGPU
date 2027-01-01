@@ -957,11 +957,16 @@ const Engine = (function () {
 			 * This method expects the initial config (or the override) to have both the :js:attr:`executable` and :js:attr:`mainPack`
 			 * properties set (normally done by the editor during export).
 			 *
+			 * Optional host data can load concurrently with the engine. The promise
+			 * must resolve after publishing the data read by the first scene. Keep
+			 * it independent of the main loop, which starts only after it resolves.
+			 *
 			 * @export
 			 * @param {?EngineConfig} override An optional configuration override.
+			 * @param {Promise=} hostReady Optional prerequisite for the first scene.
 			 * @return {!Promise} A Promise that resolves once the game started.
 			 */
-			startGame: function (override) {
+			startGame: function (override, hostReady) {
 				this.startRequested = true;
 				this.config.update(override);
 				// Add main-pack argument.
@@ -973,7 +978,7 @@ const Engine = (function () {
 				// anything is requested (see backgroundDownload).
 				const me = this;
 				const share = this.config.experimentalWebGPU && navigator['gpu'] ? WEBGPU_DOWNLOAD_SHARE : 1;
-				return GodotBackgroundDownload.prepare(this.config, share).then(function () {
+				const preparation = GodotBackgroundDownload.prepare(this.config, share).then(function () {
 					if (me.config.engineRest && !WebSplitEngine.isRecording()) {
 						WebSplitEngine.prepare(me.config).catch(function () {}); // join() tries again.
 					}
@@ -990,7 +995,9 @@ const Engine = (function () {
 						me.init(exe),
 						me.preloadMainPack(pack),
 					]);
-				}).then(function () {
+				});
+				const ready = hostReady == null ? preparation : Promise.all([preparation, hostReady]);
+				return ready.then(function () {
 					return me.start.apply(me);
 				});
 			},
