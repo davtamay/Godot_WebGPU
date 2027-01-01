@@ -616,11 +616,13 @@ onmessage = async function (event) {
 	// presentation resumes this same worker, including normal fallback.
 	const leadParts = event.data.leadParts === 1 ? 1 : 2;
 	let opened = !event.data.hold;
+	let refillLead = null;
 	const admitted = opened ? Promise.resolve() : new Promise(resolve => {
 		onmessage = function (msg) {
-			if (msg.data === 'resume') {
+			if (!opened && msg.data === 'resume') {
 				opened = true;
 				resolve();
+				if (refillLead) refillLead();
 			}
 		};
 	});
@@ -715,8 +717,10 @@ onmessage = async function (event) {
 		// whole batch. At most three unpublished 8 MiB parts are resident.
 		const slots = event.data.slots === 1 || event.data.slots === 2 ? event.data.slots : 3;
 		const pending = new Map();
-		for (let next = 0; next < parts.length; next++) {
-			if (!opened && next >= leadParts) await admitted;
+		let next = 0;
+		// On adoption the first verified read may still be in flight.
+		// Fill unused slots now. Only the ordered loop can publish bytes.
+		const refill = function () {
 			while (pending.size < slots && next + pending.size < parts.length) {
 				const index = next + pending.size;
 				if (!opened && index >= leadParts) break;
@@ -725,6 +729,11 @@ onmessage = async function (event) {
 				if (split && index === parts.length - 1 && at < scene) break;
 				pending.set(index, readPart(index));
 			}
+		};
+		if (!opened) refillLead = refill;
+		for (; next < parts.length; next++) {
+			if (!opened && next >= leadParts) await admitted;
+			refill();
 			const data = await pending.get(next);
 			pending.delete(next);
 			if (!data) {
@@ -738,6 +747,7 @@ onmessage = async function (event) {
 			}
 			publish(data);
 		}
+		refillLead = null;
 		if (at === bytes.length) {
 			Atomics.store(state, 1, 1);
 			if (state.length >= 3) {

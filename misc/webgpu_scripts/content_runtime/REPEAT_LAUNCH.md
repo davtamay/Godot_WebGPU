@@ -37,3 +37,15 @@ Run `node --test misc/webgpu_scripts/test-screen-follow.mjs` and `python -B misc
 The verified covered-demand path looks up vertex and fragment specializations from the original pack. A new vertex buffer layout still gets its own native render pipeline with the requested buffer formats, bindings, targets and full request key. Both shader stages, module references, entry points, override values (including any override named `label`), pipeline layout and all other render state must match. The matching key ignores descriptor labels and the vertex buffer layout. Missing or conflicting complete recipes leave that request on the full shader path. WebGPU still validates the new pipeline. Rejection retries the original modules through the existing fallback.
 
 This uses the existing pack and covered list. It does not add a shader download or extend covered demand to other delivery profiles. It also applies on the first visit when that profile is enabled. Use `?no_covered_reuse` to disable the lookup. Inspect `coveredSpecializations` (number matched), `trim_failed` (fallback attempts), `failed` and actual first-use times. Recheck visuals and input on each new export. From the engine root, run `node --test misc/webgpu_scripts/test-covered-specializations.mjs misc/webgpu_scripts/test-covered-demand.mjs`.
+
+## Additional fragment programs
+
+For repeated launches, specialize a measured list of expensive fragment programs offline with the same toolchain as the prepared groups. From the engine root run
+
+```sh
+python -B misc/webgpu_scripts/content_runtime/repeat_fragments.py pack.txt packet.json tools result.json 2 5
+```
+
+Use the exact three-line pack bytes, an existing covered-demand JSON object, a directory containing tint-trim and spirv-opt, a fresh destination, and the selected zero-based pipeline indices. The original pipeline array comes first, followed by the verified covered rows. Assign the result in place of the original `window.__godotCoveredDemand`. Only include rows that lack the fragment specialization. Avoid covered rows already eligible for exact shader reuse.
+
+The new packet includes a SHA-256 digest for the supplement, which also names the digest binding the pack and covered rows. Validation is all-or-nothing. A stale, malformed or missing supplement falls back to the regular preparation path. The extra payload increases transfer and parsing even on cold visits, so measure both. Eligible launches use the same asynchronous pipeline creation, error handling, original descriptor keys and readiness gate. Compare `repeatFragments`, `trim_failed`, `failed` and scene timings with the `no_repeat_fragments` query flag. Check captures for the affected materials, especially if changing the shader toolchain.

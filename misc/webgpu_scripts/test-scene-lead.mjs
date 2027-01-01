@@ -92,3 +92,40 @@ for(const change of [e=>e.navigator.connection.saveData=true,e=>e.navigator.devi
  const {env,config}=setup();change(env,config);assert.equal(env.prepareSceneLead(config),false);
 }
 console.log('Scene lead worker, admission, progress, identity, fallback and cancellation passed.');
+
+// Adopt before the first byte is ready. The extra reads can finish first,
+// but never expose a hole or advance the scene signal through a bad part.
+for(const leadParts of [1,2])for(const slots of [1,2,3])for(const corrupt of [false,true]){
+ let release;
+ const gate=new Promise(resolve=>release=resolve);
+ const calls=[],statuses=[];
+ const env={AbortController,crypto:webcrypto,Uint8Array,setTimeout,clearTimeout,
+  postMessage:m=>statuses.push(m.status),
+  fetch:async url=>{
+   if(url===file){calls.push('fallback');return new Response(raw)}
+   const i=parts.findIndex(h=>url===file+'.'+h+'.pck');
+   assert(i>=0);calls.push(i);
+   if(i===0)await gate;
+   return new Response(i===1&&corrupt?Buffer.alloc(8):pieces[i]);
+  }};
+ runInNewContext(worker,env);
+ const data={file,parts,slots,leadParts,hold:true,bytes:new Uint8Array(new SharedArrayBuffer(raw.length)),
+  state:new Int32Array(new SharedArrayBuffer(12)),start:6,scene:21,stall:1500,keep:0};
+ const done=env.onmessage({data});
+ assert.equal(calls.length,Math.min(slots,leadParts));
+ env.onmessage({data:'ignored'});
+ assert.equal(calls.length,Math.min(slots,leadParts));
+ env.onmessage({data:'resume'});env.onmessage({data:'resume'});
+ await wait(4);
+ assert.deepEqual(calls,Array.from({length:slots},(_,i)=>i));
+ assert.equal(data.state[0],0);
+ assert.deepEqual(statuses,[]);
+ release();await done;
+ assert.equal(new Set(calls).size,calls.length);
+ assert.equal(calls.includes('fallback'),corrupt);
+ assert.deepEqual(Buffer.from(data.bytes),raw);
+ assert.equal(data.state[1],1);
+ assert.equal(statuses.filter(x=>x==='start').length,1);
+ assert.equal(statuses.at(-1),'complete');
+}
+console.log('PASS adoption in flight, bounded reads, duplicate resume, ordered verification and corruption fallback');

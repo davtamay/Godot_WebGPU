@@ -188,3 +188,19 @@ for(const [n,healthy,hot,cpu,gap,expected] of [
  }
 }
 console.log('PASS limited early callback, CPU and thermal headroom and recovery bound');
+
+// A second recovery within 200 ms requires real CPU and delivery headroom.
+for(const [age,cpu,heat,pass] of [[1,8,false,true],[5,8,false,false],[-1,8,false,false],
+ [1,12,false,false],[1,8,true,false]]){
+ const t=check(),control=t.env.window.godotScreenCadence;
+ for(const now of [0,55,110,165,220,253,286,303,358,391,424]){t.push();t.step(now)}
+ assert.equal(control.snapshot().advanced,1);
+ control.setThermalPressure(heat);
+ t.env.performance.now=()=>424+cpu;t.push();
+ t.env.performance.now=()=>441;t.step(441-age,441);
+ assert.equal(control.snapshot().advanced,pass?2:1);
+ if(pass)t.push();
+ t.env.performance.now=()=>475;t.step(475);
+ assert.equal(t.seen.at(-1),475);
+}
+console.log('PASS recovery cooldown, timestamp, remaining CPU time and thermal opt-out');

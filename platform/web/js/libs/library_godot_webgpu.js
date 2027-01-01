@@ -353,12 +353,15 @@ const GodotWebGPU = {
 					if (paced && gap >= 25) held++;
 					if (recover && !space) recovered++;
 					// On irregular displays the next callback can be a full slot
-					// away. After four misses and two healthy frames, use at most
-					// one early callback per six slots if the CPU has headroom.
-					// Leave stable high refresh, thermal and due-frame rules alone.
-					const advance = busy && !hot && missed >= 4 && smooth >= 2 && firstCallback &&
+					// away. Allow one early frame per six slots after recovery.
+					// At the first recovery opportunity (two healthy intervals
+					// after a stall), permit a shorter cooldown only with a fresh
+					// browser timestamp and at least two thirds of a slot free.
+					const elapsed = now - lastAdvance;
+					const fresh = smooth === 2 && age >= 0 && age < target / 8 && lastRender <= target / 3;
+					const advance = busy && !hot && missed >= 4 && firstCallback &&
 							!rapid && !due && gap >= target / 2 && gap < 25 && lastRender <= target / 2 &&
-							now - lastAdvance >= 6 * target;
+							((smooth >= 2 && elapsed >= 6 * target) || (fresh && elapsed >= 3 * target));
 					if (advance) {
 						advanced++;
 						lastAdvance = now;

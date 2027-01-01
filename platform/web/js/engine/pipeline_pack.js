@@ -2070,6 +2070,54 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 	// Optional startup-only descriptors. Use the same shader modules, explicit
 	// layouts and exact demand lookup as the original verified desktop pack.
 	// Never modify the base manifest, ordinary ordinals, XR pack or group pins.
+	// Additional exporter-generated fragment specializations for a verified
+	// repeat launch. Bind to the original pack AND the ordered covered rows.
+	// Never mutate the base pack or replace a stage it already specialized.
+	async function repeatFragments(env, pack, trim, covered, recipes, plan) {
+		const extra = plan?.['fragments'];
+		const source = extra?.['data'];
+		const digest = extra?.['sha'];
+		if (!covered.length || !env['__godotWebGPUStartup']?.['launchWorker'] ||
+				typeof source !== 'string' || !source.length || source.length > 524288 ||
+				typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) ||
+				!Array.isArray(trim?.modules) || !Array.isArray(trim.pipelines)) return null;
+		try {
+			const bytes = await env.crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+			if (Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, '0')).join('') !== digest ||
+					env['__godotCoveredDemand'] !== plan || plan.fragments !== extra ||
+					extra.data !== source || extra.sha !== digest) return null;
+			const data = JSON.parse(source);
+			const size = pack.pipelines.length;
+			if (data.v !== 1 || data.covered !== plan.sha || data.count !== size ||
+					!Array.isArray(data.modules) || !data.modules.length || data.modules.length > 16 ||
+					!data.modules.every(code => typeof code === 'string' && code.length > 0) ||
+					!Array.isArray(data.rows) || !data.rows.length || data.rows.length > 16) return null;
+			const pipelines = trim.pipelines.slice(0, size);
+			const stages = recipes.slice();
+			const ids = new Set();
+			const codes = new Set();
+			for (const row of data.rows) {
+				const i = row.index;
+				if (!Number.isSafeInteger(i) || i < 0 || i >= size + covered.length || ids.has(i) ||
+						!Number.isSafeInteger(row.m) || row.m < 0 || row.m >= data.modules.length ||
+						typeof row.entryPoint !== 'string' || !row.entryPoint.length) return null;
+				const entry = i < size ? pack.pipelines[i] : covered[i - size];
+				const prior = i < size ? pipelines[i] : stages[i - size];
+				const frag = entry?.desc?.fragment;
+				if (prior?.fragment || entry?.kind !== 'render' || !frag || frag.entryPoint !== 'main' ||
+						!Number.isSafeInteger(frag.module?.m) || !pack.modules[frag.module.m]) return null;
+				ids.add(i);
+				codes.add(pack.modules[frag.module.m]);
+				const result = { ...prior, fragment: { m: row.m + trim.modules.length, entryPoint: row.entryPoint } };
+				if (i < size) pipelines[i] = result;
+				else stages[i - size] = result;
+			}
+			return { table: { ...trim, pipelines, modules: trim.modules.concat(data.modules) }, stages, codes, count: ids.size };
+		} catch (_) {
+			return null;
+		}
+	}
+
 	async function coveredDemand(env, device, proof, stats, source, pack, valid, follow) {
 		const plan = env['__godotCoveredDemand'], startup = env['__godotWebGPUStartup'];
 		const current = () => plan && valid() && env['__godotCoveredDemand'] === plan &&
@@ -2581,7 +2629,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 			// these. `?notrim` compiles the full ones, for A/B, and so does a
 			// recording, which must keep what the engine asks for.
 			const search = window.location.search;
-			const trim = search.indexOf('notrim') < 0 && search.indexOf('recordpipelines') < 0 ? extra : null;
+			let trim = search.indexOf('notrim') < 0 && search.indexOf('recordpipelines') < 0 ? extra : null;
 			if (extra && !trim) {
 				console.log(
 					'WebGPU: this visit compiles the full shaders, not the trimmed ones, and starts slower (?recordpipelines or ?notrim).'
@@ -2884,13 +2932,29 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 				const base = manifest.base;
 				const valid = () => !deviceLost && window.__godotRenderGroups === manifest && manifest.base === base;
 				const follow = {};
+				const plan = window['__godotCoveredDemand'];
+				const tag = plan?.sha;
+				const original = plan?.data;
 				covered = await coveredDemand(window, device, proof, stats, base, pack, valid, follow);
+				let recipes = options.has('no_covered_reuse') ? [] : coveredSpecializations(pack, trim, covered);
+				const reuse = recipes.filter(Boolean).length;
+				const extra = !options.has('no_covered_reuse') && !options.has('no_repeat_fragments') && plan?.fragments ?
+						await repeatFragments(window, pack, trim, covered, recipes, plan) : null;
+				if (plan !== window['__godotCoveredDemand'] || plan?.sha !== tag || plan?.data !== original ||
+						!window['__godotWebGPUStartup']?.imageQueueOwner?.has(device) || window['__godotReadyPlan']) covered = [];
 				if (!valid() || window.__godotWebGPUPackStats !== stats || window.__godotXRSession ||
 					window.document.hidden || window.__godotWebGPUWarmOwners?.get(device) !== proof) covered = [];
 				if (covered.length) {
 					stats['coveredDemand'] = covered.length;
-					const recipes = options.has('no_covered_reuse') ? [] : coveredSpecializations(pack, trim, covered);
-					stats['coveredSpecializations'] = recipes.filter(Boolean).length;
+					stats['coveredSpecializations'] = reuse;
+					if (extra) {
+						trim = extra.table;
+						recipes = extra.stages;
+						stats['repeatFragments'] = extra.count;
+						// withModules still materializes any stage needed by a
+						// different pipeline or a rejected asynchronous compile.
+						for (const code of extra.codes) trimmedCodes.add(code);
+					}
 					covered.forEach((entry, i) => prepare(entry, pack.pipelines.length + i, recipes[i] || null));
 					// The existing ordered loader validates every offscreen
 					// descriptor and handles early demand by its original key.
