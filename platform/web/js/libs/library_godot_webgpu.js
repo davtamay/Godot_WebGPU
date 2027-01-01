@@ -1893,6 +1893,10 @@ const GodotWebGPU = {
 			GodotWebGPUPassOps.offsets = new Uint32Array(16);
 		}
 		const offsets = GodotWebGPUPassOps.offsets;
+		// A pipeline change leaves WebGPU bind slots intact. Remember the
+		// last command per common slot only within this immutable op stream.
+		// A flush (including bundle execution) starts with unknown state.
+		const bindings = [-1, -1, -1, -1];
 		const HIGH = 4294967296;
 		let i = p_ops >>> 2;
 		const end = i + p_count;
@@ -1903,15 +1907,32 @@ const GodotWebGPU = {
 				i += 2;
 				break;
 			case 2: {
+				const slot = u32[i + 1];
+				const handle = u32[i + 2];
 				const count = u32[i + 3];
-				const group = WebGPU.getJsObject(u32[i + 2]);
+				if (slot < bindings.length) {
+					const previous = bindings[slot];
+					bindings[slot] = i;
+					if (previous >= 0 && handle !== 0 && handle === u32[previous + 2] &&
+							count === u32[previous + 3] && count <= offsets.length) {
+						let k = 0;
+						while (k < count && u32[i + 4 + k] === u32[previous + 4 + k]) {
+							k++;
+						}
+						if (k === count) {
+							i += 4 + count;
+							break;
+						}
+					}
+				}
+				const group = WebGPU.getJsObject(handle);
 				if (count === 0) {
-					pass.setBindGroup(u32[i + 1], group);
+					pass.setBindGroup(slot, group);
 				} else {
 					for (let k = 0; k < count; k++) {
 						offsets[k] = u32[i + 4 + k];
 					}
-					pass.setBindGroup(u32[i + 1], group, offsets, 0, count);
+					pass.setBindGroup(slot, group, offsets, 0, count);
 				}
 				i += 4 + count;
 				break;
