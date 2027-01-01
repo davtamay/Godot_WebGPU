@@ -226,6 +226,18 @@ void RendererSceneCull::occluder_set_mesh(RID p_occluder, const PackedVector3Arr
 
 /* SCENARIO API */
 
+void RendererSceneCull::_mark_geometry_shadows_dirty(const Instance *p_geometry) {
+	// The receiver list excludes geometry outside a light's cull mask. Such
+	// geometry may still cast into that light, so use the spatial overlaps.
+	for (const InstancePair &pair : p_geometry->pairs) {
+		Instance *other = pair.a == p_geometry ? pair.b : pair.a;
+		if (other->base_type == RSE::INSTANCE_LIGHT) {
+			InstanceLightData *light = static_cast<InstanceLightData *>(other->base_data);
+			light->make_shadow_dirty_for_caster(p_geometry->layer_mask);
+		}
+	}
+}
+
 void RendererSceneCull::_instance_pair(Instance *p_A, Instance *p_B) {
 	RendererSceneCull *self = (RendererSceneCull *)singleton;
 	Instance *A = p_A;
@@ -240,6 +252,10 @@ void RendererSceneCull::_instance_pair(Instance *p_A, Instance *p_B) {
 		InstanceLightData *light = static_cast<InstanceLightData *>(B->base_data);
 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(A->base_data);
 
+		if (geom->can_cast_shadows) {
+			light->make_shadow_dirty_for_caster(A->layer_mask);
+		}
+
 		if (!(light->cull_mask & A->layer_mask)) {
 			// Early return if the object's layer mask doesn't match the light's cull mask.
 			return;
@@ -247,10 +263,6 @@ void RendererSceneCull::_instance_pair(Instance *p_A, Instance *p_B) {
 
 		geom->lights.insert(B);
 		light->geometries.insert(A);
-
-		if (geom->can_cast_shadows) {
-			light->make_shadow_dirty();
-		}
 
 		if (A->scenario && A->array_index >= 0) {
 			InstanceData &idata = A->scenario->instance_data[A->array_index];
@@ -365,6 +377,10 @@ void RendererSceneCull::_instance_unpair(Instance *p_A, Instance *p_B) {
 		InstanceLightData *light = static_cast<InstanceLightData *>(B->base_data);
 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(A->base_data);
 
+		if (geom->can_cast_shadows) {
+			light->make_shadow_dirty_for_caster(A->layer_mask);
+		}
+
 		if (!(light->cull_mask & A->layer_mask)) {
 			// Early return if the object's layer mask doesn't match the light's cull mask.
 			return;
@@ -372,10 +388,6 @@ void RendererSceneCull::_instance_unpair(Instance *p_A, Instance *p_B) {
 
 		geom->lights.erase(B);
 		light->geometries.erase(A);
-
-		if (geom->can_cast_shadows) {
-			light->make_shadow_dirty();
-		}
 
 		if (A->scenario && A->array_index >= 0) {
 			InstanceData &idata = A->scenario->instance_data[A->array_index];
@@ -982,7 +994,8 @@ void RendererSceneCull::instance_set_layer_mask(RID p_instance, uint32_t p_mask)
 	}
 
 	// Particles and geometries need to be unpaired.
-	// Needs to happen before layer mask changes so we can avoid attempting to unpair something that was never paired.
+	// Unpair with the old receiver and caster layers. Re-pairing on update
+	// then invalidates any newly eligible shadows using the new layers.
 	if (instance->base_type == RSE::INSTANCE_PARTICLES || ((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK)) {
 		_unpair_instance(instance);
 		singleton->_instance_queue_update(instance, false, false);
@@ -997,13 +1010,6 @@ void RendererSceneCull::instance_set_layer_mask(RID p_instance, uint32_t p_mask)
 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
 		ERR_FAIL_NULL(geom->geometry_instance);
 		geom->geometry_instance->set_layer_mask(p_mask);
-
-		if (geom->can_cast_shadows) {
-			for (HashSet<RendererSceneCull::Instance *>::Iterator I = geom->lights.begin(); I != geom->lights.end(); ++I) {
-				InstanceLightData *light = static_cast<InstanceLightData *>((*I)->base_data);
-				light->make_shadow_dirty();
-			}
-		}
 	}
 }
 
@@ -1693,6 +1699,7 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
 			light->max_sdfgi_cascade = max_sdfgi_cascade; //should most likely make sdfgi dirty in scenario
 		}
 		light->cull_mask = RSG::light_storage->light_get_cull_mask(p_instance->base);
+		light->shadow_caster_mask = RSG::light_storage->light_get_shadow_caster_mask(p_instance->base);
 	} else if (p_instance->base_type == RSE::INSTANCE_REFLECTION_PROBE) {
 		InstanceReflectionProbeData *reflection_probe = static_cast<InstanceReflectionProbeData *>(p_instance->base_data);
 
@@ -1761,10 +1768,7 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
 		//make sure lights are updated if it casts shadow
 
 		if (geom->can_cast_shadows) {
-			for (const Instance *E : geom->lights) {
-				InstanceLightData *light = static_cast<InstanceLightData *>(E->base_data);
-				light->make_shadow_dirty();
-			}
+			_mark_geometry_shadows_dirty(p_instance);
 		}
 
 		if (!p_instance->lightmap && geom->lightmap_captures.size()) {
@@ -4415,12 +4419,7 @@ void RendererSceneCull::_update_dirty_instance(Instance *p_instance) const {
 			}
 
 			if (can_cast_shadows != geom->can_cast_shadows) {
-				//ability to cast shadows change, let lights now
-				for (const Instance *E : geom->lights) {
-					InstanceLightData *light = static_cast<InstanceLightData *>(E->base_data);
-					light->make_shadow_dirty();
-				}
-
+				_mark_geometry_shadows_dirty(p_instance);
 				geom->can_cast_shadows = can_cast_shadows;
 			}
 

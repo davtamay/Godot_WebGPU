@@ -3527,19 +3527,22 @@ void RenderForwardMobile::GeometryInstanceForwardMobile::set_use_lightmap(RID p_
 }
 
 void RenderForwardMobile::GeometryInstanceForwardMobile::set_lightmap_capture(const Color *p_sh9) {
+	// The draw list reads the nine coefficients each frame. Only gaining or
+	// losing a capture changes which surface pipelines must be prepared.
+	const bool had_capture = lightmap_sh != nullptr;
 	if (p_sh9) {
 		if (lightmap_sh == nullptr) {
 			lightmap_sh = RenderForwardMobile::get_singleton()->geometry_instance_lightmap_sh.alloc();
 		}
 
 		memcpy(lightmap_sh->sh, p_sh9, sizeof(Color) * 9);
-	} else {
-		if (lightmap_sh != nullptr) {
-			RenderForwardMobile::get_singleton()->geometry_instance_lightmap_sh.free(lightmap_sh);
-			lightmap_sh = nullptr;
-		}
+	} else if (had_capture) {
+		RenderForwardMobile::get_singleton()->geometry_instance_lightmap_sh.free(lightmap_sh);
+		lightmap_sh = nullptr;
 	}
-	_mark_dirty();
+	if (had_capture != (lightmap_sh != nullptr)) {
+		_mark_dirty();
+	}
 }
 
 void RenderForwardMobile::_geometry_instance_surface_free(GeometryInstanceSurfaceDataCache *p_surface) {

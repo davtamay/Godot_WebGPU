@@ -2876,8 +2876,16 @@ bool LightStorage::shadow_atlas_update_light(RID p_atlas, RID p_light_instance, 
 		should_realloc = shadow_atlas->quadrants[old_quadrant].subdivision != (uint32_t)best_subdiv && (tick - shadow_atlas->quadrants[old_quadrant].shadows[old_shadow].alloc_tick > shadow_atlas_realloc_tolerance_msec);
 		should_redraw = shadow_atlas->quadrants[old_quadrant].shadows[old_shadow].version != p_light_version;
 
-		if (!should_realloc) {
+		// A full target quadrant leaves the current allocation in use. Record
+		// its redraw even when relocation fails, without resetting its age.
+		if (should_redraw) {
 			shadow_atlas->quadrants[old_quadrant].shadows.write[old_shadow].version = p_light_version;
+			if (old_key & OMNI_LIGHT_FLAG) {
+				shadow_atlas->quadrants[old_quadrant].shadows.write[old_shadow + 1].version = p_light_version;
+			}
+		}
+
+		if (!should_realloc) {
 			//already existing, see if it should redraw or it's just OK
 			return should_redraw;
 		}

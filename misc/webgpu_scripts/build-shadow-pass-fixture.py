@@ -13,6 +13,8 @@ parser.add_argument("--editor", required=True, type=Path)
 parser.add_argument("--template", required=True, type=Path)
 parser.add_argument("--output", required=True, type=Path)
 parser.add_argument("--threads", choices=("yes", "no"), default="yes")
+parser.add_argument("--lighting-check", action="store_true", help="Exercise Mobile lamp and capture invalidation")
+parser.add_argument("--tint", type=Path, help="Path to the shader translator")
 args = parser.parse_args()
 editor, template = args.editor.resolve(strict=True), args.template.resolve(strict=True)
 output = args.output.resolve()
@@ -20,6 +22,11 @@ if output.exists():
     raise ValueError("Use a new output directory to preserve earlier evidence")
 project = output / "project"
 shutil.copytree(Path(__file__).parent / "shadow_merge_fixture", project)
+if args.lighting_check:
+    shutil.copyfile(Path(__file__).parent / "content_runtime/lighting/walk.gd", project / "main.gd")
+    settings = project / "project.godot"
+    text = settings.read_text(encoding="utf-8").replace('="forward_plus"', '="mobile"')
+    settings.write_text(text, encoding="utf-8", newline="\n")
 export = output / "export"
 export.mkdir()
 (project / "export_presets.cfg").write_text(
@@ -42,12 +49,12 @@ webgpu/bake_fp16_variants=true
 html/export_icon=false
 html/canvas_resize_policy=2
 html/focus_canvas_on_start=true
-compression/mode=2
+compression/mode={0 if args.lighting_check else 2}
 progressive_web_app/enabled=false
 ''',
     encoding="utf-8",
 )
-env = dict(os.environ, GODOT_TINT_PATH=str(editor.parent / "tint.exe"))
+env = dict(os.environ, GODOT_TINT_PATH=str(args.tint.resolve(strict=True) if args.tint else editor.parent / "tint.exe"))
 env.pop("GODOT_TINT_PATH_SUBGROUPS", None)
 startup = None
 if os.name == "nt":
@@ -64,7 +71,7 @@ for label, command in [
         + [
             "--verbose",
             "--rendering-method",
-            "forward_plus",
+            "mobile" if args.lighting_check else "forward_plus",
             "--rendering-driver",
             "vulkan",
             "--export-release",
