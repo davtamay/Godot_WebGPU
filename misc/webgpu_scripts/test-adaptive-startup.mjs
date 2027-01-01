@@ -249,3 +249,23 @@ test('the optional retry window can catch a later frame without overriding readi
  assert.equal(replay(2,.074),null);
  assert.equal(replay(1,Infinity),null);
 });
+
+for (const [variant,eligible] of Object.entries({screen:true,unsupported:true,absent:true,unknown:false,
+  supported:false,active:false,record:false,reusable:false,compressed:false,small:false,cellular:false})) {
+ test('worker compilation follows the settled adaptive selection '+variant, async()=>{
+  const x=setup();
+  x.scope.WebSplitEngine={isRecording:()=>variant==='record'};
+  x.engine.config.requiresWebXR=true;
+  if(variant==='reusable')x.engine.config.unloadAfterInit=false;
+  if(variant==='compressed')x.engine.config.compression='gzip';
+  if(variant==='small')x.nav.hardwareConcurrency=8;
+  if(variant==='cellular')x.nav.connection={type:'cellular'};
+  x.engine.delivery.ready=Promise.resolve(['unsupported','absent','unknown','supported','active'].includes(variant)?variant:'screen');
+  let worker=false;
+  x.engine.init=()=>{worker=x.engine.compileOnWorker===true;return Promise.resolve()};
+  x.engine.prepareCachedGame({workerCompile:true,allowCompactPool:true});
+  await tick();
+  assert.equal(worker,eligible);
+  assert(!x.engine.compileOnWorker);
+ });
+}

@@ -22,20 +22,79 @@ const WebGPUStartup = {
 		WebGPUStartup.metrics['downloads'].push(row);
 		return row;
 	},
-	'init': function (config, path, responsePromise, devicePromise, recoverResponse, fromMenu) {
+	// A previous verified launch can overlap native streaming compilation with
+	// creating the thread pool. Use the normal HTTP freshness and credentials
+	// rules. The worker returns a module only, never runs the game or owns a GPU.
+	'compileLaunch': function (file, size) {
+		const metrics = WebGPUStartup.metrics;
+		if (!metrics || typeof Worker !== 'function' || typeof WebAssembly.compileStreaming !== 'function' ||
+				!Number.isSafeInteger(size) || size <= 0 || !window.isSecureContext || !window.crossOriginIsolated) return null;
+		let url;
+		try {
+			url = new URL(file, document.baseURI);
+			if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || url.username || url.password || url.hash) return null;
+		} catch (_) { return null; }
+		const code = `
+onmessage = async function (event) {
+	try {
+		const { href, size } = event.data;
+		const r = await fetch(href, {mode: 'same-origin', redirect: 'error'});
+		if (r.status !== 200 || r.url !== href || r.headers.get('content-type') !== 'application/wasm' ||
+				(!r.headers.get('content-encoding') && Number(r.headers.get('content-length')) !== size)) throw new Error();
+		postMessage(await WebAssembly.compileStreaming(r));
+	} catch (_) { postMessage(null); }
+};`;
+		return new Promise(resolve => {
+			let worker, blob, timer, closed = false;
+			const finish = value => {
+				if (closed) return;
+				closed = true;
+				clearTimeout(timer);
+				window.removeEventListener('pagehide', cancel);
+				if (worker) worker.terminate();
+				if (blob) URL.revokeObjectURL(blob);
+				const ok = value instanceof WebAssembly.Module;
+				metrics['worker_compile'] = ok ? 'ready' : 'fallback';
+				if (ok) {
+					metrics['wasm_response_url'] = url.href;
+					metrics['wasm_streaming'] = true;
+				}
+				resolve(ok ? value : null);
+			};
+			const cancel = () => finish(null);
+			try {
+				blob = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+				worker = new Worker(blob);
+				worker.onmessage = event => finish(event.data);
+				worker.onmessageerror = cancel;
+				worker.onerror = event => { event.preventDefault(); cancel(); };
+				timer = setTimeout(cancel, 1200);
+				window.addEventListener('pagehide', cancel);
+				worker.postMessage({ href: url.href, size });
+			} catch (_) { cancel(); }
+		});
+	},
+	'init': function (config, path, responsePromise, devicePromise, recoverResponse, fromMenu, workerLaunch) {
 		const metrics = WebGPUStartup.metrics;
 		const mark = WebGPUStartup['mark'];
-		const modulePromise = responsePromise.then(function (response) {
-			// Preserve the fetched Response and its browser code-cache metadata.
-			// Only synthesize a response when the host sends the wrong MIME type.
-			let wasm = config.unloadAfterInit ? response : response.clone();
-			if (wasm.headers.get('content-type') !== 'application/wasm') {
-				wasm = new Response(wasm.body, { 'headers': [['content-type', 'application/wasm']] });
+		const modulePromise = (workerLaunch ? Promise.resolve(null) : responsePromise).then(function (response) {
+			// While the worker loads, Emscripten may already construct its pool.
+			// Its instantiateWasm hook below owns both compilation paths.
+			let wasm;
+			function prepareResponse(source) {
+				response = source;
+				// Preserve the fetched Response and its browser code-cache metadata.
+				// Only synthesize a response when the host sends the wrong MIME type.
+				wasm = config.unloadAfterInit ? response : response.clone();
+				if (wasm.headers.get('content-type') !== 'application/wasm') {
+					wasm = new Response(wasm.body, { 'headers': [['content-type', 'application/wasm']] });
+				}
+				if (metrics) {
+					metrics['wasm_response_url'] = wasm.url;
+					metrics['wasm_streaming'] = typeof WebAssembly.compileStreaming === 'function';
+				}
 			}
-			if (metrics) {
-				metrics['wasm_response_url'] = wasm.url;
-				metrics['wasm_streaming'] = typeof WebAssembly.compileStreaming === 'function';
-			}
+			if (!workerLaunch) prepareResponse(response);
 			const options = config.getModuleConfig(path, wasm);
 			let fail;
 			const failed = new Promise(function (resolve, reject) { fail = reject; });
@@ -45,14 +104,18 @@ const WebGPUStartup = {
 				mark('wasm_compile_start');
 				// Compilation overlaps transfer. Separating instantiation exposes
 				// its cost without recompiling the module or buffering its bytes.
-				return Promise.resolve().then(function () {
+				return (workerLaunch ? responsePromise : Promise.resolve()).then(function (result) {
+					if (workerLaunch) {
+						if (result instanceof WebAssembly.Module) return result;
+						prepareResponse(result);
+					}
 					return typeof WebAssembly.compileStreaming === 'function'
 						? WebAssembly.compileStreaming(wasm)
 						: wasm.arrayBuffer().then(function (bytes) { return WebAssembly.compile(bytes); });
 				}).catch(function (error) {
 					// Invalid WASM is not a transport failure. Instantiation and
 					// runtime failures are downstream and never enter this catch.
-					if (!recoverResponse || (error && error['name'] === 'CompileError')) {
+					if (!response || !recoverResponse || (error && error['name'] === 'CompileError')) {
 						throw error;
 					}
 					return recoverResponse(response, error).then(function (bytes) {

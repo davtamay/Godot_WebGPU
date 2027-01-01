@@ -518,6 +518,7 @@ const Engine = (function () {
 				WebGPUStartup['begin'](this.config.experimentalWebGPU);
 				// Frame demand can vary with worker partitioning, even on the same GPU.
 				// Capture both settings before starting the WebAssembly worker pool.
+				let workerLaunch = false;
 				const startupWorkers = window['__godotWebGPUStartup'];
 				const delivery = selectDelivery(this);
 				if (startupWorkers && this.config.experimentalWebGPU && !delivery && !this.config.requiresWebXR) {
@@ -529,7 +530,17 @@ const Engine = (function () {
 						initPromise = Promise.reject(new Error('A base path must be provided when calling `init` and the engine is not loaded.'));
 						return initPromise;
 					}
-					Engine.load(basePath, this.config.fileSizes[`${basePath}.wasm`]);
+					const file = `${basePath}.wasm`;
+					const size = this.config.fileSizes[file];
+					const job = this.compileOnWorker && WebGPUStartup['compileLaunch'](file, size);
+					if (job) {
+						workerLaunch = true;
+						loadPath = basePath;
+						loadPromise = job.then(module => module || preloader.loadPromise(file, size, true));
+						requestAnimationFrame(preloader.animateProgress);
+					} else {
+						Engine.load(basePath, size);
+					}
 				}
 				const me = this;
 				// The device is requested now rather than once the engine has
@@ -676,7 +687,7 @@ const Engine = (function () {
 					}, function () {
 						return me.cachedLaunch?.menuFirst && !me.startRequested && !me.config.requiresWebXR &&
 								!window['__godotXRSession'] && !document.hidden;
-					}).then(function (module) {
+					}, workerLaunch).then(function (module) {
 						me.rtenv = module;
 						if (me.config.unloadAfterInit) {
 							Engine.unload();
@@ -936,7 +947,13 @@ const Engine = (function () {
 							!(navigator.deviceMemory >= 8) || navigator.connection?.saveData ||
 							/^(slow-2g|2g|3g)$/.test(navigator.connection?.effectiveType) ||
 							window['__godotImageOrder']?.sha !== stamp) return;
+					// source.ready has confirmed a screen launch above. requiresWebXR
+					// still holds the export default until delivery.select resolves.
+					me.compileOnWorker = options?.['workerCompile'] === true && config.unloadAfterInit &&
+							!config.compression && !WebSplitEngine.isRecording() &&
+							navigator.hardwareConcurrency >= 16 && navigator.connection?.type !== 'cellular';
 					const work = Promise.all([me.init(exe), me.preloadMainPack(pack)]);
+					me.compileOnWorker = false;
 					// An early rejection remains observable to startGame.
 					work.catch(function () {});
 					// Desktop opt-in only. Avoid requesting the entire pthread pool while
