@@ -117,8 +117,8 @@ console.log('PASS high refresh pacing and delayed callback recovery');
 for (const [n,expected] of [[1,false],[4,false],[5,true]]) {
  const t=check();
  t.push();t.step(0);
- for(let i=1;i<=n;i++){t.push();t.step(55*i)}
- t.push();t.step(55*n+33,55*n+24);
+ for(let i=1;i<=n;i++){t.push();t.step(55*i-10,55*i)}
+ t.push();t.step(55*n+23,55*n+24);
  assert.equal(t.seen.length,n+(expected?1:2));
  assert.equal(t.env.window.godotScreenCadence.snapshot().spaced,expected?1:0);
  if(expected){
@@ -132,3 +132,14 @@ for (const [n,expected] of [[1,false],[4,false],[5,true]]) {
  }
 }
 console.log('PASS repeated deadline misses, recovery, XR and clock reset');
+
+for (const late of [true,false]){
+ const t=check();t.push();t.step(0);
+ for(let i=1;i<=5;i++){t.push();t.step(55*i-10,55*i)}
+ t.push();
+ if(late)t.step(282,300.5);
+ else {t.step(281,290);t.step(298,299)}
+ assert.equal(t.seen.length,7);
+ assert.equal(t.env.window.godotScreenCadence.snapshot().spaced,0);
+}
+console.log('PASS no additional spacing after a late or skipped callback');

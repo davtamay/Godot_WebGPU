@@ -325,6 +325,7 @@ const GodotWebGPU = {
 					// after a delayed callback. Do not emit a catch-up burst.
 					// Stable high-refresh panels can deliver 3 callbacks in 25 ms.
 					// Wait for the target slot until the display slows or stalls.
+					const firstCallback = sampleStamp === lastStamp;
 					const refresh = ts - sampleStamp;
 					sampleStamp = ts;
 					rapid = refresh > 6 && refresh < 10 ? Math.min(3, rapid + 1) : 0;
@@ -338,7 +339,10 @@ const GodotWebGPU = {
 					// another missed slot. Once five of the last thirty intervals
 					// missed 1.5 periods, allow a little more recovery time. Keep
 					// the browser clock, never wait on the GPU or change quality.
-					const space = busy && missed >= 5 && gap < 26;
+					// Do not compound a skipped callback or a late browser
+					// delivery. Reserve at least half a 60 Hz slot for rendering.
+					const age = now - ts;
+					const space = busy && missed >= 5 && firstCallback && age >= 0 && age < target / 4 && gap < 26;
 					if (space && !paced && (recover || gap >= 20) && (gap >= 25 || due)) spaced++;
 					if (paced && gap >= 25) held++;
 					if (recover && !space) recovered++;
