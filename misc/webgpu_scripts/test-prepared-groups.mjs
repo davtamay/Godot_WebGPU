@@ -862,3 +862,54 @@ test('first-scene priority stays off without opt-in, cover, or hint', async () =
 		assert.equal(t.stats.firstFrameYield, undefined);
 	}
 });
+
+test('a verified in-flight group may extend anticipation without exposing a speculative table', async () => {
+	const t = setup();
+	let finish;
+	t.compiling = new Promise(resolve => { finish = resolve; });
+	const pending = t.env.__godotWebGPUPrepareGroup.isPreparing;
+	const job = t.run('later', undefined, true);
+	assert.equal(pending('later', 1), false);
+	await until(() => t.issued.length > 0);
+	assert.equal(pending('later', 1), true);
+	assert.equal(pending('other', 1), false);
+	for (const count of [0, 2, 1.1, '1', null, Infinity]) assert.equal(pending('later', count), false);
+	assert(!t.env.__godotWebGPUPrepareGroup.isPrepared('later', 1));
+	assert(!t.lookup(t.desc));
+	assert.equal(t.stats.joins, 0);
+	const digest = t.manifest.groups.later.sha;
+	t.manifest.groups.later.sha = '0'.repeat(64);
+	assert(!pending('later', 1));
+	t.manifest.groups.later.sha = digest;
+	assert(pending('later', 1));
+	t.env.document.hidden = true;
+	assert.equal(pending('later', 1), false);
+	t.env.document.hidden = false;
+	t.env.__godotXRSession = {};
+	assert.equal(pending('later', 1), false);
+	delete t.env.__godotXRSession;
+	finish();
+	assert(await job);
+	assert.equal(pending('later', 1), false);
+	assert(!t.lookup(t.desc));
+	assert(await t.run('later'));
+	assert(t.lookup(t.desc));
+});
+test('an aborted or retired preparation cannot extend the input window', async () => {
+	const t = setup();
+	const controller = new AbortController();
+	let finish;
+	t.compiling = new Promise(resolve => { finish = resolve; });
+	const job = t.run('later', controller.signal, true);
+	await until(() => t.issued.length > 0);
+	const pending = t.env.__godotWebGPUPrepareGroup.isPreparing;
+	assert(pending('later', 1));
+	t.active = false;
+	assert(!pending('later', 1));
+	t.active = true;
+	controller.abort();
+	assert(!pending('later', 1));
+	finish();
+	assert.equal(await job, false);
+	assert(!t.lookup(t.desc));
+});

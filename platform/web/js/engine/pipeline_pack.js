@@ -1567,6 +1567,13 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 }
 
 		load.isPrepared = (name,count) => preparedGroup(name,count,batch,resident,valid,bounded,metrics);
+		// Read-only signal for optional anticipation. A verified group that
+		// has issued work can still finish before the normal action deadline.
+		// This never joins a hint, grants lookup access or certifies readiness.
+		load['isPreparing'] = (name, count) => !!(bounded && batch && !batch.ready &&
+			!env.document.hidden && typeof name === 'string' && name === batch.name &&
+			Number.isSafeInteger(count) && count > 0 && batch.rows === count &&
+			batch.issued > 0 && batch.issued <= count && !metrics.fail && valid(batch));
 		env.__godotWebGPUPrepareGroup = load;
 		env.addEventListener('pagehide', shutdown, {
 			once: true
