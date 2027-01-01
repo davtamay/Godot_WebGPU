@@ -2260,6 +2260,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 		// The wrappers retain this map for the device's lifetime. A local array
 		// referenced only by finished promises can be collected during download.
 		const prepared = new Map();
+		let motion = null;
 		const create = {};
 		const stats = {
 			'compiled': 0,
@@ -2499,6 +2500,13 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 			stats['adopt_miss'] = 0;
 			proof['readyRender'] = function(desc) {
 				if (deviceLost || proof['stats'] !== window['__godotWebGPUPackStats']) return null;
+				if (motion?.size && !proof.watch && !window.__godotXRSession && lateExact(desc, allowedLayouts, allowedShaders)) {
+					const hit = motion.get('render' + JSON.stringify(canonical(desc, engineRef)));
+					if (hit) {
+						stats.motionHits++;
+						return hit;
+					}
+				}
 				// A canvas mismatch cannot certify the base pack. Only a demanded,
 				// verified offscreen group or a validated exact post-reveal match can supply it.
 				const grouped = !proof['expected'];
@@ -2563,6 +2571,7 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 						delete window['__godotWebGPUPrepareGroup'];
 					}
 				}
+				motion?.clear();
 				prepared.clear();
 				codeIndex.clear();
 				reusableModules.clear();
@@ -3110,6 +3119,52 @@ function preparedGroup(name, expected, batch, resident, valid, bounded, stats) {
 					buildRenderGroup(device, createModule, create.createRenderPipelineAsync, codes, layouts, allowedLayouts,
 						allowedShaders),
 					lateQuery.get('gate_prepare') === '1', !sameCanvas);
+			}
+			// Optional movement recordings can introduce new light counts for
+			// already resident meshes. Only start after the application reveals
+			// the scene. Never change startup accounting or wait on speculation.
+			if (groupsVerified && companion && proof?.readyRender && !xrDigest) {
+				proof['prepareMotion'] = async (plan) => {
+					if (motion || !plan || plan.base !== manifest.base || !Array.isArray(plan.rows) ||
+							!plan.rows.length || plan.rows.length > 24) return;
+					const valid = () => !deviceLost && !window.__godotXRSession && !window.document.hidden &&
+						window.__godotWebGPUWarmOwners?.get(device) === proof &&
+						window.__godotWebGPUPackStats === stats && window.__godotRenderGroups === manifest;
+					if (!valid() || proof.watch) return;
+					motion = new Map();
+					stats.motionReady = stats.motionHits = stats.motionFailed = 0;
+					// Leave the first prepares and any transition demand alone. A
+					// live draw is never behind these jobs in an application queue.
+					const busy = () => window.__godotRenderGroupStats?.active ||
+						window.__godotWebGPUCompilesPending || window.__godotWebGPUPackPending ||
+						window.__godotWebGPUHoldPending;
+					try {
+						for (const [index, constants] of plan.rows) {
+							do {
+								await new Promise(resolve => window.requestAnimationFrame(() => window.setTimeout(resolve, 0)));
+								if (!valid()) return;
+							} while (busy());
+							const row = pack.pipelines[index];
+							if (!Number.isSafeInteger(index) || row?.kind !== 'render' || !constants ||
+									!row.desc.fragment?.targets?.length ||
+									!offscreenGroup([{ d: { ...row.desc, layout: row.desc.layout?.p } }])) continue;
+							const sameKeys = stage => stage?.constants && Object.keys(stage.constants).length === Object.keys(constants).length &&
+								Object.keys(constants).every(k => /^\d+$/.test(k) && Object.hasOwn(stage.constants, k) &&
+									Number.isSafeInteger(constants[k]) && constants[k] >= 0 && constants[k] <= 0xffffffff);
+							if (!sameKeys(row.desc.vertex) || !sameKeys(row.desc.fragment)) continue;
+							const desc = build(row.desc);
+							desc.vertex.constants = desc.fragment.constants = { ...constants };
+							const key = 'render' + JSON.stringify(canonical(desc, engineRef));
+							if (motion.has(key) || prepared.has(key)) continue;
+							const pipeline = await create.createRenderPipelineAsync(withModules(desc, null));
+							if (!valid()) return;
+							motion.set(key, pipeline);
+							stats.motionReady++;
+						}
+					} catch (_) {
+						stats.motionFailed++;
+					}
+				};
 			}
 			report();
 		}).catch(function(err) {

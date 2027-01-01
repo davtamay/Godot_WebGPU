@@ -1,0 +1,9 @@
+# Preparing changes in lighting during movement
+
+A skinned surface can use different render pipelines as local lights enter and leave its bounds. A recording of the opening view alone can miss the first unlit-by-local-lamps draw. In a renderer that skips pending draws this can produce holes in an actor.
+
+Record a normal launch and a movement sequence on the same build and profile. Use the initial pack as the reference and pass the complete recording to `content_runtime.motion_variants.motion_variants(base_bytes, recording_bytes, start)`. Only select a later start ordinal after verifying the recording's common prefix. This emits the base digest and at most 24 pairs of original pipeline index and measured specialization constants. A row must reuse the shaders, layout, vertex formats, offscreen targets and fixed state from a base row. Only identical vertex and fragment constant tables are supported.
+
+After revealing the scene, let higher priority work finish, then call `window.__godotWebGPUWarmOwners?.get(device)?.prepareMotion?.(plan)` once. This optional extension uses an already verified render group base and the existing exact adoption path. Submit at most one speculative pipeline at a time during gaps in background preparation. It never adds a startup requirement. Completed exact matches are local to the device. A miss leaves normal renderer demand intact. Track motionReady, motionHits and motionFailed on the pack stats. Active XR and recording sessions are excluded.
+
+Check the number of color draws per affected mesh during movement, including the frame where the light count changes. Also verify a cold opening, a repeat visit, a changed canvas format and the transitions normally prepared in the background. Immediate scene jumps before the variants finish can still reach ordinary demand. Do not rely on speculation to guarantee readiness for teleports.
